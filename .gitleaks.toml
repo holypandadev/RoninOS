@@ -8,8 +8,8 @@ id = "home-path"
 description = "Absolute path into a personal home directory"
 regex = '''/(?:home|Users)/[a-z_][a-z0-9_.-]*/'''
 [[rules.allowlists]]
-description = "Users created by RoninOS images"
-regexes = ['''/home/(?:ronin|tester)/''']
+description = "Users created by RoninOS images, and GitHub's runner"
+regexes = ['''/home/(?:ronin|tester|runner)/''']
 
 [[rules]]
 id = "project-domain-address"
