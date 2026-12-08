@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  ln -sf roninos/os-release /usr/lib/os-release
+fi
+#DEBHELPER#
