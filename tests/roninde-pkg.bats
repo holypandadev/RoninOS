@@ -103,7 +103,8 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   apt-get update -qq
   # roninde needs roninde-deps and the packages RoninOS builds for it: install from the same build
   d=$(dirname "$(readlink -f "$RONINDE_DEB")")
-  apt-get install -y -qq --no-install-recommends -t trixie-backports "$d"/*.deb >/dev/null
+  debs=(); for f in "$d"/*.deb; do [[ $(basename "$f") == roninos-desktop_* ]] || debs+=("$f"); done
+  apt-get install -y -qq --no-install-recommends -t trixie-backports "${debs[@]}" >/dev/null
   /usr/lib/roninde/venv/bin/python -c 'import materialyoucolor, PIL, cv2, gi, cairo, numpy, psutil, loguru, ytmusicapi'
   grep -q '/usr/lib/roninde/venv' /usr/share/roninde/home/.config/hypr/hyprland/env.lua
 }
