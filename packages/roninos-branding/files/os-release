@@ -1,0 +1,11 @@
+PRETTY_NAME="RoninOS 0.1 (experimental)"
+NAME="RoninOS"
+VERSION_ID="0.1"
+VERSION="0.1 (experimental)"
+VERSION_CODENAME=trixie
+ID=roninos
+ID_LIKE=debian
+HOME_URL="https://github.com/holypandadev/RoninOS"
+SUPPORT_URL="https://github.com/holypandadev/RoninOS/issues"
+BUG_REPORT_URL="https://github.com/holypandadev/RoninOS/issues"
+LOGO=roninos-logo

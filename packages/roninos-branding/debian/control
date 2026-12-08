@@ -1,0 +1,15 @@
+Source: roninos-branding
+Section: misc
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+Rules-Requires-Root: no
+
+Package: roninos-branding
+Architecture: all
+Depends: ${misc:Depends}, base-files
+Description: RoninOS identity: os-release and logos
+ Identifies the system as RoninOS (a Debian derivative) and ships the
+ RoninOS logos.
