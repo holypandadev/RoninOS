@@ -1,0 +1,16 @@
+Source: roninde-qtcompat
+Section: libs
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake, qt6-base-dev, qt6-declarative-dev, qt6-declarative-private-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+Rules-Requires-Root: no
+
+Package: roninde-qtcompat
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, qml6-module-qtquick, qml6-module-qtquick-effects
+Description: Qt 6.10 QML pieces RoninDE uses, for Debian 13's Qt 6.8
+ Qt.labs.synchronizer (Synchronizer, new in Qt 6.10) and RoninDE.Compat
+ (RectangularShadow, new in Qt 6.9), so the RoninDE shell
+ loads on Debian 13. Drop this package once Debian ships Qt 6.10.

@@ -108,3 +108,57 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   /usr/lib/roninde/venv/bin/python -c 'import materialyoucolor, PIL, cv2, gi, cairo, numpy, psutil, loguru, ytmusicapi'
   grep -q '/usr/lib/roninde/venv' /usr/share/roninde/home/.config/hypr/hyprland/env.lua
 }
+
+@test "OpenCV comes from roninde-opencv, not Debian's large OpenCV stack" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'python3-opencv'
+  [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
+  run /usr/lib/roninde/venv/bin/python -c 'import cv2; print(cv2.__file__); cv2.ximgproc.guidedFilter; cv2.CascadeClassifier("/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml").empty() and exit(1)'
+  [ "$status" -eq 0 ]
+  [[ "$output" == /usr/lib/roninde/opencv/* ]]
+}
+
+@test "every QML module the shell imports is installed" {
+  [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
+  q=/usr/share/roninde/home/.config/quickshell
+  # Left out: the shell's own modules (qs.*), upstream's tests/, and the optional MpvWallpaper and
+  # SandTransition plugins (Settings offers to install them and probes for them first).
+  missing=()
+  for m in $(grep -rhoE '^\s*import\s+[A-Za-z][A-Za-z0-9_.]*' --include=*.qml --exclude-dir=tests "$q" | awk '{print $2}' | sort -u); do
+    case $m in qs|qs.*|MpvWallpaper|SandTransition) continue ;; esac
+    [ -f "/usr/lib/x86_64-linux-gnu/qt6/qml/${m//.//}/qmldir" ] || missing+=("$m")
+  done
+  echo "missing QML modules: ${missing[*]}"
+  [ ${#missing[@]} -eq 0 ]
+}
+
+@test "every QML and JavaScript file the shell loads parses with Debian's Qt" {
+  [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
+  apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools >/dev/null
+  q=/usr/share/roninde/home/.config/quickshell
+  # QML files and the JavaScript they load; left out: empty files (Qt never loads them), upstream's
+  # tests/, and scripts/ (programs for Node and GJS, not loaded by Qt).
+  run bash -c "find '$q' \\( -name '*.qml' -o -name '*.js' -not -path '*/scripts/*' \\) -size +0 -not -path '*/tests/*' -print0 \
+    | LC_ALL=C.UTF-8 xargs -0 -P \"\$(nproc)\" -n 1 sh -c '/usr/lib/qt6/bin/qmllint --bare \"\$0\" 2>&1 \
+    | grep -E \":[0-9]+:[0-9]+: (Expected token|Syntax error|Unexpected token)\"' || true"
+  echo "$output"
+  [ -z "$output" ]
+}
+
+@test "every JavaScript file the shell's QML imports is there (git submodules included)" {
+  [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
+  q=/usr/share/roninde/home/.config/quickshell
+  missing=()
+  while IFS=: read -r f rel; do
+    [ -f "$(dirname "$f")/$rel" ] || missing+=("${f#$q/} -> $rel")
+  done < <(grep -rEo --include=*.qml --exclude-dir=tests '^\s*import\s+"[^":]+\.js"' "$q" | sed -E 's/:\s*import\s+"/:/; s/"$//')
+  printf '%s\n' "${missing[@]}" | head -n 20
+  [ ${#missing[@]} -eq 0 ]
+}
+
+@test "every QML type the shell uses exists on Debian 13 (its Qt, Quickshell and roninde-qtcompat)" {
+  [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
+  run python3 tools/check-qml-types.py /usr/share/roninde/home/.config/quickshell
+  echo "$output"
+  [ "$status" -eq 0 ]
+}

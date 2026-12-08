@@ -17,6 +17,8 @@ override_dh_auto_install:
 	rm -rf $(VENV)
 	python3 -m venv --system-site-packages $(VENV)
 	$(VENV)/bin/pip install --no-cache-dir --disable-pip-version-check $(PIP_ONLY)
+	# OpenCV comes from roninde-opencv, a minimal build (Debian's python3-opencv pulls ~600 MB).
+	echo /usr/lib/roninde/opencv/python > "$$($(VENV)/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/roninde-opencv.pth"
 	find $(VENV) -name __pycache__ -prune -exec rm -rf {} +
 	mkdir -p debian/roninde/usr/lib/roninde
 	cp -a $(VENV) debian/roninde/usr/lib/roninde/
