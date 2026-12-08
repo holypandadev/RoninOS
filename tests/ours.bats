@@ -74,3 +74,18 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [[ "$output" == *"--json"* ]]
   [[ "$output" == *"--disable-mpris"* ]]
 }
+
+@test "roninde-qtcompat provides Qt.labs.synchronizer for Qt 6.8, both ways" {
+  apt-get install -y -qq --no-install-recommends "$(readlink -f "$DEBS"/roninde-qtcompat_*_amd64.deb)" >/dev/null
+  apt-get install -y -qq --no-install-recommends qml-qt6 >/dev/null
+  QT_QPA_PLATFORM=offscreen run timeout 60 /usr/lib/qt6/bin/qml tests/fixtures/qml/synchronizer.qml
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "roninde-qtcompat provides RectangularShadow (Qt 6.9) for Qt 6.8" {
+  apt-get install -y -qq --no-install-recommends "$(readlink -f "$DEBS"/roninde-qtcompat_*_amd64.deb)" qml-qt6 >/dev/null
+  QT_QPA_PLATFORM=offscreen run timeout 60 /usr/lib/qt6/bin/qml tests/fixtures/qml/rectangular-shadow.qml
+  echo "$output"
+  [ "$status" -eq 0 ]
+}

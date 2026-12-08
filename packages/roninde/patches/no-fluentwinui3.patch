@@ -1,0 +1,14 @@
+Description: Debian 13 has no FluentWinUI3 Qt Quick style; the waffle text field uses the
+ default style (it sets its own colours and font).
+Forwarded: not-needed
+---
+--- a/dots/.config/quickshell/ii/modules/waffle/looks/WTextField.qml
++++ b/dots/.config/quickshell/ii/modules/waffle/looks/WTextField.qml
+@@ -1,7 +1,6 @@
+ import qs.modules.common
+ import qs.modules.common.widgets
+ import QtQuick
+-import QtQuick.Controls.FluentWinUI3
+ import QtQuick.Controls
+ 
+ TextField {
