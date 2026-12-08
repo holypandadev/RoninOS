@@ -101,7 +101,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
 @test "the shell's Python environment imports what the shell needs" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   apt-get update -qq
-  apt-get install -y -qq -t trixie-backports "$RONINDE_DEB" >/dev/null
+  apt-get install -y -qq -t trixie-backports "$(readlink -f "$RONINDE_DEB")" >/dev/null
   /usr/lib/roninde/venv/bin/python -c 'import materialyoucolor, PIL, cv2, gi, cairo, numpy, psutil, loguru, ytmusicapi'
   grep -q '/usr/lib/roninde/venv' /usr/share/roninde/home/.config/hypr/hyprland/env.lua
 }
