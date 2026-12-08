@@ -4,3 +4,4 @@ live-config
 live-config-systemd
 systemd-sysv
 sudo
+zstd

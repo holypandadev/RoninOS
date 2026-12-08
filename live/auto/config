@@ -10,7 +10,7 @@ lb config noauto \
   --apt-recommends false \
   --linux-packages linux-image \
   --linux-flavours amd64 \
-  --firmware-chroot true --firmware-binary true \
+  --firmware-chroot false --firmware-binary false \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi" \
   --uefi-secure-boot enable \

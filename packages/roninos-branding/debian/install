@@ -3,3 +3,5 @@ files/logos/roninos-logo.svg usr/share/roninos/logos/
 files/logos/roninos-textlogo.svg usr/share/roninos/logos/
 files/logos/roninos-logo.svg usr/share/pixmaps/
 files/preferences.d/roninos etc/apt/preferences.d/
+files/issue usr/lib/roninos/
+files/issue.net usr/lib/roninos/

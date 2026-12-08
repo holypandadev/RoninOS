@@ -2,5 +2,8 @@
 set -e
 if [ "$1" = configure ]; then
   ln -sf roninos/os-release /usr/lib/os-release
+  # The login banner (Debian's base-files copies stay as /etc/issue*.debian).
+  cp /usr/lib/roninos/issue /etc/issue
+  cp /usr/lib/roninos/issue.net /etc/issue.net
 fi
 #DEBHELPER#

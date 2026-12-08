@@ -1,0 +1,3 @@
+# RoninOS: smaller initramfs that still unpacks fast.
+COMPRESS=zstd
+COMPRESSLEVEL=19

@@ -3,6 +3,9 @@
 #   prepare : as root before greetd: create user tester with an empty home, log it in through
 #             greetd, and run "check" inside that session when Hyprland starts
 #   check   : inside tester's session: Hyprland, monitors, the shell, an app; then idle numbers
+#   watchdog: as root, 5 minutes after prepare: a failure if no session ever started the check
+#   measure : as root, when check asks: memory and CPU of Hyprland and the shell. Hyprland has
+#             cap_sys_nice, which makes its /proc files unreadable by the session's own user.
 # Results go to the serial console: RONINOS-IDLE: {json} and RONINOS-SELFTEST: PASS|FAIL <reason>.
 set -u
 out=/dev/ttyS0
@@ -13,7 +16,7 @@ prepare() {
   id tester >/dev/null 2>&1 || useradd -m -s /bin/bash -G video,audio,input,render tester
   cat > /etc/greetd/config.toml <<'TOML'
 [terminal]
-vt = 1
+vt = 7
 [default_session]
 command = "/usr/bin/roninde-session"
 user = "tester"
@@ -35,6 +38,20 @@ WantedBy=default.target
 UNIT
   ln -sf ../roninos-selftest.service /home/tester/.config/systemd/user/default.target.wants/roninos-selftest.service
   chown -R tester:tester /home/tester/.config
+  # The idle numbers are measured as root when the check touches /run/roninos-selftest/measure.
+  install -d -m 1777 /run/roninos-selftest
+  cat > /run/systemd/system/roninos-selftest-measure.path <<'UNIT'
+[Path]
+PathExists=/run/roninos-selftest/measure
+UNIT
+  cat > /run/systemd/system/roninos-selftest-measure.service <<'UNIT'
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos-selftest/roninos-selftest.sh measure
+UNIT
+  systemctl daemon-reload && systemctl start roninos-selftest-measure.path || true
+  # Without a graphical session the check never runs; say so instead of staying silent.
+  systemd-run --quiet --on-active=300 --unit=roninos-selftest-watchdog /usr/lib/roninos-selftest/roninos-selftest.sh watchdog || true
   # Deliberate breakage, to prove the check notices (boot-test.sh --break=...).
   case $(cmdline_break) in
     shell) for q in /usr/bin/qs /usr/bin/quickshell; do [ -e "$q" ] && chmod a-x "$q"; done ;;
@@ -62,7 +79,7 @@ ticks() { local t=0 p; for p in $(pids "$1"); do t=$((t + $(awk '{print $14+$15}
 check() {
   # one run per boot
   [ -e "$XDG_RUNTIME_DIR/roninos-selftest.started" ] && exit 0
-  touch "$XDG_RUNTIME_DIR/roninos-selftest.started"
+  touch "$XDG_RUNTIME_DIR/roninos-selftest.started" /tmp/roninos-selftest.started
   fail() { say "RONINOS-SELFTEST: FAIL $*"; exit 1; }
   for i in $(seq 1 120); do pgrep -x Hyprland >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" -o -d "$XDG_RUNTIME_DIR/hypr" ] && break; sleep 1; done
   if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
@@ -70,23 +87,47 @@ check() {
   fi
   sleep 15
   pgrep -x Hyprland >/dev/null || fail hyprland "Hyprland is not running"
-  [ "$(hyprctl monitors -j 2>/dev/null | jq length)" -ge 1 ] 2>/dev/null || fail hyprland "no monitors"
+  mon=$(hyprctl monitors -j 2>&1 || true)
+  [ "$(jq length <<<"$mon" 2>/dev/null || echo 0)" -ge 1 ] 2>/dev/null \
+    || fail hyprland "no monitors (sig=${HYPRLAND_INSTANCE_SIGNATURE:-none}; hyprctl: $(printf '%s' "$mon" | tr '\n' ' ' | cut -c1-200))"
   [ -n "$(shell_pids)" ] || fail shell "the RoninDE shell is not running"
-  hyprctl dispatch exec kitty >/dev/null
+  # A running process is not enough: the shell must have put its layers (bar, background) on screen.
+  for i in $(seq 1 60); do
+    hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null && break
+    sleep 1
+  done
+  hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null \
+    || fail shell "the RoninDE shell shows nothing ($(ls -t "$XDG_RUNTIME_DIR"/quickshell/by-id/*/log.log 2>/dev/null | head -n1 | xargs -r grep ERROR | tail -n 1 | cut -c1-300))"
+  # Hyprland 0.57 with a Lua config: dispatch takes Lua.
+  hyprctl dispatch 'hl.dsp.exec_cmd("kitty")' >/dev/null
   ok=
   for i in $(seq 1 20); do hyprctl clients -j | jq -e '.[] | select(.class=="kitty")' >/dev/null && { ok=1; break; }; sleep 1; done
   [ -n "$ok" ] || fail app "kitty did not open"
-  hyprctl dispatch closewindow class:kitty >/dev/null
+  pkill -x kitty
+  touch /run/roninos-selftest/measure
+  for i in $(seq 1 200); do [ -s /run/roninos-selftest/idle.json ] && break; sleep 1; done
+  [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
+  # Hyprland logs the GL renderer when it starts its OpenGL renderer.
+  renderer=$(sed -n 's/.*Renderer: *//p' "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log" 2>/dev/null | head -n1)
+  say "RONINOS-IDLE: $(jq -c --arg r "${renderer:-unknown}" '. + {renderer:$r}' /run/roninos-selftest/idle.json)"
+  say "RONINOS-SELFTEST: PASS"
+}
+
+measure() {
   sleep 60
+  local used shell hypr hz t0 t1 cpu
   used=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int((t-a)/1024)}' /proc/meminfo)
   shell=$(pss_mb shell); hypr=$(pss_mb hyprland)
   hz=$(getconf CLK_TCK); t0=$(( $(ticks hyprland) + $(ticks shell) )); sleep 60
   t1=$(( $(ticks hyprland) + $(ticks shell) ))
   cpu=$(awk -v d=$((t1 - t0)) -v hz="$hz" 'BEGIN{printf "%.2f", d / hz / 60 * 100}')
-  renderer=$(hyprctl systeminfo 2>/dev/null | sed -n 's/.*GL_RENDERER: *//p; s/.*Renderer: *//p' | head -n1)
-  [ -n "$renderer" ] || renderer=$(eglinfo -B 2>/dev/null | sed -n 's/.*OpenGL renderer string: //p' | head -n1)
-  say "RONINOS-IDLE: $(jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" --arg r "${renderer:-unknown}" '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c, renderer:$r}')"
-  say "RONINOS-SELFTEST: PASS"
+  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" \
+    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c}' > /run/roninos-selftest/idle.tmp
+  mv /run/roninos-selftest/idle.tmp /run/roninos-selftest/idle.json
 }
 
-case ${1:-} in prepare) prepare ;; check) check ;; *) echo "usage: $0 prepare|check" >&2; exit 64 ;; esac
+watchdog() {
+  [ -e /tmp/roninos-selftest.started ] || say "RONINOS-SELFTEST: FAIL hyprland no graphical session started the check within 300 s"
+}
+
+case ${1:-} in prepare) prepare ;; check) check ;; watchdog) watchdog ;; measure) measure ;; *) echo "usage: $0 prepare|check|watchdog|measure" >&2; exit 64 ;; esac
