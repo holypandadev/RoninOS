@@ -1,0 +1,14 @@
+#!/bin/bash
+# Block staged secrets and personal data. Runs gitleaks, inside the dev container if needed.
+set -euo pipefail
+if ! command -v gitleaks >/dev/null 2>&1; then
+  root=$(git rev-parse --show-toplevel)
+  exec "$root/tools/dev/run.sh" tools/hooks/pre-commit
+fi
+cfg_dir=${GITLEAKS_CONFIG_DIR:-$(git rev-parse --show-toplevel)}
+gitleaks git --staged --redact --no-banner --log-level error -c "$(dirname "$(readlink -f "$0")")/gitleaks-default.toml" .
+gitleaks git --staged --redact --no-banner --log-level error -c "$cfg_dir/.gitleaks.toml" .
+# Owner-only rules kept outside the repository (mounted at /private by tools/dev/run.sh).
+if [ -f /private/leaks-private.toml ]; then
+  gitleaks git --staged --redact --no-banner --log-level error -c /private/leaks-private.toml .
+fi
