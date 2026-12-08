@@ -1,9 +1,9 @@
-#!/bin/sh
+#!/bin/bash
 # Build the ISO: run from live/ as root (CI: privileged debian:trixie container).
 #   RONINOS_REPO=<dir with built .debs>   packages RoninOS builds (out/debs)
 #   RONINOS_SELFTEST=1                     add the VM self-test (never in release ISOs)
 #   RONINOS_BATCH=<tag>                    name the ISO roninos-<tag>-amd64.iso
-set -e
+set -eo pipefail
 repo=${RONINOS_REPO:?set RONINOS_REPO to a directory of built .debs}
 lb clean --purge >/dev/null 2>&1 || true
 rm -rf config/packages.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service
