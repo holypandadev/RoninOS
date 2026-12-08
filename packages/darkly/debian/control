@@ -1,0 +1,12 @@
+Source: darkly
+Section: kde
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake, extra-cmake-modules, gettext, qt6-base-dev, qt6-declarative-dev, libkf6coreaddons-dev, libkf6colorscheme-dev, libkf6config-dev, libkf6guiaddons-dev, libkf6i18n-dev, libkf6iconthemes-dev, libkf6windowsystem-dev, libkf6kcmutils-dev, libkirigami-dev
+Standards-Version: 4.7.0
+
+Package: darkly
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: Darkly widget style for Qt 6 applications
+ The Qt widget style RoninDE sets for Qt applications (kdeglobals widgetStyle=Darkly). Built without the KWin window decorations, which Hyprland does not use. Upstream: https://github.com/Bali10050/Darkly (GPL-2.0-or-later).

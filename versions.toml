@@ -36,3 +36,42 @@ version = "0.0.17"
 fetch = [
   { url = "https://github.com/erans/hyprmon/releases/download/v0.0.17/hyprmon-linux-amd64.tar.gz", sha256 = "0d21d9845183e12be640b622ed5adcaa04f77e835cc3671a26a291caf7f2e9c9", dest = "fetched/bin/" },
 ]
+
+[pkg.adw-gtk3]
+version = "6.5"
+url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"
+sha256 = "a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c"
+
+[pkg.breeze-plus-icon-theme]
+version = "6.28.0"
+url = "https://github.com/mjkim0727/breeze-plus/archive/refs/tags/6.28.0.tar.gz"
+sha256 = "2462371450507e224aa04404666919e16dcebc4ef120b1349f21cef316d21a73"
+
+[pkg.hyprshot]
+version = "1.3.0"
+url = "https://github.com/Gustash/Hyprshot/archive/refs/tags/1.3.0.tar.gz"
+sha256 = "315bdbe66ee473d811b9af8447bd32124e84d873396ef8ab5ac3f040294f6739"
+
+[pkg.translate-shell]
+version = "0.9.7.1"
+url = "https://github.com/soimort/translate-shell/archive/refs/tags/v0.9.7.1.tar.gz"
+sha256 = "f949f379779b9e746bccb20fcd180d041fb90da95816615575b49886032bcefa"
+
+[git.microtex]
+repo = "https://github.com/end-4/MicroTeX.git"
+commit = "e8c6e58b1306119e51297b02f0b449fa7300416d"
+
+[pkg.darkly]
+version = "0.5.44"
+url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"
+sha256 = "450e46bbe3679f8566d43006ca44ff4b0466a96a7ddea95bb1d9fb4240a47c92"
+
+[pkg.songrec]
+version = "0.6.9"
+url = "https://github.com/marin-m/SongRec/archive/refs/tags/0.6.9.tar.gz"
+sha256 = "11acaf4e8bfc296d4ea95245b3e9bc76139956e725f89d8a64b1db7e5a87535f"
+
+[pkg.python3-pyaxmlparser]
+version = "0.3.31"
+url = "https://files.pythonhosted.org/packages/1e/1f/7a7318ad054d66253d2b96e2d9038ea920f17c8a9bd687cdcfa16a655bdf/pyaxmlparser-0.3.31.tar.gz"
+sha256 = "fecb858ff1fb456466f8dcdcd814207b4c15edb95f67cfe0a38c7d7cd4a28d4d"

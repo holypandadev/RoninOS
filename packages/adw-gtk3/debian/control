@@ -1,0 +1,12 @@
+Source: adw-gtk3
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: adw-gtk3
+Architecture: all
+Depends: ${misc:Depends}
+Description: libadwaita look for GTK 3 applications
+ The theme RoninDE's colour scripts apply to GTK 3 apps. Upstream: https://github.com/lassekongo83/adw-gtk3 (LGPL-2.1).
