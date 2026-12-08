@@ -1,0 +1,46 @@
+#!/usr/bin/env bats
+# tools/publish-apt.sh makes a signed flat apt repository; apt must trust it only when intact.
+
+setup_file() {
+  export WORK=$(mktemp -d) GNUPGHOME=$(mktemp -d)
+  gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "RoninOS Test Key" ed25519 sign 1d
+  export APT_SIGNING_KEY=$(gpg --batch --armor --export-secret-keys)
+  gpg --batch --export > "$WORK/test-keyring.pgp"; chmod 755 "$WORK"; chmod 644 "$WORK/test-keyring.pgp"
+  tools/build-package.sh packages/roninos-branding --out "$WORK/debs"
+  export SITE="$WORK/site"; mkdir -p "$SITE"
+  (cd "$SITE" && exec python3 -m http.server 8765 >/dev/null 2>&1) & echo $! > "$WORK/http.pid"
+  sleep 1
+  echo "deb [signed-by=$WORK/test-keyring.pgp] http://127.0.0.1:8765/latest/ ./" > /etc/apt/sources.list.d/roninos-test.list
+}
+teardown_file() {
+  kill "$(cat "$WORK/http.pid")" 2>/dev/null || true
+  rm -f /etc/apt/sources.list.d/roninos-test.list
+  rm -rf "$WORK" "$GNUPGHOME"
+}
+
+@test "apt installs a package from a published batch" {
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-1
+  [ "$status" -eq 0 ]
+  apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
+  apt-get install -y -qq roninos-branding
+  . /etc/os-release; [ "$ID" = roninos ]
+}
+
+@test "the signing key never lands in the published files" {
+  ! grep -rq "PRIVATE KEY" "$SITE"
+}
+
+@test "apt refuses a tampered package index" {
+  cp "$SITE/latest/Packages" "$WORK/Packages.good"
+  sed -i 's/^Description: .*/Description: tampered/' "$SITE/latest/Packages"; rm -f "$SITE/latest/Packages.xz"
+  rm -f /var/lib/apt/lists/127.0.0.1*
+  run apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any
+  cp "$WORK/Packages.good" "$SITE/latest/Packages"
+  [ "$status" -ne 0 ]
+}
+
+@test "a batch still uploading does not affect users of the latest batch" {
+  mkdir -p "$SITE/batch-20261208-2"; cp "$SITE/latest/InRelease" "$SITE/batch-20261208-2/"
+  apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
+  apt-get install -y -qq --reinstall roninos-branding
+}
