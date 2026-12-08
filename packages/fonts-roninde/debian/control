@@ -1,0 +1,15 @@
+Source: fonts-roninde
+Section: fonts
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), xz-utils
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+
+Package: fonts-roninde
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}
+Description: fonts used by the RoninDE desktop
+ Rubik, Readex Pro and Space Grotesk (SIL OFL 1.1), Material Symbols Rounded
+ (Apache 2.0) and JetBrains Mono Nerd Font (SIL OFL 1.1), as used by RoninDE.

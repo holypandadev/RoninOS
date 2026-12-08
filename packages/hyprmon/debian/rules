@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 fetched/bin/hyprmon-linux-amd64 debian/hyprmon/usr/bin/hyprmon
+	install -Dm644 fetched/bin/LICENSE debian/hyprmon/usr/share/doc/hyprmon/LICENSE
+
+override_dh_strip:
+
+override_dh_dwz:
