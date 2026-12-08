@@ -5,6 +5,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   root=$(git rev-parse --show-toplevel)
   exec "$root/tools/dev/run.sh" tools/hooks/pre-commit
 fi
+trap '[ $? -eq 0 ] || echo "Commit blocked: a secret or personal data may be staged. See: tools/dev/run.sh gitleaks git --staged -v -c <config> ." >&2' EXIT
 cfg_dir=${GITLEAKS_CONFIG_DIR:-$(git rev-parse --show-toplevel)}
 gitleaks git --staged --redact --no-banner --log-level error -c "$(dirname "$(readlink -f "$0")")/gitleaks-default.toml" .
 gitleaks git --staged --redact --no-banner --log-level error -c "$cfg_dir/.gitleaks.toml" .
