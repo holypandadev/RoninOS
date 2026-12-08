@@ -1,0 +1,6 @@
+roninde-qtcompat (0.1.0) trixie; urgency=medium
+
+  * Qt.labs.synchronizer for Qt 6.8.
+  * RoninDE.Compat: RectangularShadow (Qt 6.9) for Qt 6.8.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 15:50:00 -0400
