@@ -6,3 +6,5 @@ for d in packages/*/; do
   echo "== ${d%/}"
   tools/build-package.sh "${d%/}" --out out/debs
 done
+echo "== mirrored packages"
+tools/mirror.sh --out out/debs

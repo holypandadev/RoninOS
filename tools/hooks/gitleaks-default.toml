@@ -1,3 +1,8 @@
 # gitleaks built-in rules, run on their own (see .gitleaks.toml).
 [extend]
 useDefault = true
+
+# Public keys that look like API keys to the generic rule.
+[[allowlists]]
+description = "Flathub's public signing key in its .flatpakrepo file"
+paths = ['''^packages/roninos-desktop/files/flathub\.flatpakrepo$''']
