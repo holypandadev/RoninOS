@@ -11,6 +11,7 @@ lb config
 # RoninOS packages go into the image as a local package set; apt pinning matches an installed system.
 mkdir -p config/packages.chroot
 cp "$repo"/*.deb config/packages.chroot/
+mkdir -p config/archives
 cp ../packages/roninos-branding/files/preferences.d/roninos config/archives/roninos.pref.chroot
 if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
   install -Dm755 ../tests/vm/selftest/roninos-selftest.sh config/includes.chroot/usr/lib/roninos-selftest/roninos-selftest.sh
