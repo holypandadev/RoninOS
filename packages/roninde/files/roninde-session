@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start a RoninDE session: refresh the links in the user's home, then Hyprland.
+/usr/bin/roninde-sync-home || echo "roninde-session: could not refresh the home links" >&2
+if command -v start-hyprland >/dev/null 2>&1; then exec start-hyprland "$@"; fi
+exec Hyprland "$@"

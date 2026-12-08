@@ -3,3 +3,7 @@
 # [pkg.<name>]    version, url, sha256   upstream tarball
 # [git.<name>]    repo, commit           exact upstream commit
 # [mirror.<name>] version, url, sha256   upstream .deb copied as-is into the RoninOS repository
+
+[git.roninde]
+repo = "https://github.com/holypandadev/RoninDE.git"
+commit = "e18b50f5cd90ca75ccc5c845a33d6c1a67788858"

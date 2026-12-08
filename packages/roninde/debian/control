@@ -1,0 +1,21 @@
+Source: roninde
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3, python3-venv, python3-pip,
+ python3-numpy, python3-pil, python3-dbus, python3-requests, python3-setuptools
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninDE
+Rules-Requires-Root: no
+
+Package: roninde
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, python3,
+ hyprland, quickshell,
+ python3-pil, python3-pywayland, python3-psutil, python3-libsass, python3-setproctitle,
+ python3-click, python3-loguru, python3-cairo, python3-gi, python3-tqdm, python3-numpy,
+ python3-opencv, python3-google-auth, python3-requests, python3-mutagen, python3-dbus
+Description: RoninDE, the RoninOS desktop
+ A Material 3 Expressive shell for Hyprland, forked from ii-p3drovfx for
+ RoninOS. Installs the shell system-wide; each user's home only holds links
+ to it plus the user's own settings.
