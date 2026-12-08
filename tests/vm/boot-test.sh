@@ -38,11 +38,17 @@ cp "$vars" "$work/vars.fd"
 
 boot=(-cdrom "$iso")
 if [ -n "$brk" ]; then
-  # Same kernel and initrd as the ISO, plus the break flag.
-  xorriso -osirrox on -indev "$iso" -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img" >/dev/null 2>&1 \
-    || die "cannot extract the kernel from $iso"
-  append=$(xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.cfg" >/dev/null 2>&1; \
-           sed -n 's/^[[:space:]]*linux[[:space:]]\+[^ ]*vmlinuz[^ ]*[[:space:]]\+//p' "$work/grub.cfg" | head -n1)
+  # Same kernel, initrd and command line as the ISO's first GRUB entry, plus the break flag.
+  # The file names carry the kernel version, so they are read from grub.cfg. findiso= holds a
+  # GRUB variable that means nothing on a direct kernel boot, so it is dropped.
+  xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.cfg" >/dev/null 2>&1 \
+    || die "cannot read /boot/grub/grub.cfg from $iso"
+  read -r kernel append < <(sed -n 's/^[[:space:]]*linux[[:space:]]\+//p' "$work/grub.cfg" | head -n1)
+  initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$work/grub.cfg" | head -n1)
+  [ -n "$kernel" ] && [ -n "$initrd" ] || die "no kernel or initrd in the ISO's grub.cfg"
+  append=$(printf '%s\n' "$append" | sed 's/[[:space:]]*findiso=[^[:space:]]*//g')
+  xorriso -osirrox on -indev "$iso" -extract "$kernel" "$work/vmlinuz" -extract "$initrd" "$work/initrd.img" >/dev/null 2>&1 \
+    || die "cannot extract $kernel and $initrd from $iso"
   boot+=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$append console=ttyS0 roninos.selftest.break=$brk")
 fi
 

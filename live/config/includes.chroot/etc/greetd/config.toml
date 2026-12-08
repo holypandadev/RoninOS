@@ -1,6 +1,6 @@
-# Live session: the live user goes straight into RoninDE.
+# Live session: the live user goes straight into RoninDE. vt 7 as in Debian: tty1 is a text console.
 [terminal]
-vt = 1
+vt = 7
 
 [default_session]
 command = "/usr/bin/roninde-session"

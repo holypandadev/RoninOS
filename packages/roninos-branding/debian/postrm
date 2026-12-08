@@ -3,5 +3,11 @@ set -e
 if [ "$1" = remove ] || [ "$1" = purge ] || [ "$1" = abort-install ]; then
   [ -L /usr/lib/os-release ] && rm -f /usr/lib/os-release
   dpkg-divert --package roninos-branding --rename --divert /usr/lib/os-release.debian --remove /usr/lib/os-release
+  for f in /etc/issue /etc/issue.net; do
+    # postrm runs for remove and again for purge: only the first run holds the diversion.
+    dpkg-divert --listpackage "$f" | grep -qx roninos-branding || continue
+    rm -f "$f"
+    dpkg-divert --package roninos-branding --rename --divert "$f.debian" --remove "$f"
+  done
 fi
 #DEBHELPER#

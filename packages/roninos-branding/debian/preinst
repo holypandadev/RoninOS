@@ -2,5 +2,8 @@
 set -e
 if [ "$1" = install ] || [ "$1" = upgrade ]; then
   dpkg-divert --package roninos-branding --rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
+  for f in /etc/issue /etc/issue.net; do
+    dpkg-divert --package roninos-branding --rename --divert "$f.debian" --add "$f"
+  done
 fi
 #DEBHELPER#
