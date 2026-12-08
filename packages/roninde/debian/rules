@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+# The upstream tree (RoninDE at the commit pinned in versions.toml) is unpacked next to debian/.
+SHARE := debian/roninde/usr/share/roninde
+VENV := /usr/lib/roninde/venv
+PIP_ONLY := $(shell grep -E '^(materialyoucolor|kde-material-you-colors|material-color-utilities|ytmusicapi)==' sdata/uv/requirements.txt)
+
+%:
+	dh $@
+
+override_dh_auto_build:
+
+override_dh_auto_install:
+	mkdir -p $(SHARE)/home
+	cp -a dots/. $(SHARE)/home/
+	debian/make-manifest $(SHARE)/home > $(SHARE)/manifest
+	# Python environment: Debian's packages first, pip only for what Debian lacks.
+	rm -rf $(VENV)
+	python3 -m venv --system-site-packages $(VENV)
+	$(VENV)/bin/pip install --no-cache-dir --disable-pip-version-check $(PIP_ONLY)
+	find $(VENV) -name __pycache__ -prune -exec rm -rf {} +
+	mkdir -p debian/roninde/usr/lib/roninde
+	cp -a $(VENV) debian/roninde/usr/lib/roninde/
+	install -Dm755 files/roninde-sync-home debian/roninde/usr/bin/roninde-sync-home
+	install -Dm755 files/roninde-session debian/roninde/usr/bin/roninde-session
+	install -Dm644 files/roninde.desktop debian/roninde/usr/share/wayland-sessions/roninde.desktop
+
+override_dh_dwz:
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
