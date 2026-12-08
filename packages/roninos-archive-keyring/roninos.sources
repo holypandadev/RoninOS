@@ -1,0 +1,4 @@
+Types: deb
+URIs: https://github.com/holypandadev/RoninOS/releases/latest/download/
+Suites: ./
+Signed-By: /usr/share/keyrings/roninos-archive-keyring.pgp

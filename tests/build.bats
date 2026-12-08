@@ -35,3 +35,16 @@ teardown() { rm -rf "$OUT"; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"checksum mismatch"* ]]
 }
+
+@test "roninos-archive-keyring ships the archive key and the RoninOS apt source" {
+  run tools/build-package.sh packages/roninos-archive-keyring --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$OUT"/roninos-archive-keyring_*_all.deb "$x"
+  fpr=$(gpg --batch --show-keys --with-colons "$x/usr/share/keyrings/roninos-archive-keyring.pgp" | awk -F: '/^fpr/{print $10; exit}')
+  [ "$fpr" = A0216CD59366C05BF2DDB98BFE4E09805583EE19 ]
+  ! gpg --batch --show-keys "$x/usr/share/keyrings/roninos-archive-keyring.pgp" 2>&1 | grep -q '^sec'
+  src="$x/etc/apt/sources.list.d/roninos.sources"
+  grep -qx 'URIs: https://github.com/holypandadev/RoninOS/releases/latest/download/' "$src"
+  grep -qx 'Suites: ./' "$src"
+  grep -qx 'Signed-By: /usr/share/keyrings/roninos-archive-keyring.pgp' "$src"
+}
