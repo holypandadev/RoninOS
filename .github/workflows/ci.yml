@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build tool tests
-        run: tools/build/run.sh bats tests/build.bats
+        run: tools/build/run.sh bats tests/build.bats tests/apt-repo.bats
 
   packages:
     runs-on: ubuntu-latest
