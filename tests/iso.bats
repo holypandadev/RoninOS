@@ -1,0 +1,36 @@
+#!/usr/bin/env bats
+# The built ISO. Needs ISO=<path>; xorriso, squashfs-tools and sbsigntool.
+
+setup() {
+  [ -n "${ISO:-}" ] || skip "set ISO to a built RoninOS ISO"
+  W=$(mktemp -d)
+}
+teardown() { rm -rf "${W:-}"; }
+
+@test "the ISO is smaller than 2 GB" {
+  [ "$(stat -c %s "$ISO")" -lt 2000000000 ]
+}
+
+@test "the ISO boots on UEFI through Debian's Microsoft-signed shim" {
+  run xorriso -indev "$ISO" -report_el_torito plain
+  [[ "$output" == *"UEFI"* ]]
+  xorriso -osirrox on -indev "$ISO" -extract /EFI/boot/bootx64.efi "$W/bootx64.efi" >/dev/null 2>&1
+  run sbverify --list "$W/bootx64.efi"
+  [[ "$output" == *"Microsoft"* ]]
+}
+
+@test "the live system holds RoninDE and the backports kernel" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  grep -q '^squashfs-root/usr/share/roninde/home/.config/quickshell/ii/shell.qml$' "$W/list"
+  grep -q '^squashfs-root/boot/vmlinuz-7\.3' "$W/list"
+  grep -q '^squashfs-root/usr/bin/helium$' "$W/list"
+}
+
+@test "nothing private is in the live system" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  ! grep -qE '^squashfs-root/home/.|/\.gnupg/' "$W/list"   # no home directories, no keyrings
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc usr/share/roninde usr/share/roninos >/dev/null 2>&1 || true
+  ! grep -rqaE -- '-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}' "$W/root"
+}
