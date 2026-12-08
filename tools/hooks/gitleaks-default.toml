@@ -1,0 +1,3 @@
+# gitleaks built-in rules, run on their own (see .gitleaks.toml).
+[extend]
+useDefault = true

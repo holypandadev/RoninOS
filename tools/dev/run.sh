@@ -1,0 +1,8 @@
+#!/bin/bash
+# Run a command inside the RoninOS dev container with the repo mounted at /src.
+set -euo pipefail
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+docker build -q -t roninos-dev "$root/tools/dev" >/dev/null
+priv=()
+[ -d "$HOME/.config/roninos" ] && priv=(-v "$HOME/.config/roninos:/private:ro")
+exec docker run --rm --user "$(id -u):$(id -g)" -v "$root:/src" "${priv[@]}" -w /src -e HOME=/tmp roninos-dev "$@"

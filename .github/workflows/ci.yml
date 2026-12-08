@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  leaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan full history for secrets and personal data
+        run: |
+          tools/dev/run.sh gitleaks git --redact --no-banner -c tools/hooks/gitleaks-default.toml .
+          tools/dev/run.sh gitleaks git --redact --no-banner -c .gitleaks.toml .
+      - name: Tool tests
+        run: tools/dev/run.sh bats tests/leaks.bats
