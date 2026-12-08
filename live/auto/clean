@@ -1,0 +1,4 @@
+#!/bin/sh
+# Called by "lb clean".
+lb clean noauto "$@"
+rm -f build.log
