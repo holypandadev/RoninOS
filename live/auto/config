@@ -1,0 +1,23 @@
+#!/bin/sh
+# live-build configuration for the RoninOS live/installer ISO. Run from live/ (lb config calls this).
+set -e
+lb config noauto \
+  --mode debian \
+  --distribution trixie \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --backports true \
+  --security true --updates true \
+  --apt-recommends false \
+  --linux-packages linux-image \
+  --linux-flavours amd64 \
+  --firmware-chroot true --firmware-binary true \
+  --binary-images iso-hybrid \
+  --bootloaders "grub-efi" \
+  --uefi-secure-boot enable \
+  --iso-application RoninOS \
+  --iso-publisher "RoninOS https://github.com/holypandadev/RoninOS" \
+  --iso-volume RoninOS \
+  --image-name roninos \
+  --bootappend-live "boot=live components quiet splash username=ronin hostname=roninos" \
+  --cache false \
+  "$@"

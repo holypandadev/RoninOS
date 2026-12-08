@@ -1,0 +1,11 @@
+#!/bin/sh
+# greetd starts the session; live-config's user (ronin, from the boot line) must exist before it.
+set -e
+systemctl enable greetd.service
+systemctl set-default graphical.target
+# live-config creates the user at boot; greetd waits for it.
+mkdir -p /etc/systemd/system/greetd.service.d
+cat > /etc/systemd/system/greetd.service.d/live.conf <<'UNIT'
+[Unit]
+After=live-config.service
+UNIT
