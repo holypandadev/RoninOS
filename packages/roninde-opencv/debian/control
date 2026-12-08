@@ -1,0 +1,18 @@
+Source: roninde-opencv
+Section: python
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake, pkgconf, python3-dev, python3-numpy,
+ libpng-dev, libjpeg-dev, libwebp-dev, zlib1g-dev
+Standards-Version: 4.7.0
+Homepage: https://opencv.org
+
+Package: roninde-opencv
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, ${python3:Depends}, python3-numpy, opencv-data
+Description: minimal OpenCV for the RoninDE shell
+ OpenCV 4.12.0 with only the modules RoninDE's image scripts use (core,
+ imgproc, imgcodecs, video, calib3d, features2d, flann, objdetect and the
+ contrib module ximgproc), without video I/O, GUI, VTK or GDAL. Installed
+ in /usr/lib/roninde/opencv and visible only to RoninDE's Python
+ environment, so it never conflicts with Debian's python3-opencv.
