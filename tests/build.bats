@@ -19,13 +19,18 @@ teardown() { rm -rf "$OUT"; }
   ! grep -q '<metadata' "$x"/usr/share/roninos/logos/*.svg
 }
 
-@test "installing roninos-branding makes os-release say RoninOS, purging restores Debian" {
+@test "installing roninos-branding makes os-release and the login banner say RoninOS, purging restores Debian" {
   tools/build-package.sh packages/roninos-branding --out "$OUT"
   dpkg -i "$OUT"/roninos-branding_*_all.deb
   . /etc/os-release; [ "$ID" = roninos ]
   dpkg-divert --list /usr/lib/os-release | grep -q roninos-branding
+  grep -q '^RoninOS' /etc/issue
+  grep -q '^RoninOS' /etc/issue.net
+  ! grep -q Debian /etc/issue
   dpkg --purge roninos-branding
   . /etc/os-release; [ "$ID" = debian ]
+  grep -q '^Debian' /etc/issue
+  grep -q '^Debian' /etc/issue.net
 }
 
 @test "a source whose sha256 does not match is refused" {
@@ -37,7 +42,7 @@ teardown() { rm -rf "$OUT"; }
 }
 
 @test "[files.*] fetches each listed file into the source after checking its sha256" {
-  src=$(mktemp -d); echo one > "$src/one.txt"; mkdir "$src/t"; echo two > "$src/t/two.txt"; tar -C "$src/t" -czf "$src/two.tar.gz" two.txt
+  src=$(mktemp -d); echo one > "$src/one.txt"; mkdir -p "$src/t/top-1.0"; echo two > "$src/t/top-1.0/two.txt"; tar -C "$src/t" -czf "$src/two.tar.gz" top-1.0
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1); s2=$(sha256sum "$src/two.tar.gz" | cut -d' ' -f1)
   printf '[files.files-dummy]\nversion = "1.0"\nfetch = [\n { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" },\n { url = "file://%s/two.tar.gz", sha256 = "%s", dest = "fetched/" },\n]\n' "$src" "$s1" "$src" "$s2" > "$OUT/versions.toml"
   VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
@@ -55,6 +60,49 @@ teardown() { rm -rf "$OUT"; }
   [[ "$output" == *"checksum mismatch for files-dummy"* ]]
 }
 
+# A Debian source package (.dsc) named deb-dummy that build-depends on files-dummy (>= 1.0).
+make_dsc() {
+  local d=$1/deb-dummy-2.0
+  mkdir -p "$d/debian/source"
+  echo '3.0 (native)' > "$d/debian/source/format"
+  printf 'deb-dummy (2.0) unstable; urgency=medium\n\n  * Test.\n\n -- T <t@example.invalid>  Tue, 08 Dec 2026 12:00:00 +0000\n' > "$d/debian/changelog"
+  printf 'Source: deb-dummy\nMaintainer: T <t@example.invalid>\nBuild-Depends: debhelper-compat (= 13), files-dummy (>= 1.0)\n\nPackage: deb-dummy\nArchitecture: all\nDescription: test\n test\n' > "$d/debian/control"
+  printf '#!/usr/bin/make -f\n%%:\n\tdh $@\n' > "$d/debian/rules"; chmod 755 "$d/debian/rules"
+  (cd "$1" && dpkg-source -b deb-dummy-2.0 >/dev/null)
+  sha256sum "$1/deb-dummy_2.0.dsc" | cut -d' ' -f1
+}
+
+@test "[deb.*] rebuilds a Debian source package for trixie with packages already built as build-deps" {
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
+  sd=$(make_dsc "$src")
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-dummy]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  [ "$status" -eq 0 ]
+  [ -f "$OUT/deb-dummy_2.0~roninos13+1_all.deb" ]
+  [ ! -e "$OUT/Packages" ]
+}
+
+@test "[deb.*] applies the package directory's patches/ before building" {
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
+  sd=$(make_dsc "$src")
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-patched]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  [ "$status" -eq 0 ]
+  [ "$(dpkg-deb -f "$OUT/deb-dummy_2.0~roninos13+1_all.deb" Description | head -n 1)" = "test, patched by RoninOS" ]
+}
+
+@test "[deb.*] refuses a .dsc whose sha256 does not match" {
+  src=$(mktemp -d); make_dsc "$src" >/dev/null
+  printf '[deb.deb-dummy]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%064d"\n' "$src" 0 > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"checksum mismatch for deb-dummy"* ]]
+}
+
 @test "roninos-archive-keyring ships the archive key and the RoninOS apt source" {
   run tools/build-package.sh packages/roninos-archive-keyring --out "$OUT"
   [ "$status" -eq 0 ]
@@ -66,4 +114,25 @@ teardown() { rm -rf "$OUT"; }
   grep -qx 'URIs: https://github.com/holypandadev/RoninOS/releases/latest/download/' "$src"
   grep -qx 'Suites: ./' "$src"
   grep -qx 'Signed-By: /usr/share/keyrings/roninos-archive-keyring.pgp' "$src"
+}
+
+@test "[git.*] checks out the submodules the pinned commit records" {
+  src=$(mktemp -d)
+  git init -q "$src/sub"; echo shape > "$src/sub/shape.js"
+  git -C "$src/sub" add . && git -C "$src/sub" -c user.name=t -c user.email=t@example.invalid commit -qm sub
+  git init -q "$src/top"; echo top > "$src/top/README"
+  git -C "$src/top" -c protocol.file.allow=always submodule -q add "$src/sub" shapes
+  git -C "$src/top" add . && git -C "$src/top" -c user.name=t -c user.email=t@example.invalid commit -qm top
+  commit=$(git -C "$src/top" rev-parse HEAD)
+  printf '[git.git-dummy]\nrepo = "%s"\ncommit = "%s"\n' "$src/top" "$commit" > "$OUT/versions.toml"
+  mkdir -p "$OUT/pkgdir/git-dummy/debian"
+  printf 'git-dummy (1.0) trixie; urgency=medium\n\n  * Test.\n\n -- T <t@example.invalid>  Tue, 08 Dec 2026 12:00:00 +0000\n' > "$OUT/pkgdir/git-dummy/debian/changelog"
+  printf 'Source: git-dummy\nMaintainer: T <t@example.invalid>\nBuild-Depends: debhelper-compat (= 13)\n\nPackage: git-dummy\nArchitecture: all\nDescription: test\n test\n' > "$OUT/pkgdir/git-dummy/debian/control"
+  printf '#!/usr/bin/make -f\n%%:\n\tdh $@\noverride_dh_auto_install:\n\tinstall -Dm644 shapes/shape.js debian/git-dummy/usr/share/git-dummy/shape.js\n' > "$OUT/pkgdir/git-dummy/debian/rules"
+  chmod 755 "$OUT/pkgdir/git-dummy/debian/rules"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh "$OUT/pkgdir/git-dummy" --out "$OUT"
+  echo "$output" | tail -n 5
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$OUT"/git-dummy_1.0_all.deb "$x"
+  grep -qx shape "$x/usr/share/git-dummy/shape.js"
 }

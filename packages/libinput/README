@@ -1,0 +1,3 @@
+Debian's libinput source package from sid, rebuilt for Debian 13 trixie by tools/build-package.sh.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.libinput].
+RoninDE's Hyprland configuration needs Hyprland 0.57 or newer; trixie-backports has 0.55.
