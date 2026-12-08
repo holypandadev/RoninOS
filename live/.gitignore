@@ -25,3 +25,5 @@
 /config/hooks/normal/*
 !/config/hooks/normal/0100-live-user.hook.chroot
 /config/package-lists/live.list.chroot
+!/config/hooks/normal/0200-boot-menu.hook.binary
+!/config/bootloaders/

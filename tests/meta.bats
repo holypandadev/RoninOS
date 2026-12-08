@@ -42,11 +42,14 @@ repo_setup() {
   done < <(sed -nE 's/^Inst ([^ ]+) \[([^]]+)\] \(([^ ]+) .*/\1 \2 \3/p' <<<"$output")
 }
 
-@test "the desktop stack comes from backports, the rest from trixie" {
+@test "the desktop stack comes from backports or RoninOS rebuilds of sid, the rest from trixie" {
   repo_setup
   cand() { apt-cache policy "$1" | awk '/Candidate:/{print $2}'; }
-  for p in linux-image-amd64 mesa-vulkan-drivers hyprland quickshell; do
+  for p in linux-image-amd64 mesa-vulkan-drivers quickshell; do
     [[ $(cand "$p") == *~bpo13* ]] || { echo "$p candidate $(cand "$p") is not from backports"; return 1; }
+  done
+  for p in hyprland libinput10 liblua5.5-0; do
+    [[ $(cand "$p") == *~roninos13* ]] || { echo "$p candidate $(cand "$p") is not the RoninOS rebuild"; return 1; }
   done
   [[ $(cand coreutils) != *~bpo* ]]
   [[ $(cand kitty) != *~bpo* ]]

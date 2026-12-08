@@ -1,0 +1,12 @@
+#!/bin/sh
+# The ISO's boot menu: RoninOS names, and the first entry boots after 5 seconds (live-build's
+# menu otherwise waits for a key forever). The background comes from config/bootloaders/splash.svg.
+set -e
+dir=boot/grub
+[ -d "$dir" ] || dir=binary/boot/grub
+for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
+  [ -f "$f" ] || continue
+  sed -i -e 's/"Live system (amd64)"/"Start RoninOS"/' \
+         -e 's/"Live system (amd64 fail-safe mode)"/"Start RoninOS (safe graphics)"/' "$f"
+done
+grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
