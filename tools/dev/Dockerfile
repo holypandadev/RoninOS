@@ -3,7 +3,7 @@ FROM debian:trixie
 ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      bats git curl ca-certificates gnupg apt-utils dpkg-dev xorriso python3 jq xz-utils \
+      bats git curl ca-certificates gnupg apt-utils dpkg-dev xorriso python3 jq xz-utils fontconfig \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSLo /tmp/gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
     && echo "${GITLEAKS_SHA256}  /tmp/gl.tgz" | sha256sum -c - \

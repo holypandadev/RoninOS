@@ -18,7 +18,7 @@ jobs:
           tools/dev/run.sh gitleaks git --redact --no-banner -c tools/hooks/gitleaks-default.toml .
           tools/dev/run.sh gitleaks git --redact --no-banner -c .gitleaks.toml .
       - name: Tool tests
-        run: tools/dev/run.sh bats tests/leaks.bats
+        run: tools/dev/run.sh bats tests/leaks.bats tests/fonts.bats
 
   tool-tests:
     runs-on: ubuntu-latest
