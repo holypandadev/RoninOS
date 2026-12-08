@@ -11,6 +11,7 @@ set -euo pipefail
 
 [ $# -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <tree>" >&2; exit 64; }
 tree=$1
+command -v fc-scan >/dev/null || { echo "check-fonts: fc-scan not found (install fontconfig)" >&2; exit 2; }
 allow='^(OFL-1\.1|Apache-2\.0|MIT|UFL-1\.0|CC0-1\.0|GPL-3\.0-with-font-exception)$'
 deny=${FONT_DENYLIST:-'SF Pro|San Francisco|Ndot|Nagasaki|LED Dot-Matrix|Helvetica|Segoe'}
 
