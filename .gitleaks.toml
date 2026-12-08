@@ -1,0 +1,22 @@
+# Leak rules for every RoninOS repository: secrets and personal data must never be committed.
+# gitleaks' default rules run separately (extending them suppresses these rules).
+# Owner-specific words live in a private rules file outside the repository.
+title = "RoninOS leak rules"
+
+[[rules]]
+id = "home-path"
+description = "Absolute path into a personal home directory"
+regex = '''/(?:home|Users)/[a-z_][a-z0-9_.-]*/'''
+[[rules.allowlists]]
+description = "Users created by RoninOS images"
+regexes = ['''/home/(?:ronin|tester)/''']
+
+[[rules]]
+id = "project-domain-address"
+description = "Personal e-mail address on the project domain"
+regex = '''[A-Za-z0-9._%+-]+@holypanda\.dev'''
+
+[[rules]]
+id = "pgp-private-key"
+description = "Armored PGP private key"
+regex = '''-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}'''
