@@ -1,0 +1,13 @@
+Source: python3-pyaxmlparser
+Section: python
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), dh-sequence-python3, pybuild-plugin-pyproject, python3-all, python3-setuptools
+Standards-Version: 4.7.0
+
+Package: python3-pyaxmlparser
+Architecture: all
+Depends: ${misc:Depends}, ${python3:Depends}, python3-lxml, python3-click, python3-asn1crypto
+Description: parser for Android binary XML and APK metadata
+ Reads Android manifests and resources from APK files; RoninDE's phone tab
+ uses it for app icons. Upstream: https://github.com/appknox/pyaxmlparser (Apache-2.0).

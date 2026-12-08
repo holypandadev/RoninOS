@@ -43,3 +43,12 @@ fixture=tests/fixtures/deps-tree
   [ "$status" -eq 0 ]
   [ "$output" = "jq, ripgrep" ]
 }
+
+@test "roninde-deps depends on exactly what the RoninDE tree needs" {
+  [ -n "${RONINDE_TREE:-}" ] || skip "set RONINDE_TREE to a RoninDE checkout at the pinned commit"
+  want=$(tools/check-shell-deps.sh --depends "$RONINDE_TREE")
+  have=$(sed -n '/^Package: roninde-deps/,/^Description/p' packages/roninde-deps/debian/control \
+    | sed -n '/^Depends:/,/^Description/p' | grep -v '^Description' | sed 's/^Depends://' | tr -d '\n' \
+    | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^\${misc:Depends}$' | grep -v '^$' | paste -sd, | sed 's/,/, /g')
+  [ "$have" = "$want" ]
+}

@@ -1,0 +1,7 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -d debian/adw-gtk3/usr/share/themes
+	cp -a adw-gtk3 adw-gtk3-dark debian/adw-gtk3/usr/share/themes/

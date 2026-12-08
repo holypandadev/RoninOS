@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# 0.6.9 is the newest SongRec that builds with trixie's Rust (0.7+ need rustc >= 1.88, libadwaita 1.8).
+# Crates come from crates.io at the versions in upstream's Cargo.lock (checksums verified by cargo).
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --locked --no-default-features --features ffmpeg,pulse,mpris
+
+override_dh_auto_install:
+	install -Dm755 target/release/songrec debian/songrec/usr/bin/songrec
+
+override_dh_auto_test:
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home

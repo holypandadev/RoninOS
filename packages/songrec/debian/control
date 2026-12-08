@@ -1,0 +1,12 @@
+Source: songrec
+Section: sound
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cargo, rustc, pkgconf, clang, libclang-dev, libglib2.0-dev, libglib2.0-dev-bin, libsoup-3.0-dev, libasound2-dev, libpipewire-0.3-dev, libpulse-dev, gettext
+Standards-Version: 4.7.0
+
+Package: songrec
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, ffmpeg
+Description: recognise music playing nearby (command line)
+ SongRec identifies songs from the microphone or a file; RoninDE's music recognition runs 'songrec listen'. Built without its own window (RoninDE shows the result). Upstream: https://github.com/marin-m/SongRec (GPL-3.0).

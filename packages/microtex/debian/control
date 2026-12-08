@@ -1,0 +1,12 @@
+Source: microtex
+Section: tex
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake, pkgconf, libtinyxml2-dev, libgtkmm-3.0-dev, libgtksourceviewmm-3.0-dev, libcairomm-1.0-dev
+Standards-Version: 4.7.0
+
+Package: microtex
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: LaTeX renderer used by RoninDE notes
+ MicroTeX renders LaTeX formulas; RoninDE runs it from /opt/MicroTeX for formulas in notes. Upstream: https://github.com/end-4/MicroTeX (MIT).
