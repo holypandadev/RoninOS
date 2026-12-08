@@ -1,0 +1,22 @@
+Source: roninos-desktop
+Section: metapackages
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+
+Package: roninos-desktop
+Architecture: all
+Depends: ${misc:Depends},
+ roninos-branding, roninos-archive-keyring,
+ roninde, helium-bin,
+ linux-image-amd64 (>= 7.3~), firmware-linux, intel-microcode, amd64-microcode,
+ mesa-vulkan-drivers, libgl1-mesa-dri,
+ pipewire, pipewire-pulse, wireplumber,
+ network-manager, bluez, flatpak, greetd,
+ xdg-desktop-portal-hyprland, fonts-noto-color-emoji
+Description: the RoninOS desktop
+ Everything a RoninOS install has: the RoninDE desktop on Hyprland, the
+ Helium browser, a current kernel and graphics stack, audio, networking,
+ Bluetooth and Flatpak with Flathub.

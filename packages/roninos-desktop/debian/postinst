@@ -1,0 +1,7 @@
+#!/bin/sh
+# Add Flathub for every user. The .flatpakrepo file carries Flathub's key, so this works offline.
+set -e
+if [ "$1" = configure ] && command -v flatpak >/dev/null; then
+  flatpak remote-add --system --if-not-exists flathub /usr/share/roninos/flathub.flatpakrepo || true
+fi
+#DEBHELPER#
