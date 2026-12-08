@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Packages RoninOS builds for RoninDE dependencies Debian lacks. Needs DEBS=<dir with built .debs>.
 
+setup_file() { [ -z "${DEBS:-}" ] || apt-get update -qq; }
 setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"; }
 
 @test "fonts-roninde ships only fonts with a listed open licence, and the families RoninDE names" {
@@ -44,7 +45,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   dpkg-deb -x "$DEBS"/hyprshot_*_all.deb "$x"; dpkg-deb -x "$DEBS"/translate-shell_*_all.deb "$x"
   bash -n "$x/usr/bin/hyprshot"
   [ -x "$x/usr/bin/trans" ]
-  apt-get install -y -qq gawk >/dev/null 2>&1 || true
+  apt-get install -y -qq gawk >/dev/null
   run "$x/usr/bin/trans" -V
   [[ "$output" == *"0.9.7.1"* ]]
 }
