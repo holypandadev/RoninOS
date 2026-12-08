@@ -2,8 +2,37 @@
 #
 # [pkg.<name>]    version, url, sha256   upstream tarball
 # [git.<name>]    repo, commit           exact upstream commit
+# [files.<name>]  version, fetch = [{url, sha256, dest}]   several checksum-verified files
 # [mirror.<name>] version, url, sha256   upstream .deb copied as-is into the RoninOS repository
 
 [git.roninde]
 repo = "https://github.com/holypandadev/RoninDE.git"
 commit = "e18b50f5cd90ca75ccc5c845a33d6c1a67788858"
+
+[files.fonts-roninde]
+version = "2026.12.08"
+fetch = [
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/Rubik%5Bwght%5D.ttf", sha256 = "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88", dest = "fetched/Rubik[wght].ttf" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/Rubik-Italic%5Bwght%5D.ttf", sha256 = "08c6c4018a5ada8b517407b46897e46cf6ebb106853fbd3e89addb51d3b59c62", dest = "fetched/Rubik-Italic[wght].ttf" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/OFL.txt", sha256 = "472cbe7c25441df63e9c7864b43eb3c0f4b3df950c66a76224e6cfe1eae843fb", dest = "fetched/Rubik-OFL.txt" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/readexpro/ReadexPro%5BHEXP,wght%5D.ttf", sha256 = "268bba7e1e8f3b14d798b3fb0e40ebaa3fc39308c9ac0020e2faf6df181cc30e", dest = "fetched/ReadexPro[HEXP,wght].ttf" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/readexpro/OFL.txt", sha256 = "b41267a3903a45955f77b44596e080480c577fb7221df59672d0bc8cd8cd4b6f", dest = "fetched/ReadexPro-OFL.txt" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf", sha256 = "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72", dest = "fetched/SpaceGrotesk[wght].ttf" },
+  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spacegrotesk/OFL.txt", sha256 = "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72", dest = "fetched/SpaceGrotesk-OFL.txt" },
+  { url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.ttf", sha256 = "7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c", dest = "fetched/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf" },
+  { url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE", sha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd", dest = "fetched/MaterialSymbols-LICENSE" },
+  { url = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz", sha256 = "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf", dest = "fetched/jetbrains/" },
+]
+
+[files.matugen]
+version = "4.2.0"
+fetch = [
+  { url = "https://github.com/InioX/matugen/releases/download/v4.2.0/matugen-4.2.0-x86_64.tar.gz", sha256 = "a2e3b50e49ed6439999ba3c252ed04fabd98ee4e9d12e5e5dff2e66370569751", dest = "fetched/bin/" },
+  { url = "https://raw.githubusercontent.com/InioX/matugen/v4.2.0/LICENSE", sha256 = "db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73", dest = "fetched/LICENSE" },
+]
+
+[files.hyprmon]
+version = "0.0.17"
+fetch = [
+  { url = "https://github.com/erans/hyprmon/releases/download/v0.0.17/hyprmon-linux-amd64.tar.gz", sha256 = "0d21d9845183e12be640b622ed5adcaa04f77e835cc3671a26a291caf7f2e9c9", dest = "fetched/bin/" },
+]

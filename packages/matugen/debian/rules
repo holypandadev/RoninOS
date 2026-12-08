@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 fetched/bin/matugen debian/matugen/usr/bin/matugen
+	install -Dm644 fetched/LICENSE debian/matugen/usr/share/doc/matugen/LICENSE
+
+override_dh_strip:
+
+override_dh_dwz:

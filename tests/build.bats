@@ -36,6 +36,25 @@ teardown() { rm -rf "$OUT"; }
   [[ "$output" == *"checksum mismatch"* ]]
 }
 
+@test "[files.*] fetches each listed file into the source after checking its sha256" {
+  src=$(mktemp -d); echo one > "$src/one.txt"; mkdir "$src/t"; echo two > "$src/t/two.txt"; tar -C "$src/t" -czf "$src/two.tar.gz" two.txt
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1); s2=$(sha256sum "$src/two.tar.gz" | cut -d' ' -f1)
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [\n { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" },\n { url = "file://%s/two.tar.gz", sha256 = "%s", dest = "fetched/" },\n]\n' "$src" "$s1" "$src" "$s2" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$OUT"/files-dummy_1.0_all.deb "$x"
+  grep -qx one "$x/usr/share/files-dummy/one.txt"
+  grep -qx two "$x/usr/share/files-dummy/two.txt"
+}
+
+@test "[files.*] refuses a file whose sha256 does not match" {
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%064d", dest = "fetched/one.txt" } ]\n' "$src" 0 > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"checksum mismatch for files-dummy"* ]]
+}
+
 @test "roninos-archive-keyring ships the archive key and the RoninOS apt source" {
   run tools/build-package.sh packages/roninos-archive-keyring --out "$OUT"
   [ "$status" -eq 0 ]

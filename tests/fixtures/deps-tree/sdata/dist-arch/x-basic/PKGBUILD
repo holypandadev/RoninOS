@@ -1,0 +1,10 @@
+pkgname=x-basic
+depends=(
+  jq # comment
+  'ripgrep>=14'
+  # a comment line
+  matugen
+)
+makedepends=(
+  cmake
+)

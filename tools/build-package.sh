@@ -6,6 +6,9 @@
 # Upstream sources come from versions.toml (or $VERSIONS_FILE):
 #   [pkg.<name>]  version, url, sha256   -> tarball, checksum-verified, unpacked, debian/ overlaid
 #   [git.<name>]  repo, commit           -> git checkout of that exact commit, debian/ overlaid
+#   [files.<name>] version, fetch = [{url, sha256, dest}, ...]
+#                                        -> the directory is the source; each file is checksum-verified
+#                                           and put at <dest> in it (a dest ending in / unpacks a tarball)
 #   no entry                             -> the directory itself is the whole source (native package)
 # Outside the build container the script re-runs itself inside it.
 set -euo pipefail
@@ -47,11 +50,15 @@ if name in data.get("pkg", {}):
     e = data["pkg"][name]; print("pkg", e["version"], e["url"], e["sha256"], sep="\t")
 elif name in data.get("git", {}):
     e = data["git"][name]; print("git", e["repo"], e["commit"], "-", sep="\t")
+elif name in data.get("files", {}):
+    print("files", "-", "-", "-", sep="\t")
+    for f in data["files"][name]["fetch"]:
+        print(f["url"], f["sha256"], f["dest"], sep="\t")
 else:
     print("native", "-", "-", "-", sep="\t")
 EOF
 )
-IFS=$'\t' read -r kind a b c <<<"$entry"
+IFS=$'\t' read -r kind a b c <<<"$(head -n1 <<<"$entry")"
 
 case $kind in
   pkg)
@@ -72,6 +79,21 @@ case $kind in
     ;;
   native)
     cp -a "$dir" "$src"
+    ;;
+  files)
+    cp -a "$dir" "$src"
+    n=0
+    while IFS=$'\t' read -r url sum dest; do
+      n=$((n + 1)); f="$work/fetch.$n"
+      [[ $dest != /* && $dest != *..* ]] || die "bad dest '$dest' for $name"
+      curl -fsSL "$url" -o "$f" || die "cannot download $url"
+      echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
+      if [[ $dest == */ ]]; then
+        mkdir -p "$src/$dest"; tar -xf "$f" -C "$src/$dest"
+      else
+        mkdir -p "$(dirname "$src/$dest")"; mv "$f" "$src/$dest"
+      fi
+    done < <(tail -n +2 <<<"$entry")
     ;;
 esac
 

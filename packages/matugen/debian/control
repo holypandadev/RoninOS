@@ -1,0 +1,12 @@
+Source: matugen
+Section: graphics
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: matugen
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: Material You colour generation tool
+ Generates Material You colour schemes from an image or a colour and fills config templates. Upstream: https://github.com/InioX/matugen (GPL-2.0).

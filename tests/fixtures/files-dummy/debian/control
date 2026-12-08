@@ -1,0 +1,12 @@
+Source: files-dummy
+Section: misc
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: files-dummy
+Architecture: all
+Depends: ${misc:Depends}
+Description: test fixture for fetched files
+ Test fixture.
