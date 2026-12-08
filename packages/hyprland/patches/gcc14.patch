@@ -1,0 +1,35 @@
+Description: Build with GCC 14 (Debian 13): no C++26 string + string_view, no std::variant::visit member.
+Author: holypanda.dev
+Forwarded: not-needed
+---
+--- a/src/config/shared/parserUtils/ParserUtils.cpp	2026-11-09 11:14:19.000000000 +0000
++++ b/src/config/shared/parserUtils/ParserUtils.cpp	2026-12-08 18:48:39.496804055 +0000
+@@ -14,7 +14,7 @@
+ using namespace Hyprutils::String;
+ 
+ static std::expected<uint64_t, std::string> parseHex(std::string_view value) {
+-    auto res = value.starts_with("0x") ? strToNumber<uint64_t>(value) : strToNumber<uint64_t>(std::string{"0x"} + value);
++    auto res = value.starts_with("0x") ? strToNumber<uint64_t>(value) : strToNumber<uint64_t>(std::string{"0x"} + std::string{value});
+     if (!res)
+         return std::unexpected(std::format("invalid hex \"{}\"", value));
+     return *res;
+--- a/src/keybinds/Key.cpp	2026-11-09 11:14:19.000000000 +0000
++++ b/src/keybinds/Key.cpp	2026-12-08 18:48:39.497907360 +0000
+@@ -77,7 +77,7 @@
+     if (empty())
+         return false;
+ 
+-    return ev.visit([&](auto&& value) {
++    return std::visit([&](auto&& value) {
+         using T = std::decay_t<decltype(value)>;
+         if constexpr (std::is_same_v<T, SKeysymPattern>)
+             return m_sym && value.sym == *m_sym;
+@@ -89,7 +89,7 @@
+             return m_event && value.ev == *m_event;
+         else
+             return false;
+-    });
++    }, ev);
+ }
+ 
+ bool CKey::matches(const SResolvedKey& key) const {

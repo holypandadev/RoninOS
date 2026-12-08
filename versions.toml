@@ -81,3 +81,28 @@ sha256 = "fecb858ff1fb456466f8dcdcd814207b4c15edb95f67cfe0a38c7d7cd4a28d4d"
 version = "0.22.7.1"
 url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"
 sha256 = "2b44ed07bb2e54ecfad61abbcdf1bf70662eec09b9199d55125456c24dbbcc75"
+
+[files.roninde-opencv]
+version = "4.12.0"
+fetch = [
+  { url = "https://github.com/opencv/opencv/archive/refs/tags/4.12.0.tar.gz", sha256 = "44c106d5bb47efec04e531fd93008b3fcd1d27138985c5baf4eafac0e1ec9e9d", dest = "fetched/opencv/" },
+  { url = "https://github.com/opencv/opencv_contrib/archive/refs/tags/4.12.0.tar.gz", sha256 = "4197722b4c5ed42b476d42e29beb29a52b6b25c34ec7b4d589c3ae5145fee98e", dest = "fetched/opencv_contrib/" },
+]
+
+# Debian sid source packages rebuilt for trixie (built first, in this order: Hyprland needs the
+# other three). RoninDE's Hyprland configuration needs Hyprland 0.57; trixie-backports has 0.55.
+[deb."lua5.5"]
+dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
+sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
+
+[deb.libinput]
+dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.31.3-1.dsc"
+sha256 = "a5a9a0757728b30093a97261cd59e51fe5b1464749b1bfc02e4431994fa9f926"
+
+[deb.wayland-protocols]
+dsc = "https://deb.debian.org/debian/pool/main/w/wayland-protocols/wayland-protocols_1.50-1.dsc"
+sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
+
+[deb.hyprland]
+dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
+sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"

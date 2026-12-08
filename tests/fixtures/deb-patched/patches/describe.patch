@@ -1,0 +1,10 @@
+Description: Test patch for tools/build-package.sh.
+--- a/debian/control
++++ b/debian/control
+@@ -4,5 +4,5 @@
+ 
+ Package: deb-dummy
+ Architecture: all
+-Description: test
++Description: test, patched by RoninOS
+  test

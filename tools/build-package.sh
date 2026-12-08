@@ -5,11 +5,19 @@
 #
 # Upstream sources come from versions.toml (or $VERSIONS_FILE):
 #   [pkg.<name>]  version, url, sha256   -> tarball, checksum-verified, unpacked, debian/ overlaid
-#   [git.<name>]  repo, commit           -> git checkout of that exact commit, debian/ overlaid
+#   [git.<name>]  repo, commit           -> git checkout of that exact commit and its submodules, debian/ overlaid
 #   [files.<name>] version, fetch = [{url, sha256, dest}, ...]
 #                                        -> the directory is the source; each file is checksum-verified
-#                                           and put at <dest> in it (a dest ending in / unpacks a tarball)
+#                                           and put at <dest> in it (a dest ending in / unpacks a tarball,
+#                                           dropping its single top directory if it has one)
+#   [deb.<name>]  dsc, sha256            -> a Debian source package (normally from sid), the .dsc
+#                                           checksum-verified (it pins its own files), rebuilt for
+#                                           trixie as <version>~roninos13+1 against trixie-backports;
+#                                           the directory needs no debian/ (it holds a README)
+# [pkg.*], [git.*] and [deb.*] sources get the directory's patches/*.patch (-p1) before the build.
 #   no entry                             -> the directory itself is the whole source (native package)
+# Packages already in the output directory are offered as build dependencies and preferred, so a
+# package can build against another one built before it.
 # Outside the build container the script re-runs itself inside it.
 set -euo pipefail
 
@@ -25,7 +33,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[ -d "$dir/debian" ] || die "$dir has no debian/ directory"
+[ -d "$dir" ] || die "no directory $dir"
 
 if [ ! -e /.roninos-build ]; then
   root=$(git rev-parse --show-toplevel)
@@ -50,6 +58,8 @@ if name in data.get("pkg", {}):
     e = data["pkg"][name]; print("pkg", e["version"], e["url"], e["sha256"], sep="\t")
 elif name in data.get("git", {}):
     e = data["git"][name]; print("git", e["repo"], e["commit"], "-", sep="\t")
+elif name in data.get("deb", {}):
+    e = data["deb"][name]; print("deb", e["dsc"], e["sha256"], "-", sep="\t")
 elif name in data.get("files", {}):
     print("files", "-", "-", "-", sep="\t")
     for f in data["files"][name]["fetch"]:
@@ -59,6 +69,7 @@ else:
 EOF
 )
 IFS=$'\t' read -r kind a b c <<<"$(head -n1 <<<"$entry")"
+[ "$kind" = deb ] || [ -d "$dir/debian" ] || die "$dir has no debian/ directory"
 
 case $kind in
   pkg)
@@ -74,11 +85,29 @@ case $kind in
     ;;
   git)
     git clone -q "$a" "$src" && git -C "$src" checkout -q "$b" || die "cannot check out $a at $b"
-    rm -rf "$src/.git"
+    # Submodules at the commits the pinned commit records (file: allowed for local test repositories).
+    git -C "$src" -c protocol.file.allow=always submodule --quiet update --init --recursive \
+      || die "cannot check out the submodules of $a at $b"
+    find "$src" -name .git -prune -exec rm -rf {} +
     cp -a "$dir/." "$src/"
     ;;
   native)
     cp -a "$dir" "$src"
+    ;;
+  deb)
+    mkdir "$work/dsc"; dsc="$work/dsc/$(basename "$a")"
+    curl -fsSL "$a" -o "$dsc" || die "cannot download $a"
+    echo "$b  $dsc" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($a)"
+    # The .dsc lists its files with their sha256; dpkg-source checks them while unpacking.
+    awk '/^Checksums-Sha256:/{f=1; next} /^[^ ]/{f=0} f && NF==3 {print $3}' "$dsc" | while read -r f; do
+      [[ $f != */* ]] || die "bad file name '$f' in $a"
+      curl -fsSL "${a%/*}/$f" -o "$work/dsc/$f" || die "cannot download ${a%/*}/$f"
+    done
+    dpkg-source --no-check -x "$dsc" "$src" >/dev/null || die "cannot unpack $a"
+    v=$(dpkg-parsechangelog -l "$src/debian/changelog" -S Version)
+    (cd "$src" && DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com \
+      dch -b -v "${v}~roninos13+1" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
+      || die "cannot add the RoninOS changelog entry to $name"
     ;;
   files)
     cp -a "$dir" "$src"
@@ -89,7 +118,11 @@ case $kind in
       curl -fsSL "$url" -o "$f" || die "cannot download $url"
       echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
       if [[ $dest == */ ]]; then
-        mkdir -p "$src/$dest"; tar -xf "$f" -C "$src/$dest"
+        # unpack; a tarball holding one top directory has it stripped, like [pkg.*]
+        mkdir -p "$src/$dest" "$work/u.$n"; tar -xf "$f" -C "$work/u.$n"
+        shopt -s dotglob; top=("$work/u.$n"/*)
+        if [ ${#top[@]} -eq 1 ] && [ -d "${top[0]}" ]; then mv "${top[0]}"/* "$src/$dest"; else mv "$work/u.$n"/* "$src/$dest"; fi
+        shopt -u dotglob
       else
         mkdir -p "$(dirname "$src/$dest")"; mv "$f" "$src/$dest"
       fi
@@ -97,10 +130,32 @@ case $kind in
     ;;
 esac
 
+# RoninOS patches to an upstream source (packages/<name>/patches/*.patch, -p1), in name order.
+if [ "$kind" = pkg ] || [ "$kind" = git ] || [ "$kind" = deb ]; then
+  for pt in "$dir"/patches/*.patch; do
+    [ -e "$pt" ] || continue
+    patch -d "$src" -p1 --quiet --forward < "$pt" || die "patch $(basename "$pt") does not apply to $name"
+  done
+fi
+
 cd "$src"
-apt-get update -qq
-mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" debian/control >/dev/null
-dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { tail -n 40 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+if compgen -G "$out/*.deb" >/dev/null; then
+  # Packages built before this one, as a local apt source preferred over Debian's.
+  mkdir "$work/repo"; ln -s "$out"/*.deb "$work/repo/"
+  chmod 755 "$work" "$work/repo"   # apt reads it as the _apt user
+  (cd "$work/repo" && dpkg-scanpackages -m . 2>/dev/null > Packages)
+  echo "deb [trusted=yes] file:$work/repo ./" > /etc/apt/sources.list.d/roninos-built.list
+  printf 'Package: *\nPin: origin ""\nPin-Priority: 995\n' > /etc/apt/preferences.d/roninos-built
+  trap 'rm -rf "$work" /etc/apt/sources.list.d/roninos-built.list /etc/apt/preferences.d/roninos-built' EXIT
+fi
+apt-get update -qq || die "apt-get update failed"
+target=; opts=
+if [ "$kind" = deb ]; then
+  # As Debian's backports are built: backports first; Debian already ran the test suites in sid.
+  target="-t trixie-backports"; opts="nocheck noautodbgsym parallel=$(nproc)"
+fi
+mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends $target" debian/control >/dev/null
+DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
 cp "$work"/*.deb "$out"/
 [ -n "${HOST_UID:-}" ] && chown "$HOST_UID:${HOST_GID:-$HOST_UID}" "$out" "$out"/*.deb
 ls "$work"/*.deb | xargs -n1 basename
