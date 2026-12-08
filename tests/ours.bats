@@ -26,3 +26,50 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   run hyprmon --help
   [[ "$output" == *"hyprmon"* || "$output" == *"Usage"* ]]
 }
+
+@test "adw-gtk3 ships light and dark GTK 3 themes" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/adw-gtk3_*_all.deb "$x"
+  [ -f "$x/usr/share/themes/adw-gtk3/gtk-3.0/gtk.css" ]
+  [ -f "$x/usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css" ]
+}
+
+@test "breeze-plus ships icon themes that build on Breeze" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/breeze-plus-icon-theme_*_all.deb "$x"
+  grep -q '^Inherits=.*breeze' "$x/usr/share/icons/breeze-plus/index.theme"
+  [ -f "$x/usr/share/icons/breeze-plus-dark/index.theme" ]
+}
+
+@test "hyprshot and trans are installed as commands" {
+  x=$(mktemp -d)
+  dpkg-deb -x "$DEBS"/hyprshot_*_all.deb "$x"; dpkg-deb -x "$DEBS"/translate-shell_*_all.deb "$x"
+  bash -n "$x/usr/bin/hyprshot"
+  [ -x "$x/usr/bin/trans" ]
+  apt-get install -y -qq gawk >/dev/null 2>&1 || true
+  run "$x/usr/bin/trans" -V
+  [[ "$output" == *"0.9.7.1"* ]]
+}
+
+@test "python3-pyaxmlparser imports with the system Python" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/python3-pyaxmlparser_*_all.deb)" >/dev/null
+  python3 -c 'from pyaxmlparser.axmlprinter import AXMLPrinter'
+}
+
+@test "MicroTeX is where RoninDE runs it, with its resources" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/microtex_*_amd64.deb "$x"
+  [ -x "$x/opt/MicroTeX/LaTeX" ]
+  [ -d "$x/opt/MicroTeX/res" ]
+}
+
+@test "Darkly installs a Qt 6 widget style plugin" {
+  run dpkg-deb -c "$DEBS"/darkly_*_amd64.deb
+  [[ "$output" == *"/qt6/plugins/styles/"* ]]
+}
+
+@test "songrec has the listen options RoninDE uses" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/songrec_*_amd64.deb)" >/dev/null
+  run songrec listen --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--audio-device"* ]]
+  [[ "$output" == *"--json"* ]]
+  [[ "$output" == *"--disable-mpris"* ]]
+}
