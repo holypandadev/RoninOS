@@ -1,0 +1,82 @@
+#!/bin/bash
+# Boot a RoninOS self-test ISO in QEMU and wait for its verdict on the serial console.
+#
+#   tests/vm/boot-test.sh <iso> [--secure-boot] [--break=shell|hyprland] [--out DIR]
+#
+# Exit 0 only when the serial log has "RONINOS-SELFTEST: PASS" within $BOOT_TIMEOUT seconds
+# (default 600). Writes DIR/serial.log, DIR/screenshot.png and DIR/idle.json (default out/vm).
+# Needs qemu-system-x86_64, ovmf, xorriso, python3; uses /dev/kvm when present.
+set -euo pipefail
+
+die() { echo "boot-test: $*" >&2; exit 2; }
+[ $# -ge 1 ] || die "usage: $0 <iso> [--secure-boot] [--break=shell|hyprland] [--out DIR]"
+iso=$(realpath "$1"); shift
+sb=0 brk= out=out/vm
+while [ $# -gt 0 ]; do
+  case $1 in
+    --secure-boot) sb=1 ;;
+    --break=shell|--break=hyprland) brk=${1#--break=} ;;
+    --out) out=$2; shift ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift
+done
+[ -f "$iso" ] || die "no ISO at $iso"
+mkdir -p "$out"; out=$(realpath "$out")
+work=$(mktemp -d); trap 'kill "$qpid" 2>/dev/null || true; rm -rf "$work"' EXIT
+rm -f "$out/serial.log" "$out/screenshot.png" "$out/idle.json"
+
+# Boot the ISO's kernel directly so the self-test break flag reaches the kernel command line,
+# while the firmware (and shim/GRUB) path is still exercised by a normal boot when no break is set.
+if [ "$sb" = 1 ]; then
+  code=/usr/share/OVMF/OVMF_CODE_4M.ms.fd vars=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
+else
+  code=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd
+fi
+[ -f "$code" ] || die "missing $code (install ovmf)"
+cp "$vars" "$work/vars.fd"
+
+boot=(-cdrom "$iso")
+if [ -n "$brk" ]; then
+  # Same kernel and initrd as the ISO, plus the break flag.
+  xorriso -osirrox on -indev "$iso" -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img" >/dev/null 2>&1 \
+    || die "cannot extract the kernel from $iso"
+  append=$(xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.cfg" >/dev/null 2>&1; \
+           sed -n 's/^[[:space:]]*linux[[:space:]]\+[^ ]*vmlinuz[^ ]*[[:space:]]\+//p' "$work/grub.cfg" | head -n1)
+  boot+=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$append console=ttyS0 roninos.selftest.break=$brk")
+fi
+
+accel=(); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+qemu-system-x86_64 "${accel[@]}" -machine q35,smm=on -m 4096 -smp 2 \
+  -global driver=cfi.pflash01,property=secure,value=on \
+  -drive if=pflash,format=raw,unit=0,readonly=on,file="$code" \
+  -drive if=pflash,format=raw,unit=1,file="$work/vars.fd" \
+  "${boot[@]}" -device virtio-vga -display none \
+  -serial file:"$out/serial.log" -qmp unix:"$work/qmp.sock",server,nowait \
+  -nic user,model=virtio-net-pci &
+qpid=$!
+
+qmp() { # qmp <json command>
+  python3 - "$work/qmp.sock" "$1" <<'EOF'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rw")
+f.readline(); f.write('{"execute":"qmp_capabilities"}\n'); f.flush(); f.readline()
+f.write(sys.argv[2] + "\n"); f.flush(); print(f.readline().strip())
+EOF
+}
+
+deadline=$((SECONDS + ${BOOT_TIMEOUT:-600})) verdict=
+while [ $SECONDS -lt $deadline ] && kill -0 "$qpid" 2>/dev/null; do
+  verdict=$(grep -ao 'RONINOS-SELFTEST: [A-Z]\+.*' "$out/serial.log" 2>/dev/null | head -n1 || true)
+  [ -n "$verdict" ] && break
+  sleep 5
+done
+qmp "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"$work/screen.ppm\"}}" >/dev/null 2>&1 || true
+sleep 1
+python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' "$work/screen.ppm" "$out/screenshot.png" 2>/dev/null \
+  || cp "$work/screen.ppm" "$out/screenshot.ppm" 2>/dev/null || true
+grep -ao 'RONINOS-IDLE: {.*}' "$out/serial.log" | head -n1 | sed 's/^RONINOS-IDLE: //' > "$out/idle.json" || true
+[ -s "$out/idle.json" ] || rm -f "$out/idle.json"
+
+echo "${verdict:-RONINOS-SELFTEST: TIMEOUT}"
+[[ $verdict == "RONINOS-SELFTEST: PASS"* ]]

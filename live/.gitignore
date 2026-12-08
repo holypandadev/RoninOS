@@ -1,0 +1,22 @@
+# live-build working files
+/.build/
+/cache/
+/chroot/
+/binary/
+/local/
+/build.log
+/chroot.*
+/binary.*
+/*.iso
+/*.contents
+/*.files
+/*.packages
+/config/*
+!/config/package-lists/
+!/config/includes.chroot/
+!/config/hooks/
+!/config/archives/
+/config/packages.chroot/
+/config/includes.chroot/usr/lib/roninos-selftest/
+/config/includes.chroot/etc/systemd/system/
+/config/archives/roninos.pref.chroot
