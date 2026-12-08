@@ -67,9 +67,9 @@ url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"
 sha256 = "450e46bbe3679f8566d43006ca44ff4b0466a96a7ddea95bb1d9fb4240a47c92"
 
 [pkg.songrec]
-version = "0.6.9"
-url = "https://github.com/marin-m/SongRec/archive/refs/tags/0.6.9.tar.gz"
-sha256 = "11acaf4e8bfc296d4ea95245b3e9bc76139956e725f89d8a64b1db7e5a87535f"
+version = "0.8.1"
+url = "https://github.com/marin-m/SongRec/archive/refs/tags/0.8.1.tar.gz"
+sha256 = "f0391eee2b2d74d6f1a6c8c799e418f54dccd6d3ac05b511bb2e960143ff4f92"
 
 [pkg.python3-pyaxmlparser]
 version = "0.3.31"
