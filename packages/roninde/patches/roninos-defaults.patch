@@ -20,9 +20,18 @@ index 000000000..8f75aec25
 +  </g>
 +</svg>
 diff --git a/dots/.config/quickshell/ii/modules/common/Config.qml b/dots/.config/quickshell/ii/modules/common/Config.qml
-index 1ec9ab370..d3039e269 100644
+index 1ec9ab370..0f79d5808 100644
 --- a/dots/.config/quickshell/ii/modules/common/Config.qml
 +++ b/dots/.config/quickshell/ii/modules/common/Config.qml
+@@ -3974,7 +3974,7 @@ Singleton {
+                         property bool expressiveColors: false
+                     }
+                     property JsonObject media: JsonObject {
+-                        property bool enable: true
++                        property bool enable: false // RoninOS: no music widget on the desktop
+                         property string style: "circular" // circular, expressive
+                         property string placementStrategy: "free" // "free", "leastBusy", "mostBusy"
+                         property real x: 249.21
 @@ -5322,7 +5322,7 @@ Singleton {
                  property bool cheatsheetZoomOut: true
                  property bool overviewZoomOut: true
@@ -41,6 +50,44 @@ index 1ec9ab370..d3039e269 100644
                  property bool useMaterialSymbolForTopLeftIcon: false
                  property int barBackgroundStyle: 1 // 0: Transparent | 1: Visible | 2: Adaptive
                  property bool transparentGlow: true
+@@ -6622,7 +6622,7 @@ Singleton {
+             }
+ 
+             property JsonObject dock: JsonObject {
+-                property bool enable: false
++                property bool enable: true // RoninOS: dock on by default
+                 property bool smartGrouping: false
+                 property bool isolateMonitors: false
+                 property bool showOnlyOnFocusedMonitor: false
+@@ -6666,7 +6666,7 @@ Singleton {
+                 property bool runningIndicatorNeutralColor: false
+                 property real height: 56
+                 property real hoverRegionHeight: 2
+-                property bool pinnedOnStartup: false
++                property bool pinnedOnStartup: true // RoninOS: always shown
+                 property bool hideOnEmptyWorkspace: false
+                 property bool enablePreview: true
+                 property bool enableAppTooltip: false
+@@ -6783,8 +6783,8 @@ Singleton {
+                 // Feedback on an icon: "none", "bounce", "hop", "pulse", "wiggle", "ripple"
+                 property string launchAnimation: "bounce"
+                 property string notificationAnimation: "bounce"
+-                property string position: "auto"
+-                property list<string> pinnedApps: ["org.kde.dolphin", "kitty"]
++                property string position: "left" // RoninOS: vertical dock on the left
++                property list<string> pinnedApps: ["helium", "org.kde.dolphin", "kitty"] // RoninOS defaults
+                 property list<string> ignoredAppRegexes: []
+                 property list<string> pinnedFiles: []
+                 // Each entry is { id: string, apps: list<string> } and is
+@@ -6795,7 +6795,7 @@ Singleton {
+                 // is left, so turning the feature on no longer makes the dock
+                 // undo every reorder.
+                 property list<string> manualOrder: []
+-                property list<string> order: ["pin", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
++                property list<string> order: ["pin", "app:helium", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
+             }
+ 
+             property JsonObject dockToPanel: JsonObject {
 diff --git a/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml b/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml
 index aefd14c38..26102bb7b 100755
 --- a/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml
@@ -101,6 +148,26 @@ index 2caedc0f7..d4f513750 100755
              case MaterialShape.Shape.Puffy: return MaterialShapes.getPuffy();
              case MaterialShape.Shape.PuffyDiamond: return MaterialShapes.getPuffyDiamond();
              case MaterialShape.Shape.PixelCircle: return MaterialShapes.getPixelCircle();
+diff --git a/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml b/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
+index 3d1bab13e..8b08329cf 100755
+--- a/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
++++ b/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
+@@ -82,12 +82,9 @@ Item {
+         anchors.fill: parent
+         buttonRadius: Appearance.rounding.full
+ 
+-        colBackground: root.phoneIntegrationActive
+-            ? Appearance.colors.colErrorContainer
+-            : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariant : palette.colBackground)
+-        colBackgroundHover: root.phoneIntegrationActive
+-            ? (Appearance.colors.colErrorContainerHover ?? Appearance.colors.colErrorContainer)
+-            : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariantHover : palette.colBackgroundHover)
++        // RoninOS: no circle behind the logo's own circle (one circle, not two).
++        colBackground: "transparent"
++        colBackgroundHover: "transparent"
+         colRipple: root.phoneIntegrationActive
+             ? (Appearance.colors.colErrorContainerActive ?? Appearance.colors.colErrorContainer)
+             : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariantActive : palette.colBackgroundActive)
 diff --git a/dots/.config/quickshell/ii/services/SystemInfo.qml b/dots/.config/quickshell/ii/services/SystemInfo.qml
 index 2b519a229..80bab279e 100755
 --- a/dots/.config/quickshell/ii/services/SystemInfo.qml

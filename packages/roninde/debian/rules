@@ -2,6 +2,7 @@
 # The upstream tree (RoninDE at the commit pinned in versions.toml) is unpacked next to debian/.
 SHARE := debian/roninde/usr/share/roninde
 VENV := /usr/lib/roninde/venv
+RUST_HELPERS := osk_autoshow touch_gestures app_stats workspace_arranger workspace_profile_manager sni_watcher health_watch ii_link
 PIP_ONLY := $(shell grep -E '^(materialyoucolor|kde-material-you-colors|material-color-utilities|ytmusicapi)==' sdata/uv/requirements.txt)
 
 %:
@@ -12,6 +13,15 @@ override_dh_auto_build:
 override_dh_auto_install:
 	mkdir -p $(SHARE)/home
 	cp -a dots/. $(SHARE)/home/
+	# RoninDE's helper programs, built from the sources at the pinned commit (RoninDE would
+	# otherwise download prebuilt ones). Rust crates come at the versions in the Cargo.lock
+	# files of patches/roninos-offline.patch. app_stats_net (root, file capabilities, expects
+	# /usr/local) is not built yet.
+	cd $(SHARE)/home/.config/quickshell/ii && \
+	  env XDG_CACHE_HOME=$(CURDIR)/debian/helpers-cache CARGO_HOME=$(CURDIR)/debian/cargo-home II_CARGO_FLAGS=--locked \
+	  bash scripts/rust-helpers.sh build $(RUST_HELPERS)
+	cd $(SHARE)/home/.config/quickshell/ii && bash scripts/cpp-helpers.sh build
+	cd $(SHARE)/home/.config/quickshell/ii && bash scripts/rust-helpers.sh status && bash scripts/cpp-helpers.sh status
 	debian/make-manifest $(SHARE)/home > $(SHARE)/manifest
 	# Python environment: Debian's packages first, pip only for what Debian lacks.
 	rm -rf $(VENV)

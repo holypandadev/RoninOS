@@ -3,7 +3,8 @@ Section: x11
 Priority: optional
 Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13), python3, python3-venv, python3-pip,
- python3-numpy, python3-pil, python3-dbus, python3-requests, python3-setuptools
+ python3-numpy, python3-pil, python3-dbus, python3-requests, python3-setuptools,
+ cargo, rustc, g++, pkg-config, libglib2.0-dev, libxkbcommon-dev, qt6-base-dev, libudev-dev
 Standards-Version: 4.7.0
 Homepage: https://github.com/holypandadev/RoninDE
 Rules-Requires-Root: no

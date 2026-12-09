@@ -4,6 +4,15 @@ roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium
     logo (RoninOS logo on RoninOS), and the default wallpaper is RoninOS's. The
     theme colours stay RoninDE's defaults. Wavy circles (cookie, sunny, soft
     burst and flower shapes) are drawn as plain circles.
+  * Build RoninDE's helper programs (8 in Rust, 11 in C++) into the package from
+    the pinned sources, with Cargo.lock files that build on Debian's Rust
+    (patches/roninos-offline.patch); RoninDE no longer downloads them.
+    app_stats_net (per-app network use) is not built yet.
+  * patches/roninos-offline.patch: no update checks against upstream git.
+  * patches/gcc14-cstdint.patch: the Bluetooth agent includes <cstdint>.
+  * The logo button is one circle (no circle drawn behind it), new installs
+    get a vertical dock on the left with Helium, Dolphin and kitty pinned, and
+    the music widget is off on the desktop.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 18:51:34 -0400
 
