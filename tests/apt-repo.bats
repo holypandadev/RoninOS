@@ -44,3 +44,30 @@ teardown_file() {
   apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
   apt-get install -y -qq --reinstall roninos-branding
 }
+
+@test "a batch publishes the app catalogue and icons of the packages that ship AppStream data" {
+  tools/build-package.sh tests/fixtures/app-dummy --out "$WORK/debs"
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-3
+  [ "$status" -eq 0 ]
+  zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<pkgname>app-dummy</pkgname>'
+  zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<id>org.roninos.DummyApp</id>'
+  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q 'roninos-branding'
+  tar -tzf "$SITE/latest/icons-64x64.tar.gz" | grep -q 'org.roninos.DummyApp.png'
+  grep -q ' Components-amd64.xml.gz$' "$SITE/latest/Release"
+  grep -q ' icons-64x64.tar.gz$' "$SITE/latest/Release"
+  # apt downloads both with RoninHub's index targets
+  cp packages/roninhub/data/apt/50roninhub-appstream /etc/apt/apt.conf.d/
+  rm -f /var/lib/apt/lists/127.0.0.1*
+  apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
+  rm -f /etc/apt/apt.conf.d/50roninhub-appstream
+  ls /var/lib/apt/lists/127.0.0.1*_Components-amd64.xml*
+  ls /var/lib/apt/lists/127.0.0.1*_icons-64x64.tar*
+}
+
+@test "a batch without AppStream data publishes an empty app catalogue" {
+  d=$(mktemp -d); cp "$WORK"/debs/roninos-branding_*.deb "$d/"
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$d" batch-20261208-4
+  [ "$status" -eq 0 ]
+  zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<components'
+  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<component '
+}

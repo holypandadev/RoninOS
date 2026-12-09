@@ -1,0 +1,42 @@
+#pragma once
+#include "backends.h"
+#include "job.h"
+#include <QThread>
+
+// Fakes: jobs finish only when the test says so.
+struct FakeFlatpak : IFlatpak {
+    QList<InstalledFlatpak> installedList, updateList;
+    QList<Job *> jobs;
+    QStringList calls;
+    Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
+    QList<InstalledFlatpak> installedApps() const override { return installedList; }
+    int updatesDelayMs = 0;  // a slow network
+    QList<InstalledFlatpak> updates() const override
+    {
+        if (updatesDelayMs)
+            QThread::msleep(updatesDelayMs);
+        return updateList;
+    }
+    Job *install(const QString &ref, const QString &, const QString &) override { return make("install " + ref); }
+    Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
+    Job *updateAll() override { return make("update-all"); }
+    Job *refreshAppstream() override { return make("refresh"); }
+    QString installationPath() const override { return "/nonexistent"; }
+};
+
+struct FakeDebs : IDebs {
+    QHash<QString, QString> installedList;
+    QList<UpgradeInfo> upgradeList;
+    QList<Job *> jobs;
+    QStringList calls;
+    bool stagedFlag = false;
+    Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
+    Job *install(const QString &pkg, const QString &) override { return make("install " + pkg); }
+    Job *remove(const QString &pkg, const QString &) override { return make("remove " + pkg); }
+    Job *refresh() override { return make("refresh"); }
+    QList<UpgradeInfo> upgrades() override { return upgradeList; }
+    Job *downloadUpgrades() override { return make("download"); }
+    QHash<QString, QString> installed() const override { return installedList; }
+    bool staged() const override { return stagedFlag; }
+};
+

@@ -1,0 +1,32 @@
+Package: helium
+Status: install ok installed
+Priority: optional
+Architecture: amd64
+Version: 140.0-1
+
+Package: blender
+Status: deinstall ok config-files
+Architecture: amd64
+Version: 4.3-1
+
+Package: localsend
+Status: install ok installed
+Architecture: amd64
+Version: 1.17.0-1
+Description: Share files
+ with nearby devices
+
+Package: half
+Status: install ok half-installed
+Version: 1
+
+Package: coreutils
+Essential: yes
+Status: install ok installed
+Priority: required
+Version: 9.7-3
+
+Package: apt
+Status: install ok installed
+Priority: important
+Version: 3.0.3

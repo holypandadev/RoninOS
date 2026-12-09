@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RoninHub
+GenericName=App Store
+Comment=Apps, updates and drivers
+Exec=roninhub
+Icon=org.roninos.Hub
+Terminal=false
+Categories=System;PackageManager;
+Keywords=store;apps;install;update;drivers;software;
+StartupNotify=true
