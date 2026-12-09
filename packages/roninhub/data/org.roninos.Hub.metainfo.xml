@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.roninos.Hub</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>RoninHub</name>
+  <summary>Apps, updates and drivers for RoninOS</summary>
+  <description>
+    <p>RoninHub is one place to find and install apps, see what is installed, and keep RoninOS up to date, without a terminal.</p>
+  </description>
+  <developer id="dev.holypanda">
+    <name>holypanda.dev</name>
+  </developer>
+  <launchable type="desktop-id">org.roninos.Hub.desktop</launchable>
+  <url type="homepage">https://github.com/holypandadev/RoninOS</url>
+  <categories>
+    <category>System</category>
+    <category>PackageManager</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-08"/>
+  </releases>
+</component>
