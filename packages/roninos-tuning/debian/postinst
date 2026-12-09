@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  # Weekly TRIM for SSDs (the timer comes with util-linux).
+  if [ -d /run/systemd/system ]; then
+    systemctl enable --now fstrim.timer >/dev/null 2>&1 || true
+  else
+    systemctl enable fstrim.timer >/dev/null 2>&1 || true
+  fi
+fi
+#DEBHELPER#

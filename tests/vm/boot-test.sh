@@ -53,11 +53,16 @@ if [ -n "$brk" ]; then
 fi
 
 accel=(); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
+# Two blank disks, one reporting as an SSD and one as a hard disk, for the I/O scheduler rule.
+truncate -s 64M "$work/ssd.img" "$work/hdd.img"
+disks=(-device virtio-scsi-pci,id=scsi0
+  -drive if=none,id=ssd,format=raw,file="$work/ssd.img" -device scsi-hd,drive=ssd,rotation_rate=1
+  -drive if=none,id=hdd,format=raw,file="$work/hdd.img" -device scsi-hd,drive=hdd,rotation_rate=7200)
 qemu-system-x86_64 "${accel[@]}" -machine q35,smm=on -m 4096 -smp 2 \
   -global driver=cfi.pflash01,property=secure,value=on \
   -drive if=pflash,format=raw,unit=0,readonly=on,file="$code" \
   -drive if=pflash,format=raw,unit=1,file="$work/vars.fd" \
-  "${boot[@]}" -device virtio-vga -display none \
+  "${boot[@]}" "${disks[@]}" -device virtio-vga -display none \
   -serial file:"$out/serial.log" -qmp unix:"$work/qmp.sock",server,nowait \
   -nic user,model=virtio-net-pci &
 qpid=$!

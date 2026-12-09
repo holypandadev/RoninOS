@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm644 files/modules-load.conf debian/roninos-tuning/usr/lib/modules-load.d/roninos.conf
+	install -Dm644 files/watchdog.conf debian/roninos-tuning/usr/lib/modprobe.d/roninos-watchdog.conf
+	install -Dm644 files/limits.conf debian/roninos-tuning/usr/lib/systemd/system.conf.d/10-roninos-limits.conf
+	install -Dm644 files/thp.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-thp.conf
+	install -Dm644 files/journald.conf debian/roninos-tuning/usr/lib/systemd/journald.conf.d/roninos.conf
