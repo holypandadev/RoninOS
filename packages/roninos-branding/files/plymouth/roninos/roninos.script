@@ -102,7 +102,7 @@ fun refresh_callback() {
 
     lt = t - global.LOCKED_AT;
     rise = clamp01(lt / (0.8 * global.FPS));
-    breath = 0.55 + 0.15 * Math.Sin(lt * 2 * Math.Pi / global.PERIOD);
+    breath = 0.22 + 0.06 * Math.Sin(lt * 2 * Math.Pi / global.PERIOD);   // a faint glow: brighter read as a red halo
     global.glow.SetOpacity(rise * breath);
 
     k = Math.Int(lt * global.EDGE_FRAMES / global.LAP) % global.EDGE_FRAMES;

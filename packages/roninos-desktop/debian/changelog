@@ -1,3 +1,14 @@
+roninos-desktop (0.6.0) trixie; urgency=medium
+
+  * Enablers, not apps: controller udev rules (steam-devices), MangoHud,
+    vulkan-tools; GStreamer codecs (libav, good, bad, ugly, vaapi);
+    pipewire-audio for Bluetooth audio; Liberation, Carlito and Caladea
+    fonts for office documents; CUPS with driverless printing and
+    Gutenprint; NTFS, exFAT and FAT tools; FUSE 2 for AppImages; 7-Zip and
+    unrar-free; fwupd.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 19:14:35 -0400
+
 roninos-desktop (0.5.0) trixie; urgency=medium
 
   * GTK and Qt apps start dark for every user (dconf and /etc/xdg/kdeglobals),

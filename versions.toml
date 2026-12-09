@@ -71,11 +71,6 @@ version = "0.8.1"
 url = "https://github.com/marin-m/SongRec/archive/refs/tags/0.8.1.tar.gz"
 sha256 = "f0391eee2b2d74d6f1a6c8c799e418f54dccd6d3ac05b511bb2e960143ff4f92"
 
-[pkg.python3-pyaxmlparser]
-version = "0.3.31"
-url = "https://files.pythonhosted.org/packages/1e/1f/7a7318ad054d66253d2b96e2d9038ea920f17c8a9bd687cdcfa16a655bdf/pyaxmlparser-0.3.31.tar.gz"
-sha256 = "fecb858ff1fb456466f8dcdcd814207b4c15edb95f67cfe0a38c7d7cd4a28d4d"
-
 # Browsers get security fixes: Helium follows its latest stable (non-pre-release) release.
 [mirror.helium-bin]
 version = "0.22.7.1"

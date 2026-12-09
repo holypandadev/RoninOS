@@ -1,6 +1,0 @@
-#!/usr/bin/make -f
-export PYBUILD_NAME=pyaxmlparser
-%:
-	dh $@ --buildsystem=pybuild
-
-override_dh_auto_test:
