@@ -9,4 +9,4 @@ add_library(roninhub-core STATIC
     defaultloader.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${PROJECT_VERSION}")
-target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::DBus AppStreamQt PRIVATE PkgConfig::FLATPAK)
+target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus AppStreamQt PRIVATE PkgConfig::FLATPAK)

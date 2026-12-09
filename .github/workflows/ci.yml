@@ -52,6 +52,8 @@ jobs:
         run: tools/build/run.sh env DEBS=out/debs bats tests/ours.bats
       - name: Test the desktop meta package and apt pinning
         run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
+      - name: Test RoninHub (store, Flatpak, root helper)
+        run: tools/build/run.sh env DEBS=out/debs bats tests/roninhub.bats
       - name: Check RoninDE's dependencies at the pinned commit
         run: |
           pin=$(python3 -c 'import tomllib; print(tomllib.load(open("versions.toml","rb"))["git"]["roninde"]["commit"])')

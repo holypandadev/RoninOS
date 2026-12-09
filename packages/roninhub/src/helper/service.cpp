@@ -106,7 +106,7 @@ QString HubService::appName(const QString &package) const
 
 QString HubService::startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after)
 {
-    const QString id = QString::number(m_next++);
+    const QString id = jobId(helperInstance(), m_next++);
     m_jobs.insert(id, HelperJob{});
     m_current = id;
     m_idle.stop();
@@ -140,7 +140,7 @@ QString HubService::InstallDeb(const QString &name)
         return {};
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    return startJob({QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--"), name}, AptMode::Install,
+    return startJob(aptInstallArgs(name), AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
 }
 
@@ -178,6 +178,10 @@ QString HubService::Refresh()
 QList<UpgradeInfo> HubService::ListUpgrades()
 {
     touch();
+    // Anyone may ask; answer from cache until apt's lists or dpkg's status change.
+    const QString stamp = upgradesStamp(listsDir(), statusFile());
+    if (stamp == m_upgradesStamp)
+        return m_upgrades;
     QList<UpgradeInfo> out;
     // "Inst name [old] (new suite [arch])"
     static const QRegularExpression inst(QStringLiteral("^Inst (\\S+) \\[([^\\]]+)\\] \\((\\S+)"));
@@ -201,6 +205,8 @@ QList<UpgradeInfo> HubService::ListUpgrades()
             if (u.name == pkg)
                 u.size = f.at(2).toLongLong();
     }
+    m_upgradesStamp = stamp;
+    m_upgrades = out;
     return out;
 }
 

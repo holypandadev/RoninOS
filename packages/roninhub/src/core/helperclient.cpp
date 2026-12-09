@@ -1,6 +1,8 @@
 #include "helperclient.h"
 
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
+#include <utility>
 
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -17,12 +19,24 @@ const QString iface = QStringLiteral("org.roninos.Hub1");
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 } // namespace
 
-HelperClient::HelperClient(QObject *parent) : QObject(parent)
+HelperClient::HelperClient(QObject *parent) : HelperClient(QDBusConnection::systemBus(), parent) {}
+
+HelperClient::HelperClient(const QDBusConnection &bus, QObject *parent) : QObject(parent), m_bus(bus)
 {
     registerUpgradeInfo();
-    auto bus = QDBusConnection::systemBus();
-    bus.connect(service, path, iface, QStringLiteral("Progress"), this, SLOT(onProgress(QString, int, QString)));
-    bus.connect(service, path, iface, QStringLiteral("Finished"), this, SLOT(onFinished(QString, bool, QString)));
+    m_bus.connect(service, path, iface, QStringLiteral("Progress"), this, SLOT(onProgress(QString, int, QString)));
+    m_bus.connect(service, path, iface, QStringLiteral("Finished"), this, SLOT(onFinished(QString, bool, QString)));
+    // A helper that crashes or restarts mid-job never sends Finished; fail its jobs instead of waiting forever.
+    auto *watcher = new QDBusServiceWatcher(service, m_bus, QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, &HelperClient::helperGone);
+}
+
+void HelperClient::helperGone()
+{
+    const auto jobs = std::exchange(m_jobs, {});
+    m_early.clear();
+    for (Job *j : jobs)
+        j->finish(false, QStringLiteral("RoninHub's helper stopped. Try again."));
 }
 
 QHash<QString, QString> HelperClient::installed() const
@@ -36,7 +50,7 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, method);
     msg.setArguments(args);
     // Installing can ask polkit; give the user time.
-    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg, 10 * 60 * 1000), this);
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(msg, 10 * 60 * 1000), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, job](QDBusPendingCallWatcher *w) {
         QDBusPendingReply<QString> reply = *w;
         w->deleteLater();
@@ -64,7 +78,7 @@ Job *HelperClient::downloadUpgrades() { return call(QStringLiteral("DownloadUpgr
 QList<UpgradeInfo> HelperClient::upgrades()
 {
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("ListUpgrades"));
-    QDBusReply<QList<UpgradeInfo>> reply = QDBusConnection::systemBus().call(msg, QDBus::Block, 120000);
+    QDBusReply<QList<UpgradeInfo>> reply = m_bus.call(msg, QDBus::Block, 120000);
     return reply.isValid() ? reply.value() : QList<UpgradeInfo>{};
 }
 
