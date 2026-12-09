@@ -159,6 +159,35 @@ private slots:
         hub->load();
         QCOMPARE(hub->state(), QStringLiteral("empty"));
     }
+    // A catalogue refresh that never ends (a helper waiting on polkit, a bus that is gone) must not
+    // leave Discover on "Loading apps..." for good.
+    void discover_settles_when_the_catalogue_refresh_never_ends()
+    {
+        delete hub;
+        bool haveApps = false;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [&haveApps](Catalog &c) {
+            return haveApps ? c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos"}) : c.load({}, {});
+        });
+        hub->setCatalogTimeout(300);
+        hub->start();
+        QCOMPARE(hub->state(), QStringLiteral("loading"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->state(), QStringLiteral("empty"), 3000);
+        // Try again while the first refresh is still running waits for it, without a second one.
+        hub->retry();
+        QCOMPARE(hub->state(), QStringLiteral("loading"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->state(), QStringLiteral("empty"), 3000);
+        QCOMPARE(fp->calls.count("refresh"), 1);
+        // The refresh ends after all: the apps appear.
+        haveApps = true;
+        finish(fp->jobs.last());
+        QTRY_COMPARE(debs->calls.count("refresh"), 1);
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
+        delete hub;
+        hub = nullptr;
+    }
     void search_and_categories_fill_models()
     {
         hub->load();
