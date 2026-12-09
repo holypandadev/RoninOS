@@ -1,0 +1,8 @@
+#!/bin/sh
+# live-build writes /etc/os-release as a copy of Debian's (plus IMAGE_ID and BUILD_ID) before
+# roninos-branding is installed. Rewrite it from RoninOS's, keeping live-build's two lines.
+set -e
+extra=$(grep -E '^(IMAGE_ID|BUILD_ID)=' /etc/os-release 2>/dev/null || true)
+rm -f /etc/os-release
+cp /usr/lib/roninos/os-release /etc/os-release
+[ -z "$extra" ] || printf '%s\n' "$extra" >> /etc/os-release

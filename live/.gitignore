@@ -27,3 +27,5 @@
 /config/package-lists/live.list.chroot
 !/config/hooks/normal/0200-boot-menu.hook.binary
 !/config/bootloaders/
+!/config/hooks/normal/0300-os-release.hook.chroot
+/.lock
