@@ -18,7 +18,7 @@ teardown() { rm -rf "$OUT"; }
   [ -f "$x/usr/share/roninos/logos/roninos-logo.svg" ]
   ! grep -q '<metadata' "$x"/usr/share/roninos/logos/*.svg
   # The default wallpaper of new installs, a 4K picture
-  w="$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png"
+  w="$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png"
   file "$w" | grep -q 'PNG image data, 3840 x 2160'
 }
 
