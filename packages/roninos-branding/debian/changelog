@@ -1,6 +1,6 @@
 roninos-branding (0.4.0) trixie; urgency=medium
 
-  * The default wallpaper of new installs: RoninOS-Wallpaper-4K-Asanoha.png in
+  * The default wallpaper of new installs: RoninOS-Wallpaper-4K-Snow-Canyon.png in
     /usr/share/backgrounds/roninos.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 18:51:34 -0400

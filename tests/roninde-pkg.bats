@@ -95,11 +95,19 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ -f "$q/assets/icons/roninos-symbolic.svg" ]
   grep -q 'case "roninos": distroIcon = "roninos-symbolic"' "$q/services/SystemInfo.qml"
   grep -q 'property string topLeftIcon: "distro"' "$q/modules/common/Config.qml"
-  grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png"' "$q/modules/common/Config.qml"
+  grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png"' "$q/modules/common/Config.qml"
   # Only the wallpaper and the icon: nothing regenerates the theme colours from the wallpaper.
   [ ! -e "$x/usr/bin/roninde-default-wallpaper" ]
   ! grep -q 'switchwall' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua"
   dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'roninos-branding'
+}
+
+@test "the built package draws plain circles instead of wavy ones (cookies, sunny, soft burst, flower)" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  w="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/widgets"
+  ! grep -nE 'MaterialShapes\.get(Cookie[0-9]+Sided|Sunny|VerySunny|SoftBurst|Flower)\(' "$w/MaterialShape.qml" "$w/MaterialCookie.qml"
+  grep -q 'roundedPolygon: MaterialShapes.getCircle()' "$w/MaterialCookie.qml"
 }
 
 @test "the built package installs the shell system-wide and nothing in /home" {

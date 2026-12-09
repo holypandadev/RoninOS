@@ -20,7 +20,7 @@ index 000000000..8f75aec25
 +  </g>
 +</svg>
 diff --git a/dots/.config/quickshell/ii/modules/common/Config.qml b/dots/.config/quickshell/ii/modules/common/Config.qml
-index 1ec9ab370..293b80be0 100644
+index 1ec9ab370..d3039e269 100644
 --- a/dots/.config/quickshell/ii/modules/common/Config.qml
 +++ b/dots/.config/quickshell/ii/modules/common/Config.qml
 @@ -5322,7 +5322,7 @@ Singleton {
@@ -28,7 +28,7 @@ index 1ec9ab370..293b80be0 100644
                  property bool overviewZoomOut: true
                  property bool workspaceBlur: false
 -                property string wallpaperPath: ""
-+                property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png" // RoninOS default
++                property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png" // RoninOS default
                  property string lockscreenWallpaperPath: ""
                  property bool useSeparateLockscreenWallpaper: false
                  property string lightModeWallpaperPath: ""
@@ -41,6 +41,66 @@ index 1ec9ab370..293b80be0 100644
                  property bool useMaterialSymbolForTopLeftIcon: false
                  property int barBackgroundStyle: 1 // 0: Transparent | 1: Visible | 2: Adaptive
                  property bool transparentGlow: true
+diff --git a/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml b/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml
+index aefd14c38..26102bb7b 100755
+--- a/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml
++++ b/dots/.config/quickshell/ii/modules/common/widgets/MaterialCookie.qml
+@@ -22,18 +22,8 @@ Item {
+     CachedShapeCanvas {
+         id: shapeCanvas
+         anchors.fill: parent
+-        roundedPolygon: switch(sides) {
+-            case 0: return MaterialShapes.getCircle();
+-            case 1: return MaterialShapes.getCircle();
+-            case 4: return MaterialShapes.getCookie4Sided();
+-            case 6: return MaterialShapes.getCookie6Sided();
+-            case 7: return MaterialShapes.getCookie7Sided();
+-            case 9: return MaterialShapes.getCookie9Sided();
+-            case 12: return MaterialShapes.getCookie12Sided();
+-            default: return RoundedPolygon.RoundedPolygon.star(sides, 1, 0.8, root.cornerRounding)
+-                .transformed((x, y) => MaterialShapes.rotate30.map(new Offset.Offset(x, y)))
+-                .normalized();
+-        }
++        // RoninOS: plain circles instead of wavy cookies, whatever the number of sides.
++        roundedPolygon: MaterialShapes.getCircle()
+     }
+ }
+ 
+diff --git a/dots/.config/quickshell/ii/modules/common/widgets/MaterialShape.qml b/dots/.config/quickshell/ii/modules/common/widgets/MaterialShape.qml
+index 2caedc0f7..d4f513750 100755
+--- a/dots/.config/quickshell/ii/modules/common/widgets/MaterialShape.qml
++++ b/dots/.config/quickshell/ii/modules/common/widgets/MaterialShape.qml
+@@ -159,21 +159,21 @@ CachedShapeCanvas {
+             case MaterialShape.Shape.ClamShell: return MaterialShapes.getClamShell();
+             case MaterialShape.Shape.Pentagon: return MaterialShapes.getPentagon();
+             case MaterialShape.Shape.Gem: return MaterialShapes.getGem();
+-            case MaterialShape.Shape.Sunny: return MaterialShapes.getSunny();
+-            case MaterialShape.Shape.VerySunny: return MaterialShapes.getVerySunny();
+-            case MaterialShape.Shape.Cookie4Sided: return MaterialShapes.getCookie4Sided();
+-            case MaterialShape.Shape.Cookie6Sided: return MaterialShapes.getCookie6Sided();
+-            case MaterialShape.Shape.Cookie7Sided: return MaterialShapes.getCookie7Sided();
+-            case MaterialShape.Shape.Cookie9Sided: return MaterialShapes.getCookie9Sided();
+-            case MaterialShape.Shape.Cookie12Sided: return MaterialShapes.getCookie12Sided();
++            case MaterialShape.Shape.Sunny: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.VerySunny: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.Cookie4Sided: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.Cookie6Sided: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.Cookie7Sided: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.Cookie9Sided: return MaterialShapes.getCircle(); // RoninOS: plain circle
++            case MaterialShape.Shape.Cookie12Sided: return MaterialShapes.getCircle(); // RoninOS: plain circle
+             case MaterialShape.Shape.Ghostish: return MaterialShapes.getGhostish();
+             case MaterialShape.Shape.Clover4Leaf: return MaterialShapes.getClover4Leaf();
+             case MaterialShape.Shape.Clover8Leaf: return MaterialShapes.getClover8Leaf();
+             case MaterialShape.Shape.Burst: return MaterialShapes.getBurst();
+-            case MaterialShape.Shape.SoftBurst: return MaterialShapes.getSoftBurst();
++            case MaterialShape.Shape.SoftBurst: return MaterialShapes.getCircle(); // RoninOS: plain circle
+             case MaterialShape.Shape.Boom: return MaterialShapes.getBoom();
+             case MaterialShape.Shape.SoftBoom: return MaterialShapes.getSoftBoom();
+-            case MaterialShape.Shape.Flower: return MaterialShapes.getFlower();
++            case MaterialShape.Shape.Flower: return MaterialShapes.getCircle(); // RoninOS: plain circle
+             case MaterialShape.Shape.Puffy: return MaterialShapes.getPuffy();
+             case MaterialShape.Shape.PuffyDiamond: return MaterialShapes.getPuffyDiamond();
+             case MaterialShape.Shape.PixelCircle: return MaterialShapes.getPixelCircle();
 diff --git a/dots/.config/quickshell/ii/services/SystemInfo.qml b/dots/.config/quickshell/ii/services/SystemInfo.qml
 index 2b519a229..80bab279e 100755
 --- a/dots/.config/quickshell/ii/services/SystemInfo.qml
