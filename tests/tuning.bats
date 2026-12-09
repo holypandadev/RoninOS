@@ -53,7 +53,7 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
   grep -q 'KERNEL=="nvme\[0-9\]\*n\[0-9\]\*".*RUN+="'$h' %k none"' "$r"
   grep -q 'ATTR{queue/rotational}=="0".*RUN+="'$h' %k mq-deadline"' "$r"
   grep -q 'ATTR{queue/rotational}=="1".*RUN+="'$h' %k bfq"' "$r"
-  ! grep -q 'ATTR{queue/scheduler}=' "$r"
+  ! grep -q 'ATTR{queue/scheduler}=' "$r" || false
   [ -x "$X$h" ]
   # bfq is a module: it must be loaded before the rule picks it, or the disk silently stays on none
   grep -qx bfq "$X/usr/lib/modules-load.d/roninos.conf"

@@ -38,6 +38,8 @@ override_dh_auto_install:
 	install -Dm755 files/roninde-app debian/roninde/usr/bin/roninde-app
 	install -Dm755 files/roninos-terminal debian/roninde/usr/bin/roninos-terminal
 	for a in files gallery calendar email notes clock; do install -Dm644 files/roninde-$$a.desktop debian/roninde/usr/share/applications/roninde-$$a.desktop; done
+	# RoninDE's own app icons, in hicolor so the dock and the launcher find them under any theme
+	for i in ii-filemanager ii-gallery ii-calendar ii-email ii-notes; do install -Dm644 dots/.config/quickshell/ii/assets/icons/$$i.svg debian/roninde/usr/share/icons/hicolor/scalable/apps/$$i.svg; done
 
 override_dh_dwz:
 

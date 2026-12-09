@@ -16,24 +16,46 @@ teardown() { rm -rf "$OUT"; }
   grep -qx 'VERSION_CODENAME=trixie' "$f"
   grep -qx 'HOME_URL="https://github.com/holypandadev/RoninOS"' "$f"
   [ -f "$x/usr/share/roninos/logos/roninos-logo.svg" ]
-  ! grep -q '<metadata' "$x"/usr/share/roninos/logos/*.svg
+  ! grep -q '<metadata' "$x"/usr/share/roninos/logos/*.svg || false
   # The default wallpaper of new installs, a 4K picture
   w="$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png"
   file "$w" | grep -q 'PNG image data, 3840 x 2160'
+  # and the owner's other two, which the wallpaper picker opens on
+  for n in Asanoha Seigaiha; do
+    file "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-$n.png" | grep -q 'PNG image data, 3840 x 2160'
+  done
 }
 
 @test "installing roninos-branding makes os-release and the login banner say RoninOS, purging restores Debian" {
   tools/build-package.sh packages/roninos-branding --out "$OUT"
-  dpkg -i "$OUT"/roninos-branding_*_all.deb
+  apt-get install -y -qq "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
   . /etc/os-release; [ "$ID" = roninos ]
   dpkg-divert --list /usr/lib/os-release | grep -q roninos-branding
+  # live-boot's kms hook (i915, radeon, nouveau in the initrd) is set aside
+  dpkg-divert --list /usr/share/initramfs-tools/hooks/kms | grep -q roninos-branding
   grep -q '^RoninOS' /etc/issue
   grep -q '^RoninOS' /etc/issue.net
-  ! grep -q Debian /etc/issue
+  ! grep -q Debian /etc/issue || false
   dpkg --purge roninos-branding
   . /etc/os-release; [ "$ID" = debian ]
   grep -q '^Debian' /etc/issue
   grep -q '^Debian' /etc/issue.net
+}
+
+@test "roninos-branding makes the RoninOS splash the boot screen, and purging gives Debian's back" {
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  apt-get install -y -qq plymouth >/dev/null
+  before=$(plymouth-set-default-theme)
+  apt-get install -y -qq "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  [ "$(plymouth-set-default-theme)" = roninos ]
+  t=/usr/share/plymouth/themes/roninos
+  grep -qx 'ModuleName=script' "$t/roninos.plymouth"
+  grep -qx "ScriptFile=$t/roninos.script" "$t/roninos.plymouth"
+  for f in logo.png piece-1.png piece-2.png glow.png edge-0.png edge-59.png roninos.script; do [ -s "$t/$f" ]; done
+  # The prompt and boot messages are text: the label plugin must be there.
+  dpkg -s plymouth-label >/dev/null
+  dpkg --purge roninos-branding
+  [ "$(plymouth-set-default-theme)" = "$before" ]
 }
 
 @test "a source whose sha256 does not match is refused" {
@@ -112,7 +134,7 @@ make_dsc() {
   x=$(mktemp -d); dpkg-deb -x "$OUT"/roninos-archive-keyring_*_all.deb "$x"
   fpr=$(gpg --batch --show-keys --with-colons "$x/usr/share/keyrings/roninos-archive-keyring.pgp" | awk -F: '/^fpr/{print $10; exit}')
   [ "$fpr" = A0216CD59366C05BF2DDB98BFE4E09805583EE19 ]
-  ! gpg --batch --show-keys "$x/usr/share/keyrings/roninos-archive-keyring.pgp" 2>&1 | grep -q '^sec'
+  ! gpg --batch --show-keys "$x/usr/share/keyrings/roninos-archive-keyring.pgp" 2>&1 | grep -q '^sec' || false
   src="$x/etc/apt/sources.list.d/roninos.sources"
   grep -qx 'URIs: https://github.com/holypandadev/RoninOS/releases/latest/download/' "$src"
   grep -qx 'Suites: ./' "$src"
@@ -159,16 +181,47 @@ make_dsc() {
   for m in os host uptime packages shell de wm terminal cpu gpu memory swap disk display; do
     grep -qx "$m" <<<"$mods"
   done
-  ! grep -qx localip <<<"$mods"    # no IP addresses in screenshots people share
+  ! grep -qx localip <<<"$mods" || false    # no IP addresses in screenshots people share
   f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
   grep -q 'status is-interactive' "$f"
-  grep -q 'KITTY_WINDOW_ID' "$f"
+  grep -q 'VTE_VERSION' "$f"          # GNOME Terminal (VTE), not the text console
+  # The logo is drawn from the original SVG at 30x15 cells, and the config gives that size
+  [ "$(sed 's#^ *//.*##' "$c" | jq -c '[.logo.width, .logo.height]')" = '[30,15]' ]
+  [ "$(sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | wc -l)" -ge 15 ]
+  ! grep -q $'\e\[48;' "$x$logo" || false     # foreground only: no boxes in another background colour
+  ! grep -q $'\e\[?25' "$x$logo" || false     # no cursor codes
   grep -q 'RONINOS_FASTFETCH_SHOWN' "$f"
   fish -n "$f" 2>/dev/null || ! command -v fish >/dev/null
+}
+
+@test "GNOME Terminal opens fish by default for every user (dconf system default)" {
+  run tools/build-package.sh packages/roninos-desktop --out "$OUT"
+  [ "$status" -eq 0 ]
+  deb=$(ls "$OUT"/roninos-desktop_*_all.deb); x=$(mktemp -d); dpkg-deb -x "$deb" "$x"
+  grep -qx 'system-db:local' "$x/etc/dconf/profile/user"
+  k="$x/etc/dconf/db/local.d/10-roninos-terminal"
+  grep -qx "\[org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9\]" "$k"
+  grep -qx 'use-custom-command=true' "$k"
+  grep -qx "custom-command='fish'" "$k"
+  dpkg-deb -f "$deb" Depends | grep -qw dconf-cli
+  dpkg-deb -e "$deb" "$x/ctl"; grep -q 'dconf update' "$x/ctl/postinst"
+}
+
+@test "roninos-desktop installs RoninHub, the system's app store and updater" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw roninhub <<<"$deps"
 }
 
 @test "roninos-desktop installs fastfetch and fish (the terminal's shell)" {
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
   grep -qw fastfetch <<<"$deps"
   grep -qw fish <<<"$deps"
+}
+
+@test "roninos-desktop decodes video on the GPU for AMD, Intel (new and old) and NVIDIA (nouveau)" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw mesa-va-drivers <<<"$deps"          # AMD radeonsi and nouveau
+  grep -qw intel-media-va-driver <<<"$deps"    # Intel Broadwell and newer
+  grep -qw i965-va-driver <<<"$deps"           # older Intel
+  grep -qw mesa-vulkan-drivers <<<"$deps"      # radv, anv, nvk
 }

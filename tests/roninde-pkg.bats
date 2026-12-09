@@ -79,7 +79,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   echo "$output" | grep -qx "linkdir .config/hypr/hyprlock"
   echo "$output" | grep -qx "copy .config/hypr/hyprlock/colors.conf"
   echo "$output" | grep -qx "link .config/hypr/hyprland.lua"
-  ! echo "$output" | grep -qx "link .config/hypr/hyprland"
+  ! echo "$output" | grep -qx "link .config/hypr/hyprland" || false
 }
 
 @test "running twice changes nothing" {
@@ -98,7 +98,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png"' "$q/modules/common/Config.qml"
   # Only the wallpaper and the icon: nothing regenerates the theme colours from the wallpaper.
   [ ! -e "$x/usr/bin/roninde-default-wallpaper" ]
-  ! grep -q 'switchwall' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua"
+  ! grep -q 'switchwall' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua" || false
   dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'roninos-branding'
 }
 
@@ -106,7 +106,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   w="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/widgets"
-  ! grep -nE 'MaterialShapes\.get(Cookie[0-9]+Sided|Sunny|VerySunny|SoftBurst|Flower)\(' "$w/MaterialShape.qml" "$w/MaterialCookie.qml"
+  ! grep -nE 'MaterialShapes\.get(Cookie[0-9]+Sided|Sunny|VerySunny|SoftBurst|Flower)\(' "$w/MaterialShape.qml" "$w/MaterialCookie.qml" || false
   grep -q 'roundedPolygon: MaterialShapes.getCircle()' "$w/MaterialCookie.qml"
 }
 
@@ -128,7 +128,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE '^ +color: "transparent" // RoninOS: icon straight on the button' "$w/power/ExpressivePowerButton.qml"
   grep -qE '^ +colSymbol: palette.colOnBackground' "$w/power/ExpressivePowerButton.qml"
   grep -qE '^ +color: toggled \? "transparent" : Appearance.colors.colSecondaryContainerHover // RoninOS' "$w/dashboard/ExpressiveIconWrapper.qml"
-  ! grep -q 'toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0' "$w/dashboard/ExpressiveDashboardPanelButton.qml"
+  ! grep -q 'toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0' "$w/dashboard/ExpressiveDashboardPanelButton.qml" || false
   c="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/Config.qml"
   grep -qE '^ +property bool useRandomShapeForActiveIndicator: false' "$c"
 }
@@ -150,16 +150,12 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE '^ {16}property string position: "bottom"' <<<"$dock"
   grep -qE '^ {16}property bool showPinButton: false' <<<"$dock"
   grep -qE '^ {16}property bool enableShapeMask: false' <<<"$dock"   # app icons without a circle behind them
-  # the dock's all-apps button is the red RoninOS logo, untinted, and its pressed shape a plain circle
-  ob=$(awk '/^ {16}property JsonObject overviewButton: JsonObject \{/{f=1} f&&/^ {16}\}/{exit} f' <<<"$dock")
-  grep -qE 'property string iconFile: "roninos-symbolic.svg"' <<<"$ob"
-  grep -qE 'property bool iconTint: false' <<<"$ob"
-  grep -qE 'property string shape: "Circle"' <<<"$ob"
-  [ -f "$ii/assets/icons/roninos-symbolic.svg" ]
-  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "roninde-files", "org.gnome.Terminal"\]' <<<"$dock"
-  # the RoninOS logo button sits at the dock's left end, before the apps, and nowhere else
-  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:roninde-files", "app:org.gnome.Terminal",' <<<"$dock"
-  [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 1 ]
+  # only apps in the dock (no logo button); Files and Settings are the shell's own windows,
+  # pinned by their shell ids so an open one is not shown a second time
+  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "shell:filemanager", "org.gnome.Terminal", "shell:settings"\]' <<<"$dock"
+  grep -qE '^ {16}property list<string> order: \["app:helium", "app:shell:filemanager", "app:org.gnome.Terminal", "app:shell:settings",' <<<"$dock"
+  [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 0 ]
+  grep -q '"settings"\]$' <(grep 'readonly property var appIds' "$ii/modules/common/ShellActionRegistry.qml")
   # translucent tray (the compositor blurs every quickshell surface behind it), no shadow through it
   d="$ii/modules/ii/dock/Dock.qml"
   grep -q 'ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.55) // RoninOS' "$d"
@@ -173,7 +169,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   a="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/Appearance.qml"
-  ! grep -qi '#e6121a' "$a"
+  ! grep -qi '#e6121a' "$a" || false
   grep -qE 'property color m3primary: "#cbc4cb"' "$a"
 }
 
@@ -194,7 +190,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -q "grep -qs '^ID=roninos\$' /etc/os-release" "$ii/scripts/rust-helpers.sh"
   grep -q "grep -qs '^ID=roninos\$' /etc/os-release" "$ii/scripts/cpp-helpers.sh"
   grep -q 'property string autoCheckInterval: "disabled"' "$ii/modules/common/Config.qml"
-  ! ls -a "$ii" | grep -q '^\.active-'
+  ! ls -a "$ii" | grep -q '^\.active-' || false
 }
 
 @test "the built package installs the shell system-wide and nothing in /home" {
@@ -220,7 +216,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
 
 @test "OpenCV comes from roninde-opencv, not Debian's large OpenCV stack" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
-  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'python3-opencv'
+  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'python3-opencv' || false
   [ -x /usr/lib/roninde/venv/bin/python ] || skip "run after the install test"
   run /usr/lib/roninde/venv/bin/python -c 'import cv2; print(cv2.__file__); cv2.ximgproc.guidedFilter; cv2.CascadeClassifier("/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml").empty() and exit(1)'
   [ "$status" -eq 0 ]
@@ -272,7 +268,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ "$status" -eq 0 ]
 }
 
-@test "the dock logo opens the app drawer, workspaces are minimal dots, apps are RoninDE's and the terminal is GNOME Terminal" {
+@test "the app drawer replaces the overview, workspaces are minimal dots, apps are RoninDE's and the terminal is GNOME Terminal" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   ii="$x/usr/share/roninde/home/.config/quickshell/ii"
@@ -280,13 +276,12 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE '^ {16}property bool useAppDrawer: true' "$c"
   grep -qE '^ {20}property string workspaces: "minimal"' "$c"
   dock=$(awk '/^ {12}property JsonObject dock: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
-  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "roninde-files", "org.gnome.Terminal"\]' <<<"$dock"
-  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:roninde-files", "app:org.gnome.Terminal",' <<<"$dock"
+  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "shell:filemanager", "org.gnome.Terminal", "shell:settings"\]' <<<"$dock"
   apps=$(awk '/^ {12}property JsonObject apps: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
   grep -qE 'property string terminal: "roninos-terminal"' <<<"$apps"
   grep -qE 'property string update: "roninhub"' <<<"$apps"
-  ! grep -q 'pacman' <<<"$apps"
-  ! grep -q 'kitty' <<<"$apps"
+  ! grep -q 'pacman' <<<"$apps" || false
+  ! grep -q 'kitty' <<<"$apps" || false
   v="$x/usr/share/roninde/home/.config/hypr/hyprland/variables.lua"
   grep -qE "^terminal = .*launch_first_available.sh 'roninos-terminal'" "$v"
   grep -qE "^fileManager = .*launch_first_available.sh 'roninde-app files'" "$v"
@@ -298,7 +293,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   done
   grep -q '^MimeType=inode/directory;' "$x/usr/share/applications/roninde-files.desktop"
   [ -x "$x/usr/bin/roninde-app" ] && [ -x "$x/usr/bin/roninos-terminal" ]
-  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -qw kitty
+  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -qw kitty || false
   # RoninDE's own fastfetch theme uses the same 30x15 RoninOS logo
   t="$ii/scripts/colors/matugen-themes/fastfetch.jsonc"
   grep -q '"width": 30,' "$t"; grep -q '"height": 15,' "$t"
@@ -339,6 +334,8 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -q 'hl.plugin.load(hyprbars)' "$t"
   grep -q '/usr/lib/x86_64-linux-gnu/hyprland/plugins/libhyprbars.so' "$t"
   [ "$(grep -c 'hl.plugin.hyprbars.add_button' "$t")" -eq 3 ]
+  # plain coloured buttons: no glyphs on them
+  [ "$(grep -c 'icon = ""' "$t")" -eq 3 ]
   grep -q "hl.dsp.window.close()" "$t"
   grep -q 'mode = "maximized"' "$t"
   grep -q 'special:minimized' "$t"
@@ -359,8 +356,9 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   ii="$x/usr/share/roninde/home/.config/quickshell/ii"
-  # Papirus is not in Debian's default install: the shell asks for breeze-dark, which roninde-deps brings
-  grep -q 'property string iconTheme: "breeze-dark"' "$ii/modules/common/Config.qml"
+  # Papirus is not in Debian's default install: the shell asks for Hatter's dark KDE variant,
+  # which roninos-themes brings
+  grep -q 'property string iconTheme: "Hatter-kde-dark"' "$ii/modules/common/Config.qml"
   # AppSearch, which feeds Search and the app drawer, honours the hidden list and NoDisplay
   grep -q 'hiddenAppRegexes' "$ii/services/AppSearch.qml"
   grep -q 'app.noDisplay' "$ii/services/AppSearch.qml"
@@ -375,6 +373,19 @@ keep = ["helium","roninde-files","org.gnome.Terminal","org.roninos.Hub","org.kde
 bad = [i for i in hide if not any(r.search(i) for r in res)] + [i for i in keep if any(r.search(i) for r in res)]
 sys.exit("wrong: %s" % bad if bad else 0)
 PY
+}
+
+@test "RoninDE's own apps show the icon theme's icons (Hatter by default) in the launcher" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  for a in files:org.gnome.Nautilus gallery:org.gnome.Loupe calendar:office-calendar email:internet-mail notes:notes clock:clock; do
+    app=${a%%:*}; icon=${a#*:}
+    grep -qx "Icon=$icon" "$x/usr/share/applications/roninde-$app.desktop"
+  done
+  # and the same theme icons for the shell's own windows in the dock
+  r="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/ShellActionRegistry.qml"
+  grep -q 'settings: \["systemsettings", "preferences-system"\]' "$r"
+  grep -q 'filemanager: \["org.gnome.Nautilus", "system-file-manager"\]' "$r"
 }
 
 @test "the preset store can download presets: roninde depends on git" {
@@ -407,4 +418,12 @@ PY
   # Help texts pick the Debian command on RoninOS
   grep -q '"debian", "roninos", "ubuntu"' "$ii/modules/settings/configs/network/HotspotTab.qml"
   [ -L "$x/usr/bin/fd" ] && [ "$(readlink "$x/usr/bin/fd")" = fdfind ]
+}
+
+@test "locking through logind (power menu, SUPER+L, idle) asks the shell's lock screen" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  c="$x/usr/share/roninde/home/.config/hypr/hypridle.conf"
+  grep -qx '\$lock_cmd = qs -c ii ipc call lock activate || pidof hyprlock || hyprlock' "$c"
+  ! grep -q '^\$lock_cmd = hyprctl dispatch' "$c"
 }

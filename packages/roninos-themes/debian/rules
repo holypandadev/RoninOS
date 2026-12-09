@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+T := debian/roninos-themes/usr/share/icons
+DOC := debian/roninos-themes/usr/share/doc/roninos-themes
+HATTER := fetched/hatter
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -d $(T) $(DOC)
+	# Same steps as upstream Package.sh: the app icons and the extra folder icons of
+	# the main theme are added to the KDE editions. Stale icon caches are dropped.
+	for v in Hatter-kde Hatter-kde-dark Hatter-kde-light; do cp -a $(HATTER)/$$v $(T)/; rm -f $(T)/$$v/icon-theme.cache; done
+	cp -a $(HATTER)/Hatter/scalable/apps/*.svg $(T)/Hatter-kde/apps/scalable/
+	for d in places places@2x; do [ -d $(T)/Hatter-kde/$$d/scalable ] && cp -a $(HATTER)/Hatter/scalable/places/folder-*.svg $(T)/Hatter-kde/$$d/scalable/; done; true
+	cp -a fetched/bibata $(T)/Bibata-Modern-Classic
+	install -m644 $(HATTER)/COPYING $(DOC)/COPYING.Hatter
+	install -m644 $(HATTER)/AUTHORS $(DOC)/AUTHORS.Hatter
+	install -m644 fetched/Bibata-LICENSE $(DOC)/COPYING.Bibata
+	install -m644 files/AUTHORS.Bibata $(DOC)/AUTHORS.Bibata
+
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

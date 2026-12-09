@@ -1,4 +1,4 @@
-<p align="center"><img src="branding/logos/roninos-textlogo.svg" alt="RoninOS" width="420"></p>
+<p align="center"><img src="branding/logos/roninos-textlogo-3d.png" alt="RoninOS" width="480"></p>
 
 > **RoninOS is an experimental project. Nothing here is ready for daily use yet.**
 

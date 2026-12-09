@@ -9,5 +9,15 @@ if [ "$1" = remove ] || [ "$1" = purge ] || [ "$1" = abort-install ]; then
     rm -f "$f"
     dpkg-divert --package roninos-branding --rename --divert "$f.debian" --remove "$f"
   done
+  if dpkg-divert --listpackage /usr/share/initramfs-tools/hooks/kms | grep -qx roninos-branding; then
+    dpkg-divert --package roninos-branding --rename --divert /usr/share/initramfs-tools/hooks/kms.live-boot --remove /usr/share/initramfs-tools/hooks/kms
+  fi
+  # Give the boot splash back to the theme that was there before.
+  if [ -e /var/lib/roninos/plymouth-theme-before ] && command -v plymouth-set-default-theme >/dev/null; then
+    plymouth-set-default-theme "$(cat /var/lib/roninos/plymouth-theme-before)" || true
+    rm -f /var/lib/roninos/plymouth-theme-before
+    rmdir /var/lib/roninos 2>/dev/null || true
+    dpkg-trigger --no-await update-initramfs 2>/dev/null || true
+  fi
 fi
 #DEBHELPER#
