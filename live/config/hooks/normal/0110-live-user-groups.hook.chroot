@@ -1,0 +1,8 @@
+#!/bin/sh
+# live-config's default groups plus sudo (RoninHub's polkit rule and the system
+# updates allow group sudo) and lpadmin (adding printers).
+set -e
+mkdir -p /etc/live/config.conf.d
+cat > /etc/live/config.conf.d/roninos.conf <<'CONF'
+LIVE_USER_DEFAULT_GROUPS="audio cdrom dip floppy video plugdev netdev powerdev scanner bluetooth debian-tor sudo lpadmin"
+CONF

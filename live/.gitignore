@@ -28,4 +28,6 @@
 !/config/hooks/normal/0200-boot-menu.hook.binary
 !/config/bootloaders/
 !/config/hooks/normal/0300-os-release.hook.chroot
+!/config/hooks/normal/0110-live-user-groups.hook.chroot
+!/config/hooks/normal/0400-multiarch-i386.hook.chroot
 /.lock

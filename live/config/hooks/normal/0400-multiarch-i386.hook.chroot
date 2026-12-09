@@ -1,0 +1,5 @@
+#!/bin/sh
+# Let 32-bit packages install (Steam's .deb, Wine): dpkg knows i386, nothing i386 is
+# preinstalled. Flatpak apps bring their own 32-bit runtime and need none of this.
+set -e
+dpkg --add-architecture i386
