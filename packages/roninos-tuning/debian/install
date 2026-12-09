@@ -1,3 +1,4 @@
 files/70-roninos.conf usr/lib/sysctl.d/
 files/50-roninos.conf usr/lib/systemd/zram-generator.conf.d/
 files/60-roninos-ioschedulers.rules usr/lib/udev/rules.d/
+files/roninos-iosched usr/lib/roninos/

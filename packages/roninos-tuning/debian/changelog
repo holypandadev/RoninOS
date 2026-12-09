@@ -1,3 +1,13 @@
+roninos-tuning (0.1.1) trixie; urgency=medium
+
+  * zram settings ship as a snippet in zram-generator.conf.d, so the package
+    installs next to systemd-zram-generator.
+  * Disk schedulers are set by roninos-iosched, which retries for up to 5 s:
+    the kernel refuses a switch while another disk on the same controller is
+    switching, which left one of two disks on none. bfq is loaded at boot.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 02:07:46 -0400
+
 roninos-tuning (0.1.0) trixie; urgency=medium
 
   * First version: list A of the performance defaults.

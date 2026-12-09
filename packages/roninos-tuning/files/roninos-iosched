@@ -1,0 +1,17 @@
+#!/bin/sh
+# roninos-iosched DISK SCHEDULER: set a disk's I/O scheduler, run by 60-roninos-ioschedulers.rules.
+# The kernel answers "busy" while another disk on the same controller is switching, so retry
+# for up to 5 seconds instead of leaving the disk on none.
+disk=$1 sched=$2
+case $disk in ''|*[!a-z0-9]*) echo "roninos-iosched: bad disk name '$disk'" >&2; exit 2 ;; esac
+case $sched in none|mq-deadline|bfq|kyber) ;; *) echo "roninos-iosched: bad scheduler '$sched'" >&2; exit 2 ;; esac
+f=${RONINOS_SYSFS:-/sys}/block/$disk/queue/scheduler
+delay=${RONINOS_IOSCHED_DELAY:-0.1}
+i=0
+while [ $i -lt 50 ]; do
+    if [ -e "$f" ] && echo "$sched" > "$f" 2>/dev/null; then exit 0; fi
+    i=$((i + 1))
+    sleep "$delay"
+done
+echo "roninos-iosched: could not set $sched on $disk" >&2
+exit 1
