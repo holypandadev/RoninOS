@@ -98,6 +98,22 @@ check() {
   done
   hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null \
     || fail shell "the RoninDE shell shows nothing ($(ls -t "$XDG_RUNTIME_DIR"/quickshell/by-id/*/log.log 2>/dev/null | head -n1 | xargs -r grep ERROR | tail -n 1 | cut -c1-300))"
+  # roninos-tuning is live, not just installed.
+  [ "$(cat /proc/sys/vm/max_map_count)" = 2147483642 ] || fail tuning "vm.max_map_count is $(cat /proc/sys/vm/max_map_count)"
+  [ "$(cat /proc/sys/net/ipv4/tcp_congestion_control)" = bbr ] || fail tuning "TCP congestion control is $(cat /proc/sys/net/ipv4/tcp_congestion_control)"
+  grep -q '^/dev/zram0 ' /proc/swaps || fail tuning "no zram swap ($(tr '\n' ' ' < /proc/swaps))"
+  [ -e /dev/ntsync ] || fail tuning "the ntsync module is not loaded"
+  # boot-test.sh attaches a blank SSD and a blank hard disk (sd*; the live ISO itself is sr0).
+  ssd=0 hdd=0
+  for d in /sys/block/sd*; do
+    [ -e "$d/queue/scheduler" ] || continue
+    if [ "$(cat "$d/queue/rotational")" = 0 ]; then
+      grep -q '\[mq-deadline\]' "$d/queue/scheduler" || fail tuning "SSD ${d##*/}: $(cat "$d/queue/scheduler")"; ssd=1
+    else
+      grep -q '\[bfq\]' "$d/queue/scheduler" || fail tuning "HDD ${d##*/}: $(cat "$d/queue/scheduler")"; hdd=1
+    fi
+  done
+  [ $ssd = 1 ] && [ $hdd = 1 ] || fail tuning "the test disks were not seen (ssd=$ssd hdd=$hdd)"
   # Hyprland 0.57 with a Lua config: dispatch takes Lua.
   hyprctl dispatch 'hl.dsp.exec_cmd("kitty")' >/dev/null
   ok=
