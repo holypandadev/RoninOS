@@ -29,7 +29,7 @@ People coming from Windows or macOS, or trying Linux for the first time. They kn
 
 ## 3. Sections and navigation
 
-Same look as RoninDE: dark Material 3 surfaces from the shell's own colour scheme, RoninOS red as the accent, plain circles and pills (no wavy "cookie" shapes), Google Sans Flex / Inter-style type. One window, a left rail like the shell's bar, a search field always at the top.
+Same look as RoninDE: neutral dark grey surfaces (no red tint in the greys; mockups use #131313 background, #1a1a1a rail, #212121–#353535 cards and controls), RoninOS red only as the accent, plain circles and pills (no wavy "cookie" shapes), Google Sans Flex / Inter-style type. One window, a left rail like the shell's bar, a search field always at the top.
 
 ```
 ┌ rail ┐┌──────────────── search ────────────────┐
