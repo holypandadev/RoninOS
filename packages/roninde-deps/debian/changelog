@@ -1,3 +1,10 @@
+roninde-deps (0.1.4) trixie; urgency=medium
+
+  * Depend on qml6-module-qt-labs-qmlmodels (DelegateChooser, used by the
+    quick toggles and Notes): KDE Connect pulled it in until 0.1.3.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 19:37:29 -0400
+
 roninde-deps (0.1.3) trixie; urgency=medium
 
   * Drop KDE Connect, scrcpy, adb, aria2 and pyaxmlparser: only the phone link
