@@ -61,11 +61,12 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 1. **Discover** — featured banner, category pills, app cards (icon, name, one-line summary, Install button).
 2. **App page** — screenshots, description, size, a source chip ("Flathub" or "RoninOS"), what it can access (Flatpak permissions in plain words: "Files in your home folder", "Microphone"), **Install** that turns into a progress pill, then **Open**.
 3. **Library** — counts and disk use on top, then installed apps and add-ons with source, size, **Open** and **Remove**; filter All / Apps / Add-ons.
-4. **Updates** — three states: ready (download size, time and restart figures, one **Update all** button, a row per item with plain-language notes), installing (one progress bar, per-item status), done (restart card with **Restart now** / **Later**).
+4. **Updates** — three states: ready (download size, time and restart figures, one **Update all** button, a row per item with plain-language notes), downloading (one progress bar, apps already updated), ready (card with **Restart and install** / **Later**).
 5. **Drivers** — detected GPU(s), the recommended driver with **Install**, the Secure Boot step when needed, current state for AMD/Intel ("Works out of the box — nothing to install").
 6. **Performance** — optional tweaks as toggles with risk notes, the confirm sheet, then "Already tuned by RoninOS" (read-only).
 7. **Add-ons** — grouped extras with Install/Remove, each a normal signed package.
-8. **Preferences** — update schedule, background downloads, notifications, sources, links to RoninDE settings.
+8. **Preferences** — update check schedule, notifications, sources, links to RoninDE settings.
+9. **Installing during restart** — full-screen progress shown before the desktop starts while system updates install.
 
 ## 5. Key flows
 
@@ -73,14 +74,17 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 Discover or search → app card → app page → **Install**. If the app exists in both sources, RoninHub shows **one** card and installs from the default source (§7); the app page offers "Also available from …". The button becomes a progress pill (Downloading 42 % → Installing) and then **Open**. A toast confirms it; the app appears in the launcher at once. Failure states say what happened and what to do ("No internet connection — try again when you're online"), never a raw error; "Details" can copy the log for a bug report.
 
 ### 5.2 Update the system
-1. A small checker (a systemd user timer, not a resident daemon) looks for updates once a day and sends one notification through the shell: "Updates are ready — RoninOS 2026.12 and 3 apps".
-2. Updates page: summary card and **Update all**. System batches are one item with a short human changelog ("Newer graphics stack for recent games · Security fixes · Hyprland 0.55"), not hundreds of package names (those sit behind "Show packages").
-3. Progress: one bar with the current step ("Downloading 312 MB of 540 MB", "Installing system updates — keep your PC on"), estimate in minutes, Cancel only while downloading. RoninHub refuses to start on battery below 30 % and asks to plug in. The window can be closed; progress continues and reappears on reopen and in a notification.
-4. When a restart is needed (kernel, graphics driver, Mesa, desktop): a card **Restart now** / **Later**. "Later" leaves a quiet badge in the sidebar and a reminder at the next login; never a forced restart.
-5. Kernel and Nvidia driver always arrive and install together (maturity rules §7.2 of the RoninOS design). Distribution upgrades (Debian 14) appear later in this same place as a special card; not designed here.
+Owner decision (2026-12-08): the most stable way with the fewest scares. System updates install **during a restart**, when nothing else is running (systemd offline updates, as Fedora does); nothing downloads until the user asks.
+
+1. A small checker (a systemd user timer, not a resident daemon) looks for updates once a day and only **notifies** through the shell: "Updates are available — RoninOS 2026.12 and 3 apps". It downloads nothing.
+2. Updates page: download size, install time, restart needed, and **Update all**. System batches are one item with a short human changelog ("Newer graphics stack for recent games · Security fixes · Hyprland 0.55"), not hundreds of package names (those sit behind "Show packages"). Each row says whether it "Updates right away" (Flatpak apps) or "Installs at restart" (system, kernel, drivers).
+3. **Update all** downloads everything with one progress bar (Cancel available; "Nothing on your PC changes yet"). Flatpak apps update right away; they are self-contained and safe to update live.
+4. When the system part is downloaded: a card **Restart and install** / **Later**. "Later" leaves a badge in the sidebar and a reminder at the next login; RoninOS never restarts on its own. RoninHub asks to plug in a laptop below 30 % battery.
+5. During the restart a full-screen RoninOS screen shows "Installing updates — Don't turn off your PC", progress and time left; the PC then restarts once more into the updated desktop. If power is lost, the update runs again from the start at the next boot.
+6. Kernel and Nvidia driver always arrive and install together (maturity rules §7.2 of the RoninOS design). Distribution upgrades (Debian 14) appear later in this same place as a special card; not designed here.
 
 ### 5.3 Change a setting
-Preferences: plain switches and choices ("Check for updates automatically · Daily", "Download updates in the background", "Show apps from Flathub"). Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
+Preferences: plain switches and choices ("Check for updates · Daily", "Notify me", "Show apps from Flathub"). Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
 
 ### 5.4 Get the graphics driver (Nvidia + Secure Boot)
 Drivers shows "NVIDIA GeForce RTX 3080 · Recommended: NVIDIA driver 580 (production) · **Install**". After install:
@@ -123,8 +127,8 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 
 - **App**: native Qt 6 / QML (same toolkit as the shell), reusing the shell's colour scheme and fonts. Runs only while open. Target: under ~120 MB RAM open, 0 MB when closed (only the daily timer).
 - **Catalogue**: AppStream (`libappstream`) for both sources; libflatpak for Flatpak operations.
-- **Privileges**: a small root helper (`roninhub-helper`) on the system D-Bus, started on demand, exposing only fixed actions (install/remove a package by name, apply the batch, install a driver, set a tweak). Each action is a **polkit** action (`org.roninos.hub.*`); the password dialog is the shell's polkit agent. The helper never runs arbitrary commands or arbitrary package names from other sources.
-- **apt**: driven by the helper (`apt` library calls / `apt-get` with fixed arguments), with `systemd-inhibit` so the PC does not sleep mid-update, and a recovery step ("Finish interrupted update") if a previous run stopped.
+- **Privileges**: a small root helper (`roninhub-helper`) on the system D-Bus, started on demand, exposing only fixed actions (install/remove a package by name, apply the batch, install a driver, set a tweak). Each action is a **polkit** action (`org.roninos.hub.*`). Owner decision: **no password** — a polkit rule allows these actions for an administrator user in an active local session, so RoninHub never shows a password prompt. Only RoninHub's fixed actions are covered; other admin tasks still ask. The helper never runs arbitrary commands or arbitrary package names from other sources.
+- **apt**: the helper downloads the batch while the user works, then installs it in the systemd offline-update step (`system-update.target`) on the next boot, with progress drawn by the boot splash; a stopped run is retried at the next boot. Flatpak apps update live through libflatpak.
 - **Updates checker**: systemd user timer → `roninhub --check` → one shell notification.
 - **No terminal** anywhere: every error has a human message and a copyable log.
 
@@ -138,10 +142,12 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 - Kernel choice, driver branches other than the recommended production one, manual package management.
 - Distribution upgrade flow (Debian 14) — a later design in the Updates section.
 
-## 10. Decisions for the owner
+## 10. Owner decisions
 
-1. **Settings scope** — RoninHub only for system jobs (drivers, tweaks, updates, sources) and RoninDE settings for the rest (recommended), or one merged settings app.
-2. **Same app in both sources** — Flathub as the default for apps, RoninOS repo for system pieces and add-ons (recommended), or RoninOS repo first.
-3. **When system updates install** — while you work, then "Restart now / Later" like Ubuntu (recommended for speed), or during the restart like Fedora (safer against power loss, slower restarts).
-4. **Password prompts** — no password for app installs and updates by the main user, password for drivers, tweaks and outside `.deb` files (recommended); or a password for everything, like Ubuntu.
-5. **Background downloads** — check daily, download in the background, install only on click (recommended); or only check and notify.
+Answered 2026-12-08:
+
+1. **Scope** — RoninHub handles drivers, system updates, and seeing and removing installed apps (plus the store, add-ons and the optional tweaks already decided). Everything else stays in the RoninDE settings app.
+2. **Same app in both sources** — still open (asked again in plain words).
+3. **When system updates install** — the most stable option with the fewest scares: during a restart (§5.2).
+4. **Password prompts** — none (§8).
+5. **Downloads** — only check and notify; the user starts the update when they want (§5.2).
