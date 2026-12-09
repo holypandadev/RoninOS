@@ -49,3 +49,12 @@ teardown() { rm -rf "${W:-}"; }
   [ -n "$v" ]
   dpkg --compare-versions "$v" ge 0.57
 }
+
+@test "the live system says RoninOS in /etc/os-release (live-build writes its own copy)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc/os-release usr/lib/roninos/os-release >/dev/null
+  f="$W/root/etc/os-release"; [ ! -L "$f" ] || f="$W/root/usr/lib/roninos/os-release"
+  grep -qx 'ID=roninos' "$f"
+  grep -qx 'NAME="RoninOS"' "$f"
+  ! grep -qi debian.org "$f"
+}
