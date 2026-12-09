@@ -1,0 +1,20 @@
+{
+  "popular": [
+    "com.valvesoftware.Steam",
+    "org.blender.Blender",
+    "org.kde.krita",
+    "com.visualstudio.code",
+    "org.libreoffice.LibreOffice",
+    "com.discordapp.Discord",
+    "com.obsproject.Studio",
+    "com.heroicgameslauncher.hgl",
+    "org.gimp.GIMP",
+    "net.imput.helium"
+  ],
+  "gaming": [
+    "net.lutris.Lutris",
+    "com.usebottles.bottles",
+    "com.vysp3r.ProtonPlus",
+    "org.freedesktop.Platform.VulkanLayer.MangoHud"
+  ]
+}

@@ -1,0 +1,20 @@
+// RoninHub's fixed actions, and the Flatpak actions it uses, need no password for an
+// administrator (a member of "sudo") sitting at the computer in an active session.
+// Everyone else gets polkit's defaults.
+polkit.addRule(function (action, subject) {
+    var flatpak = [
+        "org.freedesktop.Flatpak.app-install",
+        "org.freedesktop.Flatpak.runtime-install",
+        "org.freedesktop.Flatpak.app-update",
+        "org.freedesktop.Flatpak.runtime-update",
+        "org.freedesktop.Flatpak.app-uninstall",
+        "org.freedesktop.Flatpak.runtime-uninstall",
+        "org.freedesktop.Flatpak.appstream-update",
+        "org.freedesktop.Flatpak.metadata-update"
+    ];
+    var ours = action.id.indexOf("org.roninos.hub.") === 0;
+    if ((ours || flatpak.indexOf(action.id) >= 0) &&
+        subject.local && subject.active && subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});

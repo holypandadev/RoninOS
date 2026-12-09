@@ -13,6 +13,8 @@ public:
     QList<AppEntry> inCategory(const QString &storeCategory) const;
     const AppEntry *find(const QString &id) const;
     QSet<QString> debAppPackages() const;
+    // Sets AppPackage::installed from the installed Flatpak refs and deb package names.
+    void markInstalled(const QSet<QString> &flatpakRefs, const QSet<QString> &debs);
     QString error() const { return m_error; }
 
 private:

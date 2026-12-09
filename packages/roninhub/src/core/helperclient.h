@@ -1,0 +1,28 @@
+#pragma once
+#include <QObject>
+
+#include "backends.h"
+
+// IDebs over D-Bus: RoninHub's root helper (org.roninos.Hub1) on the system bus.
+class HelperClient : public QObject, public IDebs
+{
+    Q_OBJECT
+public:
+    explicit HelperClient(QObject *parent = nullptr);
+    QHash<QString, QString> installed() const override;
+    Job *install(const QString &package, const QString &name) override;
+    Job *remove(const QString &package, const QString &name) override;
+    Job *refresh() override;
+    QList<UpgradeInfo> upgrades() override;
+    Job *downloadUpgrades() override;
+    bool staged() const override;
+
+private slots:
+    void onProgress(const QString &job, int percent, const QString &phase);
+    void onFinished(const QString &job, bool ok, const QString &message);
+
+private:
+    Job *call(const QString &method, const QVariantList &args);
+    QHash<QString, Job *> m_jobs;
+    QHash<QString, QPair<bool, QString>> m_early;  // Finished seen before the call's reply
+};

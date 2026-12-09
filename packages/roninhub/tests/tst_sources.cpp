@@ -54,6 +54,15 @@ private slots:
     {
         QCOMPARE(roninosComponentFiles(lists), QStringList{lists + "/example.org_roninos_latest_Components-amd64.yml"});
     }
+    void roninos_xml_catalogue_is_picked_up()
+    {
+        // What apt keeps from a RoninOS batch: the XML catalogue, compressed.
+        const QString l = tmp.path() + "/lists-xml";
+        write(l + "/example.org_roninos_latest_InRelease", "Origin: RoninOS\n");
+        write(l + "/example.org_roninos_latest_Components-amd64.xml.gz", "x");
+        write(l + "/example.org_roninos_latest_icons-64x64.tar.gz", "x");
+        QCOMPARE(roninosComponentFiles(l), QStringList{l + "/example.org_roninos_latest_Components-amd64.xml.gz"});
+    }
     void missing_lists_dir_gives_empty_list()
     {
         QVERIFY(roninosComponentFiles(tmp.path() + "/nope").isEmpty());
@@ -90,7 +99,7 @@ private slots:
     void dpkg_status_lists_installed_only()
     {
         const auto debs = installedDebs(FIXTURES "/dpkg/status");
-        QCOMPARE(debs.size(), 2);
+        QCOMPARE(debs.size(), 4);  // helium, localsend, coreutils, apt; not removed or half-installed ones
         QCOMPARE(debs.value("helium"), QStringLiteral("140.0-1"));
         QCOMPARE(debs.value("localsend"), QStringLiteral("1.17.0-1"));
         QVERIFY(installedDebs(tmp.path() + "/no-status").isEmpty());
