@@ -1,0 +1,17 @@
+#!/bin/sh
+# GNOME Terminal with the arguments RoninDE passes to a terminal (kitty style):
+#   roninos-terminal [-1] [--hold[=yes]] [-e] [COMMAND [ARG...]]
+hold=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -1|--single-instance) shift ;;
+    --hold|--hold=yes) hold=1; shift ;;
+    -e|--) shift; break ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 0 ] && exec gnome-terminal
+if [ -n "$hold" ]; then
+  exec gnome-terminal -- sh -c '"$@"; echo; printf "Press Enter to close. "; read _' sh "$@"
+fi
+exec gnome-terminal -- "$@"

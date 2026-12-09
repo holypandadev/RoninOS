@@ -11,11 +11,12 @@ Rules-Requires-Root: no
 
 Package: roninde
 Architecture: amd64
-Depends: ${misc:Depends}, ${shlibs:Depends}, python3, roninos-branding (>= 0.5.0), roninde-deps, roninde-opencv, roninde-qtcompat,
+Depends: ${misc:Depends}, ${shlibs:Depends}, python3, git, roninos-branding (>= 0.6.0), roninde-deps (>= 0.1.2), roninde-opencv, roninde-qtcompat,
  hyprland, quickshell,
  python3-pil, python3-pywayland, python3-psutil, python3-libsass, python3-setproctitle,
  python3-click, python3-loguru, python3-cairo, python3-gi, python3-tqdm, python3-numpy,
- python3-google-auth, python3-requests, python3-mutagen, python3-dbus
+ python3-google-auth, python3-requests, python3-mutagen, python3-dbus,
+ fd-find, zip, unzip
 Description: RoninDE, the RoninOS desktop
  A Material 3 Expressive shell for Hyprland, forked from ii-p3drovfx for
  RoninOS. Installs the shell system-wide; each user's home only holds links
