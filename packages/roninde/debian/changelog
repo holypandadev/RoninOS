@@ -1,3 +1,12 @@
+roninde (0.1.4+git20261210.ca3306c) trixie; urgency=medium
+
+  * Follow RoninDE ca3306c: Hatter icons in the dock and launcher, one
+    launcher entry per app, the dock follows Transparency, Settings opens
+    centred, trimmed sub-pages out of Settings search, Files shows the live
+    system's free space.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 19:24:33 -0400
+
 roninde (0.1.4+git20261209.c98eb54) trixie; urgency=medium
 
   * Follow RoninDE c98eb54: the RoninOS colour scheme is the default, so a
