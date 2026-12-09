@@ -78,6 +78,10 @@ ApplicationWindow {
             anchors.fill: parent
             visible: window.page === "updates"
         }
+        FilePage {
+            anchors.fill: parent
+            visible: window.page === "file"
+        }
     }
 
     // Plain-language errors from installs, removals and updates.

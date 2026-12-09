@@ -1,0 +1,270 @@
+#include <QTemporaryDir>
+#include <QtEndian>
+#include <QtTest>
+
+#include "localfile.h"
+
+class TstLocalFile : public QObject
+{
+    Q_OBJECT
+
+    static QString write(const QTemporaryDir &dir, const QString &name, const QByteArray &bytes)
+    {
+        const QString path = dir.filePath(name);
+        QFile f(path);
+        f.open(QIODevice::WriteOnly);
+        f.write(bytes);
+        return path;
+    }
+    static QByteArray elfHeader(bool is64, quint64 shoff, quint16 shentsize, quint16 shnum)
+    {
+        QByteArray h(64, '\0');
+        h.replace(0, 4, "\x7f" "ELF");
+        h[4] = is64 ? 2 : 1;  // class
+        h[5] = 1;             // little endian
+        h[6] = 1;
+        if (is64) {
+            qToLittleEndian<quint64>(shoff, h.data() + 0x28);
+            qToLittleEndian<quint16>(shentsize, h.data() + 0x3A);
+            qToLittleEndian<quint16>(shnum, h.data() + 0x3C);
+        } else {
+            qToLittleEndian<quint32>(quint32(shoff), h.data() + 0x20);
+            qToLittleEndian<quint16>(shentsize, h.data() + 0x2E);
+            qToLittleEndian<quint16>(shnum, h.data() + 0x30);
+        }
+        return h;
+    }
+
+private slots:
+    void detects_each_kind()
+    {
+        QTemporaryDir dir;
+        QCOMPARE(detectKind(write(dir, "steam.deb", "!<arch>\ndebian-binary   1342940400  0     0     100644  4         `\n2.0\n")), FileKind::Deb);
+        QCOMPARE(detectKind(write(dir, "app.flatpakref", "[Flatpak Ref]\nName=org.example.App\nUrl=https://example.org/repo/\n")),
+                 FileKind::FlatpakRef);
+        QByteArray ai = elfHeader(true, 1000, 64, 10);
+        ai[8] = 'A'; ai[9] = 'I'; ai[10] = 2;
+        QCOMPARE(detectKind(write(dir, "Cool.AppImage", ai)), FileKind::AppImage);
+        ai[10] = 1;
+        QCOMPARE(detectKind(write(dir, "Old.AppImage", ai)), FileKind::OldAppImage);
+        QCOMPARE(detectKind(write(dir, "x.flatpak", QByteArray("\0\0\0\0flatpak bundle-ish", 22))), FileKind::FlatpakBundle);
+        QCOMPARE(detectKind(write(dir, "notes.deb", "hello, I am text")), FileKind::Unknown);
+        QCOMPARE(detectKind(write(dir, "plain.elf", elfHeader(true, 1000, 64, 10))), FileKind::Unknown);  // an ELF but not an AppImage
+        QCOMPARE(detectKind(dir.filePath("missing.deb")), FileKind::Unknown);
+    }
+
+    void apt_source_from_list_file_or_script()
+    {
+        QVERIFY(addsAptSource({"./usr/bin/steam", "./etc/apt/sources.list.d/steam-stable.list"}, {}));
+        QVERIFY(addsAptSource({"./etc/apt/sources.list.d/vendor.sources"}, {}));
+        QVERIFY(addsAptSource({"./usr/bin/x"}, {{"postinst", "echo 'deb http://x/ stable main' > /etc/apt/sources.list.d/x.list\n"}}));
+        QVERIFY(addsAptSource({}, {{"postinst", "cat >> /etc/apt/sources.list <<EOF\n"}}));
+        QVERIFY(!addsAptSource({"./usr/bin/steam", "./usr/share/keyrings/steam.gpg"}, {{"postinst", "update-desktop-database\n"}}));
+    }
+
+    void simulation_lists_what_gets_pulled_in()
+    {
+        const QString sim = QStringLiteral(
+            "NOTE: This is only a simulation!\n"
+            "The following NEW packages will be installed:\n  app-dummy steam-launcher\n"
+            "Inst app-dummy (1.0 RoninOS:latest [all])\n"
+            "Inst steam-launcher (1:1.0.0.81 local-deb [all])\n"
+            "Conf app-dummy (1.0 RoninOS:latest [all])\n"
+            "Conf steam-launcher (1:1.0.0.81 local-deb [all])\n");
+        QCOMPARE(simulatedInstalls(sim, "steam-launcher"), QStringList{"app-dummy"});
+        QVERIFY(missingFromSimulation(sim).isEmpty());
+    }
+
+    void missing_dependency_is_named()
+    {
+        const QString sim = QStringLiteral(
+            "Some packages could not be installed.\n"
+            "The following packages have unmet dependencies:\n"
+            " steam-launcher : Depends: libfoo1 (>= 2) but it is not installable\n"
+            "                  PreDepends: libbar but it is not going to be installed\n"
+            "E: Unable to correct problems, you have held broken packages.\n");
+        QCOMPARE(missingFromSimulation(sim), (QStringList{"libfoo1 (>= 2)", "libbar"}));
+        QVERIFY(simulatedInstalls(sim, "steam-launcher").isEmpty());
+    }
+
+    void permissions_in_plain_words()
+    {
+        const QStringList p = plainPermissions(
+            "[Application]\nname=org.example.App\n\n[Context]\nshared=network;ipc;\nsockets=x11;wayland;pulseaudio;\n"
+            "devices=all;\nfilesystems=host:ro;xdg-download;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n");
+        QVERIFY(p.contains("Use the internet"));
+        QVERIFY(p.contains("Show windows with X11, which lets it see other apps' windows"));
+        QVERIFY(p.contains("Play and record sound"));
+        QVERIFY(p.contains("Use all devices, such as cameras and game controllers"));
+        QVERIFY(p.contains("Read all files on this computer"));
+        QVERIFY(p.contains("Read and change your Downloads folder"));
+        QVERIFY(p.contains("Run programs outside its sandbox"));
+        QVERIFY(plainPermissions("[Application]\nname=org.example.Quiet\n").isEmpty());
+        QCOMPARE(plainPermissions("[Context]\nfilesystems=home;\n"), QStringList{"Read and change all your files"});
+    }
+
+    void elf_end_finds_the_squashfs()
+    {
+        QCOMPARE(elfEnd(elfHeader(true, 186920, 64, 30)), qint64(186920 + 64 * 30));
+        QCOMPARE(elfEnd(elfHeader(false, 9000, 40, 25)), qint64(9000 + 40 * 25));
+        QCOMPARE(elfEnd("not an elf at all, just some longer text to pass sixty-four bytes......"), qint64(0));
+        QCOMPARE(elfEnd("\x7f" "ELF"), qint64(0));  // too short
+    }
+
+    void launcher_quotes_and_field_codes()
+    {
+        const QString embedded = QStringLiteral(
+            "[Desktop Entry]\nType=Application\nName=Cool App\nName[es]=App Genial\nComment=Does things\n"
+            "Exec=AppRun --flag %U\nIcon=coolapp\nCategories=Utility;\nTerminal=false\nX-AppImage-Version=2.1\nActions=New;\n\n"
+            "[Desktop Action New]\nName=New\nExec=AppRun --new\n");
+        const QString l = makeLauncher(embedded, "/home/ronin/Applications/Cool App $x%.AppImage", "/icons/cool.png");
+        const QStringList lines = l.split('\n');
+        QVERIFY2(lines.contains(R"(Exec="/home/ronin/Applications/Cool App \\$x%%.AppImage" --flag %U)"), qPrintable(l));
+        QVERIFY(lines.contains("TryExec=/home/ronin/Applications/Cool App $x%.AppImage"));
+        QVERIFY(lines.contains("X-RoninHub-AppImage=/home/ronin/Applications/Cool App $x%.AppImage"));
+        QVERIFY(lines.contains("Name=Cool App"));
+        QVERIFY(lines.contains("Name[es]=App Genial"));
+        QVERIFY(lines.contains("Icon=/icons/cool.png"));
+        QVERIFY(lines.contains("X-AppImage-Version=2.1"));
+        QCOMPARE(lines.first(), QStringLiteral("[Desktop Entry]"));
+        QVERIFY(!l.contains("Desktop Action"));
+        QVERIFY(!l.contains("Actions="));
+        QVERIFY(!l.contains("AppRun"));
+        QCOMPARE(quoteExecArg("/a/b"), QStringLiteral("\"/a/b\""));
+        QCOMPARE(quoteExecArg(R"(/a/"q"`b`\c)"), QStringLiteral(R"("/a/\\"q\\"\\`b\\`\\\\c")"));
+        // no Exec inside: the AppImage itself, no icon: a generic one
+        const QString bare = makeLauncher("[Desktop Entry]\nName=Bare\n", "/A/bare.AppImage", QString());
+        QVERIFY(bare.split('\n').contains("Exec=\"/A/bare.AppImage\""));
+        QVERIFY(bare.split('\n').contains("Icon=application-x-executable"));
+        QVERIFY(bare.split('\n').contains("Type=Application"));
+    }
+
+    void launcher_has_no_mime_types()
+    {
+        const QString l = makeLauncher("[Desktop Entry]\nName=X\nExec=AppRun %F\nMimeType=text/plain;image/png;\n", "/A/x.AppImage", "/i.png");
+        QVERIFY(!l.contains("MimeType"));
+    }
+
+    void slug_is_safe()
+    {
+        QCOMPARE(appImageSlug("Cool App-2.1-x86_64.AppImage"), QStringLiteral("Cool-App-2.1-x86_64"));
+        QCOMPARE(appImageSlug("../../evil name$.appimage"), QStringLiteral("evil-name"));
+        QCOMPARE(appImageSlug(".AppImage"), QStringLiteral("app"));
+        QCOMPARE(appImageSlug("Krita"), QStringLiteral("Krita"));
+    }
+
+    // A 64-bit ELF with a .upd_info section holding text, as appimagetool writes it.
+    static QByteArray elfWithUpdateInfo(const QByteArray &text)
+    {
+        const QByteArray names("\0.upd_info\0.shstrtab\0", 21);
+        QByteArray upd = text;
+        upd.resize(1024, '\0');
+        const quint64 updOff = 64, strOff = updOff + upd.size(), shOff = strOff + names.size();
+        QByteArray h = elfHeader(true, shOff, 64, 3);
+        qToLittleEndian<quint16>(2, h.data() + 0x3E);  // e_shstrndx
+        QByteArray sh(64 * 3, '\0');
+        auto put = [&](int i, quint32 name, quint32 type, quint64 off, quint64 size) {
+            char *d = sh.data() + 64 * i;
+            qToLittleEndian<quint32>(name, d);
+            qToLittleEndian<quint32>(type, d + 4);
+            qToLittleEndian<quint64>(off, d + 24);
+            qToLittleEndian<quint64>(size, d + 32);
+        };
+        put(1, 1, 1, updOff, upd.size());            // .upd_info, PROGBITS
+        put(2, 11, 3, strOff, names.size());         // .shstrtab, STRTAB
+        return h + upd + names + sh;
+    }
+
+    void update_info_is_read_from_the_elf_section()
+    {
+        const QByteArray elf = elfWithUpdateInfo("zsync|https://example.org/Cool-latest.AppImage.zsync");
+        QCOMPARE(elfEnd(elf), qint64(elf.size()));
+        QCOMPARE(appImageUpdateInfo(elf), QStringLiteral("zsync|https://example.org/Cool-latest.AppImage.zsync"));
+        QCOMPARE(appImageUpdateInfo(elfWithUpdateInfo("")), QString());
+        QCOMPARE(appImageUpdateInfo(elfHeader(true, 64, 64, 0)), QString());  // no sections
+        QCOMPARE(appImageUpdateInfo("garbage"), QString());
+        QByteArray truncated = elfWithUpdateInfo("zsync|x");
+        truncated.chop(100);  // section headers cut off
+        QCOMPARE(appImageUpdateInfo(truncated), QString());
+    }
+
+    void update_info_forms()
+    {
+        UpdateSource u = parseUpdateInfo("zsync|https://example.org/Cool-latest.AppImage.zsync");
+        QCOMPARE(u.kind, UpdateSource::Zsync);
+        QCOMPARE(u.url, QStringLiteral("https://example.org/Cool-latest.AppImage.zsync"));
+        u = parseUpdateInfo("gh-releases-zsync|probonopd|Etcher|latest|Etcher-*x86_64.AppImage.zsync");
+        QCOMPARE(u.kind, UpdateSource::GitHubZsync);
+        QCOMPARE(u.owner, QStringLiteral("probonopd"));
+        QCOMPARE(u.repo, QStringLiteral("Etcher"));
+        QCOMPARE(u.tag, QStringLiteral("latest"));
+        QCOMPARE(u.glob, QStringLiteral("Etcher-*x86_64.AppImage.zsync"));
+        QCOMPARE(parseUpdateInfo("pling-v1-zsync|1234567|Cool-*.AppImage").kind, UpdateSource::Unsupported);
+        QCOMPARE(parseUpdateInfo("").kind, UpdateSource::None);
+        QCOMPARE(parseUpdateInfo("zsync|ftp://x/y.zsync").kind, UpdateSource::Unsupported);   // http(s) only
+        // over plain http anyone on the network could swap the file and its checksum together
+        QCOMPARE(parseUpdateInfo("zsync|http://example.org/Cool.AppImage.zsync").kind, UpdateSource::Unsupported);
+        QCOMPARE(parseUpdateInfo("zsync|http://127.0.0.1:8770/Cool.AppImage.zsync").kind, UpdateSource::Zsync);  // this machine
+        QVERIFY(updateUrlAllowed(QUrl("https://example.org/a.zsync")));
+        QVERIFY(updateUrlAllowed(QUrl("http://localhost:8000/a.zsync")));
+        QVERIFY(!updateUrlAllowed(QUrl("http://example.org/a.zsync")));
+        QVERIFY(!updateUrlAllowed(QUrl("http://127.0.0.1.example.org/a.zsync")));
+        QVERIFY(!updateUrlAllowed(QUrl("ftp://example.org/a.zsync")));
+        QCOMPARE(parseUpdateInfo("gh-releases-zsync|a|b").kind, UpdateSource::Unsupported);   // too few fields
+    }
+
+    // Section headers "at" an offset that wraps round past 2^64 to inside the file.
+    void hostile_elf_headers_are_refused_without_reading_outside_the_file()
+    {
+        QByteArray elf(64 + 512, '\0');
+        elf.replace(0, 4, "\x7f" "ELF");
+        elf[4] = 2;  // 64-bit
+        elf[5] = 1;  // little-endian
+        const quint64 shoff = quint64(0) - 64 * 65535 + 256;  // shoff + 64 * 65535 == 256
+        qToLittleEndian<quint64>(shoff, elf.data() + 0x28);
+        qToLittleEndian<quint16>(64, elf.data() + 0x3A);
+        qToLittleEndian<quint16>(65535, elf.data() + 0x3C);
+        qToLittleEndian<quint16>(0, elf.data() + 0x3E);
+        QCOMPARE(elfEnd(elf), qint64(0));
+        QCOMPARE(appImageUpdateInfo(elf), QString());
+    }
+
+    void zsync_header_is_read()
+    {
+        const QByteArray z = "zsync: 0.6.2\nFilename: Cool-2.2-x86_64.AppImage\nMTime: Tue, 08 Dec 2026 10:00:00 +0000\n"
+                             "Blocksize: 2048\nLength: 123456\nHash-Lengths: 2,2,5\nURL: Cool-2.2-x86_64.AppImage\n"
+                             "SHA-1: 0123456789abcdef0123456789abcdef01234567\n\n\x01\x02binary";
+        const ZsyncHeader h = parseZsyncHeader(z);
+        QVERIFY(h.valid());
+        QCOMPARE(h.filename, QStringLiteral("Cool-2.2-x86_64.AppImage"));
+        QCOMPARE(h.url, QStringLiteral("Cool-2.2-x86_64.AppImage"));
+        QCOMPARE(h.length, qint64(123456));
+        QCOMPARE(h.sha1, QStringLiteral("0123456789abcdef0123456789abcdef01234567"));
+        QVERIFY(!parseZsyncHeader("<html>not found</html>").valid());
+    }
+
+    void release_asset_is_picked_by_name()
+    {
+        const QByteArray json =
+            "{\"tag_name\":\"v2.2\",\"assets\":["
+            "{\"name\":\"Cool-2.2-aarch64.AppImage.zsync\",\"browser_download_url\":\"https://github.com/o/r/releases/download/v2.2/Cool-2.2-aarch64.AppImage.zsync\"},"
+            "{\"name\":\"Cool-2.2-x86_64.AppImage.zsync\",\"browser_download_url\":\"https://github.com/o/r/releases/download/v2.2/Cool-2.2-x86_64.AppImage.zsync\"}]}";
+        QCOMPARE(releaseAssetUrl(json, "Cool-*x86_64.AppImage.zsync"),
+                 QStringLiteral("https://github.com/o/r/releases/download/v2.2/Cool-2.2-x86_64.AppImage.zsync"));
+        QCOMPARE(releaseAssetUrl(json, "Other-*.zsync"), QString());
+        QCOMPARE(releaseAssetUrl("not json", "*"), QString());
+    }
+
+    void control_fields_are_parsed()
+    {
+        const auto f = parseControl("Package: steam-launcher\nVersion: 1:1.0.0.81\nDescription: Launcher for the Steam platform\n "
+                                    "Steam is a software distribution service.\nMaintainer: Valve Corporation <linux@steampowered.com>\n");
+        QCOMPARE(f.value("Package"), QStringLiteral("steam-launcher"));
+        QCOMPARE(f.value("Version"), QStringLiteral("1:1.0.0.81"));
+        QCOMPARE(f.value("Description").section('\n', 0, 0), QStringLiteral("Launcher for the Steam platform"));
+        QCOMPARE(f.value("Maintainer"), QStringLiteral("Valve Corporation <linux@steampowered.com>"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstLocalFile)
+#include "tst_localfile.moc"

@@ -1,6 +1,11 @@
 #!/usr/bin/env bats
 # RoninHub, the RoninOS store, updates and drivers app. Needs DEBS=<dir with built .debs>.
 
+bats_require_minimum_version 1.5.0
+
+# No RoninHub command may hold the machine: each one is stopped after five minutes.
+roninhub() { timeout 300 /usr/bin/roninhub "$@"; }
+
 setup_file() { [ -z "${DEBS:-}" ] || apt-get update -qq; }
 setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"; }
 
@@ -9,10 +14,19 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   run roninhub --version
   [ "$status" -eq 0 ]; [[ "$output" == "roninhub "* ]]
   ! dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q python
-  apt-get install -y -qq desktop-file-utils appstream >/dev/null
+  apt-get install -y -qq desktop-file-utils appstream python3 >/dev/null
   desktop-file-validate /usr/share/applications/org.roninos.Hub.desktop
   appstreamcli validate --no-net --pedantic /usr/share/metainfo/org.roninos.Hub.metainfo.xml
   [ -f /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg ]
+  # the usual app-icon margin, so it looks the same size as the icons next to it in the dock
+  python3 tests/fixtures/svg-artwork-box.py /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg 0.075 0.80
+  # double-clicking a downloaded file opens it in RoninHub
+  grep -qx 'Exec=roninhub %f' /usr/share/applications/org.roninos.Hub.desktop
+  for m in application/vnd.debian.binary-package application/vnd.flatpak application/vnd.flatpak.ref application/vnd.appimage application/x-iso9660-appimage; do
+    grep '^MimeType=' /usr/share/applications/org.roninos.Hub.desktop | grep -q "$m;"
+  done
+  dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q libfuse2t64
+  dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 
 # A user Flatpak installation in a temporary directory with a local test remote.
@@ -48,16 +62,242 @@ flatpak_setup() {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
   flatpak_setup
   flatpak --user remote-modify --url=http://127.0.0.1:9/repo test
-  run roninhub --cli install org.roninos.TestApp
+  run --separate-stderr roninhub --cli install org.roninos.TestApp
   [ "$status" -eq 1 ]
-  [[ "$output" == "Couldn't download Test App. Check your internet connection." ]]
+  [[ "$stderr" == "Couldn't download Test App. Check your internet connection." ]]
 }
 
 @test "an app that is not in the store cannot be installed" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
   flatpak_setup
-  run roninhub --cli install org.example.Nothing
-  [ "$status" -eq 1 ]; [[ "$output" == "No app called org.example.Nothing in the store." ]]
+  run --separate-stderr roninhub --cli install org.example.Nothing
+  [ "$status" -eq 1 ]; [[ "$stderr" == "No app called org.example.Nothing in the store." ]]
+}
+
+@test "the CLI prints only its own message when the locale is not UTF-8" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  flatpak_setup
+  run --separate-stderr env -u LC_ALL -u LC_CTYPE LANG=C roninhub --cli install org.example.Nothing
+  [ "$status" -eq 1 ]; [[ "$stderr" == "No app called org.example.Nothing in the store." ]]
+  run --separate-stderr env -u LANG LC_ALL=C roninhub --cli install org.example.Nothing
+  [ "$status" -eq 1 ]; [[ "$stderr" != *"locale"* ]]
+}
+
+# The user's own Flatpak installation, where downloaded Flatpak files go; the bundled app's
+# runtime comes from the "system" one flatpak_setup made.
+user_flatpak() {
+  export RONINHUB_FLATPAK_USER_INSTALLATION=$(mktemp -d)
+  flatpak --user install -y --noninteractive test org.roninos.TestPlatform >/dev/null 2>&1
+}
+in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user "$@"; }
+
+@test "roninhub --page updates opens Updates, in the window already open when there is one" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
+  flatpak_setup
+  dbus-run-session -- bash -c '
+    set -e
+    export QT_QPA_PLATFORM=offscreen
+    count() { pgrep -xc roninhub || true; }
+    page() { busctl --user get-property org.roninos.Hub /org/roninos/Hub org.roninos.Hub Page; }
+    /usr/bin/roninhub --page updates & first=$!
+    for _ in $(seq 100); do page >/dev/null 2>&1 && break; sleep 0.1; done
+    [ "$(page)" = "s \"updates\"" ]
+    busctl --user set-property org.roninos.Hub /org/roninos/Hub org.roninos.Hub Page s library
+    [ "$(page)" = "s \"library\"" ]
+    # a second launch hands its page to the open window and exits
+    timeout 20 /usr/bin/roninhub --page updates
+    [ "$(page)" = "s \"updates\"" ]
+    [ "$(count)" = 1 ]
+    # pages that do not exist are ignored
+    timeout 20 /usr/bin/roninhub --page nowhere
+    [ "$(page)" = "s \"updates\"" ]
+    kill $first; wait $first || true
+  '
+}
+
+@test "a Flatpak bundle shows its permissions, installs for the user and is removed" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  flatpak_setup; user_flatpak
+  flatpak build-bundle "$R/repo" "$R/testapp.flatpak" org.roninos.TestApp master
+  run roninhub --cli file-info "$R/testapp.flatpak"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: Test App"* ]]; [[ "$output" == *"type: Flatpak"* ]]; [[ "$output" == *"version: 1.0"* ]]
+  [[ "$output" == *"permission: Use the internet"* ]]
+  [[ "$output" == *"permission: Play and record sound"* ]]
+  [[ "$output" == *"permission: Read and change your Downloads folder"* ]]
+  [[ "$output" == *"warning: This app doesn't come from RoninOS. Only install apps from sites you trust."* ]]
+  [[ "$output" != *"adds its own app source"* ]]; [[ "$output" != *"note:"* ]]
+  run roninhub --cli install-file "$R/testapp.flatpak"
+  [ "$status" -eq 0 ]
+  in_user list --app | grep -q org.roninos.TestApp
+  ! flatpak --user list --app | grep -q org.roninos.TestApp     # nothing system-wide
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.0$'
+  # it didn't say where it comes from: no updates through RoninHub
+  roninhub --cli library | grep -qP "^org.roninos.TestApp\t.*\tUpdates from the developer's website$"
+  run roninhub --cli remove org.roninos.TestApp
+  [ "$status" -eq 0 ]
+  ! in_user list --app | grep -q org.roninos.TestApp
+}
+
+@test "a Flatpak bundle that says where it comes from updates from there" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  flatpak_setup; user_flatpak
+  flatpak build-bundle --repo-url="file://$R/repo" "$R/repo" "$R/testapp.flatpak" org.roninos.TestApp master
+  run roninhub --cli install-file "$R/testapp.flatpak"
+  [ "$status" -eq 0 ]
+  ! roninhub --cli library | grep -q "developer's website"
+  tests/fixtures/make-flatpak-repo.sh "$R" 1.1
+  roninhub --cli updates | grep -q '^org.roninos.TestApp'
+  run roninhub --cli update-all
+  [ "$status" -eq 0 ]
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.1$'
+}
+
+@test "a .flatpakref from a new source warns, installs and is removed" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" python3 >/dev/null
+  flatpak_setup; user_flatpak
+  # the same repo on a URL no installation knows yet
+  (cd "$R" && exec python3 -m http.server 8767 >/dev/null 2>&1 3>&-) & HTTP=$!
+  sleep 1
+  printf '[Flatpak Ref]\nName=org.roninos.TestApp\nBranch=master\nUrl=http://127.0.0.1:8767/repo/\nTitle=Test App\nIsRuntime=false\nSuggestRemoteName=testapp-origin\n' > "$R/testapp.flatpakref"
+  run roninhub --cli file-info "$R/testapp.flatpakref"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: Test App"* ]]; [[ "$output" == *"type: Flatpak"* ]]; [[ "$output" == *"publisher: 127.0.0.1"* ]]
+  [[ "$output" == *"permission: Use the internet"* ]]
+  [[ "$output" == *"warning: It also adds its own app source, so it will get updates from there."* ]]
+  run roninhub --cli install-file "$R/testapp.flatpakref"
+  [ "$status" -eq 0 ]
+  in_user list --app | grep -q org.roninos.TestApp
+  in_user remotes | grep -q testapp-origin                  # the new source is the user's only
+  ! flatpak --user remotes | grep -q testapp-origin
+  # the source it added updates it like a store app
+  tests/fixtures/make-flatpak-repo.sh "$R" 1.1
+  roninhub --cli updates | grep -q '^org.roninos.TestApp'
+  run roninhub --cli update-all
+  kill $HTTP
+  [ "$status" -eq 0 ]
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.1$'
+  run roninhub --cli remove org.roninos.TestApp
+  [ "$status" -eq 0 ]
+  ! in_user list --app | grep -q org.roninos.TestApp
+}
+
+@test "a .flatpakref fails plainly offline" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  flatpak_setup; user_flatpak
+  printf '[Flatpak Ref]\nName=org.roninos.TestApp\nBranch=master\nUrl=http://127.0.0.1:9/repo/\nTitle=Test App\n' > "$R/offline.flatpakref"
+  run roninhub --cli file-info "$R/offline.flatpakref"
+  [ "$status" -eq 1 ]; [[ "$output" == *"Couldn't reach this app's source. Check your internet connection."* ]]
+  run roninhub --cli install-file "$R/offline.flatpakref"
+  [ "$status" -eq 1 ]; [[ "$output" == "Couldn't reach this app's source. Check your internet connection." ]]
+  ! in_user list --app | grep -q org.roninos.TestApp
+}
+
+# An empty home for AppImage tests.
+appimage_home() {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" desktop-file-utils >/dev/null
+  export HOME=$(mktemp -d) XDG_CACHE_HOME= XDG_DATA_HOME= RONINHUB_FLATPAK_INSTALLATION=$(mktemp -d) RONINHUB_FLATPAK_USER_INSTALLATION=$(mktemp -d)
+  mkdir -p "$HOME/Downloads"; rm -f /tmp/appimage-ran
+}
+
+@test "an AppImage is added to my apps without running it and removed" {
+  appimage_home
+  f="$HOME/Downloads/Cool App-2.1-x86_64.AppImage"
+  tests/fixtures/make-appimage.sh "$f"
+  run roninhub --cli file-info "$f"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: Cool App"* ]]; [[ "$output" == *"type: AppImage"* ]]; [[ "$output" == *"version: 2.1"* ]]
+  [[ "$output" == *"warning: AppImages aren't sandboxed: it can read and change all your files."* ]]
+  icon=$(echo "$output" | sed -n 's/^icon: //p'); [ -f "$icon" ]
+  run roninhub --cli install-file "$f"
+  [ "$status" -eq 0 ]
+  a="$HOME/Applications/Cool-App-2.1-x86_64.AppImage"
+  [ -x "$a" ]; [ ! -e "$f" ]                                   # moved, executable
+  l="$HOME/.local/share/applications/roninhub-appimage-Cool-App-2.1-x86_64.desktop"
+  desktop-file-validate "$l"
+  grep -qx "Exec=\"$a\" %U" "$l"
+  grep -qx "Icon=$HOME/.local/share/roninhub/appimages/Cool-App-2.1-x86_64.png" "$l"
+  [ -f "$HOME/.local/share/roninhub/appimages/Cool-App-2.1-x86_64.png" ]
+  ! grep -q MimeType "$l"
+  roninhub --cli installed | grep -qP '^Cool-App-2.1-x86_64\tappimage\t2.1$'
+  [ ! -e /tmp/appimage-ran ]                                   # read, never run
+  run roninhub --cli remove Cool-App-2.1-x86_64 appimage
+  [ "$status" -eq 0 ]
+  [ ! -e "$a" ]; [ ! -e "$l" ]; [ ! -e "$HOME/.local/share/roninhub/appimages/Cool-App-2.1-x86_64.png" ]
+  ! roninhub --cli installed | grep -q Cool-App
+}
+
+# appimage_site <dir>: Cool App 2.1 in ~/Applications that says it updates from <dir> over
+# http://127.0.0.1:8770 (a server that answers Range requests and logs what it sent), and
+# 2.2 published there with its .zsync file.
+appimage_site() {
+  apt-get install -y -qq zsync binutils python3 >/dev/null
+  site=$1; mkdir -p "$site"; : > "$WORKLOG"
+  info="zsync|http://127.0.0.1:8770/Cool-latest.AppImage.zsync"
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/Cool.AppImage" --update-info "$info"
+  roninhub --cli install-file "$HOME/Downloads/Cool.AppImage" >/dev/null
+  tests/fixtures/make-appimage.sh "$site/Cool-latest.AppImage" --version 2.2 --update-info "$info"
+  (cd "$site" && zsyncmake -u Cool-latest.AppImage Cool-latest.AppImage >/dev/null)
+  (exec python3 tests/fixtures/range-http.py "$site" 8770 "$WORKLOG" >/dev/null 2>&1 3>&-) & echo $! > "$site.pid"
+  sleep 1
+}
+
+@test "an AppImage with update information is updated with zsync and verified" {
+  appimage_home; WORKLOG=$(mktemp); appimage_site "$(mktemp -d)/site"
+  a="$HOME/Applications/Cool.AppImage"
+  roninhub --cli library | grep -qP '^Cool\t.*\tIn your Applications folder$'
+  roninhub --cli updates | grep -qP '^Cool\tappimage\tApp update · AppImage$'
+  run roninhub --cli update-all
+  kill "$(cat "$site.pid")"
+  [ "$status" -eq 0 ]
+  cmp "$a" "$site/Cool-latest.AppImage"                       # exactly the new file
+  [ -x "$a" ]
+  roninhub --cli installed | grep -qP '^Cool\tappimage\t2.2$'   # its launcher says 2.2 now
+  grep -qx 'X-AppImage-Version=2.2' "$HOME/.local/share/applications/roninhub-appimage-Cool.desktop"
+  # only the parts that changed came over the network
+  sent=$(awk '$1 ~ /AppImage$/ {s += $2} END {print s+0}' "$WORKLOG")
+  [ "$sent" -gt 0 ]; [ "$sent" -lt $(( $(stat -c %s "$a") / 2 )) ]
+  [ "$(ls -A "$HOME/Applications")" = Cool.AppImage ]
+  [ ! -e /tmp/appimage-ran ]
+}
+
+@test "an AppImage update that doesn't match its checksum keeps the old file" {
+  appimage_home; WORKLOG=$(mktemp); appimage_site "$(mktemp -d)/site"
+  a="$HOME/Applications/Cool.AppImage"; before=$(sha1sum < "$a")
+  # every 4 KiB of the published file changes after its .zsync was made: whatever comes over the
+  # network, the result can't match the published checksum
+  python3 -c 'import sys
+p = sys.argv[1]; b = bytearray(open(p, "rb").read())
+for i in range(0, len(b), 4096): b[i] ^= 0xff
+open(p, "wb").write(b)' "$site/Cool-latest.AppImage"
+  run --separate-stderr roninhub --cli update-all
+  kill "$(cat "$site.pid")"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"Couldn't update Cool App: the download didn't match what its developer published."* ]]
+  [ "$(sha1sum < "$a")" = "$before" ]; [ -x "$a" ]
+  [ "$(ls -A "$HOME/Applications")" = Cool.AppImage ]
+}
+
+@test "AppImages without update information update from the developer's website" {
+  appimage_home
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/Plain.AppImage"
+  roninhub --cli install-file "$HOME/Downloads/Plain.AppImage" >/dev/null
+  roninhub --cli library | grep -qP "^Plain\t.*\tUpdates from the developer's website$"
+  ! roninhub --cli updates | grep -q Plain
+}
+
+@test "a file that is not an AppImage is refused plainly" {
+  appimage_home
+  echo "not an app" > "$HOME/Downloads/fake.AppImage"
+  run roninhub --cli file-info "$HOME/Downloads/fake.AppImage"
+  [ "$status" -eq 1 ]; [[ "$output" == *"This AppImage is damaged or isn't an AppImage."* ]]
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/empty.AppImage" --no-squashfs
+  run roninhub --cli install-file "$HOME/Downloads/empty.AppImage"
+  [ "$status" -eq 1 ]; [[ "$output" == "This AppImage is damaged or isn't an AppImage." ]]
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/old.AppImage" --type1
+  run roninhub --cli file-info "$HOME/Downloads/old.AppImage"
+  [ "$status" -eq 1 ]; [[ "$output" == *"This is an older kind of AppImage that RoninHub can't add."* ]]
+  [ ! -d "$HOME/Applications" ] || [ -z "$(ls -A "$HOME/Applications")" ]
 }
 
 # A system bus with polkitd, RoninHub installed, and a signed local RoninOS batch holding app-dummy.
@@ -92,19 +332,28 @@ helper_teardown() {
   kill_matching /usr/libexec/roninhub-helper; kill "$(cat /run/dbus/pid)" 2>/dev/null || true
   # a helper stopped mid-job can leave apt running; the next test needs its lock
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
-  rm -f /etc/apt/sources.list.d/roninos-test.list /run/dbus/pid
-  dpkg --purge roninos-desktop app-dummy >/dev/null 2>&1 || true
+  for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
+  rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /run/dbus/pid
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy >/dev/null 2>&1 || true
+  rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
   rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.1*
   HELPER_UP=
 }
 # runs after every test, failed or not, so one failure cannot poison the next
-teardown() { helper_teardown; }
+teardown() {
+  [ -z "${site:-}" ] || { kill "$(cat "$site.pid" 2>/dev/null)" 2>/dev/null || true; site=; }
+  helper_teardown
+}
 hub() { busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 "$@"; }
 # wait_job <job id>: prints "true <message>" or "false <message>" when the job ends.
 wait_job() {
   for _ in $(seq 120); do
     r=$(busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 JobStatus s "$1")
-    case $r in "bbs true "*) echo "${r#bbs true }"; return 0 ;; esac
+    case $r in "bbs true "*)
+      r=${r#bbs true }
+      # busctl quotes a message with an apostrophe in it: false "Couldn\'t ..."
+      case $r in *' "'*'"') r="${r%% *} $(printf '%s' "${r#* \"}" | sed -e 's/"$//' -e "s/\\\\'/'/g")" ;; esac
+      echo "$r"; return 0 ;; esac
     sleep 1
   done
   echo timeout; return 1
@@ -201,11 +450,95 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_teardown
 }
 
+# file_debs: builds the "downloaded" .debs into $WORK/files, readable by everyone.
+file_debs() { tests/fixtures/make-file-debs.sh "$WORK/files"; chmod 755 "$WORK/files"; chmod 644 "$WORK"/files/*; }
+
+@test "a downloaded .deb installs through the helper with its dependencies and is removed" {
+  helper_setup; file_debs
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/thirdparty-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  dpkg -s thirdparty-app | grep -q 'install ok installed'
+  dpkg -s app-dummy | grep -q 'install ok installed'   # its dependency, from the RoninOS repo
+  [ -f /var/lib/roninhub/files/thirdparty-app ]
+  [ ! -s /var/lib/roninhub/files/thirdparty-app ]         # its only source line is commented out: no source
+  [ -z "$(ls -A /var/lib/roninhub/spool)" ]              # the helper's copy is gone
+  [ "$(stat -c %a /var/lib/roninhub/spool)" = 700 ]
+  [ -f "$WORK/files/thirdparty-app_1.0_all.deb" ]         # the user's file is left alone
+  j=$(hub RemoveDeb s thirdparty-app | jobid); [[ $(wait_job "$j") == "true "* ]]
+  ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed'
+  [ ! -f /var/lib/roninhub/files/thirdparty-app ]
+}
+
+@test "the CLI shows a downloaded .deb's page, installs it and Library removes it" {
+  helper_setup; file_debs
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  run roninhub --cli file-info "$WORK/files/thirdparty-app_1.0_all.deb"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: Third Party App"* ]]; [[ "$output" == *"type: .deb package"* ]]
+  [[ "$output" == *"version: 1.0"* ]]; [[ "$output" == *"publisher: Example Games"* ]]
+  [[ "$output" == *"pulls in: app-dummy"* ]]
+  [[ "$output" == *"warning: It also adds its own app source, so it will get updates from there."* ]]
+  [[ "$output" == *"note: Installing it asks for your password."* ]]
+  run roninhub --cli file-info "$WORK/files/needs-missing_1.0_all.deb"
+  [ "$status" -eq 1 ]; [[ "$output" == *"This app needs software RoninOS doesn't have: libdoesnotexist1 (>= 2)."* ]]
+  run roninhub --cli install-file "$WORK/files/thirdparty-app_1.0_all.deb"
+  [ "$status" -eq 0 ]
+  roninhub --cli installed | grep -qP '^thirdparty-app\tdeb\t1.0$'
+  run roninhub --cli remove thirdparty-app deb
+  [ "$status" -eq 0 ]
+  ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed'
+}
+
+@test "files that are not packages, links and other architectures are refused" {
+  helper_setup; file_debs
+  run hub InstallFile s "$WORK/files/notes.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This file isn't a valid package."* ]]
+  ln -s "$WORK/files/thirdparty-app_1.0_all.deb" "$WORK/files/link.deb"
+  run hub InstallFile s "$WORK/files/link.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This isn't a file RoninHub can install."* ]]
+  run hub InstallFile s "$WORK/files/missing.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"RoninHub can't find this file."* ]]
+  run hub InstallFile s "$WORK/files/arm-only_1.0_arm64.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This package is for another kind of computer (arm64)."* ]]
+  run hub InstallFile s "$WORK/files/bash_99_all.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This file would replace part of RoninOS."* ]]
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  run hub InstallFile s "$WORK/files/needs-missing_1.0_all.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This app needs software RoninOS doesn't have: libdoesnotexist1 (>= 2)."* ]]
+  # a file another user can't read stays unread
+  cp "$WORK/files/thirdparty-app_1.0_all.deb" "$WORK/secret.deb"; chmod 600 "$WORK/secret.deb"
+  run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallFile s "$WORK/secret.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"You can't read this file."* ]]
+  ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed'
+  [ -z "$(ls -A /var/lib/roninhub/spool 2>/dev/null)" ]
+}
+
+@test "a downloaded .deb needs the admin password" {
+  helper_setup; file_debs
+  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin_keep</allow_active>'
+  # no polkit agent to ask for the password: refused, nothing installed
+  run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallFile s "$WORK/files/thirdparty-app_1.0_all.deb"
+  [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
+  ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed'
+}
+
+@test "a downloaded .deb that needs downloads fails plainly offline" {
+  helper_setup; file_debs
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  kill "$(cat "$WORK/http.pid")"; sleep 0.5
+  apt-get clean
+  j=$(hub InstallFile s "$WORK/files/thirdparty-app_1.0_all.deb" | jobid)
+  [[ $(wait_job "$j") == "false Couldn't install thirdparty-app. Check your internet connection and try again." ]]
+  ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed'
+  [ -z "$(ls -A /var/lib/roninhub/spool)" ]
+}
+
 @test "the polkit rule lets active local admins act without a password, nobody else" {
   apt-get install -y -qq nodejs >/dev/null
   run node tests/fixtures/polkit-rule-test.js packages/roninhub/data/polkit/50-roninhub.rules
   [ "$status" -eq 0 ]
   [[ "$output" == *"admin-install yes"* ]]
+  [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-flatpak-install yes"* ]]
   [[ "$output" == *"admin-flatpak-appstream yes"* ]]
   [[ "$output" == *"admin-reboot none"* ]]
@@ -223,8 +556,132 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   grep -q '^Exec=/usr/libexec/roninhub-helper$' /usr/share/dbus-1/system-services/org.roninos.Hub1.service
   grep -q '^SystemdService=roninhub-helper.service$' /usr/share/dbus-1/system-services/org.roninos.Hub1.service
   [ -x /usr/libexec/roninhub-helper ]
-  for a in install remove refresh update; do
+  for a in install remove refresh update install-file; do
     grep -q "<action id=\"org.roninos.hub.$a\">" /usr/share/polkit-1/actions/org.roninos.hub.policy
   done
   ! grep -q '<allow_active>yes</allow_active>' /usr/share/polkit-1/actions/org.roninos.hub.policy
+}
+
+# ext_repo: $WORK/files/ext-app_1.0_all.deb, a download that brings its own apt source
+# (http://127.0.0.2:8768, signed with the test key it ships), and ext-app 1.1 published there.
+# ext_publish <version> [depends]: publishes another ext-app version to that source.
+ext_publish() {
+  local d=$WORK/ext/pkg-$1
+  mkdir -p "$d/DEBIAN" "$d/etc/apt/sources.list.d" "$d/usr/share/keyrings"
+  cp "$WORK/key.pgp" "$d/usr/share/keyrings/ext-app.pgp"
+  echo "deb [signed-by=/usr/share/keyrings/ext-app.pgp] http://127.0.0.2:8768/latest/ ./" > "$d/etc/apt/sources.list.d/ext-app.list"
+  echo /etc/apt/sources.list.d/ext-app.list > "$d/DEBIAN/conffiles"
+  { printf 'Package: ext-app\nVersion: %s\nArchitecture: all\nMaintainer: Example Games <games@example.org>\n' "$1"
+    [ -z "${2:-}" ] || printf 'Depends: %s\n' "$2"
+    printf 'Description: An app with its own apt source\n Test package.\n'; } > "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/ext/ext-app_$1_all.deb" >/dev/null
+}
+ext_repo() {
+  mkdir -p "$WORK/ext/repo" "$WORK/ext/site" "$WORK/files"; chmod 755 "$WORK/files"
+  ext_publish 1.0; cp "$WORK/ext/ext-app_1.0_all.deb" "$WORK/files/"; chmod 644 "$WORK/files/ext-app_1.0_all.deb"
+  ext_publish 1.1; cp "$WORK/ext/ext-app_1.1_all.deb" "$WORK/ext/repo/"
+  APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-11 >/dev/null
+  (cd "$WORK/ext/site" && exec python3 -m http.server 8768 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/ext.pid"
+  sleep 1
+}
+roninos_publish_dummy_11() {
+  src=$(mktemp -d); cp -a tests/fixtures/app-dummy/. "$src/app-dummy"
+  sed -i '1s/(1.0)/(1.1)/' "$src/app-dummy/debian/changelog"
+  rm "$WORK"/debs/app-dummy_*.deb; tools/build-package.sh "$src/app-dummy" --out "$WORK/debs" >/dev/null
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-2 >/dev/null
+}
+
+@test "a downloaded .deb's own source is recorded and its updates are staged with the system" {
+  helper_setup; ext_repo
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx /etc/apt/sources.list.d/ext-app.list /var/lib/roninhub/files/ext-app
+  roninhub --cli sources | grep -qP '^ext-app\thttp://127.0.0.2:8768/latest/\t/etc/apt/sources.list.d/ext-app.list$'
+  ! roninhub --cli sources | grep -q roninos-test
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  hub ListUpgrades | grep -q '"ext-app" "1.0" "1.1"'
+  roninhub --cli updates | grep -qP '^ext-app\tdeb\tFrom its own source · installs at restart$'
+  ! roninhub --cli library | grep -q "^ext-app.*developer's website"
+  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx 'ext-app 1.1' /var/lib/roninhub/staged
+  dpkg -s ext-app | grep -q '^Version: 1.0$'                  # installs at restart, not now
+}
+
+@test "an unreachable or badly signed source is skipped and the system update still stages" {
+  helper_setup; ext_repo
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninos_publish_dummy_11
+  # a source signed by a key apt doesn't know
+  export GNUPGHOME=$(mktemp -d)
+  gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Other Key" ed25519 sign 1d
+  mkdir -p "$WORK/bad"
+  APT_SIGNING_KEY=$(gpg --batch --armor --export-secret-keys) APT_PUBLISH="local:$WORK/bad" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-13 >/dev/null
+  (cd "$WORK/bad" && exec python3 -m http.server 8769 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/bad.pid"
+  echo "deb [signed-by=$WORK/key.pgp] http://127.0.0.3:8769/latest/ ./" > /etc/apt/sources.list.d/bad.list
+  # and ext-app's own source goes away
+  kill "$(cat "$WORK/ext.pid")"; sleep 0.5
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qxP "/etc/apt/sources.list.d/ext-app.list\tcouldn't be reached" /var/lib/roninhub/skipped
+  grep -qxP "/etc/apt/sources.list.d/bad.list\tits signature isn't valid" /var/lib/roninhub/skipped
+  ! grep -q roninos-test /var/lib/roninhub/skipped
+  hub ListUpgrades | grep -q '"app-dummy" "1.0" "1.1"'
+  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
+  run --separate-stderr roninhub --cli updates
+  [[ "$output" == *"Skipped updates from ext-app (127.0.0.2): its source couldn't be reached."* ]]
+  [[ "$output" == *"Skipped updates from bad (127.0.0.3): its signature isn't valid."* ]]
+  # RoninOS's own source failing still fails the check, as before
+  kill "$(cat "$WORK/http.pid")"; sleep 0.5
+  j=$(hub Refresh | jobid)
+  [[ $(wait_job "$j") == "false Couldn't check for updates. Check your internet connection." ]]
+}
+
+@test "an external update that can't be installed is left out and said plainly" {
+  helper_setup; ext_repo
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninos_publish_dummy_11
+  # ext-app 1.2 needs something nobody has
+  rm "$WORK"/ext/repo/*.deb; ext_publish 1.2 libdoesnotexist1; cp "$WORK/ext/ext-app_1.2_all.deb" "$WORK/ext/repo/"
+  APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-12 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
+  ! grep -q ext-app /var/lib/roninhub/staged
+  grep -qxP "/etc/apt/sources.list.d/ext-app.list\tits updates conflict with the rest of the system" /var/lib/roninhub/skipped
+  roninhub --cli updates | grep -qx "Skipped updates from ext-app (127.0.0.2): its updates conflict with the rest of the system."
+}
+
+@test "external sources are listed and removing one asks for the password" {
+  helper_setup; ext_repo
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  mkdir -p /etc/apt/keyrings; cp "$WORK/key.pgp" /etc/apt/keyrings/other.pgp
+  echo "deb [signed-by=/etc/apt/keyrings/other.pgp] http://127.0.0.1:9/other ./" > /etc/apt/sources.list.d/other.list
+  roninhub --cli sources | grep -qP '^other\thttp://127.0.0.1:9/other\t/etc/apt/sources.list.d/other.list$'
+  # same password rule as a downloaded .deb
+  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q auth_admin_keep
+  run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 RemoveSource s /etc/apt/sources.list.d/other.list
+  [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
+  [ -f /etc/apt/sources.list.d/other.list ]
+  # only external sources, only by their own path
+  for p in /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/../sources.list.d/other.list /etc/passwd /etc/apt/sources.list.d/missing.list; do
+    run hub RemoveSource s "$p"
+    [ "$status" -ne 0 ]; [[ "$output" == *"This isn't an app source RoninHub can remove."* ]]
+  done
+  ln -s /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/link.list
+  run hub RemoveSource s /etc/apt/sources.list.d/link.list
+  [ "$status" -ne 0 ]; rm /etc/apt/sources.list.d/link.list
+  [ -f /etc/apt/sources.list.d/roninos-test.list ]; [ -f /etc/passwd ]
+  # an unowned keyring goes with its source; one a package owns stays
+  j=$(hub RemoveSource s /etc/apt/sources.list.d/other.list | jobid); [[ $(wait_job "$j") == "true "* ]]
+  [ ! -e /etc/apt/sources.list.d/other.list ]; [ ! -e /etc/apt/keyrings/other.pgp ]
+  run roninhub --cli remove-source /etc/apt/sources.list.d/ext-app.list
+  [ "$status" -eq 0 ]
+  [ ! -e /etc/apt/sources.list.d/ext-app.list ]; [ -f /usr/share/keyrings/ext-app.pgp ]
+  ! roninhub --cli sources | grep -q ext-app
+  roninhub --cli library | grep -qP "^ext-app\t.*\tUpdates from the developer's website$"
 }

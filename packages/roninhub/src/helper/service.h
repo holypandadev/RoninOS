@@ -25,8 +25,12 @@ public:
 public slots:
     QString InstallDeb(const QString &name);
     QString RemoveDeb(const QString &name);
+    QString InstallFile(const QString &path);  // a downloaded .deb; asks for the admin password
     QString Refresh();
     QString DownloadUpgrades();
+    // Deletes an apt source added by software from outside RoninOS (and its keyring when nothing
+    // else owns it); asks for the admin password.
+    QString RemoveSource(const QString &file);
     QList<UpgradeInfo> ListUpgrades();
     bool JobStatus(const QString &job, bool &ok, QString &message);
 
@@ -37,7 +41,9 @@ signals:
 private:
     bool authorized(const QString &action);
     bool reject(const QString &error, const QString &message);
-    QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {});
+    QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
+                     std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
+    uint callerUid();
     void loadCatalog();
     QString appName(const QString &package) const;
     void touch();

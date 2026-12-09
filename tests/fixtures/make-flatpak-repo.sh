@@ -35,6 +35,11 @@ name=org.roninos.TestApp
 runtime=org.roninos.TestPlatform/$arch/master
 sdk=org.roninos.TestPlatform/$arch/master
 command=testapp
+
+[Context]
+shared=network;
+sockets=wayland;pulseaudio;
+filesystems=xdg-download;
 META
 cat > "$app/export/share/applications/org.roninos.TestApp.desktop" <<DESK
 [Desktop Entry]
