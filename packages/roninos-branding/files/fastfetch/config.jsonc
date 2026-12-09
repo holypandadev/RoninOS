@@ -1,0 +1,41 @@
+// RoninOS's fastfetch: the RoninOS logo, then the system and the PC's hardware.
+// Your own ~/.config/fastfetch/config.jsonc takes precedence over this file.
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file-raw",
+    "source": "/usr/share/roninos/fastfetch/roninos-logo.ansi",
+    "width": 24,
+    "height": 12,
+    "padding": { "top": 1, "left": 1, "right": 3 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "38;2;230;18;26", "title": "38;2;230;18;26" },
+    "key": { "width": 12 }
+  },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "os", "key": "OS" },
+    { "type": "host", "key": "Computer" },
+    // The kernel comes from Debian backports: show its version without the "+debNN" build tag.
+    { "type": "command", "key": "Kernel", "text": "uname -r | sed -E 's/\\+deb[0-9]+//'" },
+    { "type": "uptime", "key": "Uptime" },
+    { "type": "packages", "key": "Packages" },
+    { "type": "shell", "key": "Shell" },
+    { "type": "de", "key": "Desktop" },
+    { "type": "wm", "key": "Compositor" },
+    { "type": "terminal", "key": "Terminal" },
+    { "type": "display", "key": "Display" },
+    "break",
+    { "type": "cpu", "key": "CPU" },
+    { "type": "gpu", "key": "GPU" },
+    { "type": "memory", "key": "Memory" },
+    { "type": "swap", "key": "Swap" },
+    { "type": "disk", "key": "Disk", "folders": "/" },
+    { "type": "battery", "key": "Battery" },
+    "break",
+    "colors"
+  ]
+}

@@ -20,7 +20,7 @@ index 000000000..8f75aec25
 +  </g>
 +</svg>
 diff --git a/dots/.config/quickshell/ii/modules/common/Config.qml b/dots/.config/quickshell/ii/modules/common/Config.qml
-index 1ec9ab370..0f79d5808 100644
+index 1ec9ab370..48b72008a 100644
 --- a/dots/.config/quickshell/ii/modules/common/Config.qml
 +++ b/dots/.config/quickshell/ii/modules/common/Config.qml
 @@ -3974,7 +3974,7 @@ Singleton {
@@ -50,6 +50,33 @@ index 1ec9ab370..0f79d5808 100644
                  property bool useMaterialSymbolForTopLeftIcon: false
                  property int barBackgroundStyle: 1 // 0: Transparent | 1: Visible | 2: Adaptive
                  property bool transparentGlow: true
+@@ -6004,7 +6004,7 @@ Singleton {
+                 property string expressiveColorTheme: "content"
+                 property bool amoledBackground: false // Pure black, opaque bar and dynamic island background
+                 property bool verbose: true
+-                property bool vertical: true
++                property bool vertical: false // RoninOS: horizontal bar on top
+                 property bool enableVolumeScroll: true
+                 property bool enableBrightnessScroll: true
+                 property bool sidebarClickOpen: true
+@@ -6232,7 +6232,7 @@ Singleton {
+                 property JsonObject workspaces: JsonObject {
+                     property string colorMode: "primary"
+                     property bool monochromeIcons: false
+-                    property int shown: 5
++                    property int shown: 3 // RoninOS: three workspaces in the bar
+                     property bool showAppIcons: false
+                     property bool alwaysShowNumbers: true
+                     property int showNumberDelay: 300 // milliseconds
+@@ -6244,7 +6244,7 @@ Singleton {
+                     property int activeIndicatorOpacity: 100 // 0-100
+                     property bool dynamicWorkspaces: false
+                     property bool useMaterialShapeForActiveIndicator: false
+-                    property bool useRandomShapeForActiveIndicator: true
++                    property bool useRandomShapeForActiveIndicator: false // RoninOS: plain circle
+                     // The active indicator becomes a triangle pointing the way
+                     // you just moved, then settles back into a circle. Takes
+                     // precedence over the random shape while it is on.
 @@ -6622,7 +6622,7 @@ Singleton {
              }
  
@@ -59,6 +86,15 @@ index 1ec9ab370..0f79d5808 100644
                  property bool smartGrouping: false
                  property bool isolateMonitors: false
                  property bool showOnlyOnFocusedMonitor: false
+@@ -6651,7 +6651,7 @@ Singleton {
+                 property bool enableAppGroups: true
+                 // Fold the least recently used apps into one ephemeral group when the tray runs out of room.
+                 property bool autoOverflowGroup: true
+-                property bool enableShapeMask: true
++                property bool enableShapeMask: false // RoninOS: app icons without a circle behind them
+                 property string shapeMask: "Circle"
+                 // Running mark beside each dock icon: "dot" is a circle, "pill" a
+                 // bar along the icon's edge. One per window, and anything past
 @@ -6666,7 +6666,7 @@ Singleton {
                  property bool runningIndicatorNeutralColor: false
                  property real height: 56
@@ -68,13 +104,37 @@ index 1ec9ab370..0f79d5808 100644
                  property bool hideOnEmptyWorkspace: false
                  property bool enablePreview: true
                  property bool enableAppTooltip: false
-@@ -6783,8 +6783,8 @@ Singleton {
+@@ -6692,12 +6692,12 @@ Singleton {
+                 property JsonObject overviewButton: JsonObject {
+                     // A picture from assets/icons, else a Material Symbol by
+                     // name (empty: "apps").
+-                    property string iconFile: ""
++                    property string iconFile: "roninos-symbolic.svg" // RoninOS: the red logo
+                     property string symbol: ""
+                     // The picture is black-and-white and takes the theme's
+                     // colour (Settings measures it when the icon is picked).
+-                    property bool iconTint: true
+-                    property string shape: "SoftBurst"
++                    property bool iconTint: false // RoninOS: keep the logo red
++                    property string shape: "Circle" // RoninOS: plain circle
+                     property bool alwaysShowShape: false
+                 }
+                 property list<var> utilityWidgets: []
+@@ -6776,15 +6776,15 @@ Singleton {
+                 property bool showPhoneButton: false
+                 property bool showDividers: true
+                 property bool showOverviewButton: true
+-                property bool showPinButton: true
++                property bool showPinButton: false // RoninOS: no pin button
+                 property bool showTrashButton: false
+                 property bool showNotificationBadges: true
+                 property bool switchPresetsOnScroll: true
                  // Feedback on an icon: "none", "bounce", "hop", "pulse", "wiggle", "ripple"
                  property string launchAnimation: "bounce"
                  property string notificationAnimation: "bounce"
 -                property string position: "auto"
 -                property list<string> pinnedApps: ["org.kde.dolphin", "kitty"]
-+                property string position: "left" // RoninOS: vertical dock on the left
++                property string position: "bottom" // RoninOS: horizontal dock, centred at the bottom
 +                property list<string> pinnedApps: ["helium", "org.kde.dolphin", "kitty"] // RoninOS defaults
                  property list<string> ignoredAppRegexes: []
                  property list<string> pinnedFiles: []
@@ -84,7 +144,7 @@ index 1ec9ab370..0f79d5808 100644
                  // undo every reorder.
                  property list<string> manualOrder: []
 -                property list<string> order: ["pin", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
-+                property list<string> order: ["pin", "app:helium", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
++                property list<string> order: ["app:helium", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
              }
  
              property JsonObject dockToPanel: JsonObject {
@@ -148,8 +208,196 @@ index 2caedc0f7..d4f513750 100755
              case MaterialShape.Shape.Puffy: return MaterialShapes.getPuffy();
              case MaterialShape.Shape.PuffyDiamond: return MaterialShapes.getPuffyDiamond();
              case MaterialShape.Shape.PixelCircle: return MaterialShapes.getPixelCircle();
+diff --git a/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveDashboardPanelButton.qml b/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveDashboardPanelButton.qml
+index fafcf4025..23b1e47d8 100755
+--- a/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveDashboardPanelButton.qml
++++ b/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveDashboardPanelButton.qml
+@@ -191,7 +191,7 @@ Item {
+                         id: caffeineIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: caffeineWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: caffeineWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         active: Idle.inhibit ?? false
+                     }
+                 }
+@@ -211,7 +211,7 @@ Item {
+                         id: volumeIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: volumeWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: volumeWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                     }
+                 }
+             }
+@@ -230,7 +230,7 @@ Item {
+                         id: micIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: micWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: micWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         muted: iconDriver.sourceMuted
+                     }
+                 }
+@@ -254,7 +254,7 @@ Item {
+                         anchors.centerIn: parent
+                         visible: iconDriver.shownNetworkKind === "ethernet"
+                         iconSize: root.iconPixelSize
+-                        color: netWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: netWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         linked: Network.ethernet
+                     }
+ 
+@@ -263,7 +263,7 @@ Item {
+                         anchors.centerIn: parent
+                         visible: iconDriver.shownNetworkKind === "hotspot"
+                         iconSize: root.iconPixelSize
+-                        color: netWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: netWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         active: NetworkState.accessPointMode
+                     }
+     
+@@ -272,7 +272,7 @@ Item {
+                         anchors.centerIn: parent
+                         visible: iconDriver.shownNetworkKind === "wifi"
+                         iconSize: root.iconPixelSize
+-                        color: netWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: netWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         bars: {
+                             if (!Network.ready || Network.wifiStatus !== "connected")
+                                 return 0;
+@@ -299,7 +299,7 @@ Item {
+                         id: bluetoothIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: btWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: btWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         connected: BluetoothStatus.connected
+                         poweredOff: !BluetoothStatus.enabled
+                     }
+@@ -320,7 +320,7 @@ Item {
+                         id: vpnIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: vpnWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: vpnWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         connected: VpnService.active
+                     }
+                 }
+@@ -340,7 +340,7 @@ Item {
+                         id: tailscaleIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: tailscaleWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: tailscaleWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         connected: TailscaleService.active
+                     }
+                 }
+@@ -360,7 +360,7 @@ Item {
+                         id: pomodoroIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: pomodoroWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: pomodoroWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         running: TimerService.pomodoroRunning
+                         onBreak: TimerService.pomodoroBreak
+                     }
+@@ -381,7 +381,7 @@ Item {
+                         id: stopwatchIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: stopwatchWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: stopwatchWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         running: TimerService.stopwatchRunning
+                     }
+                 }
+@@ -401,7 +401,7 @@ Item {
+                         id: countdownIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: countdownWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: countdownWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         running: iconDriver.countdownRunning
+                         paused: iconDriver.countdownPaused
+                         finished: iconDriver.countdownFinished
+@@ -424,7 +424,7 @@ Item {
+                         id: easyEffectsIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: easyEffectsWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: easyEffectsWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         active: EasyEffects.active
+                     }
+                 }
+@@ -444,7 +444,7 @@ Item {
+                         id: dnsIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: dnsWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: dnsWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         active: DnsOverTls.active
+                     }
+                 }
+@@ -464,7 +464,7 @@ Item {
+                         id: powerProfileIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: powerProfileWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: powerProfileWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         profile: iconDriver.powerProfileName
+                     }
+                 }
+@@ -484,7 +484,7 @@ Item {
+                         id: gameModeIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: gameModeWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: gameModeWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         active: iconDriver.gameModeOn
+                     }
+                 }
+@@ -504,7 +504,7 @@ Item {
+                         id: songRecIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: songRecWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: songRecWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         listening: SongRec.running
+                     }
+                 }
+@@ -524,7 +524,7 @@ Item {
+                         id: alarmIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: alarmWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: alarmWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         scheduled: iconDriver.alarmCount > 0
+                         ringing: iconDriver.alarmRinging
+                     }
+@@ -545,7 +545,7 @@ Item {
+                         id: notificationIcon
+                         anchors.centerIn: parent
+                         iconSize: root.iconPixelSize
+-                        color: notifWrapper.toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0
++                        color: notifWrapper.toggled ? widgetPalette.colOnBackground : Appearance.colors.colOnLayer0
+                         silent: Notifications.silent
+                     }
+                 }
+diff --git a/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveIconWrapper.qml b/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveIconWrapper.qml
+index 500926629..622bf50be 100644
+--- a/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveIconWrapper.qml
++++ b/dots/.config/quickshell/ii/modules/ii/bar/widgets/dashboard/ExpressiveIconWrapper.qml
+@@ -28,7 +28,7 @@ MaterialShape {
+     ]
+ 
+     implicitSize: (vertical ? Appearance.sizes.verticalBarWidth : Appearance.sizes.baseBarHeight) - 15
+-    color: toggled ? widgetPalette.colOnBackground : Appearance.colors.colSecondaryContainerHover
++    color: toggled ? "transparent" : Appearance.colors.colSecondaryContainerHover // RoninOS: icon straight on the button
+ 
+     Component.onCompleted: {
+         var idx = Math.floor(Math.random() * circularShapes.length);
 diff --git a/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml b/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
-index 3d1bab13e..8b08329cf 100755
+index 3d1bab13e..3909bd003 100755
 --- a/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
 +++ b/dots/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml
 @@ -82,12 +82,9 @@ Item {
@@ -168,6 +416,112 @@ index 3d1bab13e..8b08329cf 100755
          colRipple: root.phoneIntegrationActive
              ? (Appearance.colors.colErrorContainerActive ?? Appearance.colors.colErrorContainer)
              : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariantActive : palette.colBackgroundActive)
+@@ -104,13 +101,9 @@ Item {
+             // Morph shape based on panel state
+             shape: GlobalStates.sidebarLeftOpen ? MaterialShape.Shape.Clover4Leaf : MaterialShape.Shape.Cookie9Sided
+ 
+-            // Contrast shape color with button background
+-            color: root.phoneIntegrationActive
+-                ? Appearance.colors.colOnErrorContainer
+-                : (GlobalStates.sidebarLeftOpen ? palette.colOnBackgroundVariant : palette.colOnBackground)
++            color: "transparent" // RoninOS: red logo, no shape behind it
+ 
+-            // Rotate shape 90 degrees smoothly
+-            rotation: GlobalStates.sidebarLeftOpen ? 90 : 0
++            rotation: 0
+             Behavior on rotation {
+                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(shapeContainer)
+             }
+@@ -118,8 +111,8 @@ Item {
+             CustomIcon {
+                 id: distroIcon
+                 anchors.centerIn: parent
+-                width: root.vertical ? 16 : 14
+-                height: root.vertical ? 16 : 14
++                width: shapeContainer.implicitSize
++                height: shapeContainer.implicitSize
+                 visible: !Config.options.bar.useMaterialSymbolForTopLeftIcon
+                 source: {
+                     const icon = Config.options.bar.topLeftIcon;
+@@ -128,10 +121,7 @@ Item {
+                     if (icon.endsWith('.svg') || icon.endsWith('.png')) return icon;
+                     return `${icon}-symbolic`;
+                 }
+-                colorize: true
+-                color: root.phoneIntegrationActive
+-                    ? Appearance.colors.colErrorContainer
+-                    : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariant : palette.colBackground)
++                colorize: false // RoninOS: the logo keeps its own red
+ 
+                 // Negate rotation to keep the distro icon straight
+                 rotation: -shapeContainer.rotation
+diff --git a/dots/.config/quickshell/ii/modules/ii/bar/widgets/power/ExpressivePowerButton.qml b/dots/.config/quickshell/ii/modules/ii/bar/widgets/power/ExpressivePowerButton.qml
+index e6cc8b74e..38b526f5d 100755
+--- a/dots/.config/quickshell/ii/modules/ii/bar/widgets/power/ExpressivePowerButton.qml
++++ b/dots/.config/quickshell/ii/modules/ii/bar/widgets/power/ExpressivePowerButton.qml
+@@ -36,8 +36,8 @@ Item {
+             anchors.centerIn: parent
+             text: "power_settings_new"
+             iconSize: Math.round((root.vertical ? 18 : Appearance.font.pixelSize.normal) * root.contentScale)
+-            color: palette.colOnBackground
+-            colSymbol: palette.colBackground
++            color: "transparent" // RoninOS: icon straight on the button, no shape inside the circle
++            colSymbol: palette.colOnBackground
+             shape: MaterialShape.Shape.Cookie12Sided
+             padding: Math.round((root.vertical ? 5 : 2) * root.contentScale)
+         }
+diff --git a/dots/.config/quickshell/ii/modules/ii/dock/Dock.qml b/dots/.config/quickshell/ii/modules/ii/dock/Dock.qml
+index d5e8e6ce5..7e70d3634 100755
+--- a/dots/.config/quickshell/ii/modules/ii/dock/Dock.qml
++++ b/dots/.config/quickshell/ii/modules/ii/dock/Dock.qml
+@@ -2,6 +2,7 @@ import qs
+ import qs.services
+ import qs.modules.common
+ import qs.modules.common.widgets
++import qs.modules.common.functions
+ import QtQuick
+ import QtQuick.Controls
+ import QtQuick.Effects
+@@ -690,6 +691,7 @@ Scope {
+                             && !dockRoot.onFrameBand && opacity > 0.01
+                             && !Config.options.appearance.transparency.popups
+                             && !Config.options.appearance.transparency.enable
++                            && false // RoninOS: no shadow under the translucent tray
+                     }
+ 
+                     Rectangle {
+@@ -713,7 +715,7 @@ Scope {
+ 
+                         color: (dockRoot.isDynamicIsland || dockRoot.isTransparent) ? "transparent"
+                             : dockRoot.onFrameBand ? (dockRoot.frameBandCover ?? "transparent")
+-                            : Appearance.colors.colLayer0
++                            : ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.55) // RoninOS: translucent tray, blurred by the compositor
+                         radius: trayCornerRadius
+                         topLeftRadius: dockRoot.isHug ? ((dock.dockEffectivePosition === "bottom" || dock.dockEffectivePosition === "right") ? dockContent.dockCornerRadius : 0) : trayCornerRadius
+                         topRightRadius: dockRoot.isHug ? ((dock.dockEffectivePosition === "bottom" || dock.dockEffectivePosition === "left") ? dockContent.dockCornerRadius : 0) : trayCornerRadius
+diff --git a/dots/.config/quickshell/ii/scripts/colors/matugen-themes/fastfetch.jsonc b/dots/.config/quickshell/ii/scripts/colors/matugen-themes/fastfetch.jsonc
+index 03d1f43d3..04606c8a8 100644
+--- a/dots/.config/quickshell/ii/scripts/colors/matugen-themes/fastfetch.jsonc
++++ b/dots/.config/quickshell/ii/scripts/colors/matugen-themes/fastfetch.jsonc
+@@ -4,13 +4,11 @@
+ {
+   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+   "logo": {
+-    "type": "builtin",
+-    "source": "auto",
+-    "color": {
+-      "1": "{{colors.primary.default.hex}}",
+-      "2": "{{colors.on_background.default.hex}}"
+-    },
+-    "padding": { "top": 0, "left": 2, "right": 4 }
++    "type": "file-raw",
++    "source": "/usr/share/roninos/fastfetch/roninos-logo.ansi",
++    "width": 24,
++    "height": 12,
++    "padding": { "top": 1, "left": 1, "right": 3 }
+   },
+   "display": {
+     "separator": "  ",
 diff --git a/dots/.config/quickshell/ii/services/SystemInfo.qml b/dots/.config/quickshell/ii/services/SystemInfo.qml
 index 2b519a229..80bab279e 100755
 --- a/dots/.config/quickshell/ii/services/SystemInfo.qml
