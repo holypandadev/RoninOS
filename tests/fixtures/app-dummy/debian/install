@@ -1,0 +1,4 @@
+files/org.roninos.DummyApp.metainfo.xml usr/share/metainfo
+files/org.roninos.DummyApp.desktop usr/share/applications
+files/org.roninos.DummyApp.png usr/share/icons/hicolor/64x64/apps
+files/dummy-app usr/bin

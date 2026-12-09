@@ -1,35 +1,61 @@
 #include "dpkgstatus.h"
 
 #include <QFile>
+#include <functional>
+
+namespace {
+
+using Stanza = QHash<QString, QString>;
+
+// Calls `each` with the fields of every stanza in dpkg's status file (continuation lines skipped).
+void readStanzas(const QString &statusFile, const std::function<void(const Stanza &)> &each)
+{
+    QFile f(statusFile);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    Stanza s;
+    while (!f.atEnd()) {
+        QString line = QString::fromUtf8(f.readLine());
+        while (line.endsWith(QLatin1Char('\n')) || line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        if (line.isEmpty()) {
+            if (!s.isEmpty())
+                each(s);
+            s.clear();
+            continue;
+        }
+        if (line.front().isSpace())
+            continue;
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        if (colon > 0)
+            s.insert(line.left(colon), line.mid(colon + 1).trimmed());
+    }
+    if (!s.isEmpty())
+        each(s);
+}
+
+bool isInstalled(const Stanza &s) { return s.value(QStringLiteral("Status")) == QLatin1String("install ok installed"); }
+
+} // namespace
 
 QHash<QString, QString> installedDebs(const QString &statusFile)
 {
     QHash<QString, QString> out;
-    QFile f(statusFile);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
-        return out;
-    QString package, version;
-    bool installed = false;
-    auto flush = [&] {
-        if (installed && !package.isEmpty())
-            out.insert(package, version);
-        package.clear();
-        version.clear();
-        installed = false;
-    };
-    while (!f.atEnd()) {
-        const QString line = QString::fromUtf8(f.readLine()).chopped(1);
-        if (line.isEmpty()) {
-            flush();
-            continue;
-        }
-        if (line.startsWith(QLatin1String("Package: ")))
-            package = line.mid(9).trimmed();
-        else if (line.startsWith(QLatin1String("Version: ")))
-            version = line.mid(9).trimmed();
-        else if (line.startsWith(QLatin1String("Status: ")))
-            installed = line.mid(8).trimmed() == QLatin1String("install ok installed");
-    }
-    flush();
+    readStanzas(statusFile, [&](const Stanza &s) {
+        if (isInstalled(s) && !s.value(QStringLiteral("Package")).isEmpty())
+            out.insert(s.value(QStringLiteral("Package")), s.value(QStringLiteral("Version")));
+    });
+    return out;
+}
+
+QSet<QString> importantInstalledPackages(const QString &statusFile)
+{
+    QSet<QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        const QString priority = s.value(QStringLiteral("Priority"));
+        if (isInstalled(s) && (s.value(QStringLiteral("Essential")) == QLatin1String("yes") || priority == QLatin1String("required")
+                               || priority == QLatin1String("important")))
+            out.insert(s.value(QStringLiteral("Package")));
+    });
     return out;
 }

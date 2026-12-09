@@ -1,0 +1,5 @@
+NOTE: This is only a simulation!
+The following packages will be REMOVED:
+  helium
+0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.
+Remv helium [140.0-1]
