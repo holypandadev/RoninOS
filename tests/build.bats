@@ -17,6 +17,9 @@ teardown() { rm -rf "$OUT"; }
   grep -qx 'HOME_URL="https://github.com/holypandadev/RoninOS"' "$f"
   [ -f "$x/usr/share/roninos/logos/roninos-logo.svg" ]
   ! grep -q '<metadata' "$x"/usr/share/roninos/logos/*.svg
+  # The default wallpaper of new installs, a 4K picture
+  w="$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png"
+  file "$w" | grep -q 'PNG image data, 3840 x 2160'
 }
 
 @test "installing roninos-branding makes os-release and the login banner say RoninOS, purging restores Debian" {

@@ -24,6 +24,7 @@ override_dh_auto_install:
 	cp -a $(VENV) debian/roninde/usr/lib/roninde/
 	install -Dm755 files/roninde-sync-home debian/roninde/usr/bin/roninde-sync-home
 	install -Dm755 files/roninde-session debian/roninde/usr/bin/roninde-session
+	install -Dm755 files/roninde-default-wallpaper debian/roninde/usr/bin/roninde-default-wallpaper
 	install -Dm644 files/roninde.desktop debian/roninde/usr/share/wayland-sessions/roninde.desktop
 
 override_dh_dwz:
