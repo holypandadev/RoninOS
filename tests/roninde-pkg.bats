@@ -110,6 +110,48 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -q 'roundedPolygon: MaterialShapes.getCircle()' "$w/MaterialCookie.qml"
 }
 
+@test "the built package draws the logo button as one circle, not a circle inside a circle" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  b="$x/usr/share/roninde/home/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml"
+  grep -q 'colBackground: "transparent"' "$b"
+  grep -q 'colBackgroundHover: "transparent"' "$b"
+}
+
+@test "new installs get a vertical dock on the left with apps pinned, and no music widget on the desktop" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  c="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/Config.qml"
+  dock=$(awk '/^ {12}property JsonObject dock: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
+  grep -qE '^ {16}property bool enable: true' <<<"$dock"
+  grep -qE '^ {16}property bool pinnedOnStartup: true' <<<"$dock"
+  grep -qE '^ {16}property string position: "left"' <<<"$dock"
+  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "org.kde.dolphin", "kitty"\]' <<<"$dock"
+  grep -qE '"app:helium", "app:org.kde.dolphin", "app:kitty"' <<<"$dock"
+  media=$(awk '/^ {12}property JsonObject background: JsonObject \{/{b=1} b&&/^ {20}property JsonObject media: JsonObject \{/{m=1} m&&/property bool enable:/{print; exit}' "$c")
+  grep -q 'enable: false' <<<"$media"
+}
+
+@test "the built package ships RoninDE's helper programs and never downloads them or upstream updates" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  ii="$x/usr/share/roninde/home/.config/quickshell/ii"
+  for h in scripts/osk/osk_autoshow scripts/touchGestures/touch_gestures scripts/appStats/app_stats \
+           scripts/hyprland/workspace_arranger scripts/hyprland/workspace_profile_manager scripts/tray/sni_watcher \
+           scripts/health/health_watch scripts/iiLink/ii_link \
+           scripts/bluetooth/agent scripts/discordVoice/discord_voice_bridge scripts/hyprland/drag_monitor \
+           scripts/kdeconnect/contacts_monitor scripts/kdeconnect/monitor scripts/privacy_probe scripts/tablet/tablet_scroll \
+           scripts/videos/keypress_monitor services/jobview_monitor scripts/filemanager/fs_helper scripts/gallery/gallery_helper; do
+    [ -x "$ii/$h" ] || { echo "missing helper $h"; false; }
+    file "$ii/$h" | grep -q 'ELF 64-bit' || { echo "not a program: $h"; false; }
+    [ -f "$(dirname "$ii/$h")/.$(basename "$h").stamp" ] || { echo "no stamp for $h"; false; }
+  done
+  grep -q "grep -qs '^ID=roninos\$' /etc/os-release" "$ii/scripts/rust-helpers.sh"
+  grep -q "grep -qs '^ID=roninos\$' /etc/os-release" "$ii/scripts/cpp-helpers.sh"
+  grep -q 'property string autoCheckInterval: "disabled"' "$ii/modules/common/Config.qml"
+  ! ls -a "$ii" | grep -q '^\.active-'
+}
+
 @test "the built package installs the shell system-wide and nothing in /home" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   run dpkg-deb -c "$RONINDE_DEB"; [ "$status" -eq 0 ]
