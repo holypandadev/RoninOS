@@ -8,3 +8,4 @@ endfunction()
 
 roninhub_test(tst_smoke roninhub-ui roninhub-uiplugin Qt6::Quick)
 roninhub_test(tst_catalog)
+roninhub_test(tst_sources Qt6::Gui)
