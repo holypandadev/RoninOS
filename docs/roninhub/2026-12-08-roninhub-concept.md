@@ -54,7 +54,7 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 - **Library** — everything installed that a user would recognise as an app (no libraries, no system packages), with size and package type (Flatpak or .deb), **Open** and **Remove**.
 - **Updates** — the single **Update all** button, what it will do in plain words, progress, and the restart prompt. Badge in the sidebar when something is waiting.
 - **Add-ons** — RoninDE extras: desktop effects, companion apps, integrations, widgets (see §6).
-- **System** group — **Drivers**, **Performance**, **Preferences** (update schedule, notifications, Flatpak apps on/off), **About** (RoninOS version, batch, hardware summary, disk space). Appearance, displays, network, sound, keyboard and the rest stay in the RoninDE settings app; RoninHub links there and never duplicates them.
+- **System** group — **Drivers**, **Performance**, **Preferences** (update schedule, notifications), **About** (RoninOS version, batch, hardware summary, disk space). Appearance, displays, network, sound, keyboard and the rest stay in the RoninDE settings app; RoninHub links there and never duplicates them.
 
 ## 4. Main screens
 
@@ -65,13 +65,13 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 5. **Drivers** — detected GPU(s), the recommended driver with **Install**, the Secure Boot step when needed, current state for AMD/Intel ("Works out of the box — nothing to install").
 6. **Performance** — optional tweaks as toggles with risk notes, the confirm sheet, then "Already tuned by RoninOS" (read-only).
 7. **Add-ons** — grouped extras with Install/Remove, each a normal signed package.
-8. **Preferences** — update check schedule, notifications, package types, links to RoninDE settings.
+8. **Preferences** — update check schedule, notifications, links to RoninDE settings.
 9. **Installing during restart** — full-screen progress shown before the desktop starts while system updates install.
 
 ## 5. Key flows
 
 ### 5.1 Install an app
-Discover or search → app card → app page → **Install**. RoninHub is **one store**: each app appears once, and the user never sees separate shops. When an app exists both as a Flatpak and as a RoninOS package, the app page has a **Package type** choice, as Fedora's software app lets you pick Flatpak or RPM: **Flatpak** (Recommended, preselected: newest version, runs in its own sandbox apart from the system) or **RoninOS package (.deb)** (installed into the system, updates with RoninOS), each with its version. The user can switch later from the same page (RoninHub removes one copy and installs the other; it says plainly if settings will not carry over). The UI names package formats, never stores: no "Flathub" label anywhere a user can see it. The button becomes a progress pill (Downloading 42 % → Installing) and then **Open**. A toast confirms it; the app appears in the launcher at once. Failure states say what happened and what to do ("No internet connection — try again when you're online"), never a raw error; "Details" can copy the log for a bug report.
+Discover or search → app card → app page → **Install**. RoninHub is **one store**: each app appears once, and the user never sees separate shops. When an app exists both as a Flatpak and as a RoninOS package, the app page has a **Package type** choice, as Fedora's software app lets you pick Flatpak or RPM: **Flatpak** (Recommended, preselected; shown as "Newest version · can't affect the rest of your system") or **RoninOS package (.deb)** (installed into the system, updates with RoninOS), each with its version. The user can switch later from the same page (RoninHub removes one copy and installs the other; it says plainly if settings will not carry over). The UI names package formats, never stores: no "Flathub" label anywhere a user can see it. The button becomes a progress pill (Downloading 42 % → Installing) and then **Open**. A toast confirms it; the app appears in the launcher at once. Failure states say what happened and what to do ("No internet connection — try again when you're online"), never a raw error; "Details" can copy the log for a bug report.
 
 ### 5.2 Update the system
 Owner decision (2026-12-08): the most stable way with the fewest scares. System updates install **during a restart**, when nothing else is running (systemd offline updates, as Fedora does); nothing downloads until the user asks.
@@ -84,7 +84,7 @@ Owner decision (2026-12-08): the most stable way with the fewest scares. System 
 6. Kernel and Nvidia driver always arrive and install together (maturity rules §7.2 of the RoninOS design). Distribution upgrades (Debian 14) appear later in this same place as a special card; not designed here.
 
 ### 5.3 Change a setting
-Preferences: plain switches and choices ("Check for updates · Daily", "Notify me", "Flatpak apps" on/off). Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
+Preferences: plain switches and choices ("Check for updates · Daily", "Notify me"). Flatpak apps cannot be switched off: without them the store would be nearly empty. Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
 
 ### 5.4 Get the graphics driver (Nvidia + Secure Boot)
 Drivers shows "NVIDIA GeForce RTX 3080 · Recommended: NVIDIA driver 580 (production) · **Install**". After install:
