@@ -156,9 +156,9 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE 'property bool iconTint: false' <<<"$ob"
   grep -qE 'property string shape: "Circle"' <<<"$ob"
   [ -f "$ii/assets/icons/roninos-symbolic.svg" ]
-  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "org.kde.dolphin", "kitty"\]' <<<"$dock"
+  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "roninde-files", "org.gnome.Terminal"\]' <<<"$dock"
   # the RoninOS logo button sits at the dock's left end, before the apps, and nowhere else
-  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:org.kde.dolphin", "app:kitty",' <<<"$dock"
+  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:roninde-files", "app:org.gnome.Terminal",' <<<"$dock"
   [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 1 ]
   # translucent tray (the compositor blurs every quickshell surface behind it), no shadow through it
   d="$ii/modules/ii/dock/Dock.qml"
@@ -270,4 +270,141 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   run python3 tools/check-qml-types.py /usr/share/roninde/home/.config/quickshell
   echo "$output"
   [ "$status" -eq 0 ]
+}
+
+@test "the dock logo opens the app drawer, workspaces are minimal dots, apps are RoninDE's and the terminal is GNOME Terminal" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  ii="$x/usr/share/roninde/home/.config/quickshell/ii"
+  c="$ii/modules/common/Config.qml"
+  grep -qE '^ {16}property bool useAppDrawer: true' "$c"
+  grep -qE '^ {20}property string workspaces: "minimal"' "$c"
+  dock=$(awk '/^ {12}property JsonObject dock: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
+  grep -qE '^ {16}property list<string> pinnedApps: \["helium", "roninde-files", "org.gnome.Terminal"\]' <<<"$dock"
+  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:roninde-files", "app:org.gnome.Terminal",' <<<"$dock"
+  apps=$(awk '/^ {12}property JsonObject apps: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
+  grep -qE 'property string terminal: "roninos-terminal"' <<<"$apps"
+  grep -qE 'property string update: "roninhub"' <<<"$apps"
+  ! grep -q 'pacman' <<<"$apps"
+  ! grep -q 'kitty' <<<"$apps"
+  v="$x/usr/share/roninde/home/.config/hypr/hyprland/variables.lua"
+  grep -qE "^terminal = .*launch_first_available.sh 'roninos-terminal'" "$v"
+  grep -qE "^fileManager = .*launch_first_available.sh 'roninde-app files'" "$v"
+  # RoninDE's own apps have launcher entries
+  for a in files gallery calendar email notes clock; do
+    d="$x/usr/share/applications/roninde-$a.desktop"
+    grep -qxE "Exec=roninde-app $a( %[fFuU])?" "$d"
+    grep -q '^Icon=' "$d"
+  done
+  grep -q '^MimeType=inode/directory;' "$x/usr/share/applications/roninde-files.desktop"
+  [ -x "$x/usr/bin/roninde-app" ] && [ -x "$x/usr/bin/roninos-terminal" ]
+  ! dpkg-deb -f "$RONINDE_DEB" Depends | grep -qw kitty
+  # RoninDE's own fastfetch theme uses the same 30x15 RoninOS logo
+  t="$ii/scripts/colors/matugen-themes/fastfetch.jsonc"
+  grep -q '"width": 30,' "$t"; grep -q '"height": 15,' "$t"
+}
+
+@test "roninde-app starts RoninDE's apps and refuses other names" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  b=$(mktemp -d); printf '#!/bin/sh\necho "qs $*"\n' > "$b/qs"; chmod +x "$b/qs"
+  mkdir -p "$b/home/.config/quickshell/ii/scripts/filemanager"
+  printf '#!/bin/sh\necho "fm $*"\n' > "$b/home/.config/quickshell/ii/scripts/filemanager/launch.sh"; chmod +x "$b/home/.config/quickshell/ii/scripts/filemanager/launch.sh"
+  run env PATH="$b:$PATH" HOME="$b/home" "$x/usr/bin/roninde-app" gallery
+  [ "$status" -eq 0 ]; [ "$output" = "qs -p $b/home/.config/quickshell/ii/apps/gallery.qml" ]
+  run env PATH="$b:$PATH" HOME="$b/home" "$x/usr/bin/roninde-app" files /tmp
+  [ "$status" -eq 0 ]; [ "$output" = "fm /tmp" ]
+  run env PATH="$b:$PATH" HOME="$b/home" "$x/usr/bin/roninde-app" ../../etc/passwd
+  [ "$status" -ne 0 ]
+}
+
+@test "roninos-terminal opens GNOME Terminal with kitty-style arguments" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  b=$(mktemp -d); printf '#!/bin/sh\nfor a; do printf "[%%s]" "$a"; done; echo\n' > "$b/gnome-terminal"; chmod +x "$b/gnome-terminal"
+  t="$x/usr/bin/roninos-terminal"
+  run env PATH="$b:$PATH" "$t";                  [ "$output" = "" ]
+  run env PATH="$b:$PATH" "$t" -1 htop;          [ "$output" = "[--][htop]" ]
+  run env PATH="$b:$PATH" "$t" -e bash /x.sh;    [ "$output" = "[--][bash][/x.sh]" ]
+  run env PATH="$b:$PATH" "$t" --hold=yes fish -c passwd
+  [[ "$output" == "[--][sh][-c]"*"[sh][fish][-c][passwd]" ]]
+}
+
+@test "every window gets a title bar with minimize, maximize and close" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  h="$x/usr/share/roninde/home/.config/hypr"
+  grep -q 'safe_require("hyprland.titlebars")' "$h/hyprland.lua"
+  t="$h/hyprland/titlebars.lua"
+  grep -q 'hl.plugin.load(hyprbars)' "$t"
+  grep -q '/usr/lib/x86_64-linux-gnu/hyprland/plugins/libhyprbars.so' "$t"
+  [ "$(grep -c 'hl.plugin.hyprbars.add_button' "$t")" -eq 3 ]
+  grep -q "hl.dsp.window.close()" "$t"
+  grep -q 'mode = "maximized"' "$t"
+  grep -q 'special:minimized' "$t"
+  dpkg-deb -f "$RONINDE_DEB" Depends | grep -qw hyprland-plugin-hyprbars || \
+    grep -qw hyprland-plugin-hyprbars packages/roninde-deps/debian/control
+}
+
+@test "the session sends Hyprland's output to the journal, not to the screen" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  s="$x/usr/bin/roninde-session"
+  grep -qE 'then exec systemd-cat -t roninde start-hyprland "\$@"; fi$' "$s"
+  grep -qE '^exec systemd-cat -t roninde Hyprland "\$@"' "$s"
+  sh -n "$s"
+}
+
+@test "app icons come from an installed theme, and system parts are left out of the launcher" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  ii="$x/usr/share/roninde/home/.config/quickshell/ii"
+  # Papirus is not in Debian's default install: the shell asks for breeze-dark, which roninde-deps brings
+  grep -q 'property string iconTheme: "breeze-dark"' "$ii/modules/common/Config.qml"
+  # AppSearch, which feeds Search and the app drawer, honours the hidden list and NoDisplay
+  grep -q 'hiddenAppRegexes' "$ii/services/AppSearch.qml"
+  grep -q 'app.noDisplay' "$ii/services/AppSearch.qml"
+  line=$(grep 'property list<string> hiddenAppRegexes' "$ii/modules/common/Config.qml")
+  list=$(sed 's/.*hiddenAppRegexes: //' <<<"$line")
+  # The list hides KDE's settings modules and helpers but keeps apps people open
+  python3 - "$list" <<'PY'
+import json, re, sys
+res = [re.compile(r) for r in json.loads(sys.argv[1])]
+hide = ["kcm_bluetooth","systemsettings","kdesystemsettings","org.kde.kded6","org.kde.dolphin","breezestyleconfig","kitty","fish","org.quickshell"]
+keep = ["helium","roninde-files","org.gnome.Terminal","org.roninos.Hub","org.kde.kdeconnect.app","pavucontrol-qt","scrcpy"]
+bad = [i for i in hide if not any(r.search(i) for r in res)] + [i for i in keep if any(r.search(i) for r in res)]
+sys.exit("wrong: %s" % bad if bad else 0)
+PY
+}
+
+@test "the preset store can download presets: roninde depends on git" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  dpkg-deb -f "$RONINDE_DEB" Depends | tr ',' '\n' | sed 's/^ *//; s/ .*//' | grep -qx git
+}
+
+@test "everything RoninDE marks as required is installed with it, fd included (launcher file search)" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  command -v /usr/lib/roninde/venv/bin/python >/dev/null || skip "runs after the install test above"
+  deps=/usr/share/roninde/home/.config/quickshell/ii/scripts/deps/deps.py
+  [ "$(python3 "$deps" env | cut -f1)" = debian ]
+  missing=$(python3 "$deps" status | awk -F '\t' '$1 == "required" && $3 != "installed" {print $2 ": " $6}')
+  [ -z "$missing" ] || { echo "required but missing: $missing"; return 1; }
+  fd --version
+}
+
+@test "system updates and missing features go through RoninHub and apt, not pacman" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  ii="$x/usr/share/roninde/home/.config/quickshell/ii"
+  grep -q 'roninhub --cli updates | awk' "$ii/services/Updates.qml"           # system packages plus apps, as RoninHub counts them
+  grep -qF '["roninhub", "--page", "updates"]' "$ii/services/Updates.qml"   # the click opens RoninHub on its Updates page
+  grep -q 'Updates.checker === "roninhub"' "$ii/modules/ii/bar/widgets/indicators/ShellUpdateIndicator.qml"
+  grep -q 'Updates.openCommand' "$ii/modules/ii/bar/widgets/indicators/ShellUpdateIndicator.qml"
+  grep -q 'sudo apt-get install' "$ii/services/maintenance/FeatureDeps.qml"
+  grep -q 'command -v pacman >/dev/null || exit 0' "$ii/services/maintenance/QuickshellRebuild.qml"
+  grep -q 'apt-file search' "$ii/scripts/health/install-missing-libs.sh"
+  II_DEPS_DISTRO=debian python3 "$ii/scripts/deps/deps.py" plan --features google-drive | grep -qP '^repo\tgoogle-drive\trclone\t'
+  # Help texts pick the Debian command on RoninOS
+  grep -q '"debian", "roninos", "ubuntu"' "$ii/modules/settings/configs/network/HotspotTab.qml"
+  [ -L "$x/usr/bin/fd" ] && [ "$(readlink "$x/usr/bin/fd")" = fdfind ]
 }

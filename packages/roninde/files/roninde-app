@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start one of RoninDE's own apps (each runs in its own Quickshell process).
+#   roninde-app files [PATH...] | gallery [FILE] | calendar | email | notes | clock
+name=$1
+[ $# -gt 0 ] && shift
+ii="$HOME/.config/quickshell/ii"
+case $name in
+  files) exec "$ii/scripts/filemanager/launch.sh" "$@" ;;
+  gallery|calendar|email|notes|clock) exec qs -p "$ii/apps/$name.qml" "$@" ;;
+  *) echo "roninde-app: unknown app '$name' (files, gallery, calendar, email, notes, clock)" >&2; exit 2 ;;
+esac

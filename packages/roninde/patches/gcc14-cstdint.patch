@@ -1,9 +1,0 @@
-diff --git a/dots/.config/quickshell/ii/scripts/bluetooth/agent.cpp b/dots/.config/quickshell/ii/scripts/bluetooth/agent.cpp
-index f141bc979..db8b2e86c 100644
---- a/dots/.config/quickshell/ii/scripts/bluetooth/agent.cpp
-+++ b/dots/.config/quickshell/ii/scripts/bluetooth/agent.cpp
-@@ -1,3 +1,4 @@
-+#include <cstdint>
- #include <gio/gio.h>
- #include <glib-unix.h>
- #include <cstdio>
