@@ -180,8 +180,26 @@ void Hub::start()
 void Hub::retry()
 {
     setState(QStringLiteral("loading"));
+    // Discover never waits longer than this: it shows what there is, or says it can't load apps.
+    // A refresh still running goes on, and its apps appear when it ends.
+    if (!m_catalogDeadline) {
+        m_catalogDeadline = new QTimer(this);
+        m_catalogDeadline->setSingleShot(true);
+        connect(m_catalogDeadline, &QTimer::timeout, this, [this] {
+            if (m_state == QLatin1String("loading"))
+                load();
+        });
+    }
+    m_catalogDeadline->start(m_catalogTimeout);
+    if (m_catalogRefreshing)
+        return;
+    m_catalogRefreshing = true;
     enqueue({catalogKey, [this] { return m_flatpak->refreshAppstream(); }, [this](bool) {
-        enqueue({catalogKey, [this] { return m_debs->refresh(); }, [this](bool) { load(); }});
+        enqueue({catalogKey, [this] { return m_debs->refresh(); }, [this](bool) {
+            m_catalogRefreshing = false;
+            m_catalogDeadline->stop();
+            load();
+        }});
     }});
 }
 

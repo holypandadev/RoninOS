@@ -39,6 +39,18 @@ private slots:
         QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("RoninHub's helper stopped. Try again."));
         QDBusConnection::disconnectFromBus("fake-helper");
     }
+    void a_bus_that_cannot_be_reached_fails_the_job_at_once()
+    {
+        QDBusConnection bus = QDBusConnection::connectToBus(QStringLiteral("unix:path=/nonexistent/bus"), "no-bus");
+        QVERIFY(!bus.isConnected());
+        HelperClient client(bus);
+        Job *job = client.refresh();
+        QSignalSpy done(job, &Job::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 2000);
+        QCOMPARE(done.at(0).at(0).toBool(), false);
+        QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
+        QDBusConnection::disconnectFromBus("no-bus");
+    }
 };
 
 QTEST_GUILESS_MAIN(TstHelperClient)

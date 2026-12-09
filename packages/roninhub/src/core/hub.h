@@ -8,6 +8,8 @@
 #include "backends.h"
 #include "catalog.h"
 
+class QTimer;
+
 // What RoninHub's screens talk to: the catalogue, installed apps, updates, and one queue of jobs
 // (one install, remove or update runs at a time; the rest wait).
 class Hub : public QObject
@@ -77,6 +79,7 @@ public:
     Q_INVOKABLE void load();
     Q_INVOKABLE void start();   // load, and fetch the app data first if there is none yet
     Q_INVOKABLE void retry();   // fetch app data again, then load
+    void setCatalogTimeout(int ms) { m_catalogTimeout = ms; }
     Q_INVOKABLE void search(const QString &text);
     Q_INVOKABLE void showCategory(const QString &category);
     Q_INVOKABLE QVariantMap app(const QString &id) const;
@@ -160,6 +163,9 @@ private:
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"
     QString m_state = QStringLiteral("loading");
+    int m_catalogTimeout = 45000;
+    bool m_catalogRefreshing = false;
+    QTimer *m_catalogDeadline = nullptr;
     QString m_message, m_category, m_searchText;
     QStringList m_featured;
     QList<Pending> m_queue;
