@@ -1,17 +1,3 @@
-diff --git a/dots/.config/hypr/hyprland/execs.lua b/dots/.config/hypr/hyprland/execs.lua
-index 9551ac5a7..86429cd6b 100644
---- a/dots/.config/hypr/hyprland/execs.lua
-+++ b/dots/.config/hypr/hyprland/execs.lua
-@@ -23,6 +23,9 @@ hl.on("hyprland.start", function()
-         .. "if [ -x \"$g\" ]; then MALLOC_CONF=narenas:1 exec \"$g\" -c $qsConfig; "
-         .. "else MALLOC_CONF=narenas:1 exec qs -c $qsConfig; fi")
-     hl.exec_cmd("$HOME/.config/hypr/custom/scripts/__restore_video_wallpaper.sh")
-+    -- RoninOS: on a user's first login, apply the system's default wallpaper through
-+    -- switchwall.sh so the theme colours come from it (roninde-default-wallpaper).
-+    hl.exec_cmd("command -v roninde-default-wallpaper >/dev/null && exec roninde-default-wallpaper")
- 
-     -- Core components (authentication, lock screen, notification daemon)
-     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
 diff --git a/dots/.config/quickshell/ii/assets/icons/roninos-symbolic.svg b/dots/.config/quickshell/ii/assets/icons/roninos-symbolic.svg
 new file mode 100644
 index 000000000..8f75aec25

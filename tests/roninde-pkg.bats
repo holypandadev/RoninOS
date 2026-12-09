@@ -88,53 +88,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ "$a" = "$b" ]
 }
 
-# roninde-default-wallpaper: first login applies the system's default wallpaper through switchwall.sh.
-wall_setup() {
-  W=$(mktemp -d); export RONINDE_DEFAULT_WALLPAPER="$W/default.png"; echo png > "$RONINDE_DEFAULT_WALLPAPER"
-  export RONINDE_SWITCHWALL="$W/switchwall.sh" RONINDE_WAIT=1
-  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$W" > "$RONINDE_SWITCHWALL"; chmod +x "$RONINDE_SWITCHWALL"
-  mkdir -p "$HOME/.config/illogical-impulse"
-}
-wall=packages/roninde/files/roninde-default-wallpaper
-
-@test "first login applies the default wallpaper once, through switchwall.sh" {
-  wall_setup
-  echo '{"background":{"wallpaperPath":""}}' > "$HOME/.config/illogical-impulse/config.json"
-  run "$wall"; [ "$status" -eq 0 ]
-  [ "$(cat "$W/calls")" = "--mode dark --image $RONINDE_DEFAULT_WALLPAPER" ]
-  run "$wall"; [ "$status" -eq 0 ]
-  [ "$(wc -l < "$W/calls")" -eq 1 ]
-}
-
-@test "the default wallpaper also applies when the shell already shows it but no colours were made" {
-  wall_setup
-  echo "{\"background\":{\"wallpaperPath\":\"$RONINDE_DEFAULT_WALLPAPER\"}}" > "$HOME/.config/illogical-impulse/config.json"
-  run "$wall"; [ "$status" -eq 0 ]
-  [ "$(cat "$W/calls")" = "--mode dark --image $RONINDE_DEFAULT_WALLPAPER" ]
-}
-
-@test "a wallpaper the user chose is never replaced" {
-  wall_setup
-  echo '{"background":{"wallpaperPath":"/srv/pictures/cat.png"}}' > "$HOME/.config/illogical-impulse/config.json"
-  run "$wall"; [ "$status" -eq 0 ]
-  [ ! -e "$W/calls" ]
-}
-
-@test "an unreadable config is left alone and the next login tries again" {
-  wall_setup
-  echo '{"background": broken' > "$HOME/.config/illogical-impulse/config.json"
-  run "$wall"; [ "$status" -eq 1 ]
-  [ ! -e "$W/calls" ]
-  [ ! -e "$HOME/.local/state/roninde/default-wallpaper-applied" ]
-}
-
-@test "no default wallpaper installed: nothing happens" {
-  wall_setup; rm "$RONINDE_DEFAULT_WALLPAPER"
-  run "$wall"; [ "$status" -eq 0 ]
-  [ ! -e "$W/calls" ]
-}
-
-@test "the built package shows the RoninOS logo on the top button and uses the RoninOS wallpaper" {
+@test "the built package shows the RoninOS logo on the top button and the RoninOS wallpaper, colours unchanged" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   q="$x/usr/share/roninde/home/.config/quickshell/ii"
@@ -142,8 +96,9 @@ wall=packages/roninde/files/roninde-default-wallpaper
   grep -q 'case "roninos": distroIcon = "roninos-symbolic"' "$q/services/SystemInfo.qml"
   grep -q 'property string topLeftIcon: "distro"' "$q/modules/common/Config.qml"
   grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png"' "$q/modules/common/Config.qml"
-  [ -x "$x/usr/bin/roninde-default-wallpaper" ]
-  grep -q 'roninde-default-wallpaper' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua"
+  # Only the wallpaper and the icon: nothing regenerates the theme colours from the wallpaper.
+  [ ! -e "$x/usr/bin/roninde-default-wallpaper" ]
+  ! grep -q 'switchwall' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua"
   dpkg-deb -f "$RONINDE_DEB" Depends | grep -q 'roninos-branding'
 }
 
