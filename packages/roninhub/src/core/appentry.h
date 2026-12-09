@@ -15,6 +15,7 @@ struct AppPackage {
 
 struct AppEntry {
     QString id, name, summary, description, developer, license, iconPath;
+    QString desktopId;  // the app's .desktop file name, from its launchable
     QStringList storeCategories;
     QStringList keywords;
     bool isAddon = false;

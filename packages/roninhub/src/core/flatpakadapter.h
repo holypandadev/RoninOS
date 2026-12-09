@@ -1,0 +1,20 @@
+#pragma once
+#include "backends.h"
+
+// The real IFlatpak.
+class FlatpakAdapter : public IFlatpak
+{
+public:
+    FlatpakAdapter() : m_backend(new FlatpakBackend) {}
+    ~FlatpakAdapter() override { delete m_backend; }
+    QString installationPath() const override { return m_backend->installationPath(); }
+    QList<InstalledFlatpak> installedApps() const override { return m_backend->installedApps(); }
+    QList<InstalledFlatpak> updates() const override { return m_backend->updates(); }
+    Job *install(const QString &ref, const QString &remote, const QString &name) override { return m_backend->install(ref, remote, name); }
+    Job *remove(const QString &ref, const QString &name) override { return m_backend->remove(ref, name); }
+    Job *updateAll() override { return m_backend->updateAll(); }
+    Job *refreshAppstream() override { return m_backend->refreshAppstream(); }
+
+private:
+    FlatpakBackend *m_backend;
+};

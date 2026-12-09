@@ -1,0 +1,20 @@
+// RoninHub: download the RoninOS repository's app catalogue and icons with the package lists.
+// Sources that do not publish these files (Debian's) are not affected.
+Acquire::IndexTargets {
+    deb::RoninOS-AppStream {
+        MetaKey "$(COMPONENT)/roninos/Components-$(NATIVE_ARCHITECTURE).xml";
+        ShortDescription "RoninOS apps";
+        Description "$(RELEASE) RoninOS app catalogue";
+        flatMetaKey "Components-$(NATIVE_ARCHITECTURE).xml";
+        flatDescription "$(RELEASE) RoninOS app catalogue";
+        KeepCompressed "false";  // small files; libappstream and tar read them as they are
+    };
+    deb::RoninOS-AppStream-Icons {
+        MetaKey "$(COMPONENT)/roninos/icons-64x64.tar";
+        ShortDescription "RoninOS app icons";
+        Description "$(RELEASE) RoninOS app icons";
+        flatMetaKey "icons-64x64.tar";
+        flatDescription "$(RELEASE) RoninOS app icons";
+        KeepCompressed "false";  // small files; libappstream and tar read them as they are
+    };
+};

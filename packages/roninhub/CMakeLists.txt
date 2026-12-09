@@ -9,6 +9,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus 
 qt_standard_project_setup(REQUIRES 6.8)
 
 add_subdirectory(src/core)
+add_subdirectory(src/helper)
 add_subdirectory(qml)
 add_subdirectory(src)
 
@@ -18,3 +19,10 @@ add_subdirectory(tests)
 install(FILES data/org.roninos.Hub.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/org.roninos.Hub.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(FILES data/org.roninos.Hub.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES data/featured.json DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub)
+install(FILES data/apt/50roninhub-appstream DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/apt/apt.conf.d)
+install(FILES data/dbus/org.roninos.Hub1.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
+install(FILES data/dbus/org.roninos.Hub1.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
+install(FILES data/systemd/roninhub-helper.service DESTINATION lib/systemd/system)
+install(FILES data/polkit/org.roninos.hub.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
+install(FILES data/polkit/50-roninhub.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)

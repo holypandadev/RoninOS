@@ -1,0 +1,125 @@
+#pragma once
+#include <QObject>
+#include <QVariantMap>
+#include <functional>
+
+#include "applistmodel.h"
+#include "backends.h"
+#include "catalog.h"
+
+// What RoninHub's screens talk to: the catalogue, installed apps, updates, and one queue of jobs
+// (one install, remove or update runs at a time; the rest wait).
+class Hub : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(AppListModel *discover READ discover CONSTANT)
+    Q_PROPERTY(AppListModel *featured READ featured CONSTANT)
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    Q_PROPERTY(QString osName READ osName CONSTANT)
+    Q_PROPERTY(qint64 freeSpace READ freeSpace NOTIFY installedChanged)
+    Q_PROPERTY(AppListModel *searchResults READ searchResults CONSTANT)
+    Q_PROPERTY(AppListModel *library READ library CONSTANT)
+    Q_PROPERTY(AppListModel *updates READ updates CONSTANT)
+    Q_PROPERTY(int updateCount READ updateCount NOTIFY updatesChanged)
+    Q_PROPERTY(qint64 updateSize READ updateSize NOTIFY updatesChanged)
+    Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY updatesChanged)
+    Q_PROPERTY(bool systemStaged READ systemStaged NOTIFY updatesChanged)
+    Q_PROPERTY(QString updatesState READ updatesState NOTIFY updatesChanged)
+    Q_PROPERTY(QString state READ state NOTIFY stateChanged)
+    Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(QString category READ category NOTIFY categoryChanged)
+    Q_PROPERTY(QStringList categories READ categories CONSTANT)
+    Q_PROPERTY(int installedApps READ installedApps NOTIFY installedChanged)
+    Q_PROPERTY(int installedAddons READ installedAddons NOTIFY installedChanged)
+public:
+    using Loader = std::function<bool(Catalog &)>;
+    // Takes ownership of the backends.
+    Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent = nullptr);
+    ~Hub() override;
+
+    AppListModel *discover() const { return m_discover; }
+    AppListModel *featured() const { return m_featuredModel; }
+    int revision() const { return m_revision; }  // changes whenever app() could answer differently
+    QString osName() const;
+    qint64 freeSpace() const;
+    AppListModel *searchResults() const { return m_search; }
+    AppListModel *library() const { return m_library; }
+    AppListModel *updates() const { return m_updates; }
+    int updateCount() const { return int(m_updates->rows().size()); }
+    qint64 updateSize() const;
+    bool restartNeeded() const { return m_systemUpgrades > 0; }
+    bool systemStaged() const { return m_systemStaged; }
+    QString updatesState() const { return m_updatesState; }
+    QString state() const { return m_state; }
+    QString message() const { return m_message; }
+    QString category() const { return m_category; }
+    QStringList categories() const;
+    int installedApps() const;
+    int installedAddons() const;
+    const Catalog &catalog() const { return m_catalog; }
+
+    Q_INVOKABLE void load();
+    Q_INVOKABLE void start();   // load, and fetch the app data first if there is none yet
+    Q_INVOKABLE void retry();   // fetch app data again, then load
+    Q_INVOKABLE void search(const QString &text);
+    Q_INVOKABLE void showCategory(const QString &category);
+    Q_INVOKABLE QVariantMap app(const QString &id) const;
+    Q_INVOKABLE void install(const QString &id, const QString &kind);
+    Q_INVOKABLE void remove(const QString &id, const QString &kind);
+    Q_INVOKABLE bool open(const QString &id, const QString &kind);
+    Q_INVOKABLE void checkUpdates();
+    Q_INVOKABLE void updateAll();
+    Q_INVOKABLE void refreshUpdateList();  // from what is already known, without checking online
+    bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
+    Q_INVOKABLE QString jobStatus(const QString &id) const;
+    Q_INVOKABLE int jobPercent(const QString &id) const;
+    Q_INVOKABLE void clearMessage();
+
+signals:
+    void jobChanged(const QString &id, int percent, const QString &phase, const QString &status);
+    void jobFinished(const QString &id, bool ok, const QString &message);
+    void updatesChanged();
+    void stateChanged();
+    void messageChanged();
+    void categoryChanged();
+    void installedChanged();
+    void idle();  // the job queue ran empty
+    void revisionChanged();
+
+private:
+    struct Pending {
+        QString key;
+        std::function<Job *()> start;
+        std::function<void(bool ok)> done;
+    };
+    void enqueue(const Pending &p);
+    void runNext();
+    void setJob(const QString &key, const QString &status, int percent, const QString &phase = {});
+    void setMessage(const QString &m);
+    void setState(const QString &s);
+    void refreshInstalled();
+    void rebuildDiscover();
+    void rebuildLibrary();
+    void rebuildUpdates();
+    AppListModel::Row rowFor(const AppEntry &e) const;
+
+    IFlatpak *m_flatpak;
+    IDebs *m_debs;
+    Loader m_loader;
+    Catalog m_catalog;
+    AppListModel *m_discover, *m_featuredModel, *m_search, *m_library, *m_updates;
+    int m_revision = 0;
+    void bump();
+    QList<InstalledFlatpak> m_installedFlatpaks;
+    QHash<QString, QString> m_installedDebs;  // store apps only
+    QList<UpgradeInfo> m_upgrades;
+    int m_systemUpgrades = 0;
+    bool m_systemStaged = false;
+    QString m_updatesState;  // "", "checking", "updating", "done"
+    QString m_state = QStringLiteral("loading");
+    QString m_message, m_category, m_searchText;
+    QStringList m_featured;
+    QList<Pending> m_queue;
+    QString m_running;
+    QHash<QString, QPair<QString, int>> m_jobs;  // key -> (status, percent)
+};

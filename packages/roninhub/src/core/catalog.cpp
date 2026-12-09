@@ -4,6 +4,7 @@
 #include <AppStreamQt/component.h>
 #include <AppStreamQt/developer.h>
 #include <AppStreamQt/icon.h>
+#include <AppStreamQt/launchable.h>
 #include <AppStreamQt/pool.h>
 #include <AppStreamQt/provided.h>
 #include <AppStreamQt/release-list.h>
@@ -82,6 +83,7 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
         e.storeCategories = storeCategoriesFor(c.categories());
         e.keywords = c.searchTokens();
         e.isAddon = c.kind() == AppStream::Component::KindAddon;
+        e.desktopId = c.launchable(AppStream::Launchable::KindDesktopId).entries().value(0);
         m_index.insert(key, m_apps.size());
         m_apps.append(e);
         return m_apps.last();
@@ -179,4 +181,11 @@ QSet<QString> Catalog::debAppPackages() const
         if (auto *d = a.package(AppPackage::Deb))
             out.insert(d->ref);
     return out;
+}
+
+void Catalog::markInstalled(const QSet<QString> &flatpakRefs, const QSet<QString> &debs)
+{
+    for (auto &a : m_apps)
+        for (auto &p : a.packages)
+            p.installed = p.kind == AppPackage::Flatpak ? flatpakRefs.contains(p.ref) : debs.contains(p.ref);
 }

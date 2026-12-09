@@ -34,7 +34,7 @@ QStringList roninosComponentFiles(const QString &aptListsDir)
         if (isRoninosRelease(dir.filePath(name)) && !prefixes.contains(prefix))
             prefixes << prefix;
     }
-    static const QRegularExpression components(QStringLiteral("Components-[a-z0-9_]+\\.yml(\\.gz)?$"));
+    static const QRegularExpression components(QStringLiteral("Components-[a-z0-9_]+\\.(yml|xml)(\\.gz)?$"));
     QStringList out;
     for (const auto &name : dir.entryList(QDir::Files, QDir::Name)) {
         if (!components.match(name).hasMatch())

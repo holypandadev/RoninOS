@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dummy App
+Comment=A RoninOS test app
+Exec=dummy-app
+Icon=org.roninos.DummyApp
+Categories=Utility;

@@ -26,6 +26,37 @@ trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" 
 
 repo="$work/$tag"; mkdir "$repo"
 cp "$debs"/*.deb "$repo"/
+
+# App catalogue for RoninHub: one AppStream XML catalogue (with each component's <pkgname>)
+# and one tarball of 64x64 icons, built from the packages that ship metainfo.
+compose_catalogue() {
+  local out=$1 x c pkg data
+  mkdir -p "$work/icons" "$work/parts"
+  for deb in "$repo"/*.deb; do
+    pkg=$(dpkg-deb -f "$deb" Package)
+    x="$work/x/$pkg"; c="$work/c/$pkg"; mkdir -p "$x" "$c"
+    dpkg-deb -x "$deb" "$x"
+    compgen -G "$x/usr/share/metainfo/*.xml" >/dev/null || continue
+    appstreamcli compose --no-color --origin=roninos --prefix=/usr \
+      --result-root="$c" --data-dir="$c/data" --icons-dir="$c/icons" "$x" >/dev/null \
+      || die "appstreamcli compose failed for $pkg"
+    data=$(compgen -G "$c/data/*.xml*" | head -n1) || continue
+    # one <pkgname> per component, right after its <id>
+    zcat -f "$data" | sed -e '/^<?xml/d' -e '/<components[ >]/d' -e '/<\/components>/d' \
+      -e "s|^\( *\)<id>\(.*\)</id>\$|\1<id>\2</id>\n\1<pkgname>$pkg</pkgname>|" > "$work/parts/$pkg.xml"
+    [ -d "$c/icons/64x64" ] && cp "$c/icons/64x64"/*.png "$work/icons/" 2>/dev/null || true
+  done
+  {
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<components version="1.0" origin="roninos">'
+    cat "$work/parts"/*.xml 2>/dev/null || true
+    echo '</components>'
+  } > "$out/Components-$(dpkg --print-architecture).xml"
+  tar -C "$work/icons" --sort=name --owner=0 --group=0 --numeric-owner -cf "$out/icons-64x64.tar" .
+  # Both forms, like Packages and Packages.xz: apt only fetches a file whose uncompressed name the Release lists.
+  gzip -9nk "$out/Components-$(dpkg --print-architecture).xml" "$out/icons-64x64.tar"
+}
+compose_catalogue "$repo"
 (
   cd "$repo"
   apt-ftparchive packages . > Packages
@@ -36,6 +67,7 @@ cp "$debs"/*.deb "$repo"/
     -o APT::FTPArchive::Release::Suite=trixie \
     -o APT::FTPArchive::Release::Codename=trixie \
     -o APT::FTPArchive::Release::Description="RoninOS packages, $tag" \
+    -o 'APT::FTPArchive::Release::Patterns::=Components-*.xml*' \
     release . > Release
 )
 printf '%s\n' "$APT_SIGNING_KEY" | gpg --homedir "$gnupg" --batch --quiet --import 2>/dev/null || die "cannot import the signing key"

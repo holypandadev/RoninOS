@@ -1,0 +1,4 @@
+The following packages will be REMOVED:
+  foo linux-image-6.17.0-1-amd64
+Remv foo [1.0]
+Remv linux-image-6.17.0-1-amd64 [6.17.3-1]

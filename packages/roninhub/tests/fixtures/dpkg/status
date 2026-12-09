@@ -19,3 +19,14 @@ Description: Share files
 Package: half
 Status: install ok half-installed
 Version: 1
+
+Package: coreutils
+Essential: yes
+Status: install ok installed
+Priority: required
+Version: 9.7-3
+
+Package: apt
+Status: install ok installed
+Priority: important
+Version: 3.0.3

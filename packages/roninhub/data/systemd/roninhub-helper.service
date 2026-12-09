@@ -1,0 +1,9 @@
+[Unit]
+Description=RoninHub helper for installing and updating RoninOS packages
+
+[Service]
+Type=dbus
+BusName=org.roninos.Hub1
+ExecStart=/usr/libexec/roninhub-helper
+ProtectHome=read-only
+PrivateTmp=yes
