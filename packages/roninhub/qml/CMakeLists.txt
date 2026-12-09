@@ -1,8 +1,14 @@
-qt_add_library(roninhub-ui STATIC)
+set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_library(roninhub-ui STATIC register.cpp)
 qt_add_qml_module(roninhub-ui
     URI RoninHub
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/RoninHub
     VERSION 1.0
-    QML_FILES Main.qml
+    QML_FILES
+        Main.qml Theme.qml Sidebar.qml Discover.qml AppPage.qml PackageTypeChoice.qml Library.qml Updates.qml
+        components/Icon.qml components/Logo.qml components/Card.qml components/PillButton.qml components/Chip.qml
+        components/AppIcon.qml components/AppTile.qml components/ProgressPill.qml components/SectionTitle.qml
+        components/Header.qml
 )
-target_link_libraries(roninhub-ui PRIVATE Qt6::Quick Qt6::QuickControls2)
+target_include_directories(roninhub-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(roninhub-ui PUBLIC roninhub-core Qt6::Qml PRIVATE Qt6::Quick Qt6::QuickControls2)
