@@ -13,7 +13,7 @@ say() { echo "$*" > "$out" 2>/dev/null || echo "$*"; }
 cmdline_break() { sed -n 's/.*roninos\.selftest\.break=\([a-z]*\).*/\1/p' /proc/cmdline; }
 
 prepare() {
-  id tester >/dev/null 2>&1 || useradd -m -s /bin/bash -G video,audio,input,render tester
+  id tester >/dev/null 2>&1 || useradd -m -s /bin/bash -G video,audio,input,render,systemd-journal tester
   cat > /etc/greetd/config.toml <<'TOML'
 [terminal]
 vt = 7
@@ -105,12 +105,21 @@ check() {
   [ -e /dev/ntsync ] || fail tuning "the ntsync module is not loaded"
   # boot-test.sh attaches a blank SSD and a blank hard disk (sd*; the live ISO itself is sr0).
   ssd=0 hdd=0
+  # Evidence for scheduler failures: every disk's state, and udev's and the kernel's lines about it.
+  iodiag() {
+    local n=${1##*/}
+    say "RONINOS-IODIAG: now $n rot=$(cat "$1/queue/rotational") $(cat "$1/queue/scheduler") nr_hw=$(ls "$1/mq" 2>/dev/null | wc -l) bfq=$(grep -c '^bfq ' /proc/modules)"
+    sleep 10
+    say "RONINOS-IODIAG: +10s $n $(cat "$1/queue/scheduler")"
+    journalctl -b -o short-monotonic --no-pager 2>&1 | grep -iE "$n|scheduler|elevator|bfq|60-roninos|modules-load" | tail -n 25 | while IFS= read -r l; do say "RONINOS-IODIAG: ${l:0:300}"; done
+  }
+  for d in /sys/block/sd*; do say "RONINOS-IOSCHED: ${d##*/} rot=$(cat "$d/queue/rotational") $(cat "$d/queue/scheduler")"; done
   for d in /sys/block/sd*; do
     [ -e "$d/queue/scheduler" ] || continue
     if [ "$(cat "$d/queue/rotational")" = 0 ]; then
-      grep -q '\[mq-deadline\]' "$d/queue/scheduler" || fail tuning "SSD ${d##*/}: $(cat "$d/queue/scheduler")"; ssd=1
+      grep -q '\[mq-deadline\]' "$d/queue/scheduler" || { iodiag "$d"; fail tuning "SSD ${d##*/}: $(cat "$d/queue/scheduler")"; }; ssd=1
     else
-      grep -q '\[bfq\]' "$d/queue/scheduler" || fail tuning "HDD ${d##*/}: $(cat "$d/queue/scheduler")"; hdd=1
+      grep -q '\[bfq\]' "$d/queue/scheduler" || { iodiag "$d"; fail tuning "HDD ${d##*/}: $(cat "$d/queue/scheduler")"; }; hdd=1
     fi
   done
   [ $ssd = 1 ] && [ $hdd = 1 ] || fail tuning "the test disks were not seen (ssd=$ssd hdd=$hdd)"
@@ -119,12 +128,34 @@ check() {
   ok=
   for i in $(seq 1 20); do hyprctl clients -j | jq -e '.[] | select(.class=="kitty")' >/dev/null && { ok=1; break; }; sleep 1; done
   [ -n "$ok" ] || fail app "kitty did not open"
+  # The terminal runs fish (autocompletion), and fish shows fastfetch once when the window opens.
+  # kitty starts helpers (kitten) too: look for a fish whose ancestors include kitty.
+  under_kitty() { local a=$1; while [ "${a:-1}" -gt 1 ]; do [ "$(cat /proc/$a/comm 2>/dev/null)" = kitty ] && return 0; a=$(awk '{print $4}' /proc/$a/stat 2>/dev/null); done; return 1; }
+  fishok=
+  for i in $(seq 1 15); do
+    for p in $(pgrep -x fish); do under_kitty "$p" && { fishok=1; break; }; done
+    [ -n "$fishok" ] && break; sleep 1
+  done
+  if [ -z "$fishok" ]; then
+    say "RONINOS-SHELLDIAG: $(ps -eo pid,ppid,comm --no-headers | awk '$3 ~ /kitt|fish|bash|sh$/' | tr -s ' ' | tr '\n' '|' | cut -c1-300)"
+    say "RONINOS-SHELLDIAG: conf: $(grep -h '^shell' ~/.config/kitty/kitty.conf 2>&1 | head -n2 | tr '\n' '|')"
+    fail shell "kitty does not run fish"
+  fi
+  command -v fastfetch >/dev/null || fail fastfetch "fastfetch is not installed"
+  ff=$(fastfetch --pipe --logo none 2>/dev/null | sed 's/\x1b\[[0-9;]*[A-Za-z]//g')
+  grep -q '^OS  *RoninOS' <<<"$ff" || fail fastfetch "fastfetch does not name RoninOS"
+  ! grep -qi 'debian\|+deb[0-9]' <<<"$ff" || fail fastfetch "fastfetch shows Debian: $(grep -i 'debian\|+deb[0-9]' <<<"$ff" | head -n1)"
+  say "RONINOS-FASTFETCH: $(grep -E '^(OS|Kernel|CPU|GPU|Memory|Shell|Desktop|Compositor) ' <<<"$ff" | tr -s ' ' | tr '\n' '|' | cut -c1-400)"
+  sleep 3
   pkill -x kitty
   touch /run/roninos-selftest/measure
   for i in $(seq 1 200); do [ -s /run/roninos-selftest/idle.json ] && break; sleep 1; done
   [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
-  # Hyprland logs the GL renderer when it starts its OpenGL renderer.
-  renderer=$(sed -n 's/.*Renderer: *//p' "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log" 2>/dev/null | head -n1)
+  # Hyprland logs "Vendor: <GL vendor>" and then "Renderer: <GL renderer>" when its OpenGL
+  # renderer starts. Other lines carry "Renderer: " too (EGL notes), so take the one after Vendor.
+  hlog="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
+  renderer=$(awk '/Vendor: /{v=1; next} v && /Renderer: /{sub(/.*Renderer: */, ""); print; exit}' "$hlog" 2>/dev/null)
+  say "RONINOS-GLLOG: $(grep -m4 -E 'Vendor: |Renderer: ' "$hlog" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
   say "RONINOS-IDLE: $(jq -c --arg r "${renderer:-unknown}" '. + {renderer:$r}' /run/roninos-selftest/idle.json)"
   say "RONINOS-SELFTEST: PASS"
 }

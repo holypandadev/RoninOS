@@ -10,7 +10,7 @@ Package: roninos-desktop
 Architecture: all
 Depends: ${misc:Depends},
  roninos-branding, roninos-archive-keyring, roninos-tuning,
- roninde, helium-bin,
+ roninde, helium-bin, fish, fastfetch,
  linux-image-amd64 (>= 7.3~), intel-microcode, amd64-microcode,
  firmware-linux-free, firmware-misc-nonfree, firmware-amd-graphics, firmware-intel-graphics,
  firmware-nvidia-graphics, firmware-intel-misc, firmware-intel-sound, firmware-sof-signed,
