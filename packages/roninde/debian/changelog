@@ -1,3 +1,11 @@
+roninde (0.1.4+git20261209.c98eb54) trixie; urgency=medium
+
+  * Follow RoninDE c98eb54: the RoninOS colour scheme is the default, so a
+    new wallpaper no longer recolours the desktop; custom colours work with
+    App theming off; presets change only the look.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 18:59:43 -0400
+
 roninde (0.1.4+git20261209.86324a7) trixie; urgency=medium
 
   * Follow RoninDE 86324a7, the trim agreed with the owner: AI, API-key,
