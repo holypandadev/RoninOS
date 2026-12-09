@@ -1,4 +1,5 @@
 #pragma once
+#include <QDBusConnection>
 #include <QObject>
 
 #include "backends.h"
@@ -9,6 +10,7 @@ class HelperClient : public QObject, public IDebs
     Q_OBJECT
 public:
     explicit HelperClient(QObject *parent = nullptr);
+    explicit HelperClient(const QDBusConnection &bus, QObject *parent = nullptr);  // tests use a private bus
     QHash<QString, QString> installed() const override;
     Job *install(const QString &package, const QString &name) override;
     Job *remove(const QString &package, const QString &name) override;
@@ -23,6 +25,8 @@ private slots:
 
 private:
     Job *call(const QString &method, const QVariantList &args);
+    void helperGone();
+    QDBusConnection m_bus;
     QHash<QString, Job *> m_jobs;
     QHash<QString, QPair<bool, QString>> m_early;  // Finished seen before the call's reply
 };

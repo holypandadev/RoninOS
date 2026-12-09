@@ -117,7 +117,7 @@ private slots:
         hub->load();
         hub->checkUpdates();
         finish(debs->jobs.last());  // refresh
-        QCOMPARE(hub->updateCount(), 2);  // one system row + one app
+        QTRY_COMPARE(hub->updateCount(), 2);  // one system row + one app
         AppListModel *u = hub->updates();
         QCOMPARE(u->data(u->index(0), AppListModel::NameRole).toString(), QStringLiteral("RoninOS system update"));
         QCOMPARE(u->data(u->index(0), AppListModel::SizeRole).toLongLong(), 970000);
@@ -128,7 +128,26 @@ private slots:
         QCOMPARE(debs->calls.last(), QStringLiteral("download"));
         debs->stagedFlag = true;
         finish(debs->jobs.last());
-        QCOMPARE(u->data(u->index(0), AppListModel::StatusRole).toString(), QStringLiteral("staged"));
+        QTRY_COMPARE(u->data(u->index(0), AppListModel::StatusRole).toString(), QStringLiteral("staged"));
+    }
+    void start_does_not_wait_for_update_checks()
+    {
+        fp->updatesDelayMs = 1500;
+        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        QElapsedTimer t;
+        t.start();
+        hub->start();
+        QVERIFY2(t.elapsed() < 500, qPrintable(QString::number(t.elapsed()) + " ms"));
+        QCOMPARE(hub->state(), QStringLiteral("ready"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->updateCount(), 1, 5000);
+    }
+    void library_actions_work_for_apps_missing_from_the_catalogue()
+    {
+        fp->installedList << InstalledFlatpak{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        hub->load();
+        QCOMPARE(hub->library()->rowCount(), 1);
+        hub->remove("org.example.Gone", "flatpak");
+        QCOMPARE(fp->calls, QStringList{"remove app/org.example.Gone/x86_64/stable"});
     }
     void empty_catalogue_sets_state_empty()
     {

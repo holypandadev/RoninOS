@@ -184,8 +184,9 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
 
 @test "downloading upgrades stages the batch without installing it" {
   helper_setup
-  j=$(hub Refresh | jobid); wait_job "$j" >/dev/null
-  j=$(hub InstallDeb s app-dummy | jobid); wait_job "$j" >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  dpkg -s app-dummy | grep -q '^Version: 1.0$'
   # publish app-dummy 1.1
   src=$(mktemp -d); cp -a tests/fixtures/app-dummy/. "$src/app-dummy"
   sed -i '1s/(1.0)/(1.1)/' "$src/app-dummy/debian/changelog"

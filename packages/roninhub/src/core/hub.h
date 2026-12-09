@@ -1,4 +1,5 @@
 #pragma once
+#include <QFutureWatcher>
 #include <QObject>
 #include <QVariantMap>
 #include <functional>
@@ -69,7 +70,7 @@ public:
     Q_INVOKABLE bool open(const QString &id, const QString &kind);
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void updateAll();
-    Q_INVOKABLE void refreshUpdateList();  // from what is already known, without checking online
+    Q_INVOKABLE void refreshUpdateList();  // in the background; updatesRefreshed() when done
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
     Q_INVOKABLE QString jobStatus(const QString &id) const;
     Q_INVOKABLE int jobPercent(const QString &id) const;
@@ -85,6 +86,7 @@ signals:
     void installedChanged();
     void idle();  // the job queue ran empty
     void revisionChanged();
+    void updatesRefreshed();
 
 private:
     struct Pending {
@@ -100,7 +102,13 @@ private:
     void refreshInstalled();
     void rebuildDiscover();
     void rebuildLibrary();
-    void rebuildUpdates();
+    struct UpdateLists {
+        QList<UpgradeInfo> system;
+        QList<InstalledFlatpak> apps;
+    };
+    void applyUpdates(const UpdateLists &lists);
+    QFutureWatcher<UpdateLists> *m_updatesWatcher = nullptr;
+    bool m_refreshAgain = false;
     AppListModel::Row rowFor(const AppEntry &e) const;
 
     IFlatpak *m_flatpak;

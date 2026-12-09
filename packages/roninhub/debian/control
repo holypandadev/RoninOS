@@ -3,6 +3,7 @@ Section: admin
 Priority: optional
 Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
+               dbus-daemon,
                cmake,
                ninja-build,
                qt6-base-dev,

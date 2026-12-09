@@ -44,6 +44,15 @@ int waitIdle(Hub *hub)
     return ok ? 0 : fail(message.isEmpty() ? QStringLiteral("Something went wrong. Try again later.") : message);
 }
 
+// The update lists load in the background; the CLI waits for them.
+void loadUpdates(Hub *hub)
+{
+    QEventLoop loop;
+    QObject::connect(hub, &Hub::updatesRefreshed, &loop, &QEventLoop::quit);
+    hub->refreshUpdateList();
+    loop.exec();
+}
+
 } // namespace
 
 int runCli(int argc, char *argv[])
@@ -80,13 +89,13 @@ int runCli(int argc, char *argv[])
         return 0;
     }
     if (cmd == QLatin1String("updates")) {
-        hub->refreshUpdateList();
+        loadUpdates(hub);
         for (const auto &r : hub->updates()->rows())
             out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.detail);
         return 0;
     }
     if (cmd == QLatin1String("update-all")) {
-        hub->refreshUpdateList();
+        loadUpdates(hub);
         hub->updateAll();
         return waitIdle(hub);
     }
