@@ -32,6 +32,9 @@ class Hub : public QObject
     Q_PROPERTY(QStringList categories READ categories CONSTANT)
     Q_PROPERTY(int installedApps READ installedApps NOTIFY installedChanged)
     Q_PROPERTY(int installedAddons READ installedAddons NOTIFY installedChanged)
+    Q_PROPERTY(QVariantMap file READ file NOTIFY fileChanged)
+    Q_PROPERTY(QStringList skippedSources READ skippedSources NOTIFY updatesChanged)
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY installedChanged)
 public:
     using Loader = std::function<bool(Catalog &)>;
     // Takes ownership of the backends.
@@ -58,6 +61,18 @@ public:
     int installedApps() const;
     int installedAddons() const;
     const Catalog &catalog() const { return m_catalog; }
+    void setFiles(IFiles *files);  // takes ownership
+
+    // A downloaded file (double-clicked): its page, installing it, opening it afterwards.
+    QVariantMap file() const;
+    Q_INVOKABLE void openFile(const QString &path);
+    Q_INVOKABLE void installFile();
+    Q_INVOKABLE bool openInstalledFile();
+
+    // Apt sources from outside RoninOS (Library → App sources), and the ones the last batch skipped.
+    QStringList skippedSources() const { return m_skipped; }
+    QVariantList sources() const;
+    Q_INVOKABLE void removeSource(const QString &file);
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void start();   // load, and fetch the app data first if there is none yet
@@ -71,6 +86,10 @@ public:
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void updateAll();
     Q_INVOKABLE void refreshUpdateList();  // in the background; updatesRefreshed() when done
+    // Lets background work started here (the update check, reading a file) end, with the event
+    // loop running; call before the program exits.
+    // At most `ms`, then the network checks are told to stop.
+    void settle(int ms = 120000);
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
     Q_INVOKABLE QString jobStatus(const QString &id) const;
     Q_INVOKABLE int jobPercent(const QString &id) const;
@@ -87,6 +106,7 @@ signals:
     void idle();  // the job queue ran empty
     void revisionChanged();
     void updatesRefreshed();
+    void fileChanged();
 
 private:
     struct Pending {
@@ -105,12 +125,27 @@ private:
     struct UpdateLists {
         QList<UpgradeInfo> system;
         QList<InstalledFlatpak> apps;
+        QStringList appImages;
+        QList<SkippedSource> skipped;
     };
     void applyUpdates(const UpdateLists &lists);
     QFutureWatcher<UpdateLists> *m_updatesWatcher = nullptr;
     bool m_refreshAgain = false;
     AppListModel::Row rowFor(const AppEntry &e) const;
 
+    bool launchDesktopFile(const QString &file) const;
+    IFiles *m_files = nullptr;
+    FileInfo m_fileInfo;
+    QString m_fileState;  // "", "checking", "ready", "error"
+    bool m_fileInstalled = false;
+    QFutureWatcher<FileInfo> *m_fileWatcher = nullptr;
+    QList<InstalledAppImage> m_appImages;
+    QHash<QString, QStringList> m_fileDebs;  // package -> the apt sources it added
+    QStringList m_appImageUpdates;
+    QStringList m_skipped;
+    QList<AptSource> m_sources;
+    QString sourceName(const QString &file) const;
+    static QString websiteUpdates();
     IFlatpak *m_flatpak;
     IDebs *m_debs;
     Loader m_loader;

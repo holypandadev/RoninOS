@@ -18,6 +18,11 @@ public:
     QList<UpgradeInfo> upgrades() override;
     Job *downloadUpgrades() override;
     bool staged() const override;
+    Job *installFile(const QString &path, const QString &name) override;
+    QHash<QString, QStringList> installedFromFiles() const override;
+    QList<SkippedSource> skippedSources() const override;
+    QList<AptSource> externalSources() const override;
+    Job *removeSource(const QString &file) override;
 
 private slots:
     void onProgress(const QString &job, int percent, const QString &phase);

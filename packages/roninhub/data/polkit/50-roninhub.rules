@@ -1,6 +1,7 @@
 // RoninHub's fixed actions, and the Flatpak actions it uses, need no password for an
 // administrator (a member of "sudo") sitting at the computer in an active session.
-// Everyone else gets polkit's defaults.
+// Everyone else gets polkit's defaults. Installing a downloaded .deb (org.roninos.hub.install-file)
+// is not covered: it asks for the admin password.
 polkit.addRule(function (action, subject) {
     var flatpak = [
         "org.freedesktop.Flatpak.app-install",
@@ -12,7 +13,8 @@ polkit.addRule(function (action, subject) {
         "org.freedesktop.Flatpak.appstream-update",
         "org.freedesktop.Flatpak.metadata-update"
     ];
-    var ours = action.id.indexOf("org.roninos.hub.") === 0;
+    // Installing a downloaded .deb is the exception: it always asks for the password.
+    var ours = action.id.indexOf("org.roninos.hub.") === 0 && action.id !== "org.roninos.hub.install-file";
     if ((ours || flatpak.indexOf(action.id) >= 0) &&
         subject.local && subject.active && subject.isInGroup("sudo")) {
         return polkit.Result.YES;

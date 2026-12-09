@@ -1,6 +1,14 @@
 #include "flatpakbackend.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QThread>
+#include <QUrl>
+#include <QXmlStreamReader>
 #include <QtGlobal>
 
 #pragma push_macro("signals")
@@ -9,7 +17,8 @@
 #pragma pop_macro("signals")
 
 struct FlatpakBackend::Private {
-    QString path;  // empty: the system installation
+    QString path;      // empty: the system installation
+    QString userPath;  // empty: the user's installation in ~/.local/share/flatpak
 };
 
 namespace {
@@ -26,6 +35,30 @@ InstallationPtr openInstallation(const QString &path, GError **error)
         inst = flatpak_installation_new_for_path(file, TRUE, nullptr, error);
     }
     return InstallationPtr(inst, g_object_unref);
+}
+
+InstallationPtr openUserInstallation(const QString &path, GError **error)
+{
+    FlatpakInstallation *inst = nullptr;
+    if (path.isEmpty()) {
+        inst = flatpak_installation_new_user(nullptr, error);
+    } else {
+        g_autoptr(GFile) file = g_file_new_for_path(path.toUtf8().constData());
+        inst = flatpak_installation_new_for_path(file, TRUE, nullptr, error);
+    }
+    return InstallationPtr(inst, g_object_unref);
+}
+
+// Which installation a transaction works on.
+struct Where {
+    QString path;
+    bool user = false;
+    QString systemPath;  // the user installation also uses the system's runtimes
+};
+
+InstallationPtr openWhere(const Where &w, GError **error)
+{
+    return w.user ? openUserInstallation(w.path, error) : openInstallation(w.path, error);
 }
 
 QString str(const char *s) { return s ? QString::fromUtf8(s) : QString(); }
@@ -90,15 +123,22 @@ gboolean onReady(FlatpakTransaction *transaction, gpointer data)
 }
 
 // Runs fn(installation, transaction) on a worker thread and finishes the job with its result.
+gboolean onAddNewRemote(FlatpakTransaction *, FlatpakTransactionRemoteReason, const char *, const char *, const char *, gpointer)
+{
+    return TRUE;  // only ever reached for the user's own installation: its runtime's source, for this user alone
+}
+
 template<typename AddOps>
-Job *runTransaction(QObject *parent, const QString &path, AddOps addOps, std::function<QString(const GError *)> describe)
+// fromFile: the install comes from a bundle or a .flatpakref. libflatpak only turns those into
+// operations when the transaction runs, so until then the transaction looks empty.
+Job *runTransaction(QObject *parent, const Where &where, AddOps addOps, std::function<QString(const GError *)> describe, bool fromFile = false)
 {
     auto *job = new Job(parent);
     GCancellable *cancellable = g_cancellable_new();
     job->setCancelHandler([cancellable] { g_cancellable_cancel(cancellable); });
-    QThread *thread = QThread::create([job, path, addOps, describe, cancellable] {
+    QThread *thread = QThread::create([job, where, addOps, describe, cancellable, fromFile] {
         g_autoptr(GError) error = nullptr;
-        auto inst = openInstallation(path, &error);
+        auto inst = openWhere(where, &error);
         if (!inst) {
             qWarning("flatpak: %s", error ? error->message : "no installation");
             job->finish(false, describe(error));
@@ -113,9 +153,16 @@ Job *runTransaction(QObject *parent, const QString &path, AddOps addOps, std::fu
             g_signal_connect(tx, "new-operation", G_CALLBACK(onNewOperation), &ctx);
             g_signal_connect(tx, "operation-done", G_CALLBACK(onOperationDone), &ctx);
             g_signal_connect(tx, "ready", G_CALLBACK(onReady), &ctx);
+            if (where.user) {
+                g_signal_connect(tx, "add-new-remote", G_CALLBACK(onAddNewRemote), &ctx);
+                g_autoptr(GError) ignored = nullptr;
+                auto system = openInstallation(where.systemPath, &ignored);
+                if (system)
+                    flatpak_transaction_add_dependency_source(tx, system.get());
+            }
             ok = addOps(inst.get(), tx, &error);
         }
-        if (ok && !flatpak_transaction_is_empty(tx))
+        if (ok && (fromFile || !flatpak_transaction_is_empty(tx)))
             ok = flatpak_transaction_run(tx, cancellable, &error);
         if (!ok)
             qWarning("flatpak: %s", error ? error->message : "failed");
@@ -129,12 +176,17 @@ Job *runTransaction(QObject *parent, const QString &path, AddOps addOps, std::fu
 
 } // namespace
 
+namespace {
+Job *updateAllIn(QObject *parent, const Where &where);
+}
+
 QString flatpakArch() { return QString::fromUtf8(flatpak_get_default_arch()); }
 
 FlatpakBackend::FlatpakBackend(QObject *parent)
     : QObject(parent), d(new Private)
 {
     d->path = qEnvironmentVariable("RONINHUB_FLATPAK_INSTALLATION");
+    d->userPath = qEnvironmentVariable("RONINHUB_FLATPAK_USER_INSTALLATION");
 }
 
 FlatpakBackend::~FlatpakBackend() { delete d; }
@@ -155,34 +207,89 @@ QString FlatpakBackend::installationPath() const
 QList<InstalledFlatpak> FlatpakBackend::installedApps() const
 {
     QList<InstalledFlatpak> out;
-    g_autoptr(GError) error = nullptr;
-    auto inst = openInstallation(d->path, &error);
-    if (!inst)
-        return out;
-    g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(inst.get(), FLATPAK_REF_KIND_APP, nullptr, &error);
-    if (!refs)
-        return out;
-    for (guint i = 0; i < refs->len; ++i)
-        out << toInstalled(FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i)));
+    QSet<QString> seen;
+    for (const bool user : {false, true}) {
+        g_autoptr(GError) error = nullptr;
+        auto inst = user ? openUserInstallation(d->userPath, &error) : openInstallation(d->path, &error);
+        if (!inst)
+            continue;
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(inst.get(), FLATPAK_REF_KIND_APP, nullptr, &error);
+        for (guint i = 0; refs && i < refs->len; ++i) {
+            InstalledFlatpak f = toInstalled(FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i)));
+            f.user = user;
+            // A bundle that didn't say where it comes from gets a remote with no URL: nothing updates it.
+            g_autoptr(FlatpakRemote) remote = flatpak_installation_get_remote_by_name(inst.get(), f.remote.toUtf8().constData(), nullptr, nullptr);
+            g_autofree char *url = remote ? flatpak_remote_get_url(remote) : nullptr;
+            f.updatable = url && *url;
+            if (!seen.contains(f.ref)) {  // the system copy wins when both have it
+                seen.insert(f.ref);
+                out << f;
+            }
+        }
+    }
     return out;
 }
+
+namespace {
+// Installed apps whose source (a remote with a URL) has a newer commit than the one installed.
+GPtrArray *userAppsWithNewCommits(FlatpakInstallation *inst)
+{
+    GPtrArray *out = g_ptr_array_new_with_free_func(g_object_unref);
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(GPtrArray) installed = flatpak_installation_list_installed_refs_by_kind(inst, FLATPAK_REF_KIND_APP, nullptr, &error);
+    for (guint i = 0; installed && i < installed->len; ++i) {
+        auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(installed, i));
+        const char *origin = flatpak_installed_ref_get_origin(r);
+        g_autoptr(FlatpakRemote) remote = origin ? flatpak_installation_get_remote_by_name(inst, origin, nullptr, nullptr) : nullptr;
+        g_autofree char *url = remote ? flatpak_remote_get_url(remote) : nullptr;
+        if (!url || !*url)
+            continue;  // nowhere to update from
+        g_autoptr(GError) fetchError = nullptr;
+        g_autoptr(FlatpakRemoteRef) newest = flatpak_installation_fetch_remote_ref_sync(
+            inst, origin, FLATPAK_REF_KIND_APP, flatpak_ref_get_name(FLATPAK_REF(r)), flatpak_ref_get_arch(FLATPAK_REF(r)),
+            flatpak_ref_get_branch(FLATPAK_REF(r)), nullptr, &fetchError);
+        if (!newest) {
+            qWarning("flatpak: %s", fetchError ? fetchError->message : "cannot read the source");
+            continue;
+        }
+        const char *have = flatpak_installed_ref_get_latest_commit(r);
+        if (!have)
+            have = flatpak_ref_get_commit(FLATPAK_REF(r));
+        const char *latest = flatpak_ref_get_commit(FLATPAK_REF(newest));
+        if (latest && have && g_strcmp0(latest, have) != 0)
+            g_ptr_array_add(out, g_object_ref(r));
+    }
+    return out;
+}
+} // namespace
 
 QList<InstalledFlatpak> FlatpakBackend::updates() const
 {
     QList<InstalledFlatpak> out;
-    g_autoptr(GError) error = nullptr;
-    auto inst = openInstallation(d->path, &error);
-    if (!inst)
-        return out;
-    g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_for_update(inst.get(), nullptr, &error);
-    if (!refs) {
-        qWarning("flatpak: %s", error ? error->message : "cannot list updates");
-        return out;
-    }
-    for (guint i = 0; i < refs->len; ++i) {
-        auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
-        if (flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP)
-            out << toInstalled(r);
+    for (const bool user : {false, true}) {
+        g_autoptr(GError) error = nullptr;
+        auto inst = user ? openUserInstallation(d->userPath, &error) : openInstallation(d->path, &error);
+        if (!inst)
+            continue;
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_for_update(inst.get(), nullptr, &error);
+        if (!refs && user) {
+            // The user's apps run on runtimes from the system installation, which this call can't
+            // see, so it fails as a whole. Compare each app with its source's newest commit instead.
+            qWarning("flatpak: %s; checking the user's apps one by one", error ? error->message : "cannot list updates");
+            refs = userAppsWithNewCommits(inst.get());
+        }
+        if (!refs) {
+            qWarning("flatpak: %s", error ? error->message : "cannot list updates");
+            continue;
+        }
+        for (guint i = 0; i < refs->len; ++i) {
+            auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
+            if (flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP) {
+                InstalledFlatpak f = toInstalled(r);
+                f.user = user;
+                out << f;
+            }
+        }
     }
     return out;
 }
@@ -191,7 +298,7 @@ Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QS
 {
     const QByteArray r = ref.toUtf8();
     const QByteArray wanted = remote.toUtf8();
-    return runTransaction(this, d->path, [r, wanted](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+    return runTransaction(this, Where{d->path}, [r, wanted](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
         // The catalogue's remote name, or the first enabled remote when that one is gone.
         QByteArray use = wanted;
         g_autoptr(FlatpakRemote) named = use.isEmpty() ? nullptr : flatpak_installation_get_remote_by_name(inst, use.constData(), nullptr, nullptr);
@@ -216,15 +323,53 @@ Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QS
 Job *FlatpakBackend::remove(const QString &ref, const QString &name)
 {
     const QByteArray r = ref.toUtf8();
-    return runTransaction(this, d->path, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+    // The installation that holds it: the system's, else the user's own.
+    Where where{d->path};
+    {
+        g_autoptr(GError) error = nullptr;
+        auto system = openInstallation(d->path, &error);
+        g_autoptr(FlatpakRef) parsed = flatpak_ref_parse(r.constData(), nullptr);
+        g_autoptr(FlatpakInstalledRef) there =
+            system && parsed ? flatpak_installation_get_installed_ref(system.get(), flatpak_ref_get_kind(parsed), flatpak_ref_get_name(parsed),
+                                                                      flatpak_ref_get_arch(parsed), flatpak_ref_get_branch(parsed), nullptr, nullptr)
+                             : nullptr;
+        if (!there)
+            where = Where{d->userPath, true, d->path};
+    }
+    return runTransaction(this, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
         return flatpak_transaction_add_uninstall(tx, r.constData(), error);
     }, [name](const GError *) { return QStringLiteral("Couldn't remove %1. Try again later.").arg(name); });
 }
 
 Job *FlatpakBackend::updateAll()
 {
-    return runTransaction(this, d->path, [](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+    // The system's apps, then the user's own; one job for both.
+    auto *all = new Job(this);
+    Job *system = updateAllIn(this, Where{d->path});
+    const Where user{d->userPath, true, d->path};
+    connect(system, &Job::progress, all, [all](int pct, const QString &phase) { all->reportProgress(pct / 2, phase); });
+    connect(system, &Job::finished, this, [this, all, system, user](bool ok, const QString &message) {
+        system->deleteLater();
+        Job *mine = updateAllIn(this, user);
+        connect(mine, &Job::progress, all, [all](int pct, const QString &phase) { all->reportProgress(50 + pct / 2, phase); });
+        connect(mine, &Job::finished, all, [all, mine, ok, message](bool ok2, const QString &message2) {
+            mine->deleteLater();
+            all->finish(ok && ok2, ok ? message2 : message);
+        });
+    });
+    return all;
+}
+
+namespace {
+Job *updateAllIn(QObject *parent, const Where &where)
+{
+    return runTransaction(parent, where, [user = where.user](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
         g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_for_update(inst, nullptr, error);
+        if (!refs && user) {
+            // same as updates(): the runtimes are in the system installation
+            g_clear_error(error);
+            refs = userAppsWithNewCommits(inst);
+        }
         if (!refs)
             return FALSE;
         for (guint i = 0; i < refs->len; ++i) {
@@ -238,6 +383,8 @@ Job *FlatpakBackend::updateAll()
                                    : QStringLiteral("Couldn't update the apps. Try again later.");
     });
 }
+
+} // namespace
 
 Job *FlatpakBackend::refreshAppstream()
 {
@@ -265,4 +412,230 @@ Job *FlatpakBackend::refreshAppstream()
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
     return job;
+}
+
+namespace {
+
+QString downloadMessage(const GError *e, const QString &name)
+{
+    return looksLikeNetwork(e) ? QStringLiteral("Couldn't download %1. Check your internet connection.").arg(name)
+                               : QStringLiteral("Couldn't install %1. Try again later.").arg(name);
+}
+
+QByteArray readFile(const QString &path, qint64 limit)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > limit)
+        return {};
+    return f.readAll();
+}
+
+} // namespace
+
+Job *FlatpakBackend::installBundle(const QString &path, const QString &name)
+{
+    const QByteArray p = QFile::encodeName(path);
+    return runTransaction(this, Where{d->userPath, true, d->path}, [p](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+        g_autoptr(GFile) file = g_file_new_for_path(p.constData());
+        return flatpak_transaction_add_install_bundle(tx, file, nullptr, error);
+    }, [name](const GError *e) { return downloadMessage(e, name); }, true);
+}
+
+Job *FlatpakBackend::installRef(const QString &path, const QString &name)
+{
+    const QByteArray data = readFile(path, 1 << 20);
+    return runTransaction(this, Where{d->userPath, true, d->path}, [data](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+        g_autoptr(GBytes) bytes = g_bytes_new(data.constData(), gsize(data.size()));
+        return flatpak_transaction_add_install_flatpakref(tx, bytes, error);
+    }, [name](const GError *e) { return downloadMessage(e, name); }, true);
+}
+
+QStringList FlatpakBackend::remoteUrls() const
+{
+    QStringList out;
+    for (const bool user : {false, true}) {
+        g_autoptr(GError) error = nullptr;
+        auto inst = user ? openUserInstallation(d->userPath, &error) : openInstallation(d->path, &error);
+        if (!inst)
+            continue;
+        g_autoptr(GPtrArray) remotes = flatpak_installation_list_remotes(inst.get(), nullptr, nullptr);
+        for (guint i = 0; remotes && i < remotes->len; ++i) {
+            g_autofree char *url = flatpak_remote_get_url(FLATPAK_REMOTE(g_ptr_array_index(remotes, i)));
+            out << str(url);
+        }
+    }
+    return out;
+}
+
+namespace {
+
+bool sameUrl(const QString &a, const QString &b)
+{
+    auto norm = [](QString u) {
+        while (u.endsWith(QLatin1Char('/')))
+            u.chop(1);
+        return u;
+    };
+    return !a.isEmpty() && norm(a) == norm(b);
+}
+
+bool knownUrl(const QString &url, const QStringList &known)
+{
+    for (const QString &k : known)
+        if (sameUrl(url, k))
+            return true;
+    return false;
+}
+
+QByteArray gunzip(GBytes *compressed)
+{
+    QByteArray out;
+    if (!compressed)
+        return out;
+    g_autoptr(GZlibDecompressor) dec = g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP);
+    g_autoptr(GInputStream) mem = g_memory_input_stream_new_from_bytes(compressed);
+    g_autoptr(GInputStream) in = g_converter_input_stream_new(mem, G_CONVERTER(dec));
+    char buf[65536];
+    for (;;) {
+        const gssize n = g_input_stream_read(in, buf, sizeof buf, nullptr, nullptr);
+        if (n <= 0 || out.size() > (16 << 20))
+            break;
+        out.append(buf, n);
+    }
+    return out;
+}
+
+// Name, summary, developer and newest version from an AppStream XML document.
+void readAppstream(const QByteArray &xml, FileInfo &info)
+{
+    QXmlStreamReader r(xml);
+    bool versionSet = false;
+    while (!r.atEnd()) {
+        r.readNext();
+        if (!r.isStartElement())
+            continue;
+        const bool localised = r.attributes().hasAttribute(QStringLiteral("xml:lang"));
+        const auto n = r.name();
+        if (n == QLatin1String("name") && !localised && info.name.isEmpty() && r.attributes().isEmpty())
+            info.name = r.readElementText().trimmed();
+        else if (n == QLatin1String("summary") && !localised && info.summary.isEmpty())
+            info.summary = r.readElementText().trimmed();
+        else if (n == QLatin1String("developer_name") && !localised && info.publisher.isEmpty())
+            info.publisher = r.readElementText().trimmed();
+        else if (n == QLatin1String("release") && !versionSet) {
+            info.version = r.attributes().value(QStringLiteral("version")).toString();
+            versionSet = true;
+        }
+    }
+}
+
+QString cachedIcon(const QString &id, GBytes *png)
+{
+    if (!png)
+        return {};
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/files");
+    QDir().mkpath(dir);
+    const QString file = dir + QLatin1Char('/') + id + QStringLiteral(".png");
+    QFile f(file);
+    gsize len = 0;
+    const auto *data = static_cast<const char *>(g_bytes_get_data(png, &len));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(data, qint64(len)) != qint64(len))
+        return {};
+    return file;
+}
+
+} // namespace
+
+FileInfo inspectFlatpakBundle(const QString &path, const QStringList &knownRemoteUrls)
+{
+    FileInfo info;
+    info.path = path;
+    info.kind = FileKind::FlatpakBundle;
+    info.size = QFileInfo(path).size();
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(GFile) file = g_file_new_for_path(QFile::encodeName(path).constData());
+    g_autoptr(FlatpakBundleRef) bundle = flatpak_bundle_ref_new(file, &error);
+    if (!bundle || flatpak_ref_get_kind(FLATPAK_REF(bundle)) != FLATPAK_REF_KIND_APP) {
+        info.error = QStringLiteral("This file isn't a Flatpak app RoninHub can read.");
+        return info;
+    }
+    info.id = str(flatpak_ref_get_name(FLATPAK_REF(bundle)));
+    if (str(flatpak_ref_get_arch(FLATPAK_REF(bundle))) != flatpakArch()) {
+        info.error = QStringLiteral("This app is for another kind of computer (%1).").arg(str(flatpak_ref_get_arch(FLATPAK_REF(bundle))));
+        return info;
+    }
+    g_autoptr(GBytes) appstream = flatpak_bundle_ref_get_appstream(bundle);
+    readAppstream(gunzip(appstream), info);
+    if (info.name.isEmpty())
+        info.name = info.id;
+    g_autoptr(GBytes) metadata = flatpak_bundle_ref_get_metadata(bundle);
+    if (metadata) {
+        gsize len = 0;
+        const auto *m = static_cast<const char *>(g_bytes_get_data(metadata, &len));
+        info.permissions = plainPermissions(QByteArray(m, qsizetype(len)));
+    }
+    g_autoptr(GBytes) icon = flatpak_bundle_ref_get_icon(bundle, 64);
+    info.iconPath = cachedIcon(info.id, icon);
+    // A bundle that names where it comes from gets that source for its updates.
+    g_autofree char *origin = flatpak_bundle_ref_get_origin(bundle);
+    info.addsSource = origin && *origin && !knownUrl(str(origin), knownRemoteUrls);
+    return info;
+}
+
+FileInfo inspectFlatpakRef(const QString &path, const QStringList &knownRemoteUrls)
+{
+    FileInfo info;
+    info.path = path;
+    info.kind = FileKind::FlatpakRef;
+    const QByteArray data = readFile(path, 1 << 20);
+    g_autoptr(GKeyFile) kf = g_key_file_new();
+    g_autoptr(GError) error = nullptr;
+    if (data.isEmpty() || !g_key_file_load_from_data(kf, data.constData(), gsize(data.size()), G_KEY_FILE_NONE, nullptr)
+        || !g_key_file_has_group(kf, "Flatpak Ref")) {
+        info.error = QStringLiteral("This file isn't a Flatpak app RoninHub can read.");
+        return info;
+    }
+    auto key = [&](const char *k) {
+        g_autofree char *v = g_key_file_get_string(kf, "Flatpak Ref", k, nullptr);
+        return str(v);
+    };
+    info.id = key("Name");
+    info.name = key("Title").isEmpty() ? info.id : key("Title");
+    const QString url = key("Url");
+    info.publisher = QUrl(url).host();
+    info.addsSource = !knownUrl(url, knownRemoteUrls);
+    if (key("IsRuntime") == QLatin1String("true") || info.id.isEmpty() || url.isEmpty()) {
+        info.error = QStringLiteral("This file isn't a Flatpak app RoninHub can read.");
+        return info;
+    }
+    // Ask the app's server what the app may do, in a throwaway installation: nothing changes on this computer.
+    QTemporaryDir scratch;
+    g_autoptr(GFile) dir = g_file_new_for_path(QFile::encodeName(scratch.path()).constData());
+    g_autoptr(FlatpakInstallation) inst = scratch.isValid() ? flatpak_installation_new_for_path(dir, TRUE, nullptr, &error) : nullptr;
+    g_autoptr(GBytes) bytes = g_bytes_new(data.constData(), gsize(data.size()));
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    g_autoptr(FlatpakRemoteRef) added = inst ? flatpak_installation_install_ref_file(inst, bytes, nullptr, &error) : nullptr;
+#pragma GCC diagnostic pop
+    // install_ref_file only sets up the source; the details come from the server
+    g_autoptr(FlatpakRemoteRef) remoteRef =
+        added ? flatpak_installation_fetch_remote_ref_sync(inst, flatpak_remote_ref_get_remote_name(added), FLATPAK_REF_KIND_APP,
+                                                           flatpak_ref_get_name(FLATPAK_REF(added)), flatpak_ref_get_arch(FLATPAK_REF(added)),
+                                                           flatpak_ref_get_branch(FLATPAK_REF(added)), nullptr, &error)
+              : nullptr;
+    if (!remoteRef) {
+        qWarning("flatpak: %s", error ? error->message : "cannot read the flatpakref");
+        info.error = looksLikeNetwork(error) || (error && error->domain == G_IO_ERROR)
+                         ? QStringLiteral("Couldn't reach this app's source. Check your internet connection.")
+                         : QStringLiteral("This file isn't a Flatpak app RoninHub can read.");
+        return info;
+    }
+    info.size = qint64(flatpak_remote_ref_get_installed_size(remoteRef));
+    GBytes *metadata = flatpak_remote_ref_get_metadata(remoteRef);
+    if (metadata) {
+        gsize len = 0;
+        const auto *m = static_cast<const char *>(g_bytes_get_data(metadata, &len));
+        info.permissions = plainPermissions(QByteArray(m, qsizetype(len)));
+    }
+    return info;
 }
