@@ -47,9 +47,36 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 
 @test "I/O scheduler by disk: none for NVMe, mq-deadline for SSD, bfq for HDD" {
   r="$X/usr/lib/udev/rules.d/60-roninos-ioschedulers.rules"
-  grep -q 'KERNEL=="nvme\[0-9\]\*".*ATTR{queue/scheduler}="none"' "$r"
-  grep -q 'ATTR{queue/rotational}=="0".*ATTR{queue/scheduler}="mq-deadline"' "$r"
-  grep -q 'ATTR{queue/rotational}=="1".*ATTR{queue/scheduler}="bfq"' "$r"
+  h=/usr/lib/roninos/roninos-iosched
+  # Set through a helper that retries: the kernel answers "busy" when two disks on one
+  # controller switch at the same moment, and a plain ATTR write would leave one on none.
+  grep -q 'KERNEL=="nvme\[0-9\]\*n\[0-9\]\*".*RUN+="'$h' %k none"' "$r"
+  grep -q 'ATTR{queue/rotational}=="0".*RUN+="'$h' %k mq-deadline"' "$r"
+  grep -q 'ATTR{queue/rotational}=="1".*RUN+="'$h' %k bfq"' "$r"
+  ! grep -q 'ATTR{queue/scheduler}=' "$r"
+  [ -x "$X$h" ]
+  # bfq is a module: it must be loaded before the rule picks it, or the disk silently stays on none
+  grep -qx bfq "$X/usr/lib/modules-load.d/roninos.conf"
+  a=$(grep -n 'IMPORT{builtin}="kmod load bfq"' "$r" | cut -d: -f1)
+  b=$(grep -n "RUN+=\"$h %k bfq\"" "$r" | cut -d: -f1)
+  [ -n "$a" ] && [ "$a" -lt "$b" ]
+}
+
+@test "the scheduler helper retries while the disk is busy, and gives up after its tries" {
+  h="$X/usr/lib/roninos/roninos-iosched"
+  sys=$(mktemp -d)
+  # The disk's queue appears only after a moment: writes fail first, then succeed.
+  (sleep 0.5; mkdir -p "$sys/block/sdz/queue"; : > "$sys/block/sdz/queue/scheduler") &
+  RONINOS_SYSFS="$sys" RONINOS_IOSCHED_DELAY=0.1 run "$h" sdz mq-deadline
+  wait
+  [ "$status" -eq 0 ]
+  [ "$(cat "$sys/block/sdz/queue/scheduler")" = mq-deadline ]
+  # Never writable: exits non-zero after its tries, quickly.
+  RONINOS_SYSFS="$sys" RONINOS_IOSCHED_DELAY=0.01 run timeout 10 "$h" sdy bfq
+  [ "$status" -ne 0 ] && [ "$status" -ne 124 ]
+  # Only disk names: nothing else can be written through it.
+  RONINOS_SYSFS="$sys" run "$h" ../../etc none
+  [ "$status" -ne 0 ]
 }
 
 @test "open-file limit, THP defrag, journal cap, weekly TRIM and gamemode" {
