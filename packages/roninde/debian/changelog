@@ -1,3 +1,12 @@
+roninde (0.1.4+git20261209.86324a7) trixie; urgency=medium
+
+  * Follow RoninDE 86324a7, the trim agreed with the owner: AI, API-key,
+    phone, downloader and novelty tools are gone from the launcher, the app
+    drawer and Settings; one desktop mode; trimmed pop-ups and overlays start
+    off; terminals keep their own colours; the window is "RoninOS Settings".
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 18:54:10 -0400
+
 roninde (0.1.4+git20261209.37383b9) trixie; urgency=medium
 
   * Follow RoninDE 37383b9, fixes from the first live test: title-bar drags
