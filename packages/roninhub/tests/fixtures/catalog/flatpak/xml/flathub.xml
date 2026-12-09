@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="flathub">
+  <component type="desktop-application">
+    <id>org.blender.Blender</id>
+    <name>Blender</name>
+    <summary>3D modelling, animation and rendering</summary>
+    <description><p>Blender is a free creative suite for 3D.</p></description>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer id="org.blender"><name>Blender Foundation</name></developer>
+    <categories><category>Graphics</category><category>3DGraphics</category></categories>
+    <keywords><keyword>3d</keyword><keyword>render</keyword></keywords>
+    <launchable type="desktop-id">org.blender.Blender.desktop</launchable>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/24.08">app/org.blender.Blender/x86_64/stable</bundle>
+    <releases><release version="5.1" timestamp="1764000000"/></releases>
+  </component>
+  <component type="desktop-application">
+    <id>org.kde.krita</id>
+    <name>Krita</name>
+    <summary>Digital painting</summary>
+    <description><p>Krita is a painting program.</p></description>
+    <project_license>GPL-3.0-or-later</project_license>
+    <categories><category>Graphics</category></categories>
+    <launchable type="desktop-id">org.kde.krita.desktop</launchable>
+    <bundle type="flatpak" runtime="org.kde.Platform/x86_64/6.8">app/org.kde.krita/x86_64/stable</bundle>
+    <releases><release version="5.3" timestamp="1764000000"/></releases>
+  </component>
+  <component type="runtime">
+    <id>org.freedesktop.Platform</id>
+    <name>Freedesktop Platform</name>
+    <summary>Runtime</summary>
+    <bundle type="flatpak">runtime/org.freedesktop.Platform/x86_64/24.08</bundle>
+  </component>
+</components>
