@@ -75,7 +75,7 @@ python-xkbcommon	python3-xkbcommon
 qt6-5compat	qml6-module-qt5compat-graphicaleffects
 qt6-avif-image-plugin	kimageformat6-plugins
 qt6-base	drop:Quickshell's own dependency; the quickshell package pulls what it links against
-qt6-declarative	qml6-module-qtquick, qml6-module-qtquick-effects, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-shapes, qml6-module-qtquick-dialogs, qml6-module-qtquick-window, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtcore, qml6-module-qt-labs-folderlistmodel, qml6-module-qt-labs-platform
+qt6-declarative	qml6-module-qtquick, qml6-module-qtquick-effects, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-shapes, qml6-module-qtquick-dialogs, qml6-module-qtquick-window, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtcore, qml6-module-qt-labs-folderlistmodel, qml6-module-qt-labs-platform, qml6-module-qt-labs-qmlmodels
 qt6-imageformats	qt6-image-formats-plugins
 qt6-multimedia	qml6-module-qtmultimedia
 qt6-positioning	qml6-module-qtpositioning
