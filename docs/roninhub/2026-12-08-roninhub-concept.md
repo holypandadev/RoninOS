@@ -121,7 +121,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 - **RoninOS apt repository** (signed, GitHub Releases): the system, drivers, RoninDE and its add-ons, Helium, RoninHub itself. Updated in batches every 2–4 weeks.
 - **Flathub** (already configured on RoninOS): the apps users pick themselves. Updated as Flathub publishes them.
 - **Debian trixie and trixie-backports**: the base the repo builds on; not shown as a separate store. Debian apps are not offered in Discover (old versions, no sandbox), so the store stays one clean catalogue. A user who double-clicks a downloaded `.deb` still gets its page with **Install**, plus a warning that software from outside RoninOS can break updates.
-- One catalogue: AppStream metadata from both sources is merged by app ID; one card per app.
+- One catalogue: AppStream metadata from both sources is merged by app ID; one card per app. When an app exists in both, Flathub is the default source.
 
 ## 8. How it talks to the system
 
@@ -147,7 +147,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 Answered 2026-12-08:
 
 1. **Scope** — RoninHub handles drivers, system updates, and seeing and removing installed apps (plus the store, add-ons and the optional tweaks already decided). Everything else stays in the RoninDE settings app.
-2. **Same app in both sources** — still open (asked again in plain words).
+2. **Same app in both sources** — left to the builder: Flathub is the default for apps (newer, sandboxed); the RoninOS repo always provides the system, drivers and add-ons (§7).
 3. **When system updates install** — the most stable option with the fewest scares: during a restart (§5.2).
 4. **Password prompts** — none (§8).
 5. **Downloads** — only check and notify; the user starts the update when they want (§5.2).
