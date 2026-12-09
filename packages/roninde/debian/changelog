@@ -1,3 +1,15 @@
+roninde (0.1.4+git20261209.37383b9) trixie; urgency=medium
+
+  * Follow RoninDE 37383b9, fixes from the first live test: title-bar drags
+    snap to tiling zones; locking from the power menu, SUPER+L or idle shows
+    the shell's lock screen; Files and Settings are pinned in the dock
+    without duplicates; the shell's own apps and the launcher use the icon
+    theme (Hatter); the app drawer sits on the blurred wallpaper; Settings
+    has a Bar & dock transparency section; the brightness slider hides when
+    no screen can be dimmed; Files shows free space on the live system.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 15:56:08 -0400
+
 roninde (0.1.3+git20261209.16773ab) trixie; urgency=medium
 
   * Follow RoninDE 16773ab: the 14 newest upstream changes (faster start: the
@@ -16,6 +28,8 @@ roninde (0.1.3+git20261209.16773ab) trixie; urgency=medium
   * Depends on fd-find (with /usr/bin/fd, for file search in the launcher),
     zip and unzip, which RoninDE needs.
 
+  * RoninDE's apps (Files, Gallery, Calendar, Email, Notes) show RoninDE's own
+    icons in the dock and the launcher; the icons ship in hicolor.
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 11:16:13 -0400
 
 roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium

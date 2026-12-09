@@ -7,7 +7,7 @@
 
 [git.roninde]
 repo = "https://github.com/holypandadev/RoninDE.git"
-commit = "16773ab0bdefef49ca560b18ec95c40ea9210362"
+commit = "37383b94fc740545c16a14200ed50990698b9175"
 
 [files.fonts-roninde]
 version = "2026.12.08"
@@ -110,3 +110,11 @@ sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
 [deb.hyprland-plugins]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugins_0.57.0-1.dsc"
 sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
+
+[files.roninos-themes]
+version = "0.1.0"
+fetch = [
+  { url = "https://github.com/Mibea/Hatter/archive/d44473b1c11a10c4383290f9c15f7a80d4d54fd3.tar.gz", sha256 = "babd6d243798f51af47186eb7e9ec6a99657a9098e10e53d250cb234fa97e6c9", dest = "fetched/hatter/" },
+  { url = "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Classic.tar.xz", sha256 = "7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8", dest = "fetched/bibata/" },
+  { url = "https://raw.githubusercontent.com/ful1e5/Bibata_Cursor/v2.0.7/LICENSE", sha256 = "fe92c7ac268ce17193b98298336d3793a843a94eba9efc7ad112f9f48ad9b214", dest = "fetched/Bibata-LICENSE" },
+]

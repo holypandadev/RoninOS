@@ -64,7 +64,7 @@ jobs:
       - name: Test the ISO
         run: |
           docker run --rm -v "$PWD:/src" -w /src -e ISO=out/roninos-${{ matrix.variant }}-amd64.iso debian:trixie \
-            bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends bats xorriso squashfs-tools sbsigntool >/dev/null && bats tests/iso.bats'
+            bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends bats xorriso squashfs-tools sbsigntool initramfs-tools-core zstd >/dev/null && bats tests/iso.bats'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: roninos-${{ matrix.variant }}-iso

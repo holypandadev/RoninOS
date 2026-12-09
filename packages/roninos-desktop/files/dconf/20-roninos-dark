@@ -1,0 +1,7 @@
+# RoninOS: GTK apps (and browsers that follow the desktop) start dark. The shell
+# changes these when the user picks light mode or a theme.
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'
+gtk-theme='adw-gtk3-dark'
+icon-theme='Hatter-kde-dark'
+cursor-theme='Bibata-Modern-Classic'

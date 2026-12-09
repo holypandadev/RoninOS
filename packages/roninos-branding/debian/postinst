@@ -5,5 +5,12 @@ if [ "$1" = configure ]; then
   # The login banner (Debian's base-files copies stay as /etc/issue*.debian).
   cp /usr/lib/roninos/issue /etc/issue
   cp /usr/lib/roninos/issue.net /etc/issue.net
+  # The RoninOS boot splash. Remember the theme it replaces, for removal.
+  if command -v plymouth-set-default-theme >/dev/null; then
+    mkdir -p /var/lib/roninos
+    [ -e /var/lib/roninos/plymouth-theme-before ] || plymouth-set-default-theme > /var/lib/roninos/plymouth-theme-before
+    plymouth-set-default-theme roninos
+    dpkg-trigger --no-await update-initramfs 2>/dev/null || true
+  fi
 fi
 #DEBHELPER#

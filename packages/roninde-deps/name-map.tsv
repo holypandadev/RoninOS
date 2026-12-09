@@ -18,7 +18,7 @@ cpptrace	drop:Quickshell's own dependency; the quickshell package pulls what it 
 curl	curl
 darkly-bin	ours:darkly
 ddcutil	ddcutil
-dolphin	dolphin
+dolphin	drop:RoninDE's own Files app (roninde-app files) is the file manager
 eza	eza
 ffmpeg	ffmpeg
 fish	fish
@@ -34,7 +34,7 @@ gtk4	gir1.2-gtk-4.0
 gtkmm3	ours:microtex
 gtksourceviewmm	ours:microtex
 hypridle	hypridle
-hyprland	hyprland
+hyprland	hyprland, hyprland-guiutils, hyprland-plugin-hyprbars
 hyprlock	hyprlock
 hyprmon-bin	ours:hyprmon
 hyprpicker	hyprpicker
@@ -46,7 +46,7 @@ jq	jq
 kdeconnect	kdeconnect
 kdialog	kdialog
 kirigami	qml6-module-org-kde-kirigami
-kitty	kitty
+kitty	gnome-terminal
 libadwaita	gir1.2-adw-1
 libdbusmenu-gtk3	libdbusmenu-gtk3-4
 libdrm	drop:Quickshell's own dependency; the quickshell package pulls what it links against

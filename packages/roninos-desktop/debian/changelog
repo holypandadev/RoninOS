@@ -1,6 +1,19 @@
+roninos-desktop (0.5.0) trixie; urgency=medium
+
+  * GTK and Qt apps start dark for every user (dconf and /etc/xdg/kdeglobals),
+    with Hatter's dark icons and the Bibata Modern Classic cursor
+    (roninos-themes); installs plasma-integration, without which Qt apps and
+    the shell read neither setting.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 15:40:03 -0400
+
 roninos-desktop (0.4.0) trixie; urgency=medium
 
   * Installs fastfetch, and fish (the terminal's shell) explicitly.
+  * Installs RoninHub, the app store and system updater.
+  * Installs GNOME Terminal and makes it start fish for every user (dconf).
+  * Video plays on the GPU on AMD and Intel (old and new) and with nouveau:
+    mesa-va-drivers, intel-media-va-driver and i965-va-driver.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 23:32:23 -0400
 

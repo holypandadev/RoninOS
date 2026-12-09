@@ -1,0 +1,27 @@
+#!/bin/sh
+# RoninOS: plymouth's hook copies every GPU driver and its firmware into the initrd
+# (about 100 MB, most of it AMD firmware). The RoninOS splash draws on the EFI
+# framebuffer, and the real GPU driver loads from the system right after, so the
+# initrd leaves the open GPU drivers and their firmware out. NVIDIA's own driver
+# and its versioned firmware folders are kept, for setups that load it early.
+PREREQ="plymouth"
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+
+[ -n "$DESTDIR" ] || exit 0
+# plymouth only queues its drivers; mkinitramfs copies the queue after the hooks run,
+# so take them off the queue as well as removing what is already copied
+if [ -n "${__MODULES_TO_ADD:-}" ] && [ -f "$__MODULES_TO_ADD" ]; then
+	sed -i -E '/^(amdgpu|radeon|nouveau|i915|xe)$/d' "$__MODULES_TO_ADD"
+fi
+for d in "$DESTDIR"/usr/lib/modules/*/kernel/drivers/gpu/drm; do
+	[ -d "$d" ] || continue
+	for drv in amd radeon nouveau i915 xe; do rm -rf "$d/$drv"; done
+done
+for fw in "$DESTDIR"/usr/lib/firmware "$DESTDIR"/lib/firmware; do
+	[ -d "$fw" ] || continue
+	for dir in amdgpu radeon i915 xe; do rm -rf "$fw/$dir"; done
+	# nouveau's per-chip folders (ga102, tu116, ...); NVIDIA's driver uses numbered ones
+	for chip in "$fw"/nvidia/[a-z]*; do [ -e "$chip" ] && rm -rf "$chip"; done
+done
+exit 0

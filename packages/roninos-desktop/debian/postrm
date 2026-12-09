@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Rebuild the system dconf database without RoninOS's defaults.
+if { [ "$1" = remove ] || [ "$1" = purge ]; } && command -v dconf >/dev/null; then
+  dconf update || true
+fi
+#DEBHELPER#

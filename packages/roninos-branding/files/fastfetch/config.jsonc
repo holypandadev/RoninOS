@@ -5,8 +5,8 @@
   "logo": {
     "type": "file-raw",
     "source": "/usr/share/roninos/fastfetch/roninos-logo.ansi",
-    "width": 24,
-    "height": 12,
+    "width": 30,
+    "height": 15,
     "padding": { "top": 1, "left": 1, "right": 3 }
   },
   "display": {

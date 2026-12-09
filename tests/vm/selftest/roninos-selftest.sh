@@ -80,7 +80,10 @@ check() {
   # one run per boot
   [ -e "$XDG_RUNTIME_DIR/roninos-selftest.started" ] && exit 0
   touch "$XDG_RUNTIME_DIR/roninos-selftest.started" /tmp/roninos-selftest.started
+  say "RONINOS-BOOT: session up at $(cut -d' ' -f1 /proc/uptime) s after the kernel started"
   fail() { say "RONINOS-SELFTEST: FAIL $*"; exit 1; }
+  # people boot as the live user ronin (the boot line's username=), not as tester
+  getent passwd ronin >/dev/null || fail liveuser "live-config did not create the live user ronin"
   for i in $(seq 1 120); do pgrep -x Hyprland >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" -o -d "$XDG_RUNTIME_DIR/hypr" ] && break; sleep 1; done
   if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
     HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -n1); export HYPRLAND_INSTANCE_SIGNATURE
@@ -124,30 +127,78 @@ check() {
   done
   [ $ssd = 1 ] && [ $hdd = 1 ] || fail tuning "the test disks were not seen (ssd=$ssd hdd=$hdd)"
   # Hyprland 0.57 with a Lua config: dispatch takes Lua.
-  hyprctl dispatch 'hl.dsp.exec_cmd("kitty")' >/dev/null
+  hyprctl dispatch 'hl.dsp.exec_cmd("roninos-terminal")' >/dev/null
   ok=
-  for i in $(seq 1 20); do hyprctl clients -j | jq -e '.[] | select(.class=="kitty")' >/dev/null && { ok=1; break; }; sleep 1; done
-  [ -n "$ok" ] || fail app "kitty did not open"
+  for i in $(seq 1 20); do hyprctl clients -j | jq -e '.[] | select(.class=="org.gnome.Terminal")' >/dev/null && { ok=1; break; }; sleep 1; done
+  [ -n "$ok" ] || fail app "GNOME Terminal did not open"
   # The terminal runs fish (autocompletion), and fish shows fastfetch once when the window opens.
-  # kitty starts helpers (kitten) too: look for a fish whose ancestors include kitty.
-  under_kitty() { local a=$1; while [ "${a:-1}" -gt 1 ]; do [ "$(cat /proc/$a/comm 2>/dev/null)" = kitty ] && return 0; a=$(awk '{print $4}' /proc/$a/stat 2>/dev/null); done; return 1; }
+  # GNOME Terminal's windows belong to gnome-terminal-server (comm is cut to 15 characters):
+  # look for a fish whose ancestors include it.
+  under_term() { local a=$1; while [ "${a:-1}" -gt 1 ]; do [ "$(cat /proc/$a/comm 2>/dev/null)" = gnome-terminal- ] && return 0; a=$(awk '{print $4}' /proc/$a/stat 2>/dev/null); done; return 1; }
   fishok=
   for i in $(seq 1 15); do
-    for p in $(pgrep -x fish); do under_kitty "$p" && { fishok=1; break; }; done
+    for p in $(pgrep -x fish); do under_term "$p" && { fishok=1; break; }; done
     [ -n "$fishok" ] && break; sleep 1
   done
   if [ -z "$fishok" ]; then
     say "RONINOS-SHELLDIAG: $(ps -eo pid,ppid,comm --no-headers | awk '$3 ~ /kitt|fish|bash|sh$/' | tr -s ' ' | tr '\n' '|' | cut -c1-300)"
-    say "RONINOS-SHELLDIAG: conf: $(grep -h '^shell' ~/.config/kitty/kitty.conf 2>&1 | head -n2 | tr '\n' '|')"
-    fail shell "kitty does not run fish"
+    say "RONINOS-SHELLDIAG: dconf: $(dconf read /org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9/custom-command 2>&1)"
+    fail shell "GNOME Terminal does not run fish"
   fi
   command -v fastfetch >/dev/null || fail fastfetch "fastfetch is not installed"
   ff=$(fastfetch --pipe --logo none 2>/dev/null | sed 's/\x1b\[[0-9;]*[A-Za-z]//g')
   grep -q '^OS  *RoninOS' <<<"$ff" || fail fastfetch "fastfetch does not name RoninOS"
   ! grep -qi 'debian\|+deb[0-9]' <<<"$ff" || fail fastfetch "fastfetch shows Debian: $(grep -i 'debian\|+deb[0-9]' <<<"$ff" | head -n1)"
   say "RONINOS-FASTFETCH: $(grep -E '^(OS|Kernel|CPU|GPU|Memory|Shell|Desktop|Compositor) ' <<<"$ff" | tr -s ' ' | tr '\n' '|' | cut -c1-400)"
-  sleep 3
-  pkill -x kitty
+  # fastfetch must finish so fish shows its prompt (a slow VM takes a few seconds): wait for
+  # it, say how long it took, then hold the terminal still for the capture.
+  t0=$SECONDS ffk=
+  for i in $(seq 1 20); do
+    ffk=; for p in $(pgrep -x fastfetch); do under_term "$p" && ffk=$p; done
+    [ -z "$ffk" ] && break; sleep 1
+  done
+  say "RONINOS-FFTIME: fastfetch still running after the shell check for $((SECONDS - t0)) s"
+  if [ -n "$ffk" ]; then
+    say "RONINOS-FFDIAG: pid $ffk wchan $(cat /proc/$ffk/wchan 2>/dev/null) state $(awk '{print $3}' /proc/$ffk/stat)"
+    for t in /proc/$ffk/task/*; do say "RONINOS-FFDIAG: task ${t##*/} $(cat $t/comm) wchan $(cat $t/wchan 2>/dev/null) syscall $(cut -d' ' -f1-3 $t/syscall 2>/dev/null)"; done
+    fail fastfetch "fastfetch did not finish within 20 s in the terminal, so fish never showed its prompt"
+  fi
+  say "RONINOS-SHOT: terminal"; sleep 6
+  pkill -f gnome-terminal-server
+  # RoninHub, the app store, ships with the system and opens a window.
+  command -v roninhub >/dev/null || fail roninhub "RoninHub is not installed"
+  hyprctl dispatch 'hl.dsp.exec_cmd("roninhub")' >/dev/null
+  ok=
+  for i in $(seq 1 30); do hyprctl clients -j | jq -e '.[] | select(.class=="org.roninos.Hub")' >/dev/null && { ok=1; break; }; sleep 1; done
+  [ -n "$ok" ] || fail roninhub "RoninHub did not open a window"
+  sleep 15   # let Discover load its catalogue before the capture
+  pgrep -x roninhub >/dev/null || fail roninhub "RoninHub quit after opening"
+  say "RONINOS-SHOT: roninhub"; sleep 6
+  pkill -x roninhub
+  # wait for its window to go, or the Files check below counts it as still open
+  for i in $(seq 1 15); do hyprctl clients -j | jq -e '.[] | select(.class=="org.roninos.Hub")' >/dev/null || break; sleep 1; done
+  # Every window has a title bar (Hyprland's hyprbars plugin).
+  hyprctl plugin list 2>&1 | grep -qi hyprbars || fail titlebars "the hyprbars plugin is not loaded: $(hyprctl plugin list 2>&1 | tr '\n' ' ' | cut -c1-200)"
+  # RoninDE's own file manager opens (it replaces Dolphin).
+  command -v roninde-app >/dev/null || fail files "roninde-app is not installed"
+  before=$(hyprctl clients -j | jq length)
+  roninde-app files >/dev/null 2>&1 &
+  ok=
+  for i in $(seq 1 30); do [ "$(hyprctl clients -j | jq length)" -gt "$before" ] && { ok=1; break; }; sleep 1; done
+  [ -n "$ok" ] || fail files "RoninDE's Files app did not open a window"
+  sleep 5; say "RONINOS-SHOT: files"; sleep 6
+  pkill -f 'apps/filemanager.qml'
+  # The app drawer, opened over IPC for a capture. --any-display: this script has no WAYLAND_DISPLAY.
+  qs -c ii ipc --any-display call appDrawer open >/dev/null 2>&1 || say "RONINOS-DRAWERDIAG: $(qs -c ii ipc --any-display call appDrawer open 2>&1 | head -n2 | tr '\n' ' ')"
+  sleep 4; say "RONINOS-SHOT: drawer"; sleep 6
+  qs -c ii ipc --any-display call appDrawer close >/dev/null 2>&1 || true
+  # Apps start dark: GTK reads color-scheme, Qt reads /etc/xdg/kdeglobals.
+  [ "$(gsettings get org.gnome.desktop.interface color-scheme)" = "'prefer-dark'" ] || fail darkapps "GTK apps do not start dark: color-scheme is $(gsettings get org.gnome.desktop.interface color-scheme)"
+  # Title-bar drags reach the snap zones through hyprbars' DEBUG lines in Hyprland's log.
+  say "RONINOS-HYPRLOG: $(grep -c 'DEBUG' "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log" 2>/dev/null) debug lines"
+  # For RoninHub's Discover: its helper and polkit as the session sees them.
+  say "RONINOS-HUBDIAG: $(id | tr '\n' ' ') | $(loginctl show-session "${XDG_SESSION_ID:-auto}" -p Active -p Remote 2>&1 | tr '\n' ' ') | lists: $(ls /var/lib/apt/lists 2>/dev/null | head -n 5 | tr '\n' ' ')"
+  journalctl -b -u roninhub-helper -u polkit --no-pager 2>&1 | tail -n 50 | sed 's/^/RONINOS-HUBJOURNAL: /' | while IFS= read -r l; do say "$l"; done
   touch /run/roninos-selftest/measure
   for i in $(seq 1 200); do [ -s /run/roninos-selftest/idle.json ] && break; sleep 1; done
   [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
@@ -161,6 +212,10 @@ check() {
 }
 
 measure() {
+  # Where the boot time goes (owner: slow boot). Root sees every unit.
+  say "RONINOS-BOOT: $(systemd-analyze time 2>&1 | head -n1)"
+  systemd-analyze blame --no-pager 2>/dev/null | head -n 15 | while read -r l; do say "RONINOS-BOOT: blame $l"; done
+  systemd-analyze critical-chain --no-pager graphical.target 2>/dev/null | tail -n +3 | head -n 15 | while read -r l; do say "RONINOS-BOOT: chain $l"; done
   sleep 60
   local used shell hypr hz t0 t1 cpu
   used=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int((t-a)/1024)}' /proc/meminfo)

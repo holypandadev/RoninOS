@@ -4,4 +4,8 @@ set -e
 if [ "$1" = configure ] && command -v flatpak >/dev/null; then
   flatpak remote-add --system --if-not-exists flathub /usr/share/roninos/flathub.flatpakrepo || true
 fi
+# System dconf defaults (GNOME Terminal runs fish).
+if [ "$1" = configure ] && command -v dconf >/dev/null; then
+  dconf update || true
+fi
 #DEBHELPER#

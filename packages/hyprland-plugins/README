@@ -1,0 +1,5 @@
+Debian's hyprland-plugins source package from sid, rebuilt for Debian 13 trixie against
+RoninOS's Hyprland 0.57 by tools/build-package.sh. A plugin only loads into the exact
+Hyprland it was built against, so it is rebuilt with every Hyprland update.
+RoninOS uses hyprbars from it: the title bar with minimize, maximize and close buttons.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.hyprland-plugins].

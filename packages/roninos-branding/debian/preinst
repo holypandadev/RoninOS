@@ -5,5 +5,8 @@ if [ "$1" = install ] || [ "$1" = upgrade ]; then
   for f in /etc/issue /etc/issue.net; do
     dpkg-divert --package roninos-branding --rename --divert "$f.debian" --add "$f"
   done
+  # live-boot's kms hook puts i915, radeon and nouveau and their firmware in the
+  # initrd; the splash draws on the EFI framebuffer, so it is set aside.
+  dpkg-divert --package roninos-branding --rename --divert /usr/share/initramfs-tools/hooks/kms.live-boot --add /usr/share/initramfs-tools/hooks/kms
 fi
 #DEBHELPER#
