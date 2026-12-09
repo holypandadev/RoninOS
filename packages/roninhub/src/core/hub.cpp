@@ -7,6 +7,8 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStorageInfo>
+#include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 #include <QStandardPaths>
 
 #include "categories.h"
@@ -42,6 +44,9 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
 
 Hub::~Hub()
 {
+    // The update lists may still be loading on a worker thread that uses the backends.
+    if (m_updatesWatcher)
+        m_updatesWatcher->waitForFinished();
     delete m_flatpak;
     // The real IDebs is a QObject child of nothing; fakes are plain objects.
     delete m_debs;
@@ -89,6 +94,7 @@ void Hub::load()
 void Hub::start()
 {
     load();
+    refreshUpdateList();
     if (m_state == QLatin1String("empty"))
         retry();
 }
@@ -270,6 +276,15 @@ void Hub::install(const QString &id, const QString &kind)
 void Hub::remove(const QString &id, const QString &kind)
 {
     const AppEntry *e = m_catalog.find(id);
+    if ((!e || !e->package(kindFrom(kind))) && kind == QLatin1String("flatpak")) {
+        // Installed, but not in the catalogue (gone from its remote, or no catalogue yet): remove by its ref.
+        for (const auto &f : m_installedFlatpaks)
+            if (f.id == id) {
+                const QString ref = f.ref;
+                enqueue({id, [this, ref, id]() -> Job * { return m_flatpak->remove(ref, id); }, [this](bool) { refreshInstalled(); }});
+                return;
+            }
+    }
     if (!e || !e->package(kindFrom(kind)))
         return;
     const AppPackage p = *e->package(kindFrom(kind));
@@ -282,11 +297,11 @@ void Hub::remove(const QString &id, const QString &kind)
 
 bool Hub::open(const QString &id, const QString &kind)
 {
+    if (kind == QLatin1String("flatpak"))  // works for installed apps the catalogue doesn't know too
+        return QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
     const AppEntry *e = m_catalog.find(id);
     if (!e)
         return false;
-    if (kind == QLatin1String("flatpak"))
-        return QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), e->id});
     const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
                                                 e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId);
     if (file.isEmpty())
@@ -308,15 +323,35 @@ void Hub::checkUpdates()
     emit updatesChanged();
     enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool) {
         m_updatesState.clear();
-        rebuildUpdates();
+        refreshUpdateList();
     }});
 }
 
-void Hub::refreshUpdateList() { rebuildUpdates(); }
-
-void Hub::rebuildUpdates()
+// Asking the helper and the Flatpak remotes can take seconds (or a network timeout); never on the UI thread.
+void Hub::refreshUpdateList()
 {
-    m_upgrades = m_debs->upgrades();
+    if (m_updatesWatcher && m_updatesWatcher->isRunning()) {
+        m_refreshAgain = true;
+        return;
+    }
+    if (!m_updatesWatcher) {
+        m_updatesWatcher = new QFutureWatcher<UpdateLists>(this);
+        connect(m_updatesWatcher, &QFutureWatcher<UpdateLists>::finished, this, [this] {
+            applyUpdates(m_updatesWatcher->result());
+            if (std::exchange(m_refreshAgain, false))
+                refreshUpdateList();
+            else
+                emit updatesRefreshed();
+        });
+    }
+    IFlatpak *fp = m_flatpak;
+    IDebs *debs = m_debs;
+    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs] { return UpdateLists{debs->upgrades(), fp->updates()}; }));
+}
+
+void Hub::applyUpdates(const UpdateLists &lists)
+{
+    m_upgrades = lists.system;
     m_systemUpgrades = int(m_upgrades.size());
     m_systemStaged = m_debs->staged();
     QList<AppListModel::Row> rows;
@@ -331,7 +366,7 @@ void Hub::rebuildUpdates()
         r.status = m_systemStaged ? QStringLiteral("staged") : QString();
         rows << r;
     }
-    for (const auto &u : m_flatpak->updates()) {
+    for (const auto &u : lists.apps) {
         const AppEntry *e = m_catalog.find(u.id);
         AppListModel::Row r = e ? rowFor(*e) : AppListModel::Row{};
         if (!e) {
@@ -362,12 +397,12 @@ void Hub::updateAll()
         refreshInstalled();
         if (m_upgrades.isEmpty() || m_debs->staged()) {
             m_updatesState = QStringLiteral("done");
-            rebuildUpdates();
+            refreshUpdateList();
             return;
         }
         enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [this](bool) {
             m_updatesState = QStringLiteral("done");
-            rebuildUpdates();
+            refreshUpdateList();
         }});
     }});
 }

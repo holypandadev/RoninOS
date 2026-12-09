@@ -1,6 +1,7 @@
 #pragma once
 #include "backends.h"
 #include "job.h"
+#include <QThread>
 
 // Fakes: jobs finish only when the test says so.
 struct FakeFlatpak : IFlatpak {
@@ -9,7 +10,13 @@ struct FakeFlatpak : IFlatpak {
     QStringList calls;
     Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
     QList<InstalledFlatpak> installedApps() const override { return installedList; }
-    QList<InstalledFlatpak> updates() const override { return updateList; }
+    int updatesDelayMs = 0;  // a slow network
+    QList<InstalledFlatpak> updates() const override
+    {
+        if (updatesDelayMs)
+            QThread::msleep(updatesDelayMs);
+        return updateList;
+    }
     Job *install(const QString &ref, const QString &, const QString &) override { return make("install " + ref); }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
     Job *updateAll() override { return make("update-all"); }

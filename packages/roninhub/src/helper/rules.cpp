@@ -1,5 +1,8 @@
 #include "rules.h"
 
+#include <QDateTime>
+#include <QFileInfo>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -54,4 +57,27 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode)
         return AptProgress{50 + pct / 2, QStringLiteral("Installing")};
     }
     return std::nullopt;
+}
+
+QStringList aptInstallArgs(const QString &name)
+{
+    return {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), name};
+}
+
+QString helperInstance()
+{
+    static const QString token = QString::number(QRandomGenerator::system()->generate64(), 16);
+    return token;
+}
+
+QString jobId(const QString &instance, quint64 n) { return instance + QLatin1Char('-') + QString::number(n); }
+
+QString upgradesStamp(const QString &aptListsDir, const QString &statusFile)
+{
+    // apt renames fresh lists into the directory, which bumps its time; dpkg rewrites its status file.
+    auto stamp = [](const QString &path) {
+        const QFileInfo fi(path);
+        return QString::number(fi.lastModified().toMSecsSinceEpoch()) + QLatin1Char('/') + QString::number(fi.size());
+    };
+    return stamp(aptListsDir) + QLatin1Char(' ') + stamp(statusFile);
 }

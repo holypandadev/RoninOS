@@ -61,8 +61,7 @@ int main(int argc, char *argv[])
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
 
     if (!shot) {
-        hub->start();
-        hub->refreshUpdateList();
+        hub->start();  // loads the update lists in the background
         return app.exec();
     }
 

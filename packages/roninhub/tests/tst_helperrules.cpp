@@ -58,6 +58,34 @@ private slots:
     {
         QCOMPARE(importantInstalledPackages(FIXTURES "/dpkg/status"), (QSet<QString>{"coreutils", "apt"}));
     }
+    void install_never_removes_packages()
+    {
+        // A catalogue package that conflicts with a system package must fail, not take it away.
+        QCOMPARE(aptInstallArgs("helium"), (QStringList{"-y", "install", "--no-remove", "--", "helium"}));
+    }
+    void job_ids_are_unique_across_helper_restarts()
+    {
+        // The helper exits when idle; a new one must not hand out "1" again.
+        QVERIFY(jobId("aaaa", 1) != jobId("bbbb", 1));
+        QVERIFY(jobId("aaaa", 1) != jobId("aaaa", 2));
+        QVERIFY(helperInstance().size() >= 8);
+        QCOMPARE(helperInstance(), helperInstance());
+    }
+    void upgrade_stamp_changes_only_with_lists_or_status()
+    {
+        QTemporaryDir d;
+        QDir().mkpath(d.path() + "/lists");
+        QFile s(d.path() + "/status");
+        QVERIFY(s.open(QIODevice::WriteOnly));
+        s.write("x");
+        s.close();
+        const QString a = upgradesStamp(d.path() + "/lists", d.path() + "/status");
+        QCOMPARE(upgradesStamp(d.path() + "/lists", d.path() + "/status"), a);
+        QVERIFY(s.open(QIODevice::ReadWrite));
+        QVERIFY(s.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        s.close();
+        QVERIFY(upgradesStamp(d.path() + "/lists", d.path() + "/status") != a);
+    }
     void parses_download_and_install_status()
     {
         auto d = parseAptStatus("dlstatus:1:40.0:Retrieving file 1 of 3", AptMode::Install);

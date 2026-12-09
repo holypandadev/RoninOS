@@ -14,3 +14,7 @@ roninhub_test(tst_helperrules roninhub-helperlib)
 roninhub_test(tst_hub)
 roninhub_test(tst_ui roninhub-ui roninhub-uiplugin Qt6::Quick)
 roninhub_test(tst_perf roninhub-ui roninhub-uiplugin Qt6::Quick)
+# Needs a bus of its own: a private session bus, never the system bus.
+qt_add_executable(tst_helperclient tst_helperclient.cpp)
+target_link_libraries(tst_helperclient PRIVATE roninhub-core Qt6::Test Qt6::DBus)
+add_test(NAME tst_helperclient COMMAND dbus-run-session -- $<TARGET_FILE:tst_helperclient>)
