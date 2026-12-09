@@ -1,3 +1,12 @@
+roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium
+
+  * patches/roninos-defaults.patch: the top-left bar button shows the system's
+    logo (RoninOS logo on RoninOS), and the default wallpaper is RoninOS's.
+  * roninde-default-wallpaper: on a user's first login, apply the default
+    wallpaper through switchwall.sh so the theme colours come from it.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 18:51:34 -0400
+
 roninde (0.1.1+git20261208.e18b50f) trixie; urgency=medium
 
   * OpenCV from roninde-opencv, a minimal build of the version RoninDE pins,

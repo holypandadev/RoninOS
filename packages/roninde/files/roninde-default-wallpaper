@@ -1,0 +1,29 @@
+#!/bin/bash
+# On a user's first RoninDE login, apply the system's default wallpaper through the shell's
+# switchwall.sh, so the theme colours are made from it. Runs once per user (Hyprland starts it
+# with the shell); a wallpaper the user already chose is never replaced.
+set -u
+
+wall=${RONINDE_DEFAULT_WALLPAPER:-/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png}
+switchwall=${RONINDE_SWITCHWALL:-$HOME/.config/quickshell/ii/scripts/colors/switchwall.sh}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json
+done_file=${XDG_STATE_HOME:-$HOME/.local/state}/roninde/default-wallpaper-applied
+
+[ -e "$done_file" ] && exit 0
+[ -r "$wall" ] || exit 0
+
+# The shell writes its config when it starts; wait for it so switchwall.sh edits the real one.
+for _ in $(seq 1 "${RONINDE_WAIT:-60}"); do [ -s "$config" ] && break; sleep 1; done
+
+current=""
+if [ -s "$config" ]; then
+  # Unreadable config: leave everything as it is rather than risk replacing the user's choice.
+  current=$(jq -r '.background.wallpaperPath // ""' "$config") \
+    || { echo "roninde-default-wallpaper: cannot read $config" >&2; exit 1; }
+fi
+if [ -z "$current" ] || [ "$current" = "$wall" ]; then
+  # Dark mode: without --mode, switchwall.sh follows GNOME's color-scheme, "default" (light) on a new install.
+  "$switchwall" --mode dark --image "$wall" || { echo "roninde-default-wallpaper: switchwall.sh failed" >&2; exit 1; }
+fi
+
+mkdir -p "$(dirname "$done_file")" && touch "$done_file"
