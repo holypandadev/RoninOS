@@ -19,6 +19,19 @@
   cmp "$src/x_1_amd64.deb" "$out/debs/x_1_amd64.deb"
 }
 
+@test "apps start dark for every user: GTK through dconf, Qt through the KDE platform theme" {
+  P=packages/roninos-desktop
+  grep -qx "color-scheme='prefer-dark'" $P/files/dconf/20-roninos-dark
+  grep -qx "gtk-theme='adw-gtk3-dark'" $P/files/dconf/20-roninos-dark
+  grep -qx 'files/dconf/20-roninos-dark etc/dconf/db/local.d/' $P/debian/install
+  grep -qx 'Theme=Hatter-kde-dark' $P/files/kdeglobals
+  grep -qx "cursor-theme='Bibata-Modern-Classic'" $P/files/dconf/20-roninos-dark
+  grep -qx 'ColorScheme=BreezeDark' $P/files/kdeglobals
+  grep -qx 'files/kdeglobals etc/xdg/' $P/debian/install
+  # without it Qt reads neither file, and the shell finds no icon theme (checkerboard icons)
+  grep -qE '(^|[ ,])plasma-integration(,|$)' $P/debian/control
+}
+
 # The rest needs every built package: DEBS=<dir>, run as root in the build container.
 repo_setup() {
   [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
@@ -27,15 +40,16 @@ repo_setup() {
   echo "deb [trusted=yes] file:$R ./" > /etc/apt/sources.list.d/roninos-test.list
   # firmware and microcode live in non-free-firmware
   sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
-  dpkg -i "$DEBS"/roninos-branding_*_all.deb >/dev/null
   apt-get update -qq
+  # roninos-branding needs plymouth for the boot splash, so apt installs it with its dependencies
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends roninos-branding >/dev/null
 }
 
 @test "installing roninos-desktop removes and downgrades nothing" {
   repo_setup
   run apt-get -s install roninos-desktop
   [ "$status" -eq 0 ]
-  ! grep -q '^Remv' <<<"$output"
+  ! grep -q '^Remv' <<<"$output" || false
   # "Inst pkg [old] (new ...)": a downgrade has new < old
   while read -r pkg old new; do
     if dpkg --compare-versions "$new" lt "$old"; then echo "downgrade: $pkg $old -> $new"; return 1; fi

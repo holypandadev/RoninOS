@@ -1,0 +1,23 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: roninos-themes
+Source: https://github.com/Mibea/Hatter https://github.com/ful1e5/Bibata_Cursor
+
+Files: *
+Copyright: 2026 holypanda.dev
+License: GPL-3+
+
+Files: usr/share/icons/Hatter-kde/* usr/share/icons/Hatter-kde-dark/* usr/share/icons/Hatter-kde-light/*
+Copyright: Hatter authors, see /usr/share/doc/roninos-themes/AUTHORS.Hatter
+Comment: Hatter icon theme, https://github.com/Mibea/Hatter (tag V3.6).
+License: GPL-3
+
+Files: usr/share/icons/Bibata-Modern-Classic/*
+Copyright: Abdulkaiz Khatri (ful1e5) and the Bibata contributors
+Comment: Bibata Cursor, https://github.com/ful1e5/Bibata_Cursor (v2.0.7).
+License: GPL-3
+
+License: GPL-3
+ On Debian systems the full text is in /usr/share/common-licenses/GPL-3.
+
+License: GPL-3+
+ On Debian systems the full text is in /usr/share/common-licenses/GPL-3.

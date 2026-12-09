@@ -10,13 +10,13 @@ Package: roninos-desktop
 Architecture: all
 Depends: ${misc:Depends},
  roninos-branding, roninos-archive-keyring, roninos-tuning,
- roninde, helium-bin, fish, fastfetch,
+ roninde, roninhub, helium-bin, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
  linux-image-amd64 (>= 7.3~), intel-microcode, amd64-microcode,
  firmware-linux-free, firmware-misc-nonfree, firmware-amd-graphics, firmware-intel-graphics,
  firmware-nvidia-graphics, firmware-intel-misc, firmware-intel-sound, firmware-sof-signed,
  firmware-cirrus, firmware-iwlwifi, firmware-realtek, firmware-atheros, firmware-ath9k-htc,
  firmware-brcm80211, firmware-mediatek, firmware-libertas,
- mesa-vulkan-drivers, libgl1-mesa-dri,
+ mesa-vulkan-drivers, libgl1-mesa-dri, mesa-va-drivers, intel-media-va-driver, i965-va-driver,
  pipewire, pipewire-pulse, wireplumber,
  network-manager, bluez, flatpak, greetd,
  xdg-desktop-portal-hyprland, fonts-noto-color-emoji

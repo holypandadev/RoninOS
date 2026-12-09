@@ -1,0 +1,178 @@
+// RoninOS boot splash (Plymouth "script" module).
+// Logo only, on black: the two pieces of the logo slide together along the
+// logo's own diagonal and lock, then a point of light runs around the
+// silhouette of each piece and a soft red glow breathes behind it. Images come from make-boot-assets.py.
+// The refresh callback runs at 50 frames per second; time is counted in frames.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+// ---------------- layout ----------------
+SW = Window.GetWidth();
+SH = Window.GetHeight();
+WX = Window.GetX();
+WY = Window.GetY();
+
+LOGO = 480;                       // logo width inside the images (3D logo)
+CANVAS = 540;                     // piece/logo/edge image size
+GLOWSIZE = 1080;                  // glow image size
+EDGE_FRAMES = 60;                 // one lap of the silhouette light
+
+scale = (SH * 0.17) / LOGO;       // logo width = 17% of the screen height
+cw = Math.Int(CANVAS * scale);
+gw = Math.Int(GLOWSIZE * scale);
+
+x0 = WX + Math.Int((SW - cw) / 2);
+y0 = WY + Math.Int(SH * 0.46 - cw / 2);
+gx = WX + Math.Int((SW - gw) / 2);
+gy = y0 + Math.Int((cw - gw) / 2);
+
+// cut direction (unit vector of the logo's diagonal, 333:433)
+DIRX = 0.6927;
+DIRY = 0.7212;
+SLIDE = LOGO * 0.20 * scale;      // how far apart the pieces start
+
+// ---------------- images and sprites ----------------
+piece1_image = Image("piece-1.png").Scale(cw, cw);
+piece2_image = Image("piece-2.png").Scale(cw, cw);
+logo_image = Image("logo.png").Scale(cw, cw);
+glow_image = Image("glow.png").Scale(gw, gw);
+for (i = 0; i < EDGE_FRAMES; i++)
+    edge_image[i] = Image("edge-" + i + ".png").Scale(cw, cw);
+
+glow = Sprite(glow_image);
+glow.SetPosition(gx, gy, 1);
+glow.SetOpacity(0);
+
+piece1 = Sprite(piece1_image);
+piece2 = Sprite(piece2_image);
+piece1.SetZ(3);
+piece2.SetZ(3);
+piece1.SetOpacity(0);
+piece2.SetOpacity(0);
+
+logo = Sprite(logo_image);
+logo.SetPosition(x0, y0, 3);
+logo.SetOpacity(0);
+
+edge = Sprite(edge_image[0]);
+edge.SetPosition(x0, y0, 4);
+edge.SetOpacity(0);
+
+// ---------------- animation ----------------
+FPS = 50;
+INTRO_START = 0.25 * FPS;
+INTRO_LEN = 1.0 * FPS;
+LOCKED_AT = INTRO_START + INTRO_LEN;
+PERIOD = 3.0 * FPS;               // glow breathing
+LAP = 2.4 * FPS;                  // one lap of the silhouette light
+
+frame = 0;
+
+fun clamp01(v) {
+    if (v < 0) return 0;
+    if (v > 1) return 1;
+    return v;
+}
+
+fun ease_out(v) {
+    v = clamp01(v);
+    return 1 - (1 - v) * (1 - v) * (1 - v);
+}
+
+fun refresh_callback() {
+    t = global.frame;
+    global.frame++;
+
+    alpha = clamp01((t - global.INTRO_START) / (0.6 * global.FPS));
+
+    if (t < global.LOCKED_AT) {
+        off = (1 - ease_out((t - global.INTRO_START) / global.INTRO_LEN)) * global.SLIDE;
+        global.piece1.SetPosition(global.x0 - global.DIRX * off, global.y0 - global.DIRY * off, 3);
+        global.piece2.SetPosition(global.x0 + global.DIRX * off, global.y0 + global.DIRY * off, 3);
+        global.piece1.SetOpacity(alpha);
+        global.piece2.SetOpacity(alpha);
+        return;
+    }
+
+    // locked: one sprite for the whole logo
+    global.piece1.SetOpacity(0);
+    global.piece2.SetOpacity(0);
+    global.logo.SetOpacity(1);
+
+    lt = t - global.LOCKED_AT;
+    rise = clamp01(lt / (0.8 * global.FPS));
+    breath = 0.55 + 0.15 * Math.Sin(lt * 2 * Math.Pi / global.PERIOD);
+    global.glow.SetOpacity(rise * breath);
+
+    k = Math.Int(lt * global.EDGE_FRAMES / global.LAP) % global.EDGE_FRAMES;
+    global.edge.SetImage(global.edge_image[k]);
+    global.edge.SetOpacity(clamp01(lt / (0.4 * global.FPS)));
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+// ---------------- password prompt (encrypted disk) ----------------
+// Plain text under the logo: the prompt, and one dot per typed character.
+PROMPT_Y = y0 + cw + Math.Int(SH * 0.06);
+
+prompt_sprite = Sprite();
+bullets_sprite = Sprite();
+prompt_sprite.SetZ(10);
+bullets_sprite.SetZ(10);
+
+fun centre_text(sprite, image, y) {
+    sprite.SetImage(image);
+    sprite.SetPosition(global.WX + Math.Int((global.SW - image.GetWidth()) / 2), y, 10);
+}
+
+fun display_password_callback(prompt, bullets) {
+    if (!prompt) prompt = "Enter the password to unlock the disk";
+    centre_text(global.prompt_sprite, Image.Text(prompt, 0.85, 0.85, 0.85, 1, "Sans 14"), global.PROMPT_Y);
+    dots = "";
+    for (i = 0; i < bullets; i++)
+        dots += "● ";
+    if (bullets == 0) dots = "_";
+    centre_text(global.bullets_sprite, Image.Text(dots, 0.90, 0.07, 0.10, 1, "Sans 18"),
+                global.PROMPT_Y + Math.Int(global.SH * 0.04));
+    global.prompt_sprite.SetOpacity(1);
+    global.bullets_sprite.SetOpacity(1);
+}
+
+fun display_question_callback(prompt, entry) {
+    centre_text(global.prompt_sprite, Image.Text(prompt, 0.85, 0.85, 0.85, 1, "Sans 14"), global.PROMPT_Y);
+    centre_text(global.bullets_sprite, Image.Text(entry + "_", 0.90, 0.90, 0.90, 1, "Sans 16"),
+                global.PROMPT_Y + Math.Int(global.SH * 0.04));
+    global.prompt_sprite.SetOpacity(1);
+    global.bullets_sprite.SetOpacity(1);
+}
+
+fun display_normal_callback() {
+    global.prompt_sprite.SetOpacity(0);
+    global.bullets_sprite.SetOpacity(0);
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+// ---------------- messages (e.g. disk checks) ----------------
+message_sprite = Sprite();
+message_sprite.SetZ(10);
+
+fun message_callback(text) {
+    img = Image.Text(text, 0.55, 0.55, 0.55, 1, "Sans 12");
+    global.message_sprite.SetImage(img);
+    global.message_sprite.SetPosition(global.WX + Math.Int((global.SW - img.GetWidth()) / 2),
+                                      global.WY + Math.Int(global.SH * 0.90), 10);
+    global.message_sprite.SetOpacity(1);
+}
+
+Plymouth.SetMessageFunction(message_callback);
+
+fun quit_callback() {
+    global.edge.SetOpacity(0);
+    global.glow.SetOpacity(0);
+}
+
+Plymouth.SetQuitFunction(quit_callback);

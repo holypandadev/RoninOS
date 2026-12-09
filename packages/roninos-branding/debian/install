@@ -6,6 +6,10 @@ files/preferences.d/roninos etc/apt/preferences.d/
 files/issue usr/lib/roninos/
 files/issue.net usr/lib/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Snow-Canyon.png usr/share/backgrounds/roninos/
+files/backgrounds/RoninOS-Wallpaper-4K-Asanoha.png usr/share/backgrounds/roninos/
+files/backgrounds/RoninOS-Wallpaper-4K-Seigaiha.png usr/share/backgrounds/roninos/
 files/fastfetch/config.jsonc etc/fastfetch/
 files/fastfetch/roninos-logo.ansi usr/share/roninos/fastfetch/
 files/fastfetch/roninos-fastfetch.fish usr/share/fish/vendor_conf.d/
+files/plymouth/roninos/* usr/share/plymouth/themes/roninos/
+files/initramfs/roninos-splash-framebuffer usr/share/initramfs-tools/hooks/

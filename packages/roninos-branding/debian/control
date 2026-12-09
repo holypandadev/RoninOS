@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: roninos-branding
 Architecture: all
-Depends: ${misc:Depends}, base-files
+Depends: ${misc:Depends}, base-files, plymouth, plymouth-label
 Description: RoninOS identity: os-release and logos
  Identifies the system as RoninOS (a Debian derivative) and ships the
  RoninOS logos.

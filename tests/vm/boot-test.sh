@@ -76,16 +76,26 @@ f.write(sys.argv[2] + "\n"); f.flush(); print(f.readline().strip())
 EOF
 }
 
-deadline=$((SECONDS + ${BOOT_TIMEOUT:-600})) verdict=
+shot() { # shot <file.png>: dump the VM's screen to a PNG
+  qmp "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"$work/screen.ppm\"}}" >/dev/null 2>&1 || return 0
+  sleep 1
+  python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' "$work/screen.ppm" "$1" 2>/dev/null \
+    || cp "$work/screen.ppm" "${1%.png}.ppm" 2>/dev/null || true
+}
+rm -f "$out"/shot-*.png "$out"/shot-*.ppm
+# The guest prints "RONINOS-SHOT: <name>" and holds the screen still for a few seconds;
+# each name is captured once, to DIR/shot-<name>.png.
+deadline=$((SECONDS + ${BOOT_TIMEOUT:-600})) verdict= shots=" "
 while [ $SECONDS -lt $deadline ] && kill -0 "$qpid" 2>/dev/null; do
+  for name in $(grep -ao 'RONINOS-SHOT: [a-z0-9-]\+' "$out/serial.log" 2>/dev/null | sed 's/^RONINOS-SHOT: //'); do
+    case $shots in *" $name "*) continue ;; esac
+    shot "$out/shot-$name.png"; shots="$shots$name "
+  done
   verdict=$(grep -ao 'RONINOS-SELFTEST: [A-Z]\+.*' "$out/serial.log" 2>/dev/null | head -n1 || true)
   [ -n "$verdict" ] && break
-  sleep 5
+  sleep 1
 done
-qmp "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"$work/screen.ppm\"}}" >/dev/null 2>&1 || true
-sleep 1
-python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' "$work/screen.ppm" "$out/screenshot.png" 2>/dev/null \
-  || cp "$work/screen.ppm" "$out/screenshot.ppm" 2>/dev/null || true
+shot "$out/screenshot.png"
 grep -ao 'RONINOS-IDLE: {.*}' "$out/serial.log" | head -n1 | sed 's/^RONINOS-IDLE: //' > "$out/idle.json" || true
 [ -s "$out/idle.json" ] || rm -f "$out/idle.json"
 

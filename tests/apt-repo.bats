@@ -27,7 +27,7 @@ teardown_file() {
 }
 
 @test "the signing key never lands in the published files" {
-  ! grep -rq "PRIVATE KEY" "$SITE"
+  ! grep -rq "PRIVATE KEY" "$SITE" || false
 }
 
 @test "apt refuses a tampered package index" {
@@ -51,7 +51,7 @@ teardown_file() {
   [ "$status" -eq 0 ]
   zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<pkgname>app-dummy</pkgname>'
   zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<id>org.roninos.DummyApp</id>'
-  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q 'roninos-branding'
+  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q 'roninos-branding' || false
   tar -tzf "$SITE/latest/icons-64x64.tar.gz" | grep -q 'org.roninos.DummyApp.png'
   grep -q ' Components-amd64.xml.gz$' "$SITE/latest/Release"
   grep -q ' icons-64x64.tar.gz$' "$SITE/latest/Release"
@@ -69,5 +69,5 @@ teardown_file() {
   APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$d" batch-20261208-4
   [ "$status" -eq 0 ]
   zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<components'
-  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<component '
+  ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<component ' || false
 }

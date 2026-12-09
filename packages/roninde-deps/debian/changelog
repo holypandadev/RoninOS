@@ -1,3 +1,11 @@
+roninde-deps (0.1.2) trixie; urgency=medium
+
+  * GNOME Terminal instead of kitty; no Dolphin (RoninDE has its own Files app).
+  * hyprland-plugin-hyprbars (window title bars) and hyprland-guiutils (the
+    dialogs Hyprland shows).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 08:08:23 -0400
+
 roninde-deps (0.1.1) trixie; urgency=medium
 
   * Qt Quick modules split out in Debian (Effects, Shapes, Dialogs, ...) that

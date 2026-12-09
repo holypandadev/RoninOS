@@ -1,0 +1,17 @@
+Source: roninos-themes
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+
+Package: roninos-themes
+Architecture: all
+Multi-Arch: foreign
+Depends: ${misc:Depends}
+Recommends: breeze-icon-theme
+Description: Hatter icon theme and Bibata cursor theme for RoninOS
+ Hatter icons for non-GNOME desktops (Hatter-kde, Hatter-kde-dark and
+ Hatter-kde-light) and the Bibata Modern Classic cursor theme, both
+ GPL-3.0, as used by RoninDE.

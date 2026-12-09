@@ -1,0 +1,10 @@
+# RoninOS: Qt apps start dark with RoninDE's icon theme. A user's own
+# ~/.config/kdeglobals overrides this.
+[General]
+ColorScheme=BreezeDark
+
+[Icons]
+Theme=Hatter-kde-dark
+
+[KDE]
+widgetStyle=Darkly
