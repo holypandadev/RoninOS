@@ -21,3 +21,7 @@ roninhub_test(tst_perf roninhub-ui roninhub-uiplugin Qt6::Quick)
 qt_add_executable(tst_helperclient tst_helperclient.cpp)
 target_link_libraries(tst_helperclient PRIVATE roninhub-core Qt6::Test Qt6::DBus)
 add_test(NAME tst_helperclient COMMAND dbus-run-session -- $<TARGET_FILE:tst_helperclient>)
+
+qt_add_executable(tst_helperservice tst_helperservice.cpp ../src/helper/service.cpp ../src/helper/aptrunner.cpp)
+target_link_libraries(tst_helperservice PRIVATE roninhub-helperlib roninhub-core Qt6::Test Qt6::DBus)
+add_test(NAME tst_helperservice COMMAND dbus-run-session -- $<TARGET_FILE:tst_helperservice>)
