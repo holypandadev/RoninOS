@@ -1,0 +1,18 @@
+Source: roninos-tuning
+Section: misc
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+Rules-Requires-Root: no
+
+Package: roninos-tuning
+Architecture: all
+Depends: ${misc:Depends}, systemd-zram-generator, gamemode, util-linux
+Description: RoninOS performance defaults for desktops and games
+ Settings RoninOS takes from CachyOS, Bazzite and Nobara that do not risk
+ stability: compressed swap in RAM (zram), a memory-map limit high enough
+ for Proton games, NTSync, an I/O scheduler per kind of disk, BBR, a higher
+ open-file limit, THP defrag on demand, a capped journal, weekly TRIM and
+ GameMode. Removing the package restores Debian's defaults.
