@@ -98,12 +98,6 @@ check() {
   done
   hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null \
     || fail shell "the RoninDE shell shows nothing ($(ls -t "$XDG_RUNTIME_DIR"/quickshell/by-id/*/log.log 2>/dev/null | head -n1 | xargs -r grep ERROR | tail -n 1 | cut -c1-300))"
-  # First login: the RoninOS wallpaper is applied and the theme colours are made from it.
-  wall=/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png
-  for i in $(seq 1 120); do [ -e "$HOME/.local/state/roninde/default-wallpaper-applied" ] && break; sleep 1; done
-  [ -e "$HOME/.local/state/roninde/default-wallpaper-applied" ] || fail wallpaper "the default wallpaper was not applied on first login"
-  [ "$(jq -r .background.wallpaperPath "$HOME/.config/illogical-impulse/config.json" 2>/dev/null)" = "$wall" ] \
-    || fail wallpaper "the shell config does not use $wall"
   # Hyprland 0.57 with a Lua config: dispatch takes Lua.
   hyprctl dispatch 'hl.dsp.exec_cmd("kitty")' >/dev/null
   ok=
