@@ -110,26 +110,69 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -q 'roundedPolygon: MaterialShapes.getCircle()' "$w/MaterialCookie.qml"
 }
 
-@test "the built package draws the logo button as one circle, not a circle inside a circle" {
+@test "the logo button shows the red RoninOS logo alone, no circle behind it" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   b="$x/usr/share/roninde/home/.config/quickshell/ii/modules/ii/bar/widgets/policies/ExpressivePoliciesPanelButton.qml"
   grep -q 'colBackground: "transparent"' "$b"
   grep -q 'colBackgroundHover: "transparent"' "$b"
+  grep -q 'RoninOS: red logo, no shape behind it' "$b"
+  grep -qE '^ +color: "transparent" // RoninOS: red logo, no shape behind it' "$b"
+  grep -qE '^ +colorize: false // RoninOS: the logo keeps its own red' "$b"
 }
 
-@test "new installs get a vertical dock on the left with apps pinned, and no music widget on the desktop" {
+@test "bar buttons draw their icon straight on the button: no shape inside a circle, no random workspace shapes" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  w="$x/usr/share/roninde/home/.config/quickshell/ii/modules/ii/bar/widgets"
+  grep -qE '^ +color: "transparent" // RoninOS: icon straight on the button' "$w/power/ExpressivePowerButton.qml"
+  grep -qE '^ +colSymbol: palette.colOnBackground' "$w/power/ExpressivePowerButton.qml"
+  grep -qE '^ +color: toggled \? "transparent" : Appearance.colors.colSecondaryContainerHover // RoninOS' "$w/dashboard/ExpressiveIconWrapper.qml"
+  ! grep -q 'toggled ? widgetPalette.colBackground : Appearance.colors.colOnLayer0' "$w/dashboard/ExpressiveDashboardPanelButton.qml"
   c="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/Config.qml"
+  grep -qE '^ +property bool useRandomShapeForActiveIndicator: false' "$c"
+}
+
+@test "new installs: dark bar on top with 3 workspaces; dock at the bottom, translucent with blur, no pin button; no music widget" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  ii="$x/usr/share/roninde/home/.config/quickshell/ii"
+  c="$ii/modules/common/Config.qml"
+  bar=$(awk '/^ {12}property JsonObject bar: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
+  grep -qE '^ {16}property bool vertical: false' <<<"$bar"
+  grep -qE '^ {16}property bool bottom: false' <<<"$bar"
+  grep -qE '^ {16}property int barBackgroundStyle: 1' <<<"$bar"
+  ws=$(awk '/^ {16}property JsonObject workspaces: JsonObject \{/{f=1} f&&/^ {16}\}/{exit} f' <<<"$bar")
+  grep -qE '^ {20}property int shown: 3' <<<"$ws"
   dock=$(awk '/^ {12}property JsonObject dock: JsonObject \{/{f=1} f&&/^ {12}\}/{exit} f' "$c")
   grep -qE '^ {16}property bool enable: true' <<<"$dock"
   grep -qE '^ {16}property bool pinnedOnStartup: true' <<<"$dock"
-  grep -qE '^ {16}property string position: "left"' <<<"$dock"
+  grep -qE '^ {16}property string position: "bottom"' <<<"$dock"
+  grep -qE '^ {16}property bool showPinButton: false' <<<"$dock"
+  grep -qE '^ {16}property bool enableShapeMask: false' <<<"$dock"   # app icons without a circle behind them
+  # the dock's all-apps button is the red RoninOS logo, untinted, and its pressed shape a plain circle
+  ob=$(awk '/^ {16}property JsonObject overviewButton: JsonObject \{/{f=1} f&&/^ {16}\}/{exit} f' <<<"$dock")
+  grep -qE 'property string iconFile: "roninos-symbolic.svg"' <<<"$ob"
+  grep -qE 'property bool iconTint: false' <<<"$ob"
+  grep -qE 'property string shape: "Circle"' <<<"$ob"
+  [ -f "$ii/assets/icons/roninos-symbolic.svg" ]
   grep -qE '^ {16}property list<string> pinnedApps: \["helium", "org.kde.dolphin", "kitty"\]' <<<"$dock"
-  grep -qE '"app:helium", "app:org.kde.dolphin", "app:kitty"' <<<"$dock"
+  grep -qE '^ {16}property list<string> order: \["app:helium", "app:org.kde.dolphin", "app:kitty",' <<<"$dock"
+  # translucent tray (the compositor blurs every quickshell surface behind it), no shadow through it
+  d="$ii/modules/ii/dock/Dock.qml"
+  grep -q 'ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.55) // RoninOS' "$d"
+  grep -q '&& false // RoninOS: no shadow under the translucent tray' "$d"
+  grep -q 'namespace = "quickshell.\*" }, blur = true' "$x/usr/share/roninde/home/.config/hypr/hyprland/rules.lua"
   media=$(awk '/^ {12}property JsonObject background: JsonObject \{/{b=1} b&&/^ {20}property JsonObject media: JsonObject \{/{m=1} m&&/property bool enable:/{print; exit}' "$c")
   grep -q 'enable: false' <<<"$media"
+}
+
+@test "the theme keeps RoninDE's own colours: only the logo is red" {
+  [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
+  x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
+  a="$x/usr/share/roninde/home/.config/quickshell/ii/modules/common/Appearance.qml"
+  ! grep -qi '#e6121a' "$a"
+  grep -qE 'property color m3primary: "#cbc4cb"' "$a"
 }
 
 @test "the built package ships RoninDE's helper programs and never downloads them or upstream updates" {

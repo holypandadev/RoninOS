@@ -1,3 +1,10 @@
+roninos-branding (0.5.0) trixie; urgency=medium
+
+  * fastfetch shows the RoninOS logo with the system and the PC's hardware
+    (/etc/fastfetch/config.jsonc), and runs once when a terminal window opens.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 08 Dec 2026 23:32:23 -0400
+
 roninos-branding (0.4.0) trixie; urgency=medium
 
   * The default wallpaper of new installs: RoninOS-Wallpaper-4K-Snow-Canyon.png in

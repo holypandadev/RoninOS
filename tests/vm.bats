@@ -12,7 +12,7 @@ setup() { [ -n "${SELFTEST_ISO:-}" ] || skip "set SELFTEST_ISO to a self-test IS
   done
   # Both processes measured (not 0 from unreadable /proc files) and a real renderer named.
   jq -e '.shell_pss_mb > 0 and .hyprland_pss_mb > 0' out/vm/idle.json >/dev/null
-  jq -e '.renderer | strings | . != "unknown" and . != ""' out/vm/idle.json >/dev/null
+  jq -e '.renderer | strings | . != "unknown" and . != "" and (test("EGL:|EXT_") | not)' out/vm/idle.json >/dev/null
 }
 
 @test "a dead shell is reported as a failure" {

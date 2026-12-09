@@ -139,3 +139,36 @@ make_dsc() {
   x=$(mktemp -d); dpkg-deb -x "$OUT"/git-dummy_1.0_all.deb "$x"
   grep -qx shape "$x/usr/share/git-dummy/shape.js"
 }
+
+@test "roninos-branding sets up fastfetch: RoninOS logo, system and hardware info, shown when a terminal opens" {
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  deb=$(ls "$OUT"/roninos-branding_*_all.deb)
+  x=$(mktemp -d); dpkg-deb -x "$deb" "$x"
+  c="$x/etc/fastfetch/config.jsonc"
+  # JSON with comments: strip // comments, then it must parse
+  sed 's#^ *//.*##' "$c" | jq -e . >/dev/null
+  logo=$(sed 's#^ *//.*##' "$c" | jq -r '.logo.source')
+  [ "$logo" = /usr/share/roninos/fastfetch/roninos-logo.ansi ]
+  [ -s "$x$logo" ]
+  grep -q $'\e\[38;2;2[23][0-9];' "$x$logo"   # drawn in the logo's red
+  mods=$(sed 's#^ *//.*##' "$c" | jq -r '.modules[] | if type == "object" then .type else . end')
+  # The kernel line names the kernel without Debian's "+debNN" build tag
+  sed 's#^ *//.*##' "$c" | jq -e '[.modules[] | objects | select(.key == "Kernel")] | length == 1 and (.[0].type == "command") and (.[0].text | test("deb"))' >/dev/null
+  [ "$(echo 7.3.4+deb13-amd64 | sh -c "$(sed 's#^ *//.*##' "$c" | jq -r '.modules[] | objects | select(.key == "Kernel") | .text' | sed 's/uname -r/cat/')")" = 7.3.4-amd64 ]
+  for m in os host uptime packages shell de wm terminal cpu gpu memory swap disk display; do
+    grep -qx "$m" <<<"$mods"
+  done
+  ! grep -qx localip <<<"$mods"    # no IP addresses in screenshots people share
+  f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
+  grep -q 'status is-interactive' "$f"
+  grep -q 'KITTY_WINDOW_ID' "$f"
+  grep -q 'RONINOS_FASTFETCH_SHOWN' "$f"
+  fish -n "$f" 2>/dev/null || ! command -v fish >/dev/null
+}
+
+@test "roninos-desktop installs fastfetch and fish (the terminal's shell)" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw fastfetch <<<"$deps"
+  grep -qw fish <<<"$deps"
+}
