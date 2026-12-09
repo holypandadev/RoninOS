@@ -49,6 +49,11 @@ QHash<QString, QString> HelperClient::installed() const
 Job *HelperClient::call(const QString &method, const QVariantList &args)
 {
     auto *job = new Job(this);
+    // A call on a bus that isn't there would never end.
+    if (!m_bus.isConnected()) {
+        job->finish(false, QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
+        return job;
+    }
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, method);
     msg.setArguments(args);
     // Installing can ask polkit; give the user time.
