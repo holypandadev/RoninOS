@@ -133,7 +133,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE '^ +property bool useRandomShapeForActiveIndicator: false' "$c"
 }
 
-@test "new installs: dark bar on top with 3 workspaces; dock at the bottom, translucent with blur, no pin button; no music widget" {
+@test "new installs: dark bar on top with 3 workspaces; dock at the bottom, translucent with blur, logo button on the left, no pin button; no music widget" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   ii="$x/usr/share/roninde/home/.config/quickshell/ii"
@@ -157,7 +157,9 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE 'property string shape: "Circle"' <<<"$ob"
   [ -f "$ii/assets/icons/roninos-symbolic.svg" ]
   grep -qE '^ {16}property list<string> pinnedApps: \["helium", "org.kde.dolphin", "kitty"\]' <<<"$dock"
-  grep -qE '^ {16}property list<string> order: \["app:helium", "app:org.kde.dolphin", "app:kitty",' <<<"$dock"
+  # the RoninOS logo button sits at the dock's left end, before the apps, and nowhere else
+  grep -qE '^ {16}property list<string> order: \["overview", "app:helium", "app:org.kde.dolphin", "app:kitty",' <<<"$dock"
+  [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 1 ]
   # translucent tray (the compositor blurs every quickshell surface behind it), no shadow through it
   d="$ii/modules/ii/dock/Dock.qml"
   grep -q 'ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.55) // RoninOS' "$d"
