@@ -1,5 +1,8 @@
 #pragma once
+#include <QDBusConnection>
 #include <QDBusContext>
+#include <QDBusMessage>
+#include <functional>
 #include <QHash>
 #include <QObject>
 #include <QTimer>
@@ -21,6 +24,8 @@ class HubService : public QObject, protected QDBusContext
     Q_CLASSINFO("D-Bus Interface", "org.roninos.Hub1")
 public:
     explicit HubService(QObject *parent = nullptr);
+    // Root callers need no polkit check; tests that run as root turn this off.
+    void setTrustRoot(bool trust) { m_trustRoot = trust; }
 
 public slots:
     QString InstallDeb(const QString &name);
@@ -39,7 +44,7 @@ signals:
     void Finished(const QString &job, bool ok, const QString &message);
 
 private:
-    bool authorized(const QString &action);
+    QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool reject(const QString &error, const QString &message);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
@@ -56,4 +61,11 @@ private:
     QString m_upgradesStamp;
     QList<UpgradeInfo> m_upgrades;
     QTimer m_idle;
+    bool m_trustRoot = true;
+    struct Deferred {
+        QDBusConnection bus;
+        QDBusMessage call;
+        bool answered;
+    };
+    Deferred *m_deferred = nullptr;  // set while answering a call that waited for polkit
 };

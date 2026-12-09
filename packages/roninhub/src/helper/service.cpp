@@ -11,14 +11,16 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 
+#include <memory>
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <polkitqt1-authority.h>
-#include <polkitqt1-subject.h>
+#include <QDBusPendingCallWatcher>
 
 #include "dpkgstatus.h"
+#include "polkitsubject.h"
 #include "aptsources.h"
 #include "localfile.h"
 #include "sources.h"
@@ -221,6 +223,8 @@ void unpackIcons()
 HubService::HubService(QObject *parent) : QObject(parent)
 {
     registerUpgradeInfo();
+    registerPolkitSubject();
+    qDBusRegisterMetaType<QMap<QString, QString>>();
     // Started on demand by D-Bus; gone again a minute after the last job.
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
@@ -239,21 +243,52 @@ void HubService::touch() { m_idle.start(); }
 
 bool HubService::reject(const QString &error, const QString &message)
 {
-    sendErrorReply(errorPrefix + error, message);
+    if (m_deferred) {
+        // answering a call that waited for polkit
+        m_deferred->bus.send(m_deferred->call.createErrorReply(errorPrefix + error, message));
+        m_deferred->answered = true;
+    } else {
+        sendErrorReply(errorPrefix + error, message);
+    }
     return false;
 }
 
-bool HubService::authorized(const QString &action)
+// Runs `next` once polkit allows the caller `action`, and answers the D-Bus call with what it
+// returns. The check is asynchronous: a password prompt nobody answers holds only this call,
+// never the helper. Without `interactive`, polkit answers at once and never shows a prompt.
+QString HubService::authorize(const QString &action, bool interactive, const std::function<QString()> &next)
 {
-    const QString sender = message().service();
-    const auto uid = connection().interface()->serviceUid(sender);
-    if (uid.isValid() && uid.value() == 0)
-        return true;
-    const auto result = PolkitQt1::Authority::instance()->checkAuthorizationSync(
-        action, PolkitQt1::SystemBusNameSubject(sender), PolkitQt1::Authority::AllowUserInteraction);
-    if (result == PolkitQt1::Authority::Yes)
-        return true;
-    return reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this."));
+    const QDBusMessage call = message();
+    QDBusConnection bus = connection();
+    const QString sender = call.service();
+    const auto uid = bus.interface()->serviceUid(sender);
+    if (m_trustRoot && uid.isValid() && uid.value() == 0)
+        return next();
+    setDelayedReply(true);
+    QDBusMessage check = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"),
+                                                        QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CheckAuthorization"));
+    check << QVariant::fromValue(PolkitSubject{QStringLiteral("system-bus-name"), {{QStringLiteral("name"), sender}}}) << action
+          << QVariant::fromValue(QMap<QString, QString>{}) << uint(interactive ? 1 : 0) << QString();
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(check, interactive ? 10 * 60 * 1000 : 25000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, bus, call, next](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        touch();
+        bool allowed = false;
+        const QDBusMessage reply = w->reply();
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            const QDBusArgument result = reply.arguments().constFirst().value<QDBusArgument>();
+            result.beginStructure();
+            result >> allowed;
+            result.endStructure();
+        }
+        Deferred d{bus, call, false};
+        m_deferred = &d;
+        const QString id = allowed ? next() : (reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QString());
+        m_deferred = nullptr;
+        if (!d.answered)
+            d.bus.send(call.createReply(id));
+    });
+    return {};
 }
 
 void HubService::loadCatalog()
@@ -315,12 +350,12 @@ QString HubService::InstallDeb(const QString &name)
     loadCatalog();
     if (!m_catalog.debAppPackages().contains(name))
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
-    if (!authorized(QStringLiteral("org.roninos.hub.install")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     return startJob(aptInstallArgs(name), AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
+    });
 }
 
 QString HubService::RemoveDeb(const QString &name)
@@ -332,8 +367,7 @@ QString HubService::RemoveDeb(const QString &name)
     const bool fromFile = QFileInfo::exists(filesDir() + QLatin1Char('/') + name);
     if (!m_catalog.debAppPackages().contains(name) && !fromFile)
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
-    if (!authorized(QStringLiteral("org.roninos.hub.remove")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     const RemovalVerdict verdict = checkRemoval(AptRunner::simulate({QStringLiteral("remove"), QStringLiteral("--"), name}),
@@ -343,6 +377,7 @@ QString HubService::RemoveDeb(const QString &name)
     return startJob({QStringLiteral("-y"), QStringLiteral("remove"), QStringLiteral("--"), name}, AptMode::Remove,
                     QStringLiteral("Couldn't remove %1. Try again later.").arg(appName(name)), [name] {
         QFile::remove(filesDir() + QLatin1Char('/') + name);
+    });
     });
 }
 
@@ -359,7 +394,7 @@ QString HubService::InstallFile(const QString &path)
     const int fd = ::open(p.constData(), O_RDONLY | O_NOFOLLOW | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return reject(QStringLiteral("NotAFile"), QStringLiteral("This isn't a file RoninHub can install.")), QString();
-    const auto closer = qScopeGuard([fd] { ::close(fd); });
+    const std::shared_ptr<void> closer(nullptr, [fd](void *) { ::close(fd); });
     struct stat st {};
     if (::fstat(fd, &st) != 0 || st.st_dev != before.st_dev || st.st_ino != before.st_ino)
         return reject(QStringLiteral("NotAFile"), QStringLiteral("This isn't a file RoninHub can install.")), QString();
@@ -368,8 +403,8 @@ QString HubService::InstallFile(const QString &path)
         return reject(QStringLiteral("BadFile"), problem), QString();
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    if (!authorized(QStringLiteral("org.roninos.hub.install-file")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.install-file"), true, [=, this] {
+        (void)closer;  // the file stays open until polkit has answered
 
     // Every check below, and apt, see only the helper's own copy.
     const QString spool = stateDir() + QStringLiteral("/spool");
@@ -419,13 +454,13 @@ QString HubService::InstallFile(const QString &path)
         }
         writeRecord(name, sources);
     }, [copy] { QFile::remove(copy); });
+    });
 }
 
 QString HubService::Refresh()
 {
     touch();
-    if (!authorized(QStringLiteral("org.roninos.hub.refresh")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.refresh"), false, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // A source from outside RoninOS that fails (unreachable, bad signature) is left out of the
@@ -448,6 +483,7 @@ QString HubService::Refresh()
         if (ok)
             writeSkipped(skipped);
         return ok;
+    });
     });
 }
 
@@ -489,8 +525,7 @@ QList<UpgradeInfo> HubService::ListUpgrades()
 QString HubService::DownloadUpgrades()
 {
     touch();
-    if (!authorized(QStringLiteral("org.roninos.hub.update")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // An update from an outside source that can't go in with the rest stays out of the batch, and
@@ -534,6 +569,7 @@ QString HubService::DownloadUpgrades()
             for (const auto &u : batch)
                 f.write((u.name + QLatin1Char(' ') + u.to + QLatin1Char('\n')).toUtf8());
     });
+    });
 }
 
 QString HubService::RemoveSource(const QString &file)
@@ -546,8 +582,7 @@ QString HubService::RemoveSource(const QString &file)
     if (!fi.isAbsolute() || QDir::cleanPath(file) != file || fi.absolutePath() != QDir(sourcesDir()).absolutePath()
         || !isExternalSourceFile(fi.fileName()) || ::lstat(QFile::encodeName(file).constData(), &st) != 0 || !S_ISREG(st.st_mode))
         return reject(QStringLiteral("NotASource"), refused), QString();
-    if (!authorized(QStringLiteral("org.roninos.hub.install-file")))
-        return {};
+    return authorize(QStringLiteral("org.roninos.hub.install-file"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     QFile f(file);
@@ -585,6 +620,7 @@ QString HubService::RemoveSource(const QString &file)
     m_jobs.insert(id, HelperJob{true, true, {}});
     emit Finished(id, true, {});
     return id;
+    });
 }
 
 bool HubService::JobStatus(const QString &job, bool &ok, QString &message)
