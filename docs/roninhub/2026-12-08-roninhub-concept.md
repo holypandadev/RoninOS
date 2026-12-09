@@ -59,7 +59,7 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 ## 4. Main screens
 
 1. **Discover** — featured banner, category pills, app cards (icon, name, one-line summary, Install button).
-2. **App page** — screenshots, description, size, a source chip ("Flathub" or "RoninOS"), what it can access (Flatpak permissions in plain words: "Files in your home folder", "Microphone"), **Install** that turns into a progress pill, then **Open**.
+2. **App page** — a "Get it from" choice (Flathub / RoninOS) when the app is in both, screenshots, description, size, what it can access (Flatpak permissions in plain words: "Files in your home folder", "Microphone"), **Install** that turns into a progress pill, then **Open**.
 3. **Library** — counts and disk use on top, then installed apps and add-ons with source, size, **Open** and **Remove**; filter All / Apps / Add-ons.
 4. **Updates** — three states: ready (download size, time and restart figures, one **Update all** button, a row per item with plain-language notes), downloading (one progress bar, apps already updated), ready (card with **Restart and install** / **Later**).
 5. **Drivers** — detected GPU(s), the recommended driver with **Install**, the Secure Boot step when needed, current state for AMD/Intel ("Works out of the box — nothing to install").
@@ -71,7 +71,7 @@ Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mocku
 ## 5. Key flows
 
 ### 5.1 Install an app
-Discover or search → app card → app page → **Install**. If the app exists in both sources, RoninHub shows **one** card and installs from the default source (§7); the app page offers "Also available from …". The button becomes a progress pill (Downloading 42 % → Installing) and then **Open**. A toast confirms it; the app appears in the launcher at once. Failure states say what happened and what to do ("No internet connection — try again when you're online"), never a raw error; "Details" can copy the log for a bug report.
+Discover or search → app card → app page → **Install**. If the app exists in both sources, RoninHub shows **one** card; the app page has a **Get it from** choice with two options in plain words — **Flathub** (Recommended, preselected: newest version, runs in its own sandbox) and **RoninOS** (tested with your system, updates with RoninOS) — each with its version. The user can switch source later from the same page (RoninHub removes one copy and installs the other; it says plainly if settings will not carry over). The button becomes a progress pill (Downloading 42 % → Installing) and then **Open**. A toast confirms it; the app appears in the launcher at once. Failure states say what happened and what to do ("No internet connection — try again when you're online"), never a raw error; "Details" can copy the log for a bug report.
 
 ### 5.2 Update the system
 Owner decision (2026-12-08): the most stable way with the fewest scares. System updates install **during a restart**, when nothing else is running (systemd offline updates, as Fedora does); nothing downloads until the user asks.
@@ -121,7 +121,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 - **RoninOS apt repository** (signed, GitHub Releases): the system, drivers, RoninDE and its add-ons, Helium, RoninHub itself. Updated in batches every 2–4 weeks.
 - **Flathub** (already configured on RoninOS): the apps users pick themselves. Updated as Flathub publishes them.
 - **Debian trixie and trixie-backports**: the base the repo builds on; not shown as a separate store. Debian apps are not offered in Discover (old versions, no sandbox), so the store stays one clean catalogue. A user who double-clicks a downloaded `.deb` still gets its page with **Install**, plus a warning that software from outside RoninOS can break updates.
-- One catalogue: AppStream metadata from both sources is merged by app ID; one card per app. When an app exists in both, Flathub is the default source.
+- One catalogue: AppStream metadata from both sources is merged by app ID; one card per app. When an app exists in both, Flathub is preselected and the user can pick RoninOS on the app page. The system, drivers and RoninDE add-ons come only from the RoninOS repo and offer no choice.
 
 ## 8. How it talks to the system
 
@@ -147,7 +147,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 Answered 2026-12-08:
 
 1. **Scope** — RoninHub handles drivers, system updates, and seeing and removing installed apps (plus the store, add-ons and the optional tweaks already decided). Everything else stays in the RoninDE settings app.
-2. **Same app in both sources** — left to the builder: Flathub is the default for apps (newer, sandboxed); the RoninOS repo always provides the system, drivers and add-ons (§7).
+2. **Same app in both sources** — Flathub by default, and the user can choose the source on the app page, as Fedora lets you pick Flatpak or RPM (§5.1, §7). System, drivers and add-ons only from RoninOS.
 3. **When system updates install** — the most stable option with the fewest scares: during a restart (§5.2).
 4. **Password prompts** — none (§8).
 5. **Downloads** — only check and notify; the user starts the update when they want (§5.2).
