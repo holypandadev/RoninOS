@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gallery
+GenericName=Photo Viewer
+Exec=roninde-app gallery %f
+Icon=multimedia-photo-viewer
+Terminal=false
+Categories=Graphics;Viewer;
+StartupNotify=true

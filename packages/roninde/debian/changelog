@@ -1,3 +1,23 @@
+roninde (0.1.3+git20261209.16773ab) trixie; urgency=medium
+
+  * Follow RoninDE 16773ab: the 14 newest upstream changes (faster start: the
+    first frame and the wallpaper come first and the rest loads after; fixes
+    for Quickshell crashes in Settings, the dock's icons, the OSD and the glass
+    effect; the threaded Qt render loop only on NVIDIA, detected the way
+    Hyprland's Aquamarine picks the GPU).
+  * RoninOS's changes now live in RoninDE itself as commits; the package
+    carries no patches.
+  * The bar's update indicator counts the system's pending updates from
+    RoninHub and opens RoninHub.
+  * Settings installs missing optional features with apt (Debian names), and
+    System Health finds missing libraries with apt-file. No Quickshell rebuild
+    offers: apt keeps Quickshell matched to Qt.
+  * Install hints show the apt command on RoninOS.
+  * Depends on fd-find (with /usr/bin/fd, for file search in the launcher),
+    zip and unzip, which RoninDE needs.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 11:16:13 -0400
+
 roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium
 
   * patches/roninos-defaults.patch: the default wallpaper is RoninOS's and
@@ -10,6 +30,16 @@ roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium
   * patches/roninos-offline.patch: no update checks against upstream git.
   * patches/gcc14-cstdint.patch: the Bluetooth agent includes <cstdint>.
   * New installs: the RoninOS logo button sits at the left end of the dock.
+  * New installs: the dock logo opens the app drawer, workspaces show as
+    minimal dots, GNOME Terminal (roninos-terminal) replaces kitty and RoninDE's
+    own Files app replaces Dolphin; every window has a title bar with
+    minimize, maximize and close (hyprbars).
+  * roninde-app and launcher entries for RoninDE's apps: Files, Gallery,
+    Calendar, Email, Notes and Clock.
+  * roninde-session sends Hyprland's output to the journal, not the screen.
+  * App icons use the installed Breeze Dark theme (Papirus is not shipped), and
+    KDE settings modules and helpers stay out of Search and the app drawer.
+  * Depends on git, which the preset store uses to download presets.
   * New installs: the bar on top with three workspaces, and a translucent,
     blurred dock centred at the bottom with Helium, Dolphin and kitty pinned
     and no pin button; its app icons have no circle behind them. The bar's menu button and the dock's all-apps button

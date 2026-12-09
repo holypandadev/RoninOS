@@ -15,7 +15,7 @@ override_dh_auto_install:
 	cp -a dots/. $(SHARE)/home/
 	# RoninDE's helper programs, built from the sources at the pinned commit (RoninDE would
 	# otherwise download prebuilt ones). Rust crates come at the versions in the Cargo.lock
-	# files of patches/roninos-offline.patch. app_stats_net (root, file capabilities, expects
+	# files RoninDE carries for RoninOS. app_stats_net (root, file capabilities, expects
 	# /usr/local) is not built yet.
 	cd $(SHARE)/home/.config/quickshell/ii && \
 	  env XDG_CACHE_HOME=$(CURDIR)/debian/helpers-cache CARGO_HOME=$(CURDIR)/debian/cargo-home II_CARGO_FLAGS=--locked \
@@ -35,6 +35,9 @@ override_dh_auto_install:
 	install -Dm755 files/roninde-sync-home debian/roninde/usr/bin/roninde-sync-home
 	install -Dm755 files/roninde-session debian/roninde/usr/bin/roninde-session
 	install -Dm644 files/roninde.desktop debian/roninde/usr/share/wayland-sessions/roninde.desktop
+	install -Dm755 files/roninde-app debian/roninde/usr/bin/roninde-app
+	install -Dm755 files/roninos-terminal debian/roninde/usr/bin/roninos-terminal
+	for a in files gallery calendar email notes clock; do install -Dm644 files/roninde-$$a.desktop debian/roninde/usr/share/applications/roninde-$$a.desktop; done
 
 override_dh_dwz:
 

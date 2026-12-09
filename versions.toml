@@ -7,7 +7,7 @@
 
 [git.roninde]
 repo = "https://github.com/holypandadev/RoninDE.git"
-commit = "e18b50f5cd90ca75ccc5c845a33d6c1a67788858"
+commit = "16773ab0bdefef49ca560b18ec95c40ea9210362"
 
 [files.fonts-roninde]
 version = "2026.12.08"
@@ -106,3 +106,7 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 [deb.hyprland]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
+
+[deb.hyprland-plugins]
+dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugins_0.57.0-1.dsc"
+sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"

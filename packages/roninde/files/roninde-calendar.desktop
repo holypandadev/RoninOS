@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar
+Exec=roninde-app calendar
+Icon=office-calendar
+Terminal=false
+Categories=Office;Calendar;
+StartupNotify=true

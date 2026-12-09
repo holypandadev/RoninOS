@@ -1,5 +1,7 @@
 #!/bin/sh
 # Start a RoninDE session: refresh the links in the user's home, then Hyprland.
+# Hyprland's output goes to the journal (journalctl -t roninde), never to the screen
+# the boot splash hands over to.
 /usr/bin/roninde-sync-home || echo "roninde-session: could not refresh the home links" >&2
-if command -v start-hyprland >/dev/null 2>&1; then exec start-hyprland "$@"; fi
-exec Hyprland "$@"
+if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninde start-hyprland "$@"; fi
+exec systemd-cat -t roninde Hyprland "$@"
