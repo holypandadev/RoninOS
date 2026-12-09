@@ -1,3 +1,4 @@
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -5,9 +6,12 @@
 #include <optional>
 #include <QtQml/qqmlextensionplugin.h>
 #include <cstdio>
+#include <clocale>
 #include <cstring>
+#include <langinfo.h>
 
 #include "cli.h"
+#include "windowbus.h"
 #include "defaultloader.h"
 #include "hub.h"
 #include "register.h"
@@ -17,9 +21,9 @@ Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
 
 namespace {
 
-// --screenshot <page> <file.png> [--app <id>]: draw one page at 1280x800, save it, exit.
+// --screenshot <page> <file.png> [--app <id>] [--file <path>]: draw one page at 1280x800, save it, exit.
 struct Screenshot {
-    QString page, file, app;
+    QString page, file, app, opened;
 };
 
 std::optional<Screenshot> screenshotArgs(const QStringList &args)
@@ -31,13 +35,38 @@ std::optional<Screenshot> screenshotArgs(const QStringList &args)
     const qsizetype a = args.indexOf(QStringLiteral("--app"));
     if (a >= 0)
         s.app = args.value(a + 1);
+    const qsizetype f = args.indexOf(QStringLiteral("--file"));
+    if (f >= 0)
+        s.opened = args.value(f + 1);
     return s;
+}
+
+// roninhub <file>: the downloaded file a double-click passed (Exec=roninhub %f).
+QString fileArgument(const QStringList &args)
+{
+    for (qsizetype i = 1; i < args.size(); ++i)
+        if (!args.at(i).startsWith(QLatin1Char('-')) && args.at(i - 1) != QLatin1String("--page") && QFileInfo(args.at(i)).isFile())
+            return QFileInfo(args.at(i)).absoluteFilePath();
+    return {};
+}
+
+// Qt switches a non-UTF-8 locale to C.UTF-8 itself, but says so on stderr, in the middle of the
+// CLI's plain messages. Make the switch quietly first.
+void ensureUtf8Locale()
+{
+    std::setlocale(LC_ALL, "");
+    const char *codeset = nl_langinfo(CODESET);
+    if (codeset && std::strcmp(codeset, "UTF-8") == 0)
+        return;
+    qputenv(qEnvironmentVariableIsEmpty("LC_ALL") ? "LC_CTYPE" : "LC_ALL", "C.UTF-8");
+    std::setlocale(LC_ALL, "");
 }
 
 } // namespace
 
 int main(int argc, char *argv[])
 {
+    ensureUtf8Locale();
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0) {
             std::printf("roninhub %s\n", qPrintable(roninhubVersion()));
@@ -50,6 +79,11 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("RoninHub"));
     app.setDesktopFileName(QStringLiteral("org.roninos.Hub"));
     const auto shot = screenshotArgs(app.arguments());
+    const QString page = pageArgument(app.arguments());
+    const QString file = shot ? QString() : fileArgument(app.arguments());
+    // roninhub --page updates while RoninHub is open: that window shows it, no second one
+    if (!shot && file.isEmpty() && showInRunning(page))
+        return 0;
 
     Hub *hub = makeHub(&app);
     registerHub(hub);
@@ -62,6 +96,15 @@ int main(int argc, char *argv[])
 
     if (!shot) {
         hub->start();  // loads the update lists in the background
+        auto *bus = new WindowBus(window);
+        bus->claim();
+        if (!file.isEmpty()) {
+            hub->openFile(file);
+            window->setProperty("page", QStringLiteral("file"));
+        } else {
+            bus->setPage(page);
+        }
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, hub, [hub] { hub->settle(); });
         return app.exec();
     }
 
@@ -73,8 +116,10 @@ int main(int argc, char *argv[])
     } else {
         window->setProperty("page", shot->page);
     }
-    // Give asynchronous icon loads a moment, then grab what is on screen.
-    QTimer::singleShot(1500, &app, [&] {
+    if (!shot->opened.isEmpty())
+        hub->openFile(QFileInfo(shot->opened).absoluteFilePath());
+    // Give asynchronous icon loads (and reading an opened file) a moment, then grab what is on screen.
+    QTimer::singleShot(shot->opened.isEmpty() ? 1500 : 4000, &app, [&] {
         const QImage image = window->grabWindow();
         const bool ok = !image.isNull() && image.save(shot->file);
         if (!ok)

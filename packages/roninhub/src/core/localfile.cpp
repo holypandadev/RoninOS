@@ -1,0 +1,326 @@
+#include "localfile.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QtEndian>
+
+FileKind detectKind(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return FileKind::Unknown;
+    const QByteArray head = f.read(512);
+    if (head.startsWith("!<arch>\ndebian-binary"))
+        return FileKind::Deb;
+    if (head.startsWith("\x7f" "ELF") && head.size() >= 11 && head.mid(8, 2) == "AI") {
+        if (head.at(10) == 2)
+            return FileKind::AppImage;
+        if (head.at(10) == 1)
+            return FileKind::OldAppImage;
+        return FileKind::Unknown;
+    }
+    // a keyfile: comments and blank lines may come before the group
+    for (const QByteArray &line : head.split('\n')) {
+        const QByteArray l = line.trimmed();
+        if (l.isEmpty() || l.startsWith('#'))
+            continue;
+        if (l == "[Flatpak Ref]")
+            return FileKind::FlatpakRef;
+        break;
+    }
+    if (path.endsWith(QLatin1String(".flatpak"), Qt::CaseInsensitive))
+        return FileKind::FlatpakBundle;  // libflatpak checks the content when it reads the bundle
+    return FileKind::Unknown;
+}
+
+QHash<QString, QString> parseControl(const QString &text)
+{
+    QHash<QString, QString> out;
+    QString key;
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        if (line.isEmpty())
+            continue;
+        if ((line.startsWith(QLatin1Char(' ')) || line.startsWith(QLatin1Char('\t'))) && !key.isEmpty()) {
+            out[key] += QLatin1Char('\n') + line.trimmed();
+            continue;
+        }
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0)
+            continue;
+        key = line.left(colon);
+        out.insert(key, line.mid(colon + 1).trimmed());
+    }
+    return out;
+}
+
+bool addsAptSource(const QStringList &dataPaths, const QHash<QString, QByteArray> &scripts)
+{
+    for (const QString &p : dataPaths) {
+        QString path = p;
+        if (path.startsWith(QLatin1String("./")))
+            path = path.mid(1);
+        if (path == QLatin1String("/etc/apt/sources.list")
+            || (path.startsWith(QLatin1String("/etc/apt/sources.list.d/")) && path.length() > 24 && !path.endsWith(QLatin1Char('/'))))
+            return true;
+    }
+    for (const QByteArray &s : scripts)
+        if (s.contains("/etc/apt/sources.list") || s.contains("add-apt-repository"))
+            return true;
+    return false;
+}
+
+QStringList simulatedInstalls(const QString &simulation, const QString &self)
+{
+    static const QRegularExpression inst(QStringLiteral("^Inst (\\S+)"));
+    QStringList out;
+    for (const QString &line : simulation.split(QLatin1Char('\n'))) {
+        const auto m = inst.match(line);
+        if (m.hasMatch() && m.captured(1) != self && !out.contains(m.captured(1)))
+            out << m.captured(1);
+    }
+    return out;
+}
+
+QStringList missingFromSimulation(const QString &simulation)
+{
+    // " pkg : Depends: libfoo1 (>= 2) but it is not installable"
+    static const QRegularExpression dep(QStringLiteral("(?:Pre)?Depends: (.+?)(?: but .*)?$"));
+    QStringList out;
+    for (const QString &line : simulation.split(QLatin1Char('\n'))) {
+        const auto m = dep.match(line);
+        if (m.hasMatch())
+            out << m.captured(1).trimmed();
+    }
+    return out;
+}
+
+namespace {
+
+// Lines of one keyfile group, key -> value.
+QHash<QString, QString> keyfileGroup(const QByteArray &keyfile, const QString &group)
+{
+    QHash<QString, QString> out;
+    bool in = false;
+    for (const QByteArray &raw : keyfile.split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            in = line == QLatin1Char('[') + group + QLatin1Char(']');
+            continue;
+        }
+        const qsizetype eq = line.indexOf(QLatin1Char('='));
+        if (in && eq > 0 && !line.startsWith(QLatin1Char('#')))
+            out.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+    }
+    return out;
+}
+
+QStringList listValue(const QString &v)
+{
+    QStringList out = v.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    for (auto &s : out)
+        s = s.trimmed();
+    return out;
+}
+
+QString folderWords(const QString &fs)
+{
+    static const QHash<QString, QString> xdg = {
+        {QStringLiteral("xdg-download"), QStringLiteral("your Downloads folder")},
+        {QStringLiteral("xdg-documents"), QStringLiteral("your Documents folder")},
+        {QStringLiteral("xdg-pictures"), QStringLiteral("your Pictures folder")},
+        {QStringLiteral("xdg-music"), QStringLiteral("your Music folder")},
+        {QStringLiteral("xdg-videos"), QStringLiteral("your Videos folder")},
+        {QStringLiteral("xdg-desktop"), QStringLiteral("your Desktop folder")},
+        {QStringLiteral("home"), QStringLiteral("all your files")},
+        {QStringLiteral("host"), QStringLiteral("all files on this computer")},
+        {QStringLiteral("host-os"), QStringLiteral("the system's programs")},
+        {QStringLiteral("host-etc"), QStringLiteral("the system's settings")},
+    };
+    const QString base = fs.section(QLatin1Char('/'), 0, 0);
+    if (xdg.contains(fs))
+        return xdg.value(fs);
+    if (xdg.contains(base) && base.startsWith(QLatin1String("xdg-")))
+        return xdg.value(base).chopped(QStringLiteral(" folder").size()) + QStringLiteral(" folder ") + fs.section(QLatin1Char('/'), 1);
+    if (fs.startsWith(QLatin1String("~/")))
+        return QStringLiteral("the folder ") + fs;
+    return fs;  // an absolute path or something new: say it as it is
+}
+
+} // namespace
+
+QStringList plainPermissions(const QByteArray &metadata)
+{
+    QStringList out;
+    auto add = [&](const QString &s) {
+        if (!out.contains(s))
+            out << s;
+    };
+    const auto ctx = keyfileGroup(metadata, QStringLiteral("Context"));
+    const QStringList shared = listValue(ctx.value(QStringLiteral("shared")));
+    const QStringList sockets = listValue(ctx.value(QStringLiteral("sockets")));
+    const QStringList devices = listValue(ctx.value(QStringLiteral("devices")));
+    if (shared.contains(QLatin1String("network")))
+        add(QStringLiteral("Use the internet"));
+    if (sockets.contains(QLatin1String("x11")))
+        add(QStringLiteral("Show windows with X11, which lets it see other apps' windows"));
+    if (sockets.contains(QLatin1String("pulseaudio")))
+        add(QStringLiteral("Play and record sound"));
+    if (sockets.contains(QLatin1String("cups")))
+        add(QStringLiteral("Print"));
+    if (sockets.contains(QLatin1String("ssh-auth")))
+        add(QStringLiteral("Use your SSH keys"));
+    if (sockets.contains(QLatin1String("pcsc")))
+        add(QStringLiteral("Use smart cards"));
+    if (sockets.contains(QLatin1String("session-bus")))
+        add(QStringLiteral("Talk to any app you have open"));
+    if (sockets.contains(QLatin1String("system-bus")))
+        add(QStringLiteral("Talk to any system service"));
+    if (devices.contains(QLatin1String("all")))
+        add(QStringLiteral("Use all devices, such as cameras and game controllers"));
+    else {
+        if (devices.contains(QLatin1String("dri")))
+            add(QStringLiteral("Use the graphics card"));
+        if (devices.contains(QLatin1String("input")))
+            add(QStringLiteral("Use game controllers and other input devices"));
+        if (devices.contains(QLatin1String("kvm")))
+            add(QStringLiteral("Run virtual machines"));
+    }
+    for (QString fs : listValue(ctx.value(QStringLiteral("filesystems")))) {
+        if (fs.startsWith(QLatin1Char('!')))
+            continue;  // a folder taken away, not given
+        bool readOnly = false;
+        if (fs.endsWith(QLatin1String(":ro"))) {
+            readOnly = true;
+            fs.chop(3);
+        } else if (fs.endsWith(QLatin1String(":rw")) || fs.endsWith(QLatin1String(":create"))) {
+            fs = fs.section(QLatin1Char(':'), 0, 0);
+        }
+        add((readOnly ? QStringLiteral("Read ") : QStringLiteral("Read and change ")) + folderWords(fs));
+    }
+    const auto session = keyfileGroup(metadata, QStringLiteral("Session Bus Policy"));
+    if (session.value(QStringLiteral("org.freedesktop.Flatpak")) == QLatin1String("talk"))
+        add(QStringLiteral("Run programs outside its sandbox"));
+    return out;
+}
+
+qint64 elfEnd(const QByteArray &header)
+{
+    if (header.size() < 64 || !header.startsWith("\x7f" "ELF"))
+        return 0;
+    const bool is64 = header.at(4) == 2;
+    const bool little = header.at(5) == 1;
+    const auto *d = reinterpret_cast<const uchar *>(header.constData());
+    auto u16 = [&](int off) { return little ? qFromLittleEndian<quint16>(d + off) : qFromBigEndian<quint16>(d + off); };
+    auto u32 = [&](int off) { return little ? qFromLittleEndian<quint32>(d + off) : qFromBigEndian<quint32>(d + off); };
+    auto u64 = [&](int off) { return little ? qFromLittleEndian<quint64>(d + off) : qFromBigEndian<quint64>(d + off); };
+    const quint64 shoff = is64 ? u64(0x28) : u32(0x20);
+    const quint64 entsize = is64 ? u16(0x3A) : u16(0x2E);
+    const quint64 num = is64 ? u16(0x3C) : u16(0x30);
+    // checked before adding, so a huge offset can't wrap round to a small end
+    const quint64 limit = quint64(1) << 40;
+    if (shoff > limit || entsize * num > limit)
+        return 0;
+    return qint64(shoff + entsize * num);
+}
+
+QString appImageSlug(const QString &fileName)
+{
+    QString stem = QFileInfo(fileName).fileName();
+    if (stem.endsWith(QLatin1String(".appimage"), Qt::CaseInsensitive))
+        stem.chop(9);
+    QString out;
+    for (const QChar c : stem) {
+        const bool ok = (c >= QLatin1Char('a') && c <= QLatin1Char('z')) || (c >= QLatin1Char('A') && c <= QLatin1Char('Z'))
+                        || (c >= QLatin1Char('0') && c <= QLatin1Char('9')) || c == QLatin1Char('.') || c == QLatin1Char('_')
+                        || c == QLatin1Char('-');
+        const QChar use = ok ? c : QLatin1Char('-');
+        if (use == QLatin1Char('-') && out.endsWith(QLatin1Char('-')))
+            continue;
+        out += use;
+    }
+    while (!out.isEmpty() && (out.startsWith(QLatin1Char('-')) || out.startsWith(QLatin1Char('.'))))
+        out.remove(0, 1);
+    while (!out.isEmpty() && (out.endsWith(QLatin1Char('-')) || out.endsWith(QLatin1Char('.'))))
+        out.chop(1);
+    return out.isEmpty() ? QStringLiteral("app") : out.left(100);
+}
+
+QString quoteExecArg(const QString &arg)
+{
+    QString q;
+    for (const QChar c : arg) {
+        if (c == QLatin1Char('"') || c == QLatin1Char('`') || c == QLatin1Char('$') || c == QLatin1Char('\\'))
+            q += QLatin1Char('\\');
+        q += c;
+    }
+    q.replace(QLatin1Char('%'), QStringLiteral("%%"));
+    // the string-level escape: every backslash written twice
+    q.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    return QLatin1Char('"') + q + QLatin1Char('"');
+}
+
+namespace {
+
+// Exec= without its first word (the program inside the AppImage), as written in the file.
+QString execArguments(const QString &exec)
+{
+    const QString e = exec.trimmed();
+    qsizetype i = 0;
+    if (e.startsWith(QLatin1Char('"'))) {
+        for (i = 1; i < e.size(); ++i) {
+            if (e.at(i) == QLatin1Char('\\'))
+                ++i;
+            else if (e.at(i) == QLatin1Char('"'))
+                break;
+        }
+        ++i;
+    } else {
+        while (i < e.size() && !e.at(i).isSpace())
+            ++i;
+    }
+    return e.mid(i).trimmed();
+}
+
+QString escapeString(const QString &s)
+{
+    QString out = s;
+    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    out.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+    return out;
+}
+
+} // namespace
+
+QString makeLauncher(const QString &embeddedDesktop, const QString &appImagePath, const QString &iconPath)
+{
+    static const QRegularExpression kept(
+        QStringLiteral("^(Name|GenericName|Comment|Keywords)(\\[[A-Za-z0-9_@.-]+\\])?$|^(Categories|Terminal|StartupWMClass|StartupNotify|X-AppImage-Version)$"));
+    QStringList lines{QStringLiteral("[Desktop Entry]"), QStringLiteral("Type=Application")};
+    QString exec;
+    bool inEntry = false;
+    for (const QString &raw : embeddedDesktop.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            inEntry = line == QLatin1String("[Desktop Entry]");
+            continue;
+        }
+        const qsizetype eq = line.indexOf(QLatin1Char('='));
+        if (!inEntry || eq <= 0 || line.startsWith(QLatin1Char('#')))
+            continue;
+        const QString key = line.left(eq).trimmed();
+        const QString value = line.mid(eq + 1).trimmed();
+        if (key == QLatin1String("Exec"))
+            exec = value;
+        else if (kept.match(key).hasMatch())
+            lines << key + QLatin1Char('=') + value;
+    }
+    if (!lines.join(QLatin1Char('\n')).contains(QLatin1String("\nName=")))
+        lines << QStringLiteral("Name=") + QFileInfo(appImagePath).completeBaseName();
+    const QString args = execArguments(exec);
+    lines << QStringLiteral("Exec=") + quoteExecArg(appImagePath) + (args.isEmpty() ? QString() : QLatin1Char(' ') + args);
+    lines << QStringLiteral("TryExec=") + escapeString(appImagePath);
+    lines << QStringLiteral("Icon=") + (iconPath.isEmpty() ? QStringLiteral("application-x-executable") : escapeString(iconPath));
+    lines << QStringLiteral("X-RoninHub-AppImage=") + escapeString(appImagePath);
+    return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+}

@@ -57,6 +57,7 @@ QString AptRunner::simulate(const QStringList &args, int *exitCode)
 {
     QProcess p;
     p.setProcessEnvironment(aptEnv());
+    p.setProcessChannelMode(QProcess::MergedChannels);  // apt's "E:" lines say why a simulation failed
     p.start(aptGet(), QStringList{QStringLiteral("-s"), QStringLiteral("-q")} + args);
     p.waitForFinished(120000);
     if (exitCode)

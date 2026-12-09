@@ -8,6 +8,8 @@
 #include <QDBusInterface>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 
 #include "dpkgstatus.h"
@@ -86,6 +88,60 @@ bool HelperClient::staged() const
 {
     return QFileInfo(stateDir() + QStringLiteral("/staged")).size() > 0;
 }
+
+Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}); }
+
+// Written by the helper: one file per package installed from a downloaded .deb, listing the apt
+// source files it added.
+QHash<QString, QStringList> HelperClient::installedFromFiles() const
+{
+    QHash<QString, QStringList> out;
+    const QDir dir(stateDir() + QStringLiteral("/files"));
+    for (const QString &name : dir.entryList(QDir::Files)) {
+        QFile f(dir.filePath(name));
+        QStringList sources;
+        if (f.open(QIODevice::ReadOnly))
+            sources = QString::fromUtf8(f.read(1 << 16)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        out.insert(name, sources);
+    }
+    return out;
+}
+
+QList<SkippedSource> HelperClient::skippedSources() const
+{
+    QList<SkippedSource> out;
+    QFile f(stateDir() + QStringLiteral("/skipped"));
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    const QList<AptSource> sources = externalSources();
+    for (const QString &line : QString::fromUtf8(f.read(1 << 16)).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        SkippedSource s{line.section(QLatin1Char('\t'), 0, 0), {}, line.section(QLatin1Char('\t'), 1)};
+        for (const auto &a : sources)
+            if (a.file == s.file)
+                s.url = a.url;
+        out << s;
+    }
+    return out;
+}
+
+QList<AptSource> HelperClient::externalSources() const
+{
+    QList<AptSource> out;
+    const QDir dir(qEnvironmentVariable("RONINHUB_SOURCES_DIR", QStringLiteral("/etc/apt/sources.list.d")));
+    for (const QString &name : dir.entryList({QStringLiteral("*.list"), QStringLiteral("*.sources")}, QDir::Files, QDir::Name)) {
+        if (!isExternalSourceFile(name))
+            continue;
+        QFile f(dir.filePath(name));
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QList<AptSource> s = parseSourceFile(dir.filePath(name), QString::fromUtf8(f.read(1 << 20)));
+        if (!s.isEmpty())
+            out << s.first();
+    }
+    return out;
+}
+
+Job *HelperClient::removeSource(const QString &file) { return call(QStringLiteral("RemoveSource"), {file}); }
 
 void HelperClient::onProgress(const QString &job, int percent, const QString &phase)
 {

@@ -6,7 +6,7 @@ add_library(roninhub-core STATIC
     version.cpp appentry.cpp catalog.cpp categories.cpp sources.cpp dpkgstatus.cpp
     job.h job.cpp flatpakbackend.cpp flatpakadapter.h backends.h upgradeinfo.h
     helperclient.h helperclient.cpp applistmodel.h applistmodel.cpp hub.h hub.cpp
-    defaultloader.cpp)
+    defaultloader.cpp localfile.h localfile.cpp appimageupdate.cpp aptsources.h aptsources.cpp zsync.h zsync.cpp appimages.h appimages.cpp localfiles.h localfiles.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${PROJECT_VERSION}")
-target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus AppStreamQt PRIVATE PkgConfig::FLATPAK)
+target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus Qt6::Network AppStreamQt PRIVATE PkgConfig::FLATPAK)

@@ -2,6 +2,8 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFileInfo>
+#include <QScopeGuard>
 #include <cstdio>
 
 #include "defaultloader.h"
@@ -53,6 +55,20 @@ void loadUpdates(Hub *hub)
     loop.exec();
 }
 
+// Opens a downloaded file the way its page does and waits until RoninHub has read it.
+QVariantMap readFile(Hub *hub, const QString &path)
+{
+    QEventLoop loop;
+    QObject::connect(hub, &Hub::fileChanged, &loop, [&] {
+        if (hub->file().value(QStringLiteral("state")).toString() != QLatin1String("checking"))
+            loop.quit();
+    });
+    hub->openFile(QFileInfo(path).absoluteFilePath());
+    if (hub->file().value(QStringLiteral("state")).toString() == QLatin1String("checking"))
+        loop.exec();
+    return hub->file();
+}
+
 } // namespace
 
 int runCli(int argc, char *argv[])
@@ -70,6 +86,34 @@ int runCli(int argc, char *argv[])
     const QString arg = args.value(1);
 
     Hub *hub = makeHub(&app);
+    // whatever the command started in the background ends before the program does
+    const auto settle = qScopeGuard([hub] { hub->settle(); });
+    if (cmd == QLatin1String("file-info") || cmd == QLatin1String("install-file")) {
+        hub->load();  // what is installed; works without a catalogue too
+        const QVariantMap f = readFile(hub, arg);
+        if (cmd == QLatin1String("install-file")) {
+            if (!f.value(QStringLiteral("error")).toString().isEmpty())
+                return fail(f.value(QStringLiteral("error")).toString());
+            hub->installFile();
+            return waitIdle(hub);
+        }
+        out(QStringLiteral("name: ") + f.value(QStringLiteral("name")).toString());
+        out(QStringLiteral("id: ") + f.value(QStringLiteral("id")).toString());
+        out(QStringLiteral("type: ") + f.value(QStringLiteral("typeLabel")).toString());
+        out(QStringLiteral("version: ") + f.value(QStringLiteral("version")).toString());
+        out(QStringLiteral("publisher: ") + f.value(QStringLiteral("publisher")).toString());
+        out(QStringLiteral("size: ") + QString::number(f.value(QStringLiteral("size")).toLongLong()));
+        out(QStringLiteral("icon: ") + f.value(QStringLiteral("icon")).toString());
+        out(QStringLiteral("pulls in: ") + f.value(QStringLiteral("pullsIn")).toStringList().join(QStringLiteral(", ")));
+        for (const QString &p : f.value(QStringLiteral("permissions")).toStringList())
+            out(QStringLiteral("permission: ") + p);
+        for (const QString &w : f.value(QStringLiteral("warnings")).toStringList())
+            out(QStringLiteral("warning: ") + w);
+        if (!f.value(QStringLiteral("note")).toString().isEmpty())
+            out(QStringLiteral("note: ") + f.value(QStringLiteral("note")).toString());
+        const QString error = f.value(QStringLiteral("error")).toString();
+        return error.isEmpty() ? 0 : fail(error);
+    }
     hub->load();
     if (hub->state() == QLatin1String("error"))
         return fail(hub->message());
@@ -88,15 +132,44 @@ int runCli(int argc, char *argv[])
             out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.version);
         return 0;
     }
+    if (cmd == QLatin1String("library")) {
+        for (const auto &r : hub->library()->rows())
+            out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.version + QLatin1Char('\t') + r.summary);
+        return 0;
+    }
     if (cmd == QLatin1String("updates")) {
         loadUpdates(hub);
         for (const auto &r : hub->updates()->rows())
             out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.detail);
+        for (const QString &s : hub->skippedSources())
+            out(s);
         return 0;
+    }
+    if (cmd == QLatin1String("sources")) {
+        for (const QVariant &v : hub->sources()) {
+            const QVariantMap m = v.toMap();
+            out(m.value(QStringLiteral("name")).toString() + QLatin1Char('\t') + m.value(QStringLiteral("url")).toString() + QLatin1Char('\t')
+                + m.value(QStringLiteral("file")).toString());
+        }
+        return 0;
+    }
+    if (cmd == QLatin1String("remove-source")) {
+        hub->removeSource(arg);
+        return waitIdle(hub);
     }
     if (cmd == QLatin1String("update-all")) {
         loadUpdates(hub);
         hub->updateAll();
+        return waitIdle(hub);
+    }
+    if (cmd == QLatin1String("remove") && (args.value(2) == QLatin1String("appimage") || (args.value(2) == QLatin1String("deb") && !cat.find(arg)))) {
+        // an AppImage, or a .deb installed from a downloaded file
+        bool known = false;
+        for (const auto &r : hub->library()->rows())
+            known = known || (r.appId == arg && r.kind == args.value(2));
+        if (!known)
+            return fail(QStringLiteral("%1 isn't installed.").arg(arg));
+        hub->remove(arg, args.value(2));
         return waitIdle(hub);
     }
     if (cmd == QLatin1String("install") || cmd == QLatin1String("remove")) {
@@ -116,5 +189,5 @@ int runCli(int argc, char *argv[])
             hub->remove(arg, kind);
         return waitIdle(hub);
     }
-    return fail(QStringLiteral("usage: roninhub --cli list | search <text> | installed | updates | update-all | install <id> [flatpak|deb] | remove <id> [flatpak|deb]"));
+    return fail(QStringLiteral("usage: roninhub --cli list | search <text> | installed | updates | update-all | install <id> [flatpak|deb] | remove <id> [flatpak|deb|appimage] | file-info <file> | install-file <file> | library | sources | remove-source <file>"));
 }
