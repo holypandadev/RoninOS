@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -39,3 +40,24 @@ QString jobId(const QString &instance, quint64 n);
 
 // Changes when apt's lists or dpkg's status change; ListUpgrades answers from cache until then.
 QString upgradesStamp(const QString &aptListsDir, const QString &statusFile);
+
+// A downloaded .deb, after the helper copied it: its control fields against the architectures
+// dpkg accepts and the packages RoninOS can't let a file replace.
+struct FileVerdict {
+    bool ok = false;
+    QString error;    // D-Bus error name after org.roninos.Hub1.Error.
+    QString message;
+    QString package;
+};
+FileVerdict checkDebFile(const QHash<QString, QString> &fields, const QStringList &archs, const QSet<QString> &protectedNames,
+                         const QSet<QString> &importantPackages);
+
+// The file a caller names, as fstat saw it through the descriptor the helper opened.
+struct CallerFile {
+    bool regular;
+    uint mode;
+    uint owner;
+    qint64 size;
+};
+// Empty when the helper may copy it; else the message for the caller.
+QString checkCallerFile(const CallerFile &file, uint callerUid);

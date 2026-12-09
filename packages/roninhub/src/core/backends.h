@@ -4,7 +4,9 @@
 #include <QString>
 
 #include "flatpakbackend.h"
+#include "aptsources.h"
 #include "job.h"
+#include "localfile.h"
 #include "upgradeinfo.h"
 
 // What the Hub needs from Flatpak and from the RoninOS repo; real ones and test fakes implement these.
@@ -17,6 +19,9 @@ struct IFlatpak {
     virtual Job *remove(const QString &ref, const QString &name) = 0;
     virtual Job *updateAll() = 0;
     virtual Job *refreshAppstream() = 0;
+    // Downloaded files, into the user's own installation (no password; a new remote is the user's only).
+    virtual Job *installBundle(const QString &path, const QString &name) = 0;
+    virtual Job *installRef(const QString &path, const QString &name) = 0;
 };
 
 struct IDebs {
@@ -28,4 +33,28 @@ struct IDebs {
     virtual QList<UpgradeInfo> upgrades() = 0;
     virtual Job *downloadUpgrades() = 0;
     virtual bool staged() const = 0;  // a downloaded batch waits for the next restart
+    virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password
+    // Packages installed that way, each with the apt source files it added (none: no updates).
+    virtual QHash<QString, QStringList> installedFromFiles() const = 0;
+    virtual QList<SkippedSource> skippedSources() const = 0;  // left out of the last staged batch
+    virtual QList<AptSource> externalSources() const = 0;     // apt sources from outside RoninOS
+    virtual Job *removeSource(const QString &file) = 0;       // asks for the password
+};
+
+struct InstalledAppImage {
+    QString id;  // the slug: file stem in ~/Applications
+    QString name, path, icon, version;
+    bool updatable = false;  // carries update information RoninHub can use
+};
+
+// Downloaded files: reading them, and the AppImages added to the user's apps.
+struct IFiles {
+    virtual ~IFiles() = default;
+    virtual FileInfo inspect(const QString &path) = 0;  // may be slow (network for a .flatpakref); runs off the UI thread
+    virtual QList<InstalledAppImage> appImages() const = 0;
+    virtual Job *addAppImage(const QString &path) = 0;
+    virtual Job *removeAppImage(const QString &id) = 0;
+    virtual QStringList appImageUpdates() = 0;  // ids with a newer version; asks the network
+    virtual Job *updateAppImage(const QString &id) = 0;
+    virtual void cancelChecks() = 0;  // appImageUpdates() stops soon; from any thread
 };

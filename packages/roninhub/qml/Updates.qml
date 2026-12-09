@@ -52,6 +52,31 @@ Item {
                 }
             }
         }
+        // App sources from outside RoninOS left out of this update, and why.
+        Rectangle {
+            objectName: "skippedSources"
+            visible: Hub.skippedSources.length > 0
+            width: parent.width
+            height: skippedLines.implicitHeight + 28
+            radius: 14
+            color: Theme.warnTint
+            Column {
+                id: skippedLines
+                x: 18; y: 14
+                width: parent.width - 36
+                spacing: 4
+                Repeater {
+                    model: Hub.skippedSources
+                    delegate: Text {
+                        required property string modelData
+                        width: skippedLines.width
+                        wrapMode: Text.WordWrap
+                        text: modelData
+                        color: Theme.text; font.family: Theme.font; font.pixelSize: 14
+                    }
+                }
+            }
+        }
     }
 
     Card {

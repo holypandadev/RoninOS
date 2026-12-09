@@ -2,6 +2,7 @@
 #include "backends.h"
 #include "job.h"
 #include <QThread>
+#include <atomic>
 
 // Fakes: jobs finish only when the test says so.
 struct FakeFlatpak : IFlatpak {
@@ -21,6 +22,8 @@ struct FakeFlatpak : IFlatpak {
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
     Job *updateAll() override { return make("update-all"); }
     Job *refreshAppstream() override { return make("refresh"); }
+    Job *installBundle(const QString &path, const QString &) override { return make("install-bundle " + path); }
+    Job *installRef(const QString &path, const QString &) override { return make("install-ref " + path); }
     QString installationPath() const override { return "/nonexistent"; }
 };
 
@@ -37,6 +40,43 @@ struct FakeDebs : IDebs {
     QList<UpgradeInfo> upgrades() override { return upgradeList; }
     Job *downloadUpgrades() override { return make("download"); }
     QHash<QString, QString> installed() const override { return installedList; }
+    QHash<QString, QStringList> fileList;  // package -> the apt sources it added
+    QHash<QString, QStringList> installedFromFiles() const override { return fileList; }
+    QList<SkippedSource> skipped;
+    QList<SkippedSource> skippedSources() const override { return skipped; }
+    QList<AptSource> sourcesList;
+    QList<AptSource> externalSources() const override { return sourcesList; }
+    Job *removeSource(const QString &file) override { return make("remove-source " + file); }
+    Job *installFile(const QString &path, const QString &) override { return make("install-file " + path); }
     bool staged() const override { return stagedFlag; }
 };
 
+
+struct FakeFiles : IFiles {
+    QHash<QString, FileInfo> infos;
+    QList<InstalledAppImage> images;
+    QList<Job *> jobs;
+    QStringList calls;
+    Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
+    FileInfo inspect(const QString &path) override
+    {
+        FileInfo i = infos.value(path);
+        i.path = path;
+        return i;
+    }
+    QList<InstalledAppImage> appImages() const override { return images; }
+    Job *addAppImage(const QString &path) override { return make("add " + path); }
+    Job *removeAppImage(const QString &id) override { return make("remove " + id); }
+    QStringList updatable;  // AppImages with a newer version
+    int checkMs = 0;  // how long the update check takes, on its worker thread
+    std::atomic<bool> cancelled{false};
+    QStringList appImageUpdates() override
+    {
+        cancelled = false;
+        for (int waited = 0; waited < checkMs && !cancelled; waited += 10)
+            QThread::msleep(10);
+        return updatable;
+    }
+    void cancelChecks() override { cancelled = true; }
+    Job *updateAppImage(const QString &id) override { return make("update " + id); }
+};

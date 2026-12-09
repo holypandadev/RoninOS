@@ -81,3 +81,28 @@ QString upgradesStamp(const QString &aptListsDir, const QString &statusFile)
     };
     return stamp(aptListsDir) + QLatin1Char(' ') + stamp(statusFile);
 }
+
+FileVerdict checkDebFile(const QHash<QString, QString> &fields, const QStringList &archs, const QSet<QString> &protectedNames,
+                         const QSet<QString> &importantPackages)
+{
+    const QString name = fields.value(QStringLiteral("Package"));
+    const QString arch = fields.value(QStringLiteral("Architecture"));
+    if (!validPackageName(name) || arch.isEmpty())
+        return {false, QStringLiteral("InvalidFile"), QStringLiteral("This file isn't a valid package."), {}};
+    if (arch != QLatin1String("all") && !archs.contains(arch))
+        return {false, QStringLiteral("WrongArch"), QStringLiteral("This package is for another kind of computer (%1).").arg(arch), name};
+    if (protectedNames.contains(name) || importantPackages.contains(name) || name.startsWith(QLatin1String("linux-image-")))
+        return {false, QStringLiteral("ReplacesSystem"), QStringLiteral("This file would replace part of RoninOS."), name};
+    return {true, {}, {}, name};
+}
+
+QString checkCallerFile(const CallerFile &file, uint callerUid)
+{
+    if (!file.regular)
+        return QStringLiteral("This isn't a file RoninHub can install.");
+    if (callerUid != 0 && file.owner != callerUid && !(file.mode & 0004))
+        return QStringLiteral("You can't read this file.");
+    if (file.size > qint64(2) << 30)
+        return QStringLiteral("This file is too big to be a package.");
+    return {};
+}

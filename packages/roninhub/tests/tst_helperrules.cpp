@@ -86,6 +86,54 @@ private slots:
         s.close();
         QVERIFY(upgradesStamp(d.path() + "/lists", d.path() + "/status") != a);
     }
+    void downloaded_deb_is_accepted()
+    {
+        const FileVerdict v = checkDebFile({{"Package", "steam-launcher"}, {"Architecture", "all"}}, {"amd64", "i386"}, protectedPackages(), {"bash"});
+        QVERIFY(v.ok);
+        QCOMPARE(v.package, QStringLiteral("steam-launcher"));
+        QVERIFY(checkDebFile({{"Package", "foo"}, {"Architecture", "i386"}}, {"amd64", "i386"}, {}, {}).ok);
+    }
+
+    void wrong_architecture_is_refused()
+    {
+        const FileVerdict v = checkDebFile({{"Package", "foo"}, {"Architecture", "arm64"}}, {"amd64"}, {}, {});
+        QVERIFY(!v.ok);
+        QCOMPARE(v.error, QStringLiteral("WrongArch"));
+        QCOMPARE(v.message, QStringLiteral("This package is for another kind of computer (arm64)."));
+    }
+
+    void file_that_replaces_the_system_is_refused()
+    {
+        for (const char *name : {"roninos-desktop", "bash", "linux-image-6.12.0-1-amd64"}) {
+            const FileVerdict v = checkDebFile({{"Package", name}, {"Architecture", "amd64"}}, {"amd64"}, protectedPackages(), {"bash"});
+            QVERIFY2(!v.ok, name);
+            QCOMPARE(v.error, QStringLiteral("ReplacesSystem"));
+            QCOMPARE(v.message, QStringLiteral("This file would replace part of RoninOS."));
+        }
+    }
+
+    void bad_name_is_refused()
+    {
+        for (const auto &fields : QList<QHash<QString, QString>>{{}, {{"Package", "--force-all"}, {"Architecture", "all"}},
+                                                                 {{"Package", "ok-name"}}}) {
+            const FileVerdict v = checkDebFile(fields, {"amd64"}, {}, {});
+            QVERIFY(!v.ok);
+            QCOMPARE(v.error, QStringLiteral("InvalidFile"));
+            QCOMPARE(v.message, QStringLiteral("This file isn't a valid package."));
+        }
+    }
+
+    void foreign_file_not_readable_by_everyone_is_refused()
+    {
+        QCOMPARE(checkCallerFile({true, 0600, 1000, 4096}, 1000), QString());  // the caller's own
+        QCOMPARE(checkCallerFile({true, 0644, 0, 4096}, 1000), QString());     // anyone may read it
+        QCOMPARE(checkCallerFile({true, 0600, 0, 4096}, 1000), QStringLiteral("You can't read this file."));
+        QCOMPARE(checkCallerFile({true, 0640, 1001, 4096}, 1000), QStringLiteral("You can't read this file."));
+        QCOMPARE(checkCallerFile({false, 0644, 1000, 0}, 1000), QStringLiteral("This isn't a file RoninHub can install."));
+        QCOMPARE(checkCallerFile({true, 0644, 1000, qint64(3) << 30}, 1000), QStringLiteral("This file is too big to be a package."));
+        QCOMPARE(checkCallerFile({true, 0600, 0, 4096}, 0), QString());  // root may read anything
+    }
+
     void parses_download_and_install_status()
     {
         auto d = parseAptStatus("dlstatus:1:40.0:Retrieving file 1 of 3", AptMode::Install);

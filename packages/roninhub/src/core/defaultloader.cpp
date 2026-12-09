@@ -5,6 +5,7 @@
 
 #include "flatpakadapter.h"
 #include "helperclient.h"
+#include "localfiles.h"
 #include "sources.h"
 
 namespace {
@@ -30,5 +31,7 @@ Hub::Loader defaultLoader(IFlatpak *flatpak)
 Hub *makeHub(QObject *parent)
 {
     auto *flatpak = new FlatpakAdapter;
-    return new Hub(flatpak, new HelperClient, defaultLoader(flatpak), parent);
+    auto *hub = new Hub(flatpak, new HelperClient, defaultLoader(flatpak), parent);
+    hub->setFiles(new LocalFiles);
+    return hub;
 }

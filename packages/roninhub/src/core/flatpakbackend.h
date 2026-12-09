@@ -4,6 +4,7 @@
 
 #include "appentry.h"
 #include "job.h"
+#include "localfile.h"
 
 struct IFlatpak;
 
@@ -15,10 +16,18 @@ struct InstalledFlatpak {
     QString ref;      // app/<id>/<arch>/<branch>
     QString remote;
     QString version;  // from the app's AppStream data
+    bool user = false;  // in the user's own installation (apps installed from downloaded files)
+    bool updatable = true;  // false: its remote has no URL (a bundle that didn't say where it comes from)
 };
 
-// Flatpak apps through libflatpak: the system installation, or a user installation at
-// $RONINHUB_FLATPAK_INSTALLATION (tests). Long actions run on a worker thread.
+// Reading a downloaded .flatpak bundle (offline) or .flatpakref (asks its server for the app's
+// permissions). knownRemoteUrls: the remotes already set up, so a new source can be pointed out.
+FileInfo inspectFlatpakBundle(const QString &path, const QStringList &knownRemoteUrls);
+FileInfo inspectFlatpakRef(const QString &path, const QStringList &knownRemoteUrls);
+
+// Flatpak apps through libflatpak: the system installation (or one at $RONINHUB_FLATPAK_INSTALLATION
+// in tests), plus the user's own installation ($RONINHUB_FLATPAK_USER_INSTALLATION in tests), where
+// downloaded Flatpak files go. Long actions run on a worker thread.
 class FlatpakBackend : public QObject
 {
     Q_OBJECT
@@ -35,6 +44,9 @@ public:
     Job *remove(const QString &ref, const QString &name);
     Job *updateAll();
     Job *refreshAppstream();
+    Job *installBundle(const QString &path, const QString &name);
+    Job *installRef(const QString &path, const QString &name);
+    QStringList remoteUrls() const;  // of both installations
 
 private:
     struct Private;

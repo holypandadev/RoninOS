@@ -10,6 +10,7 @@ const subject = (o) => ({ local: true, active: true, user: 'ronin', groups: ['su
 const run = (id, s) => { for (const r of rules) { const v = r({ id }, s); if (v) return v; } return 'none'; };
 const cases = {
   'admin-install': run('org.roninos.hub.install', subject({})),
+  'admin-install-file': run('org.roninos.hub.install-file', subject({})),
   'admin-flatpak-install': run('org.freedesktop.Flatpak.app-install', subject({})),
   'admin-flatpak-appstream': run('org.freedesktop.Flatpak.appstream-update', subject({})),
   'admin-reboot': run('org.freedesktop.login1.reboot', subject({})),

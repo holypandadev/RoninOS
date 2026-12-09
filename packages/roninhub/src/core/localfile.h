@@ -1,0 +1,77 @@
+#pragma once
+#include <QUrl>
+#include <QByteArray>
+#include <QHash>
+#include <QString>
+#include <QStringList>
+
+// Reading downloaded files (.deb, Flatpak bundles and refs, AppImages) without running them.
+
+enum class FileKind { Unknown, Deb, FlatpakBundle, FlatpakRef, AppImage, OldAppImage };
+
+// By content; a Flatpak bundle (a GVariant file) is recognised by its ".flatpak" name.
+FileKind detectKind(const QString &path);
+
+// What the file page shows; error is set when the file can't be installed.
+struct FileInfo {
+    QString path;
+    FileKind kind = FileKind::Unknown;
+    QString id;         // package name, Flatpak app id or AppImage slug
+    QString name, version, summary, publisher, iconPath;
+    qint64 size = 0;    // the file's size in bytes
+    QStringList pullsIn;      // other packages a .deb installs with it
+    QStringList permissions;  // a Flatpak app's permissions, in plain words
+    bool addsSource = false;  // a new apt source or Flatpak remote
+    QString error;
+};
+
+// "Field: value" stanzas as dpkg-deb --field prints them (continuation lines joined with \n).
+QHash<QString, QString> parseControl(const QString &text);
+
+// dataPaths: the package's files ("./etc/apt/sources.list.d/x.list"); scripts: maintainer scripts by name.
+bool addsAptSource(const QStringList &dataPaths, const QHash<QString, QByteArray> &scripts);
+
+// From `apt-get -s install <file>`: the other packages it would install ("Inst name (...)").
+QStringList simulatedInstalls(const QString &simulation, const QString &self);
+// From a failed simulation: the dependencies apt can't satisfy, e.g. "libfoo1 (>= 2)".
+QStringList missingFromSimulation(const QString &simulation);
+
+// A Flatpak app's metadata keyfile, as sentences a person understands.
+QStringList plainPermissions(const QByteArray &metadata);
+
+// Where an ELF file's own bytes end (the end of its section header table); 0 if not ELF.
+// An AppImage's squashfs starts there.
+qint64 elfEnd(const QByteArray &header);
+
+// A safe file-name stem for ~/Applications and the launcher: letters, digits, . _ -.
+QString appImageSlug(const QString &fileName);
+
+// One argument quoted for a desktop file's Exec= (desktop entry spec rules).
+QString quoteExecArg(const QString &arg);
+
+// The launcher RoninHub installs for an AppImage, from the .desktop file inside it.
+QString makeLauncher(const QString &embeddedDesktop, const QString &appImagePath, const QString &iconPath);
+
+// An AppImage's update information: the text in its .upd_info ELF section ("" if none).
+// elf: the file's bytes up to elfEnd().
+QString appImageUpdateInfo(const QByteArray &elf);
+
+struct UpdateSource {
+    enum Kind { None, Zsync, GitHubZsync, Unsupported } kind = None;
+    QString url;                     // Zsync: the .zsync file
+    QString owner, repo, tag, glob;  // GitHubZsync: where the release asset is
+};
+UpdateSource parseUpdateInfo(const QString &info);
+// Where updates may come from: https, or plain http from this machine only.
+bool updateUrlAllowed(const QUrl &url);
+
+// The header of a .zsync control file.
+struct ZsyncHeader {
+    QString filename, url, sha1;
+    qint64 length = 0;
+    bool valid() const { return sha1.size() == 40 && length > 0; }
+};
+ZsyncHeader parseZsyncHeader(const QByteArray &data);
+
+// From a GitHub release (API JSON): the download URL of the asset whose name matches glob.
+QString releaseAssetUrl(const QByteArray &releaseJson, const QString &glob);

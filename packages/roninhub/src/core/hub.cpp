@@ -1,6 +1,10 @@
 #include "hub.h"
 
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QFile>
+#include <QTimer>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -32,6 +36,43 @@ QStringList loadFeatured()
 const QString updatesKey = QStringLiteral("updates");
 const QString checkKey = QStringLiteral("check");
 const QString catalogKey = QStringLiteral("catalog");
+QString fileKey(const QString &path) { return QStringLiteral("file:") + path; }
+
+QString fileKindName(FileKind k)
+{
+    switch (k) {
+    case FileKind::Deb: return QStringLiteral("deb");
+    case FileKind::FlatpakBundle: return QStringLiteral("flatpak");
+    case FileKind::FlatpakRef: return QStringLiteral("flatpakref");
+    case FileKind::AppImage: return QStringLiteral("appimage");
+    default: return {};
+    }
+}
+
+// The .desktop file a package installed, from dpkg's list of its files.
+QString debDesktopFile(const QString &package)
+{
+    const QString info = qEnvironmentVariable("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info"));
+    for (const QString &name : {package + QStringLiteral(".list"), package + QStringLiteral(":amd64.list")}) {
+        QFile f(info + QLatin1Char('/') + name);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        for (const QByteArray &line : f.readAll().split('\n'))
+            if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop"))
+                return QString::fromUtf8(line);
+    }
+    return {};
+}
+
+QString desktopName(const QString &file)
+{
+    QFile f(file);
+    if (!file.isEmpty() && f.open(QIODevice::ReadOnly))
+        for (const QByteArray &line : f.read(1 << 20).split('\n'))
+            if (line.startsWith("Name="))
+                return QString::fromUtf8(line.mid(5)).trimmed();
+    return {};
+}
 
 } // namespace
 
@@ -42,11 +83,48 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
 {
 }
 
+void Hub::settle(int ms)
+{
+    const auto pending = [this] {
+        return (m_updatesWatcher && m_updatesWatcher->isRunning()) || (m_fileWatcher && m_fileWatcher->isRunning());
+    };
+    // Runs the event loop until nothing is pending, or for at most `limit` ms.
+    const auto waitFor = [&](int limit) {
+        if (!pending())
+            return;
+        QEventLoop loop;
+        QTimer guard, poll;
+        guard.setSingleShot(true);
+        connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        connect(&poll, &QTimer::timeout, &loop, [&] {
+            if (!pending())
+                loop.quit();
+        });
+        guard.start(limit);
+        poll.start(20);
+        loop.exec();
+    };
+    waitFor(ms);
+    if (pending() && m_files) {
+        // a server that sends a byte now and then: stop asking it
+        m_files->cancelChecks();
+        waitFor(10000);
+    }
+    // the watchers' finished() handlers are queued: deliver them
+    QCoreApplication::sendPostedEvents();
+    QCoreApplication::processEvents();
+}
+
 Hub::~Hub()
 {
     // The update lists may still be loading on a worker thread that uses the backends.
+    if (m_updatesWatcher && m_updatesWatcher->isRunning() && m_files)
+        m_files->cancelChecks();
     if (m_updatesWatcher)
         m_updatesWatcher->waitForFinished();
+    if (m_fileWatcher)
+        m_fileWatcher->waitForFinished();
+    delete m_files;
     delete m_flatpak;
     // The real IDebs is a QObject child of nothing; fakes are plain objects.
     delete m_debs;
@@ -110,11 +188,14 @@ void Hub::retry()
 void Hub::refreshInstalled()
 {
     m_installedFlatpaks = m_flatpak->installedApps();
+    m_appImages = m_files ? m_files->appImages() : QList<InstalledAppImage>{};
+    m_fileDebs = m_debs->installedFromFiles();
+    m_sources = m_debs->externalSources();
     const QSet<QString> appDebs = m_catalog.debAppPackages();
     m_installedDebs.clear();
     const auto all = m_debs->installed();
     for (auto it = all.cbegin(); it != all.cend(); ++it)
-        if (appDebs.contains(it.key()))
+        if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
     QSet<QString> refs;
     for (const auto &f : m_installedFlatpaks)
@@ -183,11 +264,51 @@ void Hub::rebuildLibrary()
         r.detail = kind == AppPackage::Flatpak ? QStringLiteral("Flatpak") : QStringLiteral(".deb");
         rows << r;
     };
-    for (const auto &f : m_installedFlatpaks)
+    for (const auto &f : m_installedFlatpaks) {
         add(f.id, AppPackage::Flatpak, f.version);
+        if (!f.updatable)
+            rows.last().summary = websiteUpdates();
+    }
     for (const auto &a : m_catalog.apps())
         if (auto *d = a.package(AppPackage::Deb); d && m_installedDebs.contains(d->ref))
             add(a.id, AppPackage::Deb, m_installedDebs.value(d->ref));
+    // .debs installed from downloaded files
+    const QSet<QString> appDebs = m_catalog.debAppPackages();
+    for (const QString &pkg : m_fileDebs.keys()) {
+        if (appDebs.contains(pkg) || !m_installedDebs.contains(pkg))
+            continue;
+        AppListModel::Row r;
+        r.appId = pkg;
+        r.name = desktopName(debDesktopFile(pkg));
+        if (r.name.isEmpty())
+            r.name = pkg;
+        r.kind = QStringLiteral("deb");
+        r.kinds = {r.kind};
+        r.version = m_installedDebs.value(pkg);
+        r.installed = true;
+        r.detail = QStringLiteral(".deb · installed from a file");
+        r.summary = m_fileDebs.value(pkg).isEmpty() ? websiteUpdates() : QStringLiteral("Installed from a file");
+        const auto job = m_jobs.value(pkg);
+        r.status = job.first;
+        r.percent = job.second;
+        rows << r;
+    }
+    for (const auto &a : m_appImages) {
+        AppListModel::Row r;
+        r.appId = a.id;
+        r.name = a.name.isEmpty() ? a.id : a.name;
+        r.icon = a.icon;
+        r.kind = QStringLiteral("appimage");
+        r.kinds = {r.kind};
+        r.version = a.version;
+        r.installed = true;
+        r.detail = QStringLiteral("AppImage");
+        r.summary = a.updatable ? QStringLiteral("In your Applications folder") : websiteUpdates();
+        const auto job = m_jobs.value(a.id);
+        r.status = job.first;
+        r.percent = job.second;
+        rows << r;
+    }
     std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.name.localeAwareCompare(b.name) < 0; });
     m_library->setRows(rows);
 }
@@ -275,6 +396,15 @@ void Hub::install(const QString &id, const QString &kind)
 
 void Hub::remove(const QString &id, const QString &kind)
 {
+    if (kind == QLatin1String("appimage")) {
+        if (m_files)
+            enqueue({id, [this, id]() -> Job * { return m_files->removeAppImage(id); }, [this](bool) { refreshInstalled(); }});
+        return;
+    }
+    if (kind == QLatin1String("deb") && m_fileDebs.contains(id) && !m_catalog.debAppPackages().contains(id)) {
+        enqueue({id, [this, id]() -> Job * { return m_debs->remove(id, id); }, [this](bool) { refreshInstalled(); }});
+        return;
+    }
     const AppEntry *e = m_catalog.find(id);
     if ((!e || !e->package(kindFrom(kind))) && kind == QLatin1String("flatpak")) {
         // Installed, but not in the catalogue (gone from its remote, or no catalogue yet): remove by its ref.
@@ -299,11 +429,21 @@ bool Hub::open(const QString &id, const QString &kind)
 {
     if (kind == QLatin1String("flatpak"))  // works for installed apps the catalogue doesn't know too
         return QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
+    if (kind == QLatin1String("appimage")) {
+        for (const auto &a : m_appImages)
+            if (a.id == id)
+                return QProcess::startDetached(a.path, {});
+        return false;
+    }
     const AppEntry *e = m_catalog.find(id);
     if (!e)
-        return false;
-    const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
-                                                e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId);
+        return launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
+    return launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
+                                                    e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId));
+}
+
+bool Hub::launchDesktopFile(const QString &file) const
+{
     if (file.isEmpty())
         return false;
     QSettings desktop(file, QSettings::IniFormat);
@@ -346,7 +486,10 @@ void Hub::refreshUpdateList()
     }
     IFlatpak *fp = m_flatpak;
     IDebs *debs = m_debs;
-    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs] { return UpdateLists{debs->upgrades(), fp->updates()}; }));
+    IFiles *files = m_files;
+    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files] {
+        return UpdateLists{debs->upgrades(), fp->updates(), files ? files->appImageUpdates() : QStringList{}, debs->skippedSources()};
+    }));
 }
 
 void Hub::applyUpdates(const UpdateLists &lists)
@@ -354,16 +497,51 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_upgrades = lists.system;
     m_systemUpgrades = int(m_upgrades.size());
     m_systemStaged = m_debs->staged();
+    m_appImageUpdates = lists.appImages;
+    m_skipped.clear();
+    for (const auto &s : lists.skipped)
+        m_skipped << skippedSentence(sourceName(s.file), s);
     QList<AppListModel::Row> rows;
-    if (!m_upgrades.isEmpty()) {
+    // Apps installed from downloaded .debs that update from their own apt source get rows of their
+    // own; they are in the same batch and install at the same restart.
+    QList<UpgradeInfo> system, external;
+    for (const auto &u : m_upgrades)
+        (m_fileDebs.value(u.name).isEmpty() ? system : external) << u;
+    if (!system.isEmpty()) {
         AppListModel::Row r;
         r.appId = QStringLiteral("system");
         r.name = QStringLiteral("RoninOS system update");
         r.kind = QStringLiteral("deb");
-        r.detail = m_upgrades.size() == 1 ? QStringLiteral("1 system package") : QStringLiteral("%1 system packages").arg(m_upgrades.size());
-        for (const auto &u : m_upgrades)
+        r.detail = system.size() == 1 ? QStringLiteral("1 system package") : QStringLiteral("%1 system packages").arg(system.size());
+        for (const auto &u : system)
             r.size += u.size;
         r.status = m_systemStaged ? QStringLiteral("staged") : QString();
+        rows << r;
+    }
+    for (const auto &u : external) {
+        AppListModel::Row r;
+        r.appId = u.name;
+        r.name = desktopName(debDesktopFile(u.name));
+        if (r.name.isEmpty())
+            r.name = u.name;
+        r.kind = QStringLiteral("deb");
+        r.version = u.to;
+        r.detail = QStringLiteral("From its own source · installs at restart");
+        r.size = u.size;
+        r.status = m_systemStaged ? QStringLiteral("staged") : QString();
+        rows << r;
+    }
+    for (const QString &id : lists.appImages) {
+        AppListModel::Row r;
+        r.appId = id;
+        r.name = id;
+        for (const auto &a : m_appImages)
+            if (a.id == id) {
+                r.name = a.name.isEmpty() ? id : a.name;
+                r.icon = a.icon;
+            }
+        r.kind = QStringLiteral("appimage");
+        r.detail = QStringLiteral("App update · AppImage");
         rows << r;
     }
     for (const auto &u : lists.apps) {
@@ -395,15 +573,26 @@ void Hub::updateAll()
     emit updatesChanged();
     enqueue({updatesKey, [this] { return m_flatpak->updateAll(); }, [this](bool) {
         refreshInstalled();
-        if (m_upgrades.isEmpty() || m_debs->staged()) {
+        const bool system = !m_upgrades.isEmpty() && !m_debs->staged();
+        auto done = [this] {
             m_updatesState = QStringLiteral("done");
             refreshUpdateList();
-            return;
+        };
+        // AppImages one by one, then the system batch; a failed one doesn't stop the rest.
+        const QStringList images = m_files ? m_appImageUpdates : QStringList{};
+        for (qsizetype i = 0; i < images.size(); ++i) {
+            const QString id = images.at(i);
+            const bool last = i == images.size() - 1 && !system;
+            enqueue({id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, last, done](bool) {
+                refreshInstalled();
+                if (last)
+                    done();
+            }});
         }
-        enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [this](bool) {
-            m_updatesState = QStringLiteral("done");
-            refreshUpdateList();
-        }});
+        if (system)
+            enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [done](bool) { done(); }});
+        else if (images.isEmpty())
+            done();
     }});
 }
 
@@ -419,6 +608,8 @@ void Hub::setJob(const QString &key, const QString &status, int percent, const Q
     for (auto *m : {m_discover, m_featuredModel, m_search, m_library, m_updates})
         m->setJob(key, status, percent);
     bump();
+    if (key == fileKey(m_fileInfo.path))
+        emit fileChanged();
     emit jobChanged(key, percent, phase, status);
 }
 
@@ -476,3 +667,157 @@ QString Hub::osName() const
 }
 
 qint64 Hub::freeSpace() const { return QStorageInfo(QStringLiteral("/")).bytesAvailable(); }
+
+void Hub::setFiles(IFiles *files)
+{
+    delete m_files;
+    m_files = files;
+}
+
+QVariantMap Hub::file() const
+{
+    const FileInfo &f = m_fileInfo;
+    const QString kind = fileKindName(f.kind);
+    QStringList warnings{QStringLiteral("This app doesn't come from RoninOS. Only install apps from sites you trust.")};
+    if (f.addsSource && f.kind != FileKind::AppImage)
+        warnings << QStringLiteral("It also adds its own app source, so it will get updates from there.");
+    if (f.kind == FileKind::AppImage)
+        warnings << QStringLiteral("AppImages aren't sandboxed: it can read and change all your files.");
+    QString typeLabel;
+    if (f.kind == FileKind::Deb)
+        typeLabel = QStringLiteral(".deb package");
+    else if (f.kind == FileKind::FlatpakBundle || f.kind == FileKind::FlatpakRef)
+        typeLabel = QStringLiteral("Flatpak");
+    else if (f.kind == FileKind::AppImage || f.kind == FileKind::OldAppImage)
+        typeLabel = QStringLiteral("AppImage");
+    const auto job = m_jobs.value(fileKey(f.path));
+    return {
+        {QStringLiteral("path"), f.path},
+        {QStringLiteral("fileName"), QFileInfo(f.path).fileName()},
+        {QStringLiteral("state"), m_fileState},
+        {QStringLiteral("kind"), kind},
+        {QStringLiteral("typeLabel"), typeLabel},
+        {QStringLiteral("id"), f.id},
+        {QStringLiteral("name"), f.name.isEmpty() ? QFileInfo(f.path).fileName() : f.name},
+        {QStringLiteral("version"), f.version},
+        {QStringLiteral("summary"), f.summary},
+        {QStringLiteral("publisher"), f.publisher},
+        {QStringLiteral("icon"), f.iconPath},
+        {QStringLiteral("size"), f.size},
+        {QStringLiteral("pullsIn"), f.pullsIn},
+        {QStringLiteral("permissions"), f.permissions},
+        {QStringLiteral("warnings"), warnings},
+        {QStringLiteral("note"), f.kind == FileKind::Deb ? QStringLiteral("Installing it asks for your password.") : QString()},
+        {QStringLiteral("action"), f.kind == FileKind::AppImage ? QStringLiteral("Add to my apps") : QStringLiteral("Install")},
+        {QStringLiteral("error"), f.error},
+        {QStringLiteral("status"), job.first},
+        {QStringLiteral("percent"), job.second},
+        {QStringLiteral("installed"), m_fileInstalled},
+    };
+}
+
+void Hub::openFile(const QString &path)
+{
+    m_fileInfo = FileInfo{};
+    m_fileInfo.path = path;
+    m_fileInstalled = false;
+    m_fileState = QStringLiteral("checking");
+    emit fileChanged();
+    if (!m_files) {
+        m_fileInfo.error = QStringLiteral("RoninHub can't install this kind of file.");
+        m_fileState = QStringLiteral("error");
+        emit fileChanged();
+        return;
+    }
+    if (!m_fileWatcher) {
+        m_fileWatcher = new QFutureWatcher<FileInfo>(this);
+        connect(m_fileWatcher, &QFutureWatcher<FileInfo>::finished, this, [this] {
+            const FileInfo info = m_fileWatcher->result();
+            if (info.path != m_fileInfo.path)
+                return;  // another file was opened meanwhile
+            m_fileInfo = info;
+            m_fileState = info.error.isEmpty() ? QStringLiteral("ready") : QStringLiteral("error");
+            emit fileChanged();
+        });
+    }
+    // Reading a .deb runs dpkg and apt; a .flatpakref asks its server: never on the UI thread.
+    IFiles *files = m_files;
+    if (m_fileWatcher->isRunning())
+        m_fileWatcher->waitForFinished();
+    m_fileWatcher->setFuture(QtConcurrent::run([files, path] { return files->inspect(path); }));
+}
+
+void Hub::installFile()
+{
+    if (m_fileState != QLatin1String("ready") || m_fileInstalled || !m_jobs.value(fileKey(m_fileInfo.path)).first.isEmpty())
+        return;
+    const FileInfo f = m_fileInfo;
+    std::function<Job *()> start;
+    switch (f.kind) {
+    case FileKind::Deb:
+        start = [this, f] { return m_debs->installFile(f.path, f.name); };
+        break;
+    case FileKind::FlatpakBundle:
+        start = [this, f] { return m_flatpak->installBundle(f.path, f.name); };
+        break;
+    case FileKind::FlatpakRef:
+        start = [this, f] { return m_flatpak->installRef(f.path, f.name); };
+        break;
+    case FileKind::AppImage:
+        start = [this, f] { return m_files->addAppImage(f.path); };
+        break;
+    default:
+        return;
+    }
+    enqueue({fileKey(f.path), start, [this, path = f.path](bool ok) {
+        if (ok && path == m_fileInfo.path)
+            m_fileInstalled = true;
+        refreshInstalled();
+        emit fileChanged();
+    }});
+}
+
+QString Hub::websiteUpdates() { return QStringLiteral("Updates from the developer's website"); }
+
+// The package that brought a source, else the source file's own name.
+QString Hub::sourceName(const QString &file) const
+{
+    for (auto it = m_fileDebs.cbegin(); it != m_fileDebs.cend(); ++it)
+        if (it.value().contains(file))
+            return it.key();
+    return sourceStem(file);
+}
+
+QVariantList Hub::sources() const
+{
+    QVariantList out;
+    for (const auto &s : m_sources)
+        out << QVariantMap{{QStringLiteral("file"), s.file}, {QStringLiteral("url"), s.url}, {QStringLiteral("name"), sourceName(s.file)}};
+    return out;
+}
+
+void Hub::removeSource(const QString &file)
+{
+    enqueue({QStringLiteral("source:") + file, [this, file] { return m_debs->removeSource(file); }, [this](bool) { refreshInstalled(); }});
+}
+
+bool Hub::openInstalledFile()
+{
+    if (!m_fileInstalled)
+        return false;
+    switch (m_fileInfo.kind) {
+    case FileKind::Deb:
+        return open(m_fileInfo.id, QStringLiteral("deb"));
+    case FileKind::FlatpakBundle:
+    case FileKind::FlatpakRef:
+        return open(m_fileInfo.id, QStringLiteral("flatpak"));
+    case FileKind::AppImage:
+        // added as <id>, or <id>-2 ... when that name was taken: the newest such
+        for (auto it = m_appImages.crbegin(); it != m_appImages.crend(); ++it)
+            if (it->id == m_fileInfo.id || it->id.startsWith(m_fileInfo.id + QLatin1Char('-')))
+                return QProcess::startDetached(it->path, {});
+        return false;
+    default:
+        return false;
+    }
+}

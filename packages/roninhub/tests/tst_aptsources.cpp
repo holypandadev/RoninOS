@@ -1,0 +1,105 @@
+#include <QtTest>
+
+#include "aptsources.h"
+
+class TstAptSources : public QObject
+{
+    Q_OBJECT
+private slots:
+    void sources_list_parsing()
+    {
+        auto s = parseSourceFile("/etc/apt/sources.list.d/steam-stable.list",
+                                 "# comment\ndeb [arch=amd64,i386 signed-by=/usr/share/keyrings/steam.gpg] https://repo.steampowered.com/steam/ stable steam\n"
+                                 "deb-src [arch=amd64 signed-by=/usr/share/keyrings/steam.gpg] https://repo.steampowered.com/steam/ stable steam\n");
+        QCOMPARE(s.size(), 2);  // every entry: a failure or a keyring can be on any of them
+        QCOMPARE(s[0].url, QStringLiteral("https://repo.steampowered.com/steam/"));
+        QCOMPARE(s[0].keyring, QStringLiteral("/usr/share/keyrings/steam.gpg"));
+        QCOMPARE(s[0].file, QStringLiteral("/etc/apt/sources.list.d/steam-stable.list"));
+        s = parseSourceFile("/etc/apt/sources.list.d/vscode.sources",
+                            "Types: deb\nURIs: https://packages.microsoft.com/repos/code\nSuites: stable\nComponents: main\n"
+                            "Architectures: amd64\nSigned-By: /usr/share/keyrings/microsoft.gpg\n");
+        QCOMPARE(s.size(), 1);
+        QCOMPARE(s[0].url, QStringLiteral("https://packages.microsoft.com/repos/code"));
+        QCOMPARE(s[0].keyring, QStringLiteral("/usr/share/keyrings/microsoft.gpg"));
+        // shipped disabled: updates nothing, so it isn't a source
+        QVERIFY(parseSourceFile("/x/thirdparty.list", "# deb http://127.0.0.1:9/thirdparty ./\n").isEmpty());
+        QVERIFY(parseSourceFile("/x/off.sources", "Types: deb\nURIs: http://x/y\nEnabled: no\n").isEmpty());
+        QVERIFY(parseSourceFile("/x/empty.list", "just words\n").isEmpty());
+    }
+
+    void every_entry_of_a_list_file_counts()
+    {
+        const auto s = parseSourceFile("/etc/apt/sources.list.d/multi.list",
+                                       "deb [signed-by=/usr/share/keyrings/a.gpg] https://a.example/apt stable main\n"
+                                       "deb [signed-by=/usr/share/keyrings/b.gpg] https://b.example/apt stable main\n");
+        QCOMPARE(s.size(), 2);
+        QCOMPARE(s[1].url, QStringLiteral("https://b.example/apt"));
+        QCOMPARE(s[1].keyring, QStringLiteral("/usr/share/keyrings/b.gpg"));
+        // the second one failing is still that file failing
+        const auto f = failedSources("Err:3 https://b.example/apt stable InRelease\n  Could not resolve 'b.example'\n", s);
+        QCOMPARE(f.size(), 1);
+        QCOMPARE(f[0].file, QStringLiteral("/etc/apt/sources.list.d/multi.list"));
+    }
+
+    // A RoninOS mirror that also appears in an outside file: its failure is RoninOS's too, so the
+    // check can't pass it off as an outside source being skipped.
+    void a_failed_url_belongs_to_every_source_using_it()
+    {
+        const QList<AptSource> s{{"/etc/apt/sources.list.d/backports.list", "https://mirror.example/roninos", {}},
+                                 {"/etc/apt/sources.list.d/roninos.list", "https://mirror.example/roninos/", {}}};
+        const auto f = failedSources("Err:1 https://mirror.example/roninos stable InRelease\n  Could not connect to mirror.example\n", s);
+        QCOMPARE(f.size(), 2);
+        QCOMPARE(f[0].file, QStringLiteral("/etc/apt/sources.list.d/backports.list"));
+        QCOMPARE(f[1].file, QStringLiteral("/etc/apt/sources.list.d/roninos.list"));
+    }
+
+    void only_external_sources_are_listed()
+    {
+        QVERIFY(isExternalSourceFile("steam-stable.list"));
+        QVERIFY(isExternalSourceFile("vscode.sources"));
+        QVERIFY(!isExternalSourceFile("roninos.list"));
+        QVERIFY(!isExternalSourceFile("roninos-test.list"));
+        QVERIFY(!isExternalSourceFile("debian.sources"));
+        QVERIFY(!isExternalSourceFile("steam.list.save"));
+        QVERIFY(!isExternalSourceFile("x.list.dpkg-old"));
+    }
+
+    void new_sources_are_found()
+    {
+        QCOMPARE(newFiles({"a.list", "b.list"}, {"a.list", "b.list", "steam-stable.list", "steam-beta.list"}),
+                 (QStringList{"steam-stable.list", "steam-beta.list"}));
+        QVERIFY(newFiles({"a.list"}, {"a.list"}).isEmpty());
+    }
+
+    void failed_sources_from_apt_update_output()
+    {
+        const QList<AptSource> sources{{"/s/roninos.list", "http://127.0.0.1:8766/latest/", {}},
+                                       {"/s/dead.list", "http://127.0.0.1:9/dead", {}},
+                                       {"/s/badsig.list", "http://127.0.0.1:8769/bad/", "/k/wrong.pgp"}};
+        const QString out = QStringLiteral(
+            "Hit:1 http://127.0.0.1:8766/latest ./ InRelease\n"
+            "Ign:2 http://127.0.0.1:9/dead ./ InRelease\n"
+            "Err:2 http://127.0.0.1:9/dead ./ InRelease\n"
+            "  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)\n"
+            "Get:3 http://127.0.0.1:8769/bad ./ InRelease [1234 B]\n"
+            "Err:3 http://127.0.0.1:8769/bad ./ InRelease\n"
+            "  The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 0123456789ABCDEF\n"
+            "W: GPG error: http://127.0.0.1:8769/bad ./ InRelease: The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 0123456789ABCDEF\n"
+            "E: The repository 'http://127.0.0.1:8769/bad ./ InRelease' is not signed.\n"
+            "W: Failed to fetch http://127.0.0.1:9/dead/./InRelease  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)\n"
+            "W: Some index files failed to download. They have been ignored, or old ones used instead.\n");
+        const QList<SkippedSource> f = failedSources(out, sources);
+        QCOMPARE(f.size(), 2);
+        QCOMPARE(f[0].file, QStringLiteral("/s/dead.list"));
+        QCOMPARE(f[0].reason, QStringLiteral("couldn't be reached"));
+        QCOMPARE(f[1].file, QStringLiteral("/s/badsig.list"));
+        QCOMPARE(f[1].reason, QStringLiteral("its signature isn't valid"));
+        QVERIFY(failedSources("Hit:1 http://127.0.0.1:8766/latest ./ InRelease\nReading package lists...\n", sources).isEmpty());
+        QCOMPARE(sourceStem("/etc/apt/sources.list.d/google-chrome.sources"), QStringLiteral("google-chrome"));
+        QCOMPARE(skippedSentence("thirdparty-app", f[0]),
+                 QStringLiteral("Skipped updates from thirdparty-app (127.0.0.1): its source couldn't be reached."));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstAptSources)
+#include "tst_aptsources.moc"

@@ -6,6 +6,7 @@ import RoninHub.Core
 // Everything installed, with Open and Remove.
 Item {
     id: root
+    objectName: "libraryPage"
     signal openApp(string appId)
     property string filter: "all"
 
@@ -60,10 +61,12 @@ Item {
                     anchors.centerIn: parent
                     spacing: 2
                     Repeater {
-                        model: [{ k: "all", l: "All" }, { k: "apps", l: "Apps" }, { k: "addons", l: "Add-ons" }]
+                        // "App sources": apt sources that came with apps from outside RoninOS
+                        model: [{ k: "all", l: "All" }, { k: "apps", l: "Apps" }, { k: "addons", l: "Add-ons" }, { k: "sources", l: "App sources" }]
                         delegate: Rectangle {
                             required property var modelData
                             objectName: "filter-" + modelData.k
+                            visible: modelData.k !== "sources" || Hub.sources.length > 0
                             width: fl.implicitWidth + 22; height: 26; radius: 7
                             color: root.filter === modelData.k ? Theme.hover : "transparent"
                             Text { id: fl; anchors.centerIn: parent; text: modelData.l; color: root.filter === modelData.k ? Theme.text : Theme.muted; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium }
@@ -74,15 +77,55 @@ Item {
             }
         }
         Text {
-            visible: Hub.library.count === 0
+            visible: Hub.library.count === 0 && root.filter !== "sources"
             anchors.top: head.bottom; anchors.topMargin: 30
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Apps you install show up here."
             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
         }
         ListView {
+            id: sourcesList
+            objectName: "sourcesList"
+            visible: root.filter === "sources"
+            anchors.top: head.bottom
+            anchors.topMargin: 6
+            width: parent.width
+            height: parent.height - head.height - 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: Hub.sources
+            ScrollBar.vertical: ScrollBar {}
+            header: Text {
+                width: sourcesList.width
+                bottomPadding: 10
+                wrapMode: Text.WordWrap
+                text: "Some apps from outside RoninOS add their own source for updates. Removing a source stops those updates; the app stays installed."
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
+            delegate: Item {
+                required property var modelData
+                width: sourcesList.width
+                height: 61
+                Rectangle { width: parent.width; height: 1; color: Theme.line }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 140
+                    Text { text: modelData.name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text { text: modelData.url; elide: Text.ElideMiddle; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                }
+                PillButton {
+                    objectName: "sourceRemove"
+                    small: true; kind: "ghost"; text: "Remove"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: Hub.removeSource(modelData.file)
+                }
+            }
+        }
+        ListView {
             id: list
             objectName: "libraryList"
+            visible: root.filter !== "sources"
             anchors.top: head.bottom
             anchors.topMargin: 6
             width: parent.width
@@ -122,7 +165,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
-                    Chip { text: kind === "deb" ? ".deb" : "Flatpak"; anchors.verticalCenter: parent.verticalCenter }
+                    Chip { text: kind === "deb" ? ".deb" : kind === "appimage" ? "AppImage" : "Flatpak"; anchors.verticalCenter: parent.verticalCenter }
                     Text { width: 80; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: version; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                     Item {
                         width: 160; height: 34

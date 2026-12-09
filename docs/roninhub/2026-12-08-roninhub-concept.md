@@ -103,6 +103,28 @@ Tweaks offered (all **off** by default):
 
 Read-only **"Already tuned by RoninOS"** list, each with one line: compressed RAM swap (zram), faster Windows game sync (NTSync), smarter network congestion control (BBR), the right disk scheduler per drive (I/O schedulers), game mode while playing (gamemode).
 
+### 5.6 Install a downloaded file (owner decision 2026-12-09)
+Double-clicking a downloaded `.deb`, `.flatpak`, `.flatpakref` or AppImage opens RoninHub on a page for that file. The page shows the name, version, size and publisher. Every such page warns: "This app doesn't come from RoninOS. Only install apps from sites you trust."
+- **.deb** (for example Steam's `steam.deb`):
+  - The page also lists what else it will pull in, and warns when the package adds its own apt source.
+  - **Install** asks for the admin password. This is the one RoninHub action that does: polkit `org.roninos.hub.install-file`, `auth_admin_keep`.
+  - The helper installs only its own root-owned copy of the file, through apt (dependencies resolved, nothing removed, RoninOS packages can't be replaced).
+- **.flatpak / .flatpakref:**
+  - The page shows the permissions in plain words, and warns when a `.flatpakref` adds a new app source.
+  - No password: the app is sandboxed, and it goes into the user's own Flatpak installation. A new source is added for that user only.
+- **AppImage:**
+  - **Add to my apps** moves the file to `~/Applications`, makes it executable and adds a launcher with its icon. No password: it is user-level.
+  - A warning says AppImages aren't sandboxed.
+  - RoninHub reads the icon and launcher from the file without running it (`unsquashfs`).
+  - Older type-1 AppImages are refused.
+- All three kinds then show **Open**, appear in Library with their type, and **Remove** there removes them. For an AppImage, Remove deletes the file, its launcher and its icon.
+- **Updates** for apps installed this way (owner decision 2026-12-09):
+  - A `.deb` that adds its own apt source (Steam, Chrome, VS Code) updates from it. Its updates appear in Updates in the system batch and install at restart. A `.deb` without one (Discord) is marked in Library "Updates from the developer's website".
+  - The source a `.flatpakref` adds updates its app like store Flatpaks. So does a bundle that says where it comes from. Other bundles get the same "developer's website" mark.
+  - An AppImage with update information updates through Updates. RoninHub reads that information from the file without running it, downloads only the parts that changed (zsync), checks the result against the published SHA-1, and swaps the file in one step. AppImages without update information get the mark.
+  - **App sources** in Library lists the apt sources that came with such apps (name, address, **Remove**). Removing one asks for the password, like installing the `.deb` did.
+  - A broken outside source never blocks the system update. It is left out of that batch (unreachable, bad signature, or updates that can't install with the rest), the RoninOS part still goes through, and Updates says which source was skipped and why.
+
 ## 6. Add-ons (RoninDE extras)
 
 Upstream ii-p3drovfx downloads these from the internet with a button. On RoninOS each is a **signed package in the RoninOS repo**, built per batch and tested with the Hyprland version it ships with, so nothing is compiled on the user's PC and nothing breaks on a Hyprland update. RoninDE's own buttons for them open the matching RoninHub page instead of downloading.
@@ -135,7 +157,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 ## 9. Deliberately left out
 
 - Ratings, reviews, user accounts, paid apps, donations.
-- Snap, AppImage, third-party apt repositories or PPAs in the UI.
+- Snap; browsing third-party apt repositories, PPAs or AppImage sites from the UI (single downloaded files are handled, §5.6).
 - Debian's own app catalogue in Discover (see §7).
 - Snapshots / rollback, beta channel (non-goals of RoninOS).
 - Appearance, display, network, sound, keyboard, users — they live in the RoninDE settings app.
