@@ -9,6 +9,7 @@ roninde (0.1.2+git20261208.e18b50f) trixie; urgency=medium
     app_stats_net (per-app network use) is not built yet.
   * patches/roninos-offline.patch: no update checks against upstream git.
   * patches/gcc14-cstdint.patch: the Bluetooth agent includes <cstdint>.
+  * New installs: the RoninOS logo button sits at the left end of the dock.
   * New installs: the bar on top with three workspaces, and a translucent,
     blurred dock centred at the bottom with Helium, Dolphin and kitty pinned
     and no pin button; its app icons have no circle behind them. The bar's menu button and the dock's all-apps button
