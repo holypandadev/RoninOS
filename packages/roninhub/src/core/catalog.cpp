@@ -9,6 +9,8 @@
 #include <AppStreamQt/release-list.h>
 #include <AppStreamQt/release.h>
 
+#include <QFileInfo>
+
 #include "categories.h"
 
 namespace {
@@ -65,10 +67,6 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
     m_index.clear();
     m_error.clear();
 
-    AppStream::Pool flatpakPool, roninosPool;
-    if (!loadPool(flatpakPool, flatpakDirs, &m_error) || !loadPool(roninosPool, roninosDirs, &m_error))
-        return false;
-
     auto entryFor = [this](const AppStream::Component &c, const QString &key) -> AppEntry & {
         auto it = m_index.constFind(key);
         if (it != m_index.constEnd())
@@ -89,9 +87,16 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
         return m_apps.last();
     };
 
-    // Flatpak apps first: their metadata (newer, fuller) names the card.
-    if (!flatpakDirs.isEmpty())
-        for (const auto &c : flatpakPool.componentsByKind(AppStream::Component::KindDesktopApp).toList()) {
+    // Flatpak apps first, one pool per remote: their metadata (newer, fuller) names the card.
+    for (const auto &dir : flatpakDirs) {
+        AppStream::Pool pool;
+        if (!loadPool(pool, {dir}, &m_error))
+            return false;
+        // Flatpak writes origin="flatpak" for every remote; the prepared directory is named after it.
+        QString dirRemote = QFileInfo(dir).fileName();
+        if (dirRemote.startsWith(QLatin1String("flatpak-")))
+            dirRemote = dirRemote.mid(8);
+        for (const auto &c : pool.componentsByKind(AppStream::Component::KindDesktopApp).toList()) {
             const auto bundle = c.bundle(AppStream::Bundle::KindFlatpak);
             if (bundle.isEmpty())
                 continue;
@@ -99,31 +104,38 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
             AppPackage p;
             p.kind = AppPackage::Flatpak;
             p.ref = bundle.id();
-            p.remote = c.origin();
+            p.remote = (c.origin().isEmpty() || c.origin() == QLatin1String("flatpak")) ? dirRemote : c.origin();
             p.version = firstVersion(c);
             e.packages.append(p);
         }
+    }
 
-    if (!roninosDirs.isEmpty())
-        for (const auto &c : roninosPool.components().toList()) {
-            if (c.kind() != AppStream::Component::KindDesktopApp && c.kind() != AppStream::Component::KindAddon)
-                continue;
-            if (c.packageNames().isEmpty())
-                continue;
-            QString key = mergeKey(c.id());
-            if (!m_index.contains(key))
-                for (const auto &provided : c.provided(AppStream::Provided::KindId).items())
-                    if (m_index.contains(mergeKey(provided))) {
-                        key = mergeKey(provided);
-                        break;
-                    }
-            AppEntry &e = entryFor(c, key);
-            AppPackage p;
-            p.kind = AppPackage::Deb;
-            p.ref = c.packageNames().first();
-            p.version = firstVersion(c);
-            e.packages.append(p);
-        }
+    if (roninosDirs.isEmpty())
+        return true;
+    AppStream::Pool roninosPool;
+    if (!loadPool(roninosPool, roninosDirs, &m_error))
+        return false;
+    for (const auto &c : roninosPool.components().toList()) {
+        if (c.kind() != AppStream::Component::KindDesktopApp && c.kind() != AppStream::Component::KindAddon)
+            continue;
+        if (c.packageNames().isEmpty())
+            continue;
+        QString key = mergeKey(c.id());
+        if (!m_index.contains(key))
+            for (const auto &provided : c.provided(AppStream::Provided::KindId).items())
+                if (m_index.contains(mergeKey(provided))) {
+                    key = mergeKey(provided);
+                    break;
+                }
+        AppEntry &e = entryFor(c, key);
+        if (e.iconPath.isEmpty())
+            e.iconPath = localIcon(c);
+        AppPackage p;
+        p.kind = AppPackage::Deb;
+        p.ref = c.packageNames().first();
+        p.version = firstVersion(c);
+        e.packages.append(p);
+    }
     return true;
 }
 
