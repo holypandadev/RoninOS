@@ -1,4 +1,6 @@
-add_library(roninhub-core STATIC version.cpp)
+add_library(roninhub-core STATIC version.cpp appentry.cpp catalog.cpp categories.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${PROJECT_VERSION}")
 target_link_libraries(roninhub-core PUBLIC Qt6::Core)
+find_package(AppStreamQt 1.0 REQUIRED)
+target_link_libraries(roninhub-core PUBLIC AppStreamQt)

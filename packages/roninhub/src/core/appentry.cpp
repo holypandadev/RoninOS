@@ -1,0 +1,25 @@
+#include "appentry.h"
+
+const AppPackage *AppEntry::package(AppPackage::Kind kind) const
+{
+    for (const auto &p : packages)
+        if (p.kind == kind)
+            return &p;
+    return nullptr;
+}
+
+const AppPackage *AppEntry::preferred() const
+{
+    const AppPackage *installed = nullptr;
+    int installedCount = 0;
+    for (const auto &p : packages)
+        if (p.installed) {
+            installed = &p;
+            ++installedCount;
+        }
+    if (installedCount == 1)
+        return installed;
+    if (auto *fp = package(AppPackage::Flatpak))
+        return fp;
+    return package(AppPackage::Deb);
+}

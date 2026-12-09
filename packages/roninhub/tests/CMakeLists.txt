@@ -7,3 +7,4 @@ function(roninhub_test name)
 endfunction()
 
 roninhub_test(tst_smoke roninhub-ui roninhub-uiplugin Qt6::Quick)
+roninhub_test(tst_catalog)

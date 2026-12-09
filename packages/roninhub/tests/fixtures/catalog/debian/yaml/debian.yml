@@ -1,0 +1,12 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: debian-trixie-main
+---
+Type: desktop-application
+ID: org.gimp.GIMP
+Package: gimp
+Name:
+  C: GIMP
+Summary:
+  C: Photo editing

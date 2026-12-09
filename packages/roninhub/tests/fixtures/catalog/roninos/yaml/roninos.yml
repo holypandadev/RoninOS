@@ -1,0 +1,51 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: roninos
+---
+Type: desktop-application
+ID: org.blender.Blender.desktop
+Package: blender
+Name:
+  C: Blender
+Summary:
+  C: 3D modelling, animation and rendering
+Categories:
+  - Graphics
+Releases:
+  - version: '5.0'
+    unix-timestamp: 1760000000
+---
+Type: desktop-application
+ID: krita.desktop
+Package: krita
+Name:
+  C: Krita
+Summary:
+  C: Digital painting
+Categories:
+  - Graphics
+Provides:
+  ids:
+    - org.kde.krita
+---
+Type: desktop-application
+ID: net.imput.helium
+Package: helium
+Name:
+  C: Helium
+Summary:
+  C: Fast, private web browser
+Categories:
+  - Network
+  - WebBrowser
+---
+Type: addon
+ID: org.localsend.localsend_app
+Package: localsend
+Extends:
+  - org.roninos.desktop
+Name:
+  C: LocalSend
+Summary:
+  C: Share files with nearby devices
