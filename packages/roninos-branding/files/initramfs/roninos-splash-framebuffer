@@ -11,8 +11,20 @@ case "$1" in prereqs) prereqs; exit 0;; esac
 [ -n "$DESTDIR" ] || exit 0
 # plymouth only queues its drivers; mkinitramfs copies the queue after the hooks run,
 # so take them off the queue as well as removing what is already copied
+# (plymouth queues every module under drivers/gpu/drm by name, helpers such as kvmgt
+# included, and those pull their driver back in as a dependency, so drop every
+# module that lives in one of these driver folders, not only the drivers' own names)
 if [ -n "${__MODULES_TO_ADD:-}" ] && [ -f "$__MODULES_TO_ADD" ]; then
-	sed -i -E '/^(amdgpu|radeon|nouveau|i915|xe)$/d' "$__MODULES_TO_ADD"
+	drm="${MODULESDIR:-/usr/lib/modules/$version}/kernel/drivers/gpu/drm"
+	gone=$(for drv in amd radeon nouveau i915 xe; do
+		[ -d "$drm/$drv" ] && find "$drm/$drv" -name '*.ko*' -printf '%f\n'
+	done | sed -E 's/\.ko(\..*)?$//' | sort -u)
+	if [ -n "$gone" ]; then
+		printf '%s\n' $gone amdgpu radeon nouveau i915 xe | sort -u > "$__MODULES_TO_ADD.drop"
+		grep -vxF -f "$__MODULES_TO_ADD.drop" "$__MODULES_TO_ADD" > "$__MODULES_TO_ADD.keep" || true
+		cat "$__MODULES_TO_ADD.keep" > "$__MODULES_TO_ADD"
+		rm -f "$__MODULES_TO_ADD.drop" "$__MODULES_TO_ADD.keep"
+	fi
 fi
 for d in "$DESTDIR"/usr/lib/modules/*/kernel/drivers/gpu/drm; do
 	[ -d "$d" ] || continue

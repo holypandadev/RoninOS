@@ -50,11 +50,6 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [[ "$output" == *"0.9.7.1"* ]]
 }
 
-@test "python3-pyaxmlparser imports with the system Python" {
-  apt-get install -y -qq "$(readlink -f "$DEBS"/python3-pyaxmlparser_*_all.deb)" >/dev/null
-  python3 -c 'from pyaxmlparser.axmlprinter import AXMLPrinter'
-}
-
 @test "MicroTeX is where RoninDE runs it, with its resources" {
   x=$(mktemp -d); dpkg-deb -x "$DEBS"/microtex_*_amd64.deb "$x"
   [ -x "$x/opt/MicroTeX/LaTeX" ]

@@ -27,6 +27,35 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^squashfs-root/usr/bin/helium$' "$W/list"
 }
 
+@test "the live system has the gaming, codec and everyday enablers" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  for f in usr/lib/udev/rules.d/60-steam-input.rules usr/bin/mangohud usr/bin/vulkaninfo \
+           usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstx264.so \
+           usr/sbin/cupsd usr/sbin/ipp-usb usr/bin/ntfs-3g usr/sbin/mkfs.exfat usr/sbin/mkfs.fat usr/bin/7zz \
+           usr/bin/unrar-free usr/bin/fwupdmgr usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
+           usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf; do
+    grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
+  done
+}
+
+@test "32-bit packages can be installed: dpkg knows i386, nothing i386 is preinstalled" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" var/lib/dpkg/arch var/lib/dpkg/status >/dev/null
+  grep -qx i386 "$W/root/var/lib/dpkg/arch"
+  ! grep -q '^Architecture: i386$' "$W/root/var/lib/dpkg/status"
+}
+
+@test "the live user may administer the system and printers: sudo and lpadmin are default groups" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc/live/config.conf.d/roninos.conf >/dev/null
+  run sh -c ". '$W/root/etc/live/config.conf.d/roninos.conf'; echo \"\$LIVE_USER_DEFAULT_GROUPS\""
+  [[ " $output " == *" sudo "* ]]
+  [[ " $output " == *" lpadmin "* ]]
+  [[ " $output " == *" audio "* ]]
+  [[ " $output " == *" video "* ]]
+}
+
 @test "the live system boots with its caches built: ldconfig and friends do not run at boot" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/u" "$W/fs.squashfs" etc/ld.so.cache etc/.updated var/.updated >/dev/null
