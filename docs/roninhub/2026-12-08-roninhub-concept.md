@@ -20,40 +20,48 @@ People coming from Windows or macOS, or trying Linux for the first time. They kn
 | Find and install an app (RoninOS repo + Flathub, one store) | Discover → app page |
 | See and remove what is installed | Library |
 | Update apps and the system with one button | Updates |
-| Get the right graphics driver (incl. Nvidia + Secure Boot) | System → Drivers |
+| Get the right graphics driver (incl. Nvidia + Secure Boot) | Drivers |
 | Add RoninDE extras (desktop effects, companion apps, widgets) | Add-ons |
-| Turn on optional performance tweaks, knowing the risk | System → Performance |
-| See what RoninOS already tunes for you | System → Performance (read-only list) |
-| Change update and software-source preferences | System → Preferences |
+| Turn on optional performance tweaks, knowing the risk | Performance |
+| See what RoninOS already tunes for you | Performance (read-only list) |
+| Change update and software-source preferences | Preferences |
 | Install a downloaded `.deb` | Double-click → its page in RoninHub |
 
 ## 3. Sections and navigation
 
-Same look as RoninDE: neutral dark grey surfaces (no red tint in the greys; mockups use #131313 background, #1a1a1a rail, #212121–#353535 cards and controls), RoninOS red only as the accent, plain circles and pills (no wavy "cookie" shapes), Google Sans Flex / Inter-style type. One window, a left rail like the shell's bar, a search field always at the top.
+Modern dark look that fits RoninDE: near-black neutral greys (no red tint; mockups use #0c0c0c sidebar, #111111 background, #171717 cards with 1 px #262626 borders, 16 px corners), RoninOS red only as the accent (the logo, the one main action per screen, badges, progress, switches), small pill chips for status, light-weight large numbers for key figures, Inter-style type, no shadows or glows, no wavy "cookie" shapes. One window with a labelled sidebar: logo, search (Ctrl K), two groups of pages, and a small "This PC" card with the RoninOS version and update state.
 
 ```
-┌ rail ┐┌──────────────── search ────────────────┐
-│ Discover   │                                    │
-│ Library    │   page content                     │
-│ Updates ●3 │                                    │
-│ Add-ons    │                                    │
-│ ─────      │                                    │
-│ System     │   Drivers · Performance · Preferences · About
-└────────────┘
+┌ sidebar ─────────┐┌──────────────────────────────────────┐
+│ RoninHub         ││ Page title                [actions]  │
+│ [Search…  Ctrl K]││ one-line subtitle                     │
+│ Store            ││                                       │
+│  Discover        ││   page content                        │
+│  Library         ││                                       │
+│  Updates      ●5 ││                                       │
+│  Add-ons         ││                                       │
+│ System           ││                                       │
+│  Drivers         ││                                       │
+│  Performance     ││                                       │
+│  Preferences     ││                                       │
+│  About           ││                                       │
+│ [This PC card]   ││                                       │
+│  Help · Settings ││                                       │
+└──────────────────┘└──────────────────────────────────────┘
 ```
 
 - **Discover** — home of the store: a featured row, categories (Games, Create & Design, Develop, Office & Study, Chat & Social, Music & Video, Utilities), "Popular on RoninOS". Search covers both sources.
 - **Library** — everything installed that a user would recognise as an app (no libraries, no system packages), with size and source, **Open** and **Remove**.
-- **Updates** — the single **Update all** button, what it will do in plain words, progress, and the restart prompt. Badge on the rail when something is waiting.
+- **Updates** — the single **Update all** button, what it will do in plain words, progress, and the restart prompt. Badge in the sidebar when something is waiting.
 - **Add-ons** — RoninDE extras: desktop effects, companion apps, integrations, widgets (see §6).
-- **System** — four tabs: **Drivers**, **Performance**, **Preferences** (update schedule, Flathub on/off, notifications), **About** (RoninOS version, batch, hardware summary, disk space). Appearance, displays, network, sound, keyboard and the rest stay in the RoninDE settings app; RoninHub links there and never duplicates them.
+- **System** group — **Drivers**, **Performance**, **Preferences** (update schedule, Flathub on/off, notifications), **About** (RoninOS version, batch, hardware summary, disk space). Appearance, displays, network, sound, keyboard and the rest stay in the RoninDE settings app; RoninHub links there and never duplicates them.
 
 ## 4. Main screens
 
 1. **Discover** — featured banner, category pills, app cards (icon, name, one-line summary, Install button).
 2. **App page** — screenshots, description, size, a source chip ("Flathub" or "RoninOS"), what it can access (Flatpak permissions in plain words: "Files in your home folder", "Microphone"), **Install** that turns into a progress pill, then **Open**.
-3. **Library** — installed apps and add-ons with source, size, **Open** and **Remove**; filter All / Apps / Add-ons; disk use.
-4. **Updates** — three states: ready (summary card, one **Update all** button, a row per item with plain-language notes), installing (one progress bar, per-item status), done (restart card with **Restart now** / **Later**).
+3. **Library** — counts and disk use on top, then installed apps and add-ons with source, size, **Open** and **Remove**; filter All / Apps / Add-ons.
+4. **Updates** — three states: ready (download size, time and restart figures, one **Update all** button, a row per item with plain-language notes), installing (one progress bar, per-item status), done (restart card with **Restart now** / **Later**).
 5. **Drivers** — detected GPU(s), the recommended driver with **Install**, the Secure Boot step when needed, current state for AMD/Intel ("Works out of the box — nothing to install").
 6. **Performance** — optional tweaks as toggles with risk notes, the confirm sheet, then "Already tuned by RoninOS" (read-only).
 7. **Add-ons** — grouped extras with Install/Remove, each a normal signed package.
@@ -68,19 +76,19 @@ Discover or search → app card → app page → **Install**. If the app exists 
 1. A small checker (a systemd user timer, not a resident daemon) looks for updates once a day and sends one notification through the shell: "Updates are ready — RoninOS 2026.12 and 3 apps".
 2. Updates page: summary card and **Update all**. System batches are one item with a short human changelog ("Newer graphics stack for recent games · Security fixes · Hyprland 0.55"), not hundreds of package names (those sit behind "Show packages").
 3. Progress: one bar with the current step ("Downloading 312 MB of 540 MB", "Installing system updates — keep your PC on"), estimate in minutes, Cancel only while downloading. RoninHub refuses to start on battery below 30 % and asks to plug in. The window can be closed; progress continues and reappears on reopen and in a notification.
-4. When a restart is needed (kernel, graphics driver, Mesa, desktop): a card **Restart now** / **Later**. "Later" leaves a quiet dot on the rail and a reminder at the next login; never a forced restart.
+4. When a restart is needed (kernel, graphics driver, Mesa, desktop): a card **Restart now** / **Later**. "Later" leaves a quiet badge in the sidebar and a reminder at the next login; never a forced restart.
 5. Kernel and Nvidia driver always arrive and install together (maturity rules §7.2 of the RoninOS design). Distribution upgrades (Debian 14) appear later in this same place as a special card; not designed here.
 
 ### 5.3 Change a setting
-System → Preferences: plain switches and choices ("Check for updates automatically · Daily", "Download updates in the background", "Show apps from Flathub"). Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
+Preferences: plain switches and choices ("Check for updates automatically · Daily", "Download updates in the background", "Show apps from Flathub"). Each change applies immediately, no Save button. Anything outside RoninHub's scope is a link row ("Display, sound and appearance → open Settings").
 
 ### 5.4 Get the graphics driver (Nvidia + Secure Boot)
-System → Drivers shows "NVIDIA GeForce RTX 3080 · Recommended: NVIDIA driver 580 (production) · **Install**". After install:
+Drivers shows "NVIDIA GeForce RTX 3080 · Recommended: NVIDIA driver 580 (production) · **Install**". After install:
 - **Secure Boot off, or AMD/Intel**: "Restart to finish" and nothing else.
 - **Secure Boot on**: RoninHub creates the local signing key (DKMS + MOK, as the installer does) and shows a guide card before restart: a short code in large type, three illustrated steps ("On the next restart a blue screen appears → press any key → choose **Enroll MOK** → **Continue** → type this code → **Reboot**"), **Restart now**. If the user skips or enrolment fails, the Drivers page keeps a clear card ("Your NVIDIA driver is installed but not active yet") with **Show the steps again**. The installer already does this at install time; RoninHub covers a GPU added later or a driver change.
 
 ### 5.5 Turn on an optional tweak
-System → Performance → toggle → a short confirm sheet: what it does, what can go wrong, how to undo ("Turn it off here at any time; nothing else changes"), **Turn on**. It applies at once when it can (scx_lavd starts as a service) or says "Takes effect after a restart" (Nvidia memory option). Tweaks that do not apply to the hardware are hidden (Nvidia-only options on AMD/Intel PCs). After a system update, a tweak that no longer applies is switched off and RoninHub says why.
+Performance → toggle → a short confirm sheet: what it does, what can go wrong, how to undo ("Turn it off here at any time; nothing else changes"), **Turn on**. It applies at once when it can (scx_lavd starts as a service) or says "Takes effect after a restart" (Nvidia memory option). Tweaks that do not apply to the hardware are hidden (Nvidia-only options on AMD/Intel PCs). After a system update, a tweak that no longer applies is switched off and RoninHub says why.
 
 Tweaks offered (all **off** by default):
 
