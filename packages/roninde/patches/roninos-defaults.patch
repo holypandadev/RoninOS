@@ -20,7 +20,7 @@ index 000000000..8f75aec25
 +  </g>
 +</svg>
 diff --git a/dots/.config/quickshell/ii/modules/common/Config.qml b/dots/.config/quickshell/ii/modules/common/Config.qml
-index 1ec9ab370..48b72008a 100644
+index 1ec9ab370..1c7e45f54 100644
 --- a/dots/.config/quickshell/ii/modules/common/Config.qml
 +++ b/dots/.config/quickshell/ii/modules/common/Config.qml
 @@ -3974,7 +3974,7 @@ Singleton {
@@ -144,7 +144,7 @@ index 1ec9ab370..48b72008a 100644
                  // undo every reorder.
                  property list<string> manualOrder: []
 -                property list<string> order: ["pin", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
-+                property list<string> order: ["app:helium", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash", "overview"]
++                property list<string> order: ["overview", "app:helium", "app:org.kde.dolphin", "app:kitty", "runningApps", "media", "weather", "sports", "livePreview", "phone", "trash"] // RoninOS: logo button on the left
              }
  
              property JsonObject dockToPanel: JsonObject {
