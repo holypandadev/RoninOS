@@ -106,3 +106,12 @@ QString checkCallerFile(const CallerFile &file, uint callerUid)
         return QStringLiteral("This file is too big to be a package.");
     return {};
 }
+
+QString driverPackageFor(const QString &driver)
+{
+    if (driver == QLatin1String("nvidia"))
+        return QStringLiteral("roninos-nvidia");
+    if (driver == QLatin1String("nvidia-legacy"))
+        return QStringLiteral("roninos-nvidia-legacy");
+    return {};
+}

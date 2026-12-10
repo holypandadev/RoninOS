@@ -19,6 +19,7 @@ public:
     Job *downloadUpgrades() override;
     bool staged() const override;
     Job *installFile(const QString &path, const QString &name) override;
+    Job *installDriver(const QString &flavour) override;
     QHash<QString, QStringList> installedFromFiles() const override;
     QList<SkippedSource> skippedSources() const override;
     QList<AptSource> externalSources() const override;

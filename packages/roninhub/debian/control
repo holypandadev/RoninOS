@@ -31,7 +31,8 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          qml6-module-qtquick-templates,
          libfuse2t64, squashfs-tools,
          polkitd,
-         flatpak
+         flatpak,
+         pciutils
 Description: RoninOS app store, updates and drivers
  RoninHub is one place to find and install apps, as Flatpak or as
  RoninOS packages, see what is installed, and keep the system up to date,

@@ -39,6 +39,15 @@ struct IDebs {
     virtual QList<SkippedSource> skippedSources() const = 0;  // left out of the last staged batch
     virtual QList<AptSource> externalSources() const = 0;     // apt sources from outside RoninOS
     virtual Job *removeSource(const QString &file) = 0;       // asks for the password
+    // A RoninOS graphics driver: "nvidia" (Turing and newer) or "nvidia-legacy" (Maxwell to Volta).
+    virtual Job *installDriver(const QString &flavour) = 0;
+};
+
+// The PC itself: its graphics cards and whether Secure Boot is on.
+struct IMachine {
+    virtual ~IMachine() = default;
+    virtual QString lspci() = 0;                  // `lspci -nnk`
+    virtual QByteArray secureBootVariable() = 0;  // the SecureBoot EFI variable; empty when missing
 };
 
 struct InstalledAppImage {

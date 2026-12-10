@@ -54,6 +54,14 @@ private slots:
         for (const char *p : {"roninos-desktop", "roninos-session", "dms", "roninhub", "roninos-branding", "roninos-archive-keyring", "systemd", "apt", "dpkg"})
             QVERIFY(protectedPackages().contains(QLatin1String(p)));
     }
+    // The graphics drivers RoninHub may install, by fixed name only.
+    void driver_names_map_to_roninos_packages()
+    {
+        QCOMPARE(driverPackageFor("nvidia"), QStringLiteral("roninos-nvidia"));
+        QCOMPARE(driverPackageFor("nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy"));
+        QCOMPARE(driverPackageFor("roninos-nvidia"), QString());
+        QCOMPARE(driverPackageFor(""), QString());
+    }
     void important_packages_come_from_dpkg_status()
     {
         QCOMPARE(importantInstalledPackages(FIXTURES "/dpkg/status"), (QSet<QString>{"coreutils", "apt"}));

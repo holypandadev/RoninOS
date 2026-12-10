@@ -31,6 +31,7 @@ public slots:
     QString InstallDeb(const QString &name);
     QString RemoveDeb(const QString &name);
     QString InstallFile(const QString &path);  // a downloaded .deb; asks for the admin password
+    QString InstallDriver(const QString &driver);  // "nvidia" or "nvidia-legacy"
     QString Refresh();
     QString DownloadUpgrades();
     // Deletes an apt source added by software from outside RoninOS (and its keyring when nothing

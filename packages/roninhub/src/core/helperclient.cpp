@@ -95,6 +95,7 @@ bool HelperClient::staged() const
 }
 
 Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}); }
+Job *HelperClient::installDriver(const QString &flavour) { return call(QStringLiteral("InstallDriver"), {flavour}); }
 
 // Written by the helper: one file per package installed from a downloaded .deb, listing the apt
 // source files it added.

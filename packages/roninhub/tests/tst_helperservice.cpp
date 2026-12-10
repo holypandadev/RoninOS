@@ -105,6 +105,25 @@ private slots:
         QCOMPARE(download.reply().type(), QDBusMessage::ErrorMessage);
         QCOMPARE(download.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
     }
+
+    // InstallDriver takes only the fixed driver names; anything else is refused before polkit.
+    void install_driver_takes_only_known_drivers()
+    {
+        polkit.asked.clear();
+        QDBusMessage bad = callHelper("InstallDriver");
+        bad << QStringLiteral("nvidia; rm -rf /");
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(bad, 3000));
+        QTRY_VERIFY_WITH_TIMEOUT(refused.isFinished(), 2000);
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.UnknownDriver"));
+        QVERIFY(polkit.asked.isEmpty());
+        QDBusMessage good = callHelper("InstallDriver");
+        good << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher asked(QDBusConnection::sessionBus().asyncCall(good, 20000));
+        QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.install 1"});
+        polkit.answerWaiting(false);
+        QTRY_VERIFY(asked.isFinished());
+        QCOMPARE(asked.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstHelperService)
