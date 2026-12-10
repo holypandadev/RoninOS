@@ -36,16 +36,21 @@ teardown() { rm -rf "${W:-}"; }
            usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstx264.so \
            usr/sbin/cupsd usr/sbin/ipp-usb usr/bin/ntfs-3g usr/sbin/mkfs.exfat usr/sbin/mkfs.fat usr/bin/7z \
            usr/bin/unrar-free usr/bin/fwupdmgr usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
-           usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf; do
+           usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf \
+           usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
   done
 }
 
-@test "32-bit packages can be installed: dpkg knows i386, nothing i386 is preinstalled" {
+@test "32-bit Windows programs run: dpkg knows i386 and Wine's 32-bit part is installed, at the 64-bit graphics versions" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/root" "$W/fs.squashfs" var/lib/dpkg/arch var/lib/dpkg/status >/dev/null
   grep -qx i386 "$W/root/var/lib/dpkg/arch"
-  ! grep -q '^Architecture: i386$' "$W/root/var/lib/dpkg/status"
+  st="$W/root/var/lib/dpkg/status"
+  ver() { awk -v p="$1" -v a="$2" '/^Package:/{n=$2} /^Architecture:/{ar=$2} /^Version:/{if(n==p && ar==a) print $2}' "$st"; }
+  [ -n "$(ver wine32 i386)" ]
+  # multiarch libraries must match: the 32-bit Wayland client is the backports one, like the 64-bit
+  [ "$(ver libwayland-client0 i386)" = "$(ver libwayland-client0 amd64)" ]
 }
 
 @test "the live user may administer the system and printers: sudo and lpadmin are default groups" {

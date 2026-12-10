@@ -70,6 +70,13 @@ repo_setup() {
   [ "$(apt-cache policy dms | awk '/Candidate/{print $2}')" != "(none)" ]
 }
 
+@test "32-bit games and Windows apps install: Wine and the 32-bit graphics stack follow the same versions as 64-bit" {
+  repo_setup
+  dpkg --add-architecture i386; apt-get update -qq
+  run apt-get -s install --no-install-recommends roninos-desktop wine32:i386 mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 libwayland-client0:i386
+  [ "$status" -eq 0 ] || { grep -v '^W: Symlinking' <<<"$output" | tail -n 25; false; }
+}
+
 @test "roninos-desktop adds Flathub without network access" {
   repo_setup
   apt-get install -y -qq --no-install-recommends flatpak >/dev/null
