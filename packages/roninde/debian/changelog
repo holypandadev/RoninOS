@@ -1,6 +1,6 @@
 roninde (0.1.4+git20261210.dcc8290) trixie; urgency=medium
 
-  * Follow RoninDE 1f309bf: the app drawer lists RoninDE's apps again;
+  * Follow RoninDE dcc8290: the app drawer lists RoninDE's apps again;
     windows keep the same gap from the dock as from the bar; the RoninOS
     colour scheme is the grey the desktop starts with; the top bar and
     the dock are see-through with blur.
