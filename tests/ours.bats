@@ -21,3 +21,12 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   run dpkg-deb -c "$DEBS"/darkly_*_amd64.deb
   [[ "$output" == *"/qt6/plugins/styles/"* ]]
 }
+
+@test "game-devices-udev lets the person at the PC use controllers, wheels and VR gear, nobody else" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/game-devices-udev_*_all.deb "$x"
+  r="$x/usr/lib/udev/rules.d"
+  for v in 8bitdo sony nintendo microsoft valve thrustmaster logitech; do [ -f "$r/71-$v-gdu.rules" ]; done
+  ! grep -rq 'MODE="0666"' "$r" || false        # never world-writable
+  [ -z "$(grep -rL uaccess "$r")" ]              # every rule grants access through the seat (uaccess)
+  grep -q 'MIT License' "$x/usr/share/doc/game-devices-udev/copyright"
+}

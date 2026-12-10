@@ -6,7 +6,7 @@
 set -eo pipefail
 repo=${RONINOS_REPO:?set RONINOS_REPO to a directory of built .debs}
 lb clean --purge >/dev/null 2>&1 || true
-rm -rf config/packages.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service
+rm -rf config/packages.chroot config/package-lists/selftest.list.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service
 lb config
 # RoninOS packages go into the image as a local package set; apt pinning matches an installed system.
 mkdir -p config/packages.chroot
@@ -18,6 +18,7 @@ if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
   install -Dm644 ../tests/vm/selftest/roninos-selftest.service config/includes.chroot/etc/systemd/system/roninos-selftest.service
   mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
   ln -sf ../roninos-selftest.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/roninos-selftest.service
+  echo jq > config/package-lists/selftest.list.chroot   # the self-test reads hyprctl's JSON
 fi
 lb build   # auto/build keeps the log in build.log
 mkdir -p ../out

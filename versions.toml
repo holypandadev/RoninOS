@@ -28,6 +28,11 @@ version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"
 sha256 = "a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c"
 
+[pkg.game-devices-udev]
+version = "1.1"
+url = "https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.tar.gz"
+sha256 = "56527bb4f6f33563c8879f0ba140a9baacf282bf6481b22737b04998dbe7f7af"
+
 [pkg.darkly]
 version = "0.5.44"
 url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"

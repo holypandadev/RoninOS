@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test:
+
+# Upstream's meson build only copies the rules with a 71- prefix; do the same without meson.
+override_dh_auto_install:
+	install -d debian/game-devices-udev/usr/lib/udev/rules.d
+	for f in src/*.rules; do install -m644 "$$f" debian/game-devices-udev/usr/lib/udev/rules.d/71-$$(basename "$$f"); done
+	install -Dm644 LICENSE debian/game-devices-udev/usr/share/doc/game-devices-udev/copyright
