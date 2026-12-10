@@ -377,6 +377,28 @@ private slots:
         QCOMPARE(hub->updateSize(), qint64(30));
     }
 
+    // Updates show in groups: "system" (the RoninOS batch and apps from their own apt sources, at restart)
+    // and "apps" (Flatpak and AppImage, right away).
+    void update_rows_say_their_group()
+    {
+        debs->installedList = {{"steam-launcher", "1.0"}, {"app-dummy", "1.0"}};
+        debs->fileList = {{"steam-launcher", {"/etc/apt/sources.list.d/steam-stable.list"}}};
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}, {"steam-launcher", "1.0", "1.1", 20}};
+        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        files->images = {{"Cool-App", "Cool App", "/h/Applications/Cool-App.AppImage", {}, "2.1", true}};
+        files->updatable = {"Cool-App"};
+        hub->load();
+        refreshUpdates();
+        const auto rows = rowsOf(hub->updates());
+        QCOMPARE(rows.value("system").group, QStringLiteral("system"));
+        QCOMPARE(rows.value("steam-launcher").group, QStringLiteral("system"));
+        QCOMPARE(rows.value("Cool-App").group, QStringLiteral("apps"));
+        QCOMPARE(rows.value("org.kde.krita").group, QStringLiteral("apps"));
+        QCOMPARE(hub->updateRowsIn("system"), 2);
+        QCOMPARE(hub->updateRowsIn("apps"), 2);
+        QCOMPARE(hub->updateRowsIn("drivers"), 0);
+    }
+
     void apps_without_a_source_update_from_the_website()
     {
         debs->installedList = {{"discord", "0.0.80"}, {"steam-launcher", "1.0"}};

@@ -1,3 +1,13 @@
+roninhub (0.1.4) trixie; urgency=medium
+
+  * Discover's new look: a featured app banner with its screenshot, category
+    tiles with icons, and wide app cards three across.
+  * Discover opens at its top even when the banner arrives after the apps.
+  * Updates are grouped: RoninOS (installs at restart) and Apps (right away).
+  * App pages name the app's category; Library rows are a little roomier.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:43:08 -0400
+
 roninhub (0.1.3) trixie; urgency=medium
 
   * App pages show the app's screenshots: a big view with arrows and a row of

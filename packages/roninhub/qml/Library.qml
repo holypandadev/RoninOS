@@ -146,14 +146,14 @@ Item {
                 required property bool addon
                 readonly property bool shown: root.filter === "all" || (root.filter === "addons") === addon
                 width: list.width
-                height: shown ? 61 : 0
+                height: shown ? 70 : 0
                 visible: shown
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 Row {
                     x: 0
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
-                    AppIcon { appId: parent.parent.appId; name: parent.parent.name; source: parent.parent.icon; size: 38; anchors.verticalCenter: parent.verticalCenter }
+                    AppIcon { appId: parent.parent.appId; name: parent.parent.name; source: parent.parent.icon; size: 46; anchors.verticalCenter: parent.verticalCenter }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: list.width - 470

@@ -128,11 +128,12 @@ Flickable {
                         model: [
                             { label: "Version", value: root.chosenPackage.version || "—" },
                             { label: "Developer", value: info.developer || "—" },
-                            { label: "Licence", value: info.license || "—" }
+                            { label: "Licence", value: info.license || "—" },
+                            { label: "Category", value: (info.categories || []).length ? info.categories[0] : "—" }
                         ]
                         delegate: Column {
                             required property var modelData
-                            width: parent.width / 3
+                            width: parent.width / 4
                             spacing: 4
                             Text { text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
                             Text { width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium }

@@ -1,5 +1,6 @@
 #include "hub.h"
 
+#include <algorithm>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
@@ -538,6 +539,7 @@ void Hub::applyUpdates(const UpdateLists &lists)
         for (const auto &u : system)
             r.size += u.size;
         r.status = m_systemStaged ? QStringLiteral("staged") : QString();
+        r.group = QStringLiteral("system");
         rows << r;
     }
     for (const auto &u : external) {
@@ -551,6 +553,7 @@ void Hub::applyUpdates(const UpdateLists &lists)
         r.detail = QStringLiteral("From its own source · installs at restart");
         r.size = u.size;
         r.status = m_systemStaged ? QStringLiteral("staged") : QString();
+        r.group = QStringLiteral("system");
         rows << r;
     }
     for (const QString &id : lists.appImages) {
@@ -564,6 +567,7 @@ void Hub::applyUpdates(const UpdateLists &lists)
             }
         r.kind = QStringLiteral("appimage");
         r.detail = QStringLiteral("App update · AppImage");
+        r.group = QStringLiteral("apps");
         rows << r;
     }
     for (const auto &u : lists.apps) {
@@ -575,10 +579,16 @@ void Hub::applyUpdates(const UpdateLists &lists)
         }
         r.kind = QStringLiteral("flatpak");
         r.detail = QStringLiteral("App update · Flatpak");
+        r.group = QStringLiteral("apps");
         rows << r;
     }
     m_updates->setRows(rows);
     emit updatesChanged();
+}
+
+int Hub::updateRowsIn(const QString &group) const
+{
+    return int(std::count_if(m_updates->rows().cbegin(), m_updates->rows().cend(), [&](const AppListModel::Row &r) { return r.group == group; }));
 }
 
 qint64 Hub::updateSize() const
