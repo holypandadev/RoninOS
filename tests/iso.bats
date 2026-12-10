@@ -56,6 +56,16 @@ teardown() { rm -rf "${W:-}"; }
   [[ " $output " == *" video "* ]]
 }
 
+@test "Flathub is set up with its signing key, so RoninHub can load the catalogue" {
+  # 2026-12-09: the key import failed inside live-build's chroot ("GnuPG: General error"),
+  # the remote was left without a key and every catalogue refresh was refused.
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" var/lib/flatpak/repo/config var/lib/flatpak/repo/flathub.trustedkeys.gpg usr/share/roninos/flathub.flatpakrepo >/dev/null
+  grep -q '^\[remote "flathub"\]' "$W/root/var/lib/flatpak/repo/config"
+  [ -s "$W/root/var/lib/flatpak/repo/flathub.trustedkeys.gpg" ]
+  sed -n 's/^GPGKey=//p' "$W/root/usr/share/roninos/flathub.flatpakrepo" | base64 -d | cmp - "$W/root/var/lib/flatpak/repo/flathub.trustedkeys.gpg"
+}
+
 @test "the live system boots with its caches built: ldconfig and friends do not run at boot" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/u" "$W/fs.squashfs" etc/ld.so.cache etc/.updated var/.updated >/dev/null
