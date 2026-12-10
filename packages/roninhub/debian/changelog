@@ -1,3 +1,10 @@
+roninhub (0.1.1) trixie; urgency=medium
+
+  * The app icon is the RoninOS logo on a dark grey tile with the frame of
+    the Hatter app icons, so it matches the icons beside it in the dock.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 06:30:38 -0400
+
 roninhub (0.1.0) trixie; urgency=medium
 
   * First version: one store for RoninOS packages and Flatpak apps, Library,
