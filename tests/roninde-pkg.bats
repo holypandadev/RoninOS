@@ -153,7 +153,11 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   # only apps in the dock (no logo button); Files and Settings are the shell's own windows,
   # pinned by their shell ids so an open one is not shown a second time
   grep -qE '^ {16}property list<string> pinnedApps: \["helium", "shell:filemanager", "org.gnome.Terminal", "shell:settings"\]' <<<"$dock"
-  grep -qE '^ {16}property string dockStyle: "full_width"' <<<"$dock"
+  grep -qE '^ {16}property string dockStyle: "full_width_concave"' <<<"$dock"   # rounded corners like the bar
+  # the wallpaper stays centred: no sideways shift per workspace
+  grep -qE '^ {20}property bool enableWorkspace: false' "$c"
+  # the bar's circles are dark grey (neutral), not the theme's near-white accent
+  [ "$(grep -c 'property string colorMode: "neutral" // RoninOS: dark grey circles' "$c")" -eq 11 ]
   grep -qE '^ {16}property list<string> order: \["util:search", "app:helium", "app:shell:filemanager", "app:org.gnome.Terminal", "app:shell:settings", "runningApps", "media", "util:shelf", "util:calendar",' <<<"$dock"
   for w in phone sports util:favorites; do ! grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -q "\"$w\"" || false; done
   [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 0 ]
