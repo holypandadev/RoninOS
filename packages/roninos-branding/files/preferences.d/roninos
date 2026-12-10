@@ -9,6 +9,6 @@ Package: /^(.*mesa.*|libgl1.*|libglx.*|libegl.*|libgles.*|libgbm.*|libdrm.*|libv
 Pin: release n=trixie-backports
 Pin-Priority: 500
 
-Package: /^(hypr.*|libhypr.*|aquamarine.*|libaquamarine.*|xdg-desktop-portal-hyprland|quickshell|libcpptrace.*|libwayland.*|wayland-protocols|libxkbcommon.*|xkb-data|libinput.*|libliftoff.*|libdisplay-info.*|libudis86.*|greetd)$/
+Package: /^(hypr.*|libhypr.*|aquamarine.*|libaquamarine.*|xdg-desktop-portal-hyprland|quickshell|libcpptrace.*|libwayland.*|wayland-protocols|libxkbcommon.*|libxkbregistry.*|xkb-data|libinput.*|libliftoff.*|libdisplay-info.*|libudis86.*|greetd)$/
 Pin: release n=trixie-backports
 Pin-Priority: 500

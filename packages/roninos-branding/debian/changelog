@@ -1,3 +1,14 @@
+roninos-branding (0.6.4) trixie; urgency=medium
+
+  * apt pinning: libxkbregistry follows trixie-backports with libxkbcommon
+    (Nautilus needs it next to the backports Hyprland).
+  * fastfetch: when the text does not fit beside the logo (GNOME Terminal opens
+    at 80 columns), the logo goes above it, or is left out when the window is
+    also too short, instead of being overwritten.
+  * fastfetch logo: two cells at the top of the diagonal drew a stray line.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:20:53 -0400
+
 roninos-branding (0.6.3) trixie; urgency=medium
 
   * Katana (3840x2160) is the default wallpaper; Ronin Field is gone.
