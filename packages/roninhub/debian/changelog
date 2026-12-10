@@ -1,3 +1,13 @@
+roninhub (0.1.3) trixie; urgency=medium
+
+  * App pages show the app's screenshots: a big view with arrows and a row of
+    thumbnails.
+  * Discover's app cards no longer carry an Install button; installing is on
+    the app's page.
+  * Removal refuses roninos-session and dms (the desktop) instead of roninde.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:21:14 -0400
+
 roninhub (0.1.2) trixie; urgency=medium
 
   * This PC: the system name and status stay inside the card (long names end

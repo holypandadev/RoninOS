@@ -59,6 +59,16 @@ private slots:
         QCOMPARE(pkg(b, "deb").value("label").toString(), QStringLiteral("RoninOS package (.deb)"));
         QCOMPARE(pkg(b, "flatpak").value("label").toString(), QStringLiteral("Flatpak"));
     }
+    void app_page_gets_the_screenshots()
+    {
+        hub->load();
+        const QVariantList shots = hub->app("org.blender.Blender").value("screenshots").toList();
+        QCOMPARE(shots.size(), 2);
+        QCOMPARE(shots[0].toMap().value("large").toString(), QStringLiteral("https://dl.flathub.org/media/blender/image-1-1248x702.png"));
+        QCOMPARE(shots[0].toMap().value("small").toString(), QStringLiteral("https://dl.flathub.org/media/blender/image-1-752x423.png"));
+        QCOMPARE(shots[0].toMap().value("caption").toString(), QStringLiteral("Modelling a scene"));
+        QVERIFY(hub->app("org.kde.krita").value("screenshots").toList().isEmpty());
+    }
     void app_installed_as_deb_preselects_deb()
     {
         debs->installedList.insert("blender", "5.0-1");
@@ -428,7 +438,7 @@ private slots:
         QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
     }
 
-    // RoninDE's bar reads this text to count updates: it is an interface, keep it stable.
+    // The system row's detail in Updates: "<N> system packages".
     void the_system_row_says_how_many_packages()
     {
         debs->upgradeList = {{"a", "1", "2", 1}, {"b", "1", "2", 1}, {"c", "1", "2", 1}};

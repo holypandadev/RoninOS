@@ -95,6 +95,10 @@ Flickable {
                 }
             }
         }
+        ScreenshotGallery {
+            width: parent.width
+            shots: info.screenshots || []
+        }
         PackageTypeChoice {
             width: parent.width
             visible: root.packages.length > 1

@@ -2,7 +2,7 @@ import QtQuick
 import RoninHub
 import RoninHub.Core
 
-// An app in a grid: icon, name, summary, and its install state.
+// An app in a grid: icon, name, summary, and its install state. Installing is on its page.
 Rectangle {
     id: root
     property string appId
@@ -58,12 +58,6 @@ Rectangle {
         anchors.margins: 14
         width: childrenRect.width
         height: 34
-        PillButton {
-            visible: !root.installed && root.status === ""
-            small: true
-            text: "Install"
-            onClicked: Hub.install(root.appId, Hub.app(root.appId).preferredKind)
-        }
         Row {
             visible: root.installed && root.status === ""
             spacing: 5

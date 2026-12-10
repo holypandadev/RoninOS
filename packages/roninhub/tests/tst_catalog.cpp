@@ -45,6 +45,20 @@ private slots:
         QCOMPARE(deb->version, QStringLiteral("5.0"));
         QCOMPARE(b->developer, QStringLiteral("Blender Foundation"));
     }
+    // Screenshots for the app page: images only, in order, each in a size fit for the big view
+    // (at least 1000 px wide, the smallest such) and for its thumbnail (at least 300 px wide).
+    void screenshots_come_in_order_with_fitting_sizes()
+    {
+        const AppEntry *b = cat.find("org.blender.Blender");
+        QCOMPARE(b->screenshots.size(), 2);
+        QCOMPARE(b->screenshots[0].large, QStringLiteral("https://dl.flathub.org/media/blender/image-1-1248x702.png"));
+        QCOMPARE(b->screenshots[0].small, QStringLiteral("https://dl.flathub.org/media/blender/image-1-752x423.png"));
+        QCOMPARE(b->screenshots[0].caption, QStringLiteral("Modelling a scene"));
+        // only a small source image: it is used for both
+        QCOMPARE(b->screenshots[1].large, QStringLiteral("https://dl.flathub.org/media/blender/image-2_orig.png"));
+        QCOMPARE(b->screenshots[1].small, QStringLiteral("https://dl.flathub.org/media/blender/image-2_orig.png"));
+        QVERIFY(cat.find("org.kde.krita")->screenshots.isEmpty());
+    }
     void flatpak_is_preferred_when_nothing_is_installed()
     {
         QCOMPARE(cat.find("org.blender.Blender")->preferred()->kind, AppPackage::Flatpak);

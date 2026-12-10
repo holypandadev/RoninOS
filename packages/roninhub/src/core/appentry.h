@@ -13,6 +13,12 @@ struct AppPackage {
     bool installed = false;
 };
 
+struct AppScreenshot {
+    QString large;    // for the big view
+    QString small;    // for its thumbnail
+    QString caption;
+};
+
 struct AppEntry {
     QString id, name, summary, description, developer, license, iconPath;
     QString desktopId;  // the app's .desktop file name, from its launchable
@@ -20,6 +26,7 @@ struct AppEntry {
     QStringList keywords;
     bool isAddon = false;
     QList<AppPackage> packages;
+    QList<AppScreenshot> screenshots;
 
     const AppPackage *package(AppPackage::Kind kind) const;
     const AppPackage *preferred() const;
