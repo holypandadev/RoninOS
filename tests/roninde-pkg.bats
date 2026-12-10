@@ -95,7 +95,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   [ -f "$q/assets/icons/roninos-symbolic.svg" ]
   grep -q 'case "roninos": distroIcon = "roninos-symbolic"' "$q/services/SystemInfo.qml"
   grep -q 'property string topLeftIcon: "distro"' "$q/modules/common/Config.qml"
-  grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png"' "$q/modules/common/Config.qml"
+  grep -q 'property string wallpaperPath: "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Ronin-Field.png"' "$q/modules/common/Config.qml"
   # Only the wallpaper and the icon: nothing regenerates the theme colours from the wallpaper.
   [ ! -e "$x/usr/bin/roninde-default-wallpaper" ]
   ! grep -q 'switchwall' "$x/usr/share/roninde/home/.config/hypr/hyprland/execs.lua" || false

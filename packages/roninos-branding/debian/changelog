@@ -1,3 +1,9 @@
+roninos-branding (0.6.2) trixie; urgency=medium
+
+  * Ronin Field (3840x2160) is the default wallpaper; Snow Canyon is gone.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 20:31:34 -0400
+
 roninos-branding (0.6.1) trixie; urgency=medium
 
   * Boot splash: the red glow behind the logo is about a third as strong.
