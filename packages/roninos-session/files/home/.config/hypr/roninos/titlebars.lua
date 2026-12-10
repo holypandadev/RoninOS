@@ -10,35 +10,38 @@ hl.plugin.load(hyprbars)
 
 if not (hl.plugin and hl.plugin.hyprbars) then return end
 
+-- Looks like KDE's Breeze Dark title bar: centred title, minimize, maximize and close icons on
+-- the right. Colours from Breeze Dark's window manager colours (active title bar 39,44,49).
 hl.config({
     plugin = {
         hyprbars = {
             bar_height = 30,
-            bar_color = "rgb(1c1c1c)",
-            ["col.text"] = "rgb(e6e6e6)",
+            bar_color = "rgb(272c31)",
+            ["col.text"] = "rgb(fcfcfc)",
             bar_text_size = 10,
-            bar_text_font = "Sans",
-            bar_text_align = "left",
-            bar_padding = 12,
-            bar_button_padding = 8,
+            bar_text_font = "DejaVu Sans",
+            bar_text_align = "center",
+            bar_padding = 10,
+            bar_button_padding = 6,
             bar_buttons_alignment = "right",
             on_double_click = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
         },
     },
 })
 
--- Added right to left: close is the rightmost, as in KDE. Plain coloured buttons, no glyphs.
+-- Added right to left: close is the rightmost, as in KDE. Plain icons on the bar's colour, like
+-- Breeze's (DejaVu Sans has the three glyphs).
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(e6121a)", fg_color = "rgb(ffffff)", size = 16, icon = "",
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "✕",
     action = "hyprctl dispatch 'hl.dsp.window.close()'",
 })
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(3a3a3a)", fg_color = "rgb(ffffff)", size = 16, icon = "",
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "⌃",
     action = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
 })
 -- Minimize: the window goes to a hidden workspace; its dock icon brings it back.
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(3a3a3a)", fg_color = "rgb(ffffff)", size = 16, icon = "",
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "⌄",
     action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", silent = true })']],
 })
 

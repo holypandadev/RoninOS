@@ -1,3 +1,9 @@
+roninos-desktop (0.7.1) trixie; urgency=medium
+
+  * GNOME Terminal draws its own header bar, as in GNOME.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 18:21:50 -0400
+
 roninos-desktop (0.7.0) trixie; urgency=medium
 
   * The desktop is Hyprland with Dux Modular Shell (roninos-session) instead

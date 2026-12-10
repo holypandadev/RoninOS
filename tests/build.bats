@@ -228,6 +228,9 @@ make_dsc() {
   # wide enough for fastfetch's logo and text side by side
   grep -qx 'default-size-columns=110' "$k"
   grep -qx 'default-size-rows=30' "$k"
+  # its own title bar (header bar), as in GNOME: no second bar is drawn on top of it
+  grep -qx '\[org/gnome/terminal/legacy\]' "$k"
+  grep -qx 'headerbar=@mb true' "$k"
   dpkg-deb -f "$deb" Depends | grep -qw dconf-cli
   dpkg-deb -e "$deb" "$x/ctl"; grep -q 'dconf update' "$x/ctl/postinst"
 }

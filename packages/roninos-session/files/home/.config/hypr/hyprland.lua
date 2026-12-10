@@ -29,13 +29,13 @@ hl.config({
 	general = {
 		gaps_in = 5,
 		gaps_out = 5,
-		border_size = 2,
+		border_size = 0,  -- no coloured border; focus shows through opacity
 		layout = "dwindle",
 	},
 	decoration = {
 		rounding = 12,
 		active_opacity = 1.0,
-		inactive_opacity = 1.0,
+		inactive_opacity = 0.92,  -- windows without focus slightly see-through
 		shadow = {
 			enabled = true,
 			range = 30,
