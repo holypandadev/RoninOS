@@ -189,9 +189,31 @@ make_dsc() {
   [ "$(sed 's#^ *//.*##' "$c" | jq -c '[.logo.width, .logo.height]')" = '[30,15]' ]
   [ "$(sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | wc -l)" -ge 15 ]
   ! grep -q $'\e\[48;' "$x$logo" || false     # foreground only: no boxes in another background colour
+  # only block shapes: no box-drawing lines (╺) or thin edge bars (▔), which showed as stray pixels
+  ! grep -qP '[\x{2500}-\x{257F}\x{2594}]' "$x$logo" || false
   ! grep -q $'\e\[?25' "$x$logo" || false     # no cursor codes
   grep -q 'RONINOS_FASTFETCH_SHOWN' "$f"
   fish -n "$f" 2>/dev/null || ! command -v fish >/dev/null
+}
+
+@test "fastfetch never draws text over its logo: logo on top when too narrow, none when also too short" {
+  command -v fish >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends fish >/dev/null 2>&1; }
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
+  # A stand-in fastfetch: 20 lines of text 60 columns wide (a long CPU or computer name); it records how it is run.
+  bin=$(mktemp -d); log="$bin/calls"
+  printf '#!/bin/sh\ncase " $* " in *" --pipe true "*) for i in $(seq 20); do printf "%%060d\\n" 0; done;; *) echo "$*" >> %s;; esac\n' "$log" > "$bin/fastfetch"
+  chmod +x "$bin/fastfetch"
+  ff() { : > "$log"; PATH="$bin:$PATH" VTE_VERSION=8000 COLUMNS=$1 LINES=$2 fish -i -c "source $f" </dev/null >/dev/null 2>&1; cat "$log"; }
+  # 80x50: 34 columns of logo + 60 of text do not fit side by side, the logo fits on top
+  [ "$(ff 80 50)" = "--logo-position top" ]
+  # 80x24 (GNOME Terminal's own default): the logo on top would scroll off, so no logo
+  [ "$(ff 80 24)" = "--logo none" ]
+  # 200 columns: the logo stays at the side
+  [ "$(ff 200 50)" = "" ]
+  [ "$(wc -l < "$log")" -eq 1 ]
 }
 
 @test "GNOME Terminal opens fish by default for every user (dconf system default)" {
@@ -203,6 +225,9 @@ make_dsc() {
   grep -qx "\[org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9\]" "$k"
   grep -qx 'use-custom-command=true' "$k"
   grep -qx "custom-command='fish'" "$k"
+  # wide enough for fastfetch's logo and text side by side
+  grep -qx 'default-size-columns=110' "$k"
+  grep -qx 'default-size-rows=30' "$k"
   dpkg-deb -f "$deb" Depends | grep -qw dconf-cli
   dpkg-deb -e "$deb" "$x/ctl"; grep -q 'dconf update' "$x/ctl/postinst"
 }
