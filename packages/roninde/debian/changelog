@@ -1,3 +1,11 @@
+roninde (0.1.4+git20261210.0d17514) trixie; urgency=medium
+
+  * Follow RoninDE 0d17514: the wallpaper stays centred (no sideways shift
+    per workspace), the full-width dock has rounded corners like the top
+    bar, and the bar's circles are dark grey with light icons.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 06:16:33 -0400
+
 roninde (0.1.4+git20261210.e34d2e8) trixie; urgency=medium
 
   * Follow RoninDE e34d2e8: the app drawer lists RoninDE's apps again;
