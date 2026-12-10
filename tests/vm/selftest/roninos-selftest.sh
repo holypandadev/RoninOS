@@ -190,7 +190,8 @@ check() {
   # The file manager (Nautilus) opens.
   command -v nautilus >/dev/null || fail files "nautilus is not installed"
   before=$(hyprctl clients -j | jq length)
-  nautilus --new-window >/dev/null 2>&1 &
+  # launched by Hyprland, as the dock and the launcher do: this service lacks the session's environment
+  hyprctl dispatch 'hl.dsp.exec_cmd("nautilus --new-window")' >/dev/null
   ok=
   for i in $(seq 1 30); do [ "$(hyprctl clients -j | jq length)" -gt "$before" ] && { ok=1; break; }; sleep 1; done
   [ -n "$ok" ] || fail files "Files (Nautilus) did not open a window"
