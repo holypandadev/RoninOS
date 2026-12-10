@@ -215,5 +215,6 @@
   },
   "dankLauncherV2Size": "compact",
   "lockScreenWallpaperFillMode": "",
-  "lockScreenPowerOffMonitorsOnLock": false
+  "lockScreenPowerOffMonitorsOnLock": false,
+  "hyprlandLayoutBorderSize": 0
 }

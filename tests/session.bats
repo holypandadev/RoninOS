@@ -79,3 +79,26 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   echo "$output"
   [ "$status" -eq 0 ]
 }
+
+hyprdump() {
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  (cd "$home/.config/hypr" && lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-dump.lua" hyprland.lua)
+}
+
+@test "windows have no border; the active one is opaque, the others slightly see-through" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'border_size=0' <<<"$out"
+  grep -qx 'active_opacity=1.0' <<<"$out"
+  grep -qx 'inactive_opacity=0.92' <<<"$out"
+  # DMS regenerates dms/layout.lua from its own setting: that must say 0 too
+  [ "$(jq .hyprlandLayoutBorderSize "$home/.config/dms/settings.json")" = 0 ]
+}
+
+@test "title bars look like KDE's Breeze: centred title, minimize, maximize and close icons" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'bar_text_align=center' <<<"$out"
+  # added right to left: close, maximize, minimize
+  grep -qx 'buttons=✕ ⌃ ⌄' <<<"$out"
+}

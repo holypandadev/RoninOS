@@ -1,3 +1,11 @@
+roninos-session (0.1.3) trixie; urgency=medium
+
+  * Windows: no border, the inactive ones slightly see-through; title bars
+    in the style of KDE's Breeze Dark (centred title, minimize, maximize and
+    close icons).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 18:21:50 -0400
+
 roninos-session (0.1.2) trixie; urgency=medium
 
   * Pin Settings in the dock, after Files.
