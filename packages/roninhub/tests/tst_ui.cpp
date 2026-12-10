@@ -18,13 +18,15 @@ class TstUi : public QObject
     Hub *hub = nullptr;
     FakeFiles *files = nullptr;
     FakeDebs *debs = nullptr;
+    FakeFlatpak *fp = nullptr;
     QQmlApplicationEngine *engine = nullptr;
     QQuickWindow *window = nullptr;
 
     void open(bool emptyCatalogue)
     {
         debs = new FakeDebs;
-        hub = new Hub(new FakeFlatpak, debs, [emptyCatalogue](Catalog &c) {
+        fp = new FakeFlatpak;
+        hub = new Hub(fp, debs, [emptyCatalogue](Catalog &c) {
             return emptyCatalogue ? c.load({}, {}) : c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos"});
         });
         files = new FakeFiles;
@@ -100,6 +102,29 @@ class TstUi : public QObject
         return out;
     }
 
+    QQuickItem *make(const QByteArray &qml)
+    {
+        QQmlComponent c(engine);
+        c.setData("import QtQuick\nimport RoninHub\n" + qml, QUrl());
+        auto *item = qobject_cast<QQuickItem *>(c.create());
+        if (!item)
+            qWarning() << c.errors();
+        else
+            item->setParentItem(window->contentItem());
+        return item;
+    }
+    QQuickItem *findIn(QQuickItem *root, const QString &name) const
+    {
+        QList<QQuickItem *> todo{root};
+        while (!todo.isEmpty()) {
+            QQuickItem *i = todo.takeLast();
+            if (i->objectName() == name)
+                return i;
+            todo << i->childItems();
+        }
+        return nullptr;
+    }
+
 private slots:
     void cleanup()
     {
@@ -153,8 +178,119 @@ private slots:
         open(false);
         window->setProperty("page", QStringLiteral("discover"));
         QCoreApplication::processEvents();
-        QVERIFY(shownTexts().contains(QStringLiteral("Krita")));
-        QVERIFY2(!shownTexts().contains(QStringLiteral("Install")), qPrintable(shownTexts().join(" | ")));
+        int cards = 0;
+        for (QQuickItem *card : items()) {
+            if (card->objectName() != QLatin1String("appTile") || !shown(card))
+                continue;
+            ++cards;
+            QList<QQuickItem *> todo{card};
+            while (!todo.isEmpty()) {
+                QQuickItem *i = todo.takeLast();
+                todo << i->childItems();
+                QVERIFY2(!(shown(i) && i->property("text").toString() == QLatin1String("Install")), qPrintable(card->property("name").toString()));
+            }
+        }
+        QCOMPARE(cards, 3);
+    }
+
+    // Discover A (owner's pick, 2026-12-10): app cards are wide rows, three across at the default size.
+    void discover_cards_are_wide_rows()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("discover"));
+        QCoreApplication::processEvents();
+        QQuickItem *grid = find("appGrid");
+        QVERIFY(grid);
+        const qreal w = grid->property("cellWidth").toReal(), h = grid->property("cellHeight").toReal();
+        QVERIFY2(w > 2.5 * h && h <= 104, qPrintable(QStringLiteral("%1 x %2").arg(w).arg(h)));
+        QCOMPARE(qRound(grid->width() / w), 3);
+    }
+
+    // Discover opens at its top: the header (title, featured app, categories) is not scrolled away
+    // when it grows after the catalogue loads.
+    void discover_opens_at_the_top()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("discover"));
+        QCoreApplication::processEvents();
+        QQuickItem *grid = find("appGrid");
+        QVERIFY(grid);
+        QTRY_COMPARE(grid->property("contentY").toReal(), grid->property("originY").toReal());
+        // The featured banner can appear after the apps are laid out (here forced: the test catalogue is
+        // too small for one); the header grows and the view must still start at its top.
+        QQuickItem *hero = find("hero");
+        QVERIFY(hero && !shown(hero));
+        hero->setVisible(true);
+        QCoreApplication::processEvents();
+        QVERIFY(shown(hero));
+        QTRY_COMPARE(grid->property("contentY").toReal(), grid->property("originY").toReal());
+    }
+
+    // Categories are tiles, four to a row, each with its own icon.
+    void categories_are_tiles_four_to_a_row()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("discover"));
+        QCoreApplication::processEvents();
+        const QStringList names = QStringList{QStringLiteral("All")} + hub->categories();
+        QVERIFY(names.size() >= 5);
+        QList<QQuickItem *> tiles;
+        for (const QString &n : names) {
+            QQuickItem *t = find(QStringLiteral("category-") + n);
+            QVERIFY2(t && shown(t), qPrintable(n));
+            QVERIFY2(!t->property("iconName").toString().isEmpty(), qPrintable(n));
+            tiles << t;
+        }
+        for (int i = 1; i < 4; ++i)
+            QCOMPARE(tiles[i]->mapToScene({}).y(), tiles[0]->mapToScene({}).y());
+        QVERIFY(tiles[4]->mapToScene({}).y() > tiles[0]->mapToScene({}).y());
+        QCOMPARE(tiles[4]->mapToScene({}).x(), tiles[0]->mapToScene({}).x());
+    }
+
+    // The hero shows one featured app at a time: its name, its first screenshot (or its icon when it has
+    // none) and Install; the dots below switch apps.
+    void hero_shows_a_featured_app_and_its_screenshot()
+    {
+        open(false);
+        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; model: ListModel { ListElement { appId: \"org.blender.Blender\" } ListElement { appId: \"org.kde.krita\" } } }"));
+        QVERIFY(hero);
+        QCoreApplication::processEvents();
+        QCOMPARE(hero->property("appId").toString(), QStringLiteral("org.blender.Blender"));
+        QCOMPARE(findIn(hero.get(), "heroName")->property("text").toString(), QStringLiteral("Blender"));
+        QQuickItem *shot = findIn(hero.get(), "heroShot");
+        QVERIFY(shot && shown(shot));
+        QCOMPARE(shot->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-1-1248x702.png"));
+        QQuickItem *install = findIn(hero.get(), "heroInstall");
+        QVERIFY(install && shown(install));
+        QCOMPARE(install->property("text").toString(), QStringLiteral("Install"));
+        QQuickItem *dot = findIn(hero.get(), "heroDot1");
+        QVERIFY(dot && shown(dot));
+        QVERIFY(QMetaObject::invokeMethod(dot, "choose"));
+        QTRY_COMPARE(hero->property("appId").toString(), QStringLiteral("org.kde.krita"));
+        QCOMPARE(findIn(hero.get(), "heroName")->property("text").toString(), QStringLiteral("Krita"));
+        QVERIFY(!shown(findIn(hero.get(), "heroShot")));
+        QVERIFY(shown(findIn(hero.get(), "heroIcon")));
+    }
+
+    // One featured app: no dots.
+    void hero_with_one_app_has_no_dots()
+    {
+        open(false);
+        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; model: ListModel { ListElement { appId: \"org.kde.krita\" } } }"));
+        QVERIFY(hero);
+        QCoreApplication::processEvents();
+        QQuickItem *dot = findIn(hero.get(), "heroDot0");
+        QVERIFY(!dot || !shown(dot));
+    }
+
+    // The About card's facts end with the app's store category (mockup E, 2026-12-10).
+    void app_page_says_the_category()
+    {
+        open(false);
+        showApp("org.blender.Blender");
+        const QStringList texts = shownTexts();
+        QVERIFY(texts.contains(QStringLiteral("Category")));
+        QCOMPARE(texts.count(QStringLiteral("Create & Design")), 2);  // page title and the fact
     }
 
     void flatpak_option_checked_by_default()
@@ -242,6 +378,39 @@ private slots:
         QVERIFY(shown(find("fileError")));
         QVERIFY(shownTexts().contains("This file isn't a valid package."));
         QVERIFY(!shown(find("fileInstallButton")));
+    }
+
+    // Updates (approved 2026-12-10): a RoninOS card for what installs at restart, an Apps card for what
+    // updates right away; a card without rows is hidden.
+    void updates_are_grouped_into_roninos_and_apps()
+    {
+        open(false);
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QVERIFY(done.wait(5000));
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+        QQuickItem *system = find("updates-system"), *apps = find("updates-apps");
+        QVERIFY(system && apps);
+        QVERIFY(shown(system));
+        QVERIFY(!shown(apps));
+        QStringList texts;
+        QList<QQuickItem *> todo{system};
+        while (!todo.isEmpty()) {
+            QQuickItem *i = todo.takeLast();
+            todo << i->childItems();
+            if (shown(i) && i->property("text").isValid())
+                texts << i->property("text").toString();
+        }
+        QVERIFY2(texts.contains("RoninOS") && texts.contains("Installs the next time you restart")
+                 && texts.contains("RoninOS system update"), qPrintable(texts.join(" | ")));
+        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        hub->refreshUpdateList();
+        QVERIFY(done.wait(5000));
+        QCoreApplication::processEvents();
+        QVERIFY(shown(apps));
+        QVERIFY(shownTexts().contains("Update right away, no restart"));
     }
 
     void updates_page_says_which_sources_were_skipped()

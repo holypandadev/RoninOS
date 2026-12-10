@@ -52,6 +52,8 @@ public:
     AppListModel *library() const { return m_library; }
     AppListModel *updates() const { return m_updates; }
     int updateCount() const { return int(m_updates->rows().size()); }
+    // Update rows in one group of the Updates page ("system", "apps", "drivers").
+    Q_INVOKABLE int updateRowsIn(const QString &group) const;
     qint64 updateSize() const;
     bool restartNeeded() const { return m_systemUpgrades > 0; }
     bool systemStaged() const { return m_systemStaged; }

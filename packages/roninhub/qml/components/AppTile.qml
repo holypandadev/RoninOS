@@ -5,6 +5,7 @@ import RoninHub.Core
 // An app in a grid: icon, name, summary, and its install state. Installing is on its page.
 Rectangle {
     id: root
+    objectName: "appTile"
     property string appId
     property string name
     property string summary
@@ -15,7 +16,7 @@ Rectangle {
     signal openApp(string appId)
     color: area.containsMouse ? "#1b1b1b" : Theme.card
     border.color: Theme.line
-    radius: 14
+    radius: Theme.radius
     Behavior on color { ColorAnimation { duration: 120 } }
 
     MouseArea {
@@ -26,20 +27,22 @@ Rectangle {
         onClicked: root.openApp(root.appId)
     }
     Row {
-        x: 14; y: 14
-        width: parent.width - 28
-        spacing: 12
-        AppIcon { id: ic; appId: root.appId; name: root.name; source: root.icon; size: 40 }
+        x: 16
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - 32
+        spacing: 14
+        AppIcon { id: ic; appId: root.appId; name: root.name; source: root.icon; size: 56; anchors.verticalCenter: parent.verticalCenter }
         Column {
-            width: parent.width - ic.width - 12
-            spacing: 2
+            width: parent.width - ic.width - 14
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
             Text {
-                width: parent.width
+                width: parent.width - (badge.visible ? badge.width + 8 : 0)
                 text: root.name
                 elide: Text.ElideRight
                 color: Theme.text
                 font.family: Theme.font
-                font.pixelSize: 14
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
             }
             Text {
@@ -48,31 +51,33 @@ Rectangle {
                 elide: Text.ElideRight
                 color: Theme.muted
                 font.family: Theme.font
-                font.pixelSize: 12
+                font.pixelSize: 13
             }
         }
     }
+    // Install state, small, in the top-right corner.
     Item {
+        id: badge
+        visible: root.installed || root.status !== ""
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 14
+        anchors.top: parent.top
+        anchors.rightMargin: 12
+        anchors.topMargin: 10
         width: childrenRect.width
-        height: 34
+        height: 16
         Row {
             visible: root.installed && root.status === ""
-            spacing: 5
-            anchors.verticalCenter: parent.verticalCenter
-            Icon { name: "check"; size: 14; color: Theme.ok; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "Installed"; color: Theme.ok; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium }
+            spacing: 4
+            Icon { name: "check"; size: 12; color: Theme.ok; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: "Installed"; color: Theme.ok; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
         }
         Text {
             visible: root.status !== ""
-            anchors.verticalCenter: parent.verticalCenter
             text: root.status === "waiting" ? "Waiting" : root.percent + "%"
             color: Theme.accentText
             font.family: Theme.font
-            font.pixelSize: 13
-            font.weight: Font.Medium
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
         }
     }
 }

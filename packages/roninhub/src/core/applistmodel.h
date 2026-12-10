@@ -22,6 +22,7 @@ public:
         StatusRole,  // "", "waiting", "running", "staged"
         PercentRole,
         AddonRole,
+        GroupRole,   // Updates: "system" (at restart) or "apps" (right away)
     };
     struct Row {
         QString appId, name, summary, icon;
@@ -32,6 +33,7 @@ public:
         QString status;
         int percent = 0;
         bool addon = false;
+        QString group;
     };
 
     using QAbstractListModel::QAbstractListModel;

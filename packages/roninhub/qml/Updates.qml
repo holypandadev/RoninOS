@@ -82,62 +82,132 @@ Item {
     Card {
         anchors.top: top.bottom
         anchors.topMargin: 14
-        anchors.bottom: parent.bottom
         width: parent.width - 14
-        Text {
-            visible: Hub.updateCount === 0
-            anchors.centerIn: parent
-            text: Hub.updatesState === "checking" ? "Checking..." : "No updates right now."
-            color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
+        height: 120
+        visible: Hub.updateCount === 0
+        Item {
+            width: parent.width; height: 80
+            Text {
+                anchors.centerIn: parent
+                text: Hub.updatesState === "checking" ? "Checking..." : "No updates right now."
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
+            }
         }
-        ListView {
-            id: list
-            objectName: "updatesList"
-            anchors.fill: parent
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: Hub.updates
-            ScrollBar.vertical: ScrollBar {}
-            delegate: Item {
-                required property int index
-                required property string appId
-                required property string name
-                required property string icon
-                required property string detail
-                required property double size
-                required property string status
-                required property int percent
-                width: list.width
-                height: 64
-                Rectangle { visible: index > 0; width: parent.width; height: 1; color: Theme.line }
-                Row {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 14
-                    Item {
-                        width: 40; height: 40
-                        anchors.verticalCenter: parent.verticalCenter
-                        Rectangle {
-                            visible: appId === "system"
-                            anchors.fill: parent; radius: 11; color: Theme.inner; border.color: Theme.line2
-                            Logo { anchors.centerIn: parent; size: 22 }
-                        }
-                        AppIcon { visible: appId !== "system"; appId: parent.parent.parent.appId; name: parent.parent.parent.name; source: parent.parent.parent.icon; size: 40 }
-                    }
+    }
+
+    // One card per group: RoninOS (installs at restart), then Apps (right away).
+    Flickable {
+        objectName: "updatesList"
+        anchors.top: top.bottom
+        anchors.topMargin: 14
+        anchors.bottom: parent.bottom
+        width: parent.width
+        contentHeight: groups.height + 8
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        Column {
+            id: groups
+            width: parent.width - 14
+            spacing: 14
+            Repeater {
+                model: [
+                    { group: "system", title: "RoninOS", note: "Installs the next time you restart" },
+                    { group: "apps", title: "Apps", note: "Update right away, no restart" }
+                ]
+                delegate: Card {
+                    required property var modelData
+                    objectName: "updates-" + modelData.group
+                    width: groups.width
+                    padding: 0
+                    visible: Hub.updateCount, Hub.updateRowsIn(modelData.group) > 0
+                    implicitHeight: rows.height + 8
                     Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        Text { text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        Text { text: detail + (size > 0 ? " · " + Theme.size(size) : ""); color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                        id: rows
+                        x: 20
+                        width: parent.width - 40
+                        Item {
+                            width: parent.width
+                            height: 52
+                            SectionTitle { text: modelData.title; anchors.verticalCenter: parent.verticalCenter }
+                            Text {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.note
+                                color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
+                            }
+                        }
+                        Repeater {
+                            model: Hub.updates
+                            delegate: Item {
+                                required property string appId
+                                required property string name
+                                required property string icon
+                                required property string detail
+                                required property string version
+                                required property double size
+                                required property string status
+                                required property int percent
+                                required property string group
+                                readonly property bool mine: group === modelData.group
+                                visible: mine
+                                width: rows.width
+                                height: mine ? 70 : 0
+                                Rectangle { width: parent.width; height: 1; color: Theme.line }
+                                Row {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 14
+                                    Item {
+                                        width: 46; height: 46
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        Rectangle {
+                                            visible: appId === "system"
+                                            anchors.fill: parent; radius: 12; color: Theme.accentTint
+                                            Logo { anchors.centerIn: parent; size: 26 }
+                                        }
+                                        AppIcon { visible: appId !== "system"; appId: parent.parent.parent.appId; name: parent.parent.parent.name; source: parent.parent.parent.icon; size: 46 }
+                                    }
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 3
+                                        Row {
+                                            spacing: 8
+                                            Text { text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                            Rectangle {
+                                                visible: group === "system"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: restartLabel.implicitWidth + 16; height: 20; radius: 10
+                                                color: Theme.warnTint
+                                                Text { id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                                            }
+                                        }
+                                        Text { text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                                    }
+                                }
+                                Row {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 18
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: status === "staged" ? "Ready at restart"
+                                            : status === "waiting" ? "Waiting"
+                                            : status === "running" ? percent + "%"
+                                            : version
+                                        color: status === "staged" ? Theme.warn : status !== "" ? Theme.accentText : Theme.meta
+                                        font.family: Theme.font; font.pixelSize: 12; font.weight: status !== "" ? Font.Medium : Font.Normal
+                                    }
+                                    Text {
+                                        width: 64
+                                        horizontalAlignment: Text.AlignRight
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: Theme.size(size)
+                                        color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-                Text {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: status === "staged" ? "Ready at restart"
-                        : status === "waiting" ? "Waiting"
-                        : status === "running" ? percent + "%"
-                        : ""
-                    color: status === "staged" ? Theme.warn : Theme.accentText
-                    font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium
                 }
             }
         }
