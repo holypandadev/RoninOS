@@ -5,25 +5,6 @@
 # [files.<name>]  version, fetch = [{url, sha256, dest}]   several checksum-verified files
 # [mirror.<name>] version, url, sha256   upstream .deb copied as-is into the RoninOS repository
 
-[git.roninde]
-repo = "https://github.com/holypandadev/RoninDE.git"
-commit = "f4a42caaccd2bb2f577a661152368e90540da6b5"
-
-[files.fonts-roninde]
-version = "2026.12.08"
-fetch = [
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/Rubik%5Bwght%5D.ttf", sha256 = "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88", dest = "fetched/Rubik[wght].ttf" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/Rubik-Italic%5Bwght%5D.ttf", sha256 = "08c6c4018a5ada8b517407b46897e46cf6ebb106853fbd3e89addb51d3b59c62", dest = "fetched/Rubik-Italic[wght].ttf" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/rubik/OFL.txt", sha256 = "472cbe7c25441df63e9c7864b43eb3c0f4b3df950c66a76224e6cfe1eae843fb", dest = "fetched/Rubik-OFL.txt" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/readexpro/ReadexPro%5BHEXP,wght%5D.ttf", sha256 = "268bba7e1e8f3b14d798b3fb0e40ebaa3fc39308c9ac0020e2faf6df181cc30e", dest = "fetched/ReadexPro[HEXP,wght].ttf" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/readexpro/OFL.txt", sha256 = "b41267a3903a45955f77b44596e080480c577fb7221df59672d0bc8cd8cd4b6f", dest = "fetched/ReadexPro-OFL.txt" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf", sha256 = "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72", dest = "fetched/SpaceGrotesk[wght].ttf" },
-  { url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spacegrotesk/OFL.txt", sha256 = "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72", dest = "fetched/SpaceGrotesk-OFL.txt" },
-  { url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.ttf", sha256 = "7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c", dest = "fetched/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf" },
-  { url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE", sha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd", dest = "fetched/MaterialSymbols-LICENSE" },
-  { url = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz", sha256 = "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf", dest = "fetched/jetbrains/" },
-]
-
 [files.matugen]
 version = "4.2.0"
 fetch = [
@@ -31,10 +12,15 @@ fetch = [
   { url = "https://raw.githubusercontent.com/InioX/matugen/v4.2.0/LICENSE", sha256 = "db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73", dest = "fetched/LICENSE" },
 ]
 
-[files.hyprmon]
-version = "0.0.17"
+[files.dms]
+version = "2.1.2"
 fetch = [
-  { url = "https://github.com/erans/hyprmon/releases/download/v0.0.17/hyprmon-linux-amd64.tar.gz", sha256 = "0d21d9845183e12be640b622ed5adcaa04f77e835cc3671a26a291caf7f2e9c9", dest = "fetched/bin/" },
+  { url = "https://github.com/AvengeMedia/DankMaterialShell/archive/refs/tags/v2.1.2.tar.gz", sha256 = "4990fcd6c359b63b8ce32d97c8b09e3dddb0f71096abec6f1a535445b0039a7f", dest = "fetched/src/" },
+  { url = "https://github.com/AvengeMedia/DankMaterialShell/releases/download/v2.1.2/dms-qml.tar.gz", sha256 = "562fbd74cd60eda0bbfb8b41fddcaa8bf314ea34f49f6df21672ba98ed763f08", dest = "fetched/qml/" },
+  { url = "https://github.com/AvengeMedia/DankMaterialShell/releases/download/v2.1.2/dms-distropkg-amd64.gz", sha256 = "5d0da60b5aa575fd8407fde83df08c0f4fa29507bbc8c9d5f887053882a30d1c", dest = "fetched/dms.gz" },
+  { url = "https://github.com/AvengeMedia/danksearch/releases/download/v2.1.1/dsearch-linux-amd64.gz", sha256 = "fe4f510808a565660d0de73f4a66dffc3293178ee728ed0a0d37cc611d41c77f", dest = "fetched/dsearch.gz" },
+  { url = "https://github.com/AvengeMedia/dgop/releases/download/v2.1.1/dgop-linux-amd64.gz", sha256 = "e71a573bc7df42c0fbb0e8975383226f3772638e17437cca936a9786df57e1d8", dest = "fetched/dgop.gz" },
+  { url = "https://raw.githubusercontent.com/AvengeMedia/danksearch/v2.1.1/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
 ]
 
 [pkg.adw-gtk3]
@@ -42,50 +28,16 @@ version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"
 sha256 = "a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c"
 
-[pkg.breeze-plus-icon-theme]
-version = "6.28.0"
-url = "https://github.com/mjkim0727/breeze-plus/archive/refs/tags/6.28.0.tar.gz"
-sha256 = "2462371450507e224aa04404666919e16dcebc4ef120b1349f21cef316d21a73"
-
-[pkg.hyprshot]
-version = "1.3.0"
-url = "https://github.com/Gustash/Hyprshot/archive/refs/tags/1.3.0.tar.gz"
-sha256 = "315bdbe66ee473d811b9af8447bd32124e84d873396ef8ab5ac3f040294f6739"
-
-[pkg.translate-shell]
-version = "0.9.7.1"
-url = "https://github.com/soimort/translate-shell/archive/refs/tags/v0.9.7.1.tar.gz"
-sha256 = "f949f379779b9e746bccb20fcd180d041fb90da95816615575b49886032bcefa"
-
-[git.microtex]
-repo = "https://github.com/end-4/MicroTeX.git"
-commit = "e8c6e58b1306119e51297b02f0b449fa7300416d"
-
 [pkg.darkly]
 version = "0.5.44"
 url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"
 sha256 = "450e46bbe3679f8566d43006ca44ff4b0466a96a7ddea95bb1d9fb4240a47c92"
 
-[pkg.songrec]
-version = "0.8.1"
-url = "https://github.com/marin-m/SongRec/archive/refs/tags/0.8.1.tar.gz"
-sha256 = "f0391eee2b2d74d6f1a6c8c799e418f54dccd6d3ac05b511bb2e960143ff4f92"
-
-# Browsers get security fixes: Helium follows its latest stable (non-pre-release) release.
 [mirror.helium-bin]
 version = "0.22.7.1"
 url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"
 sha256 = "2b44ed07bb2e54ecfad61abbcdf1bf70662eec09b9199d55125456c24dbbcc75"
 
-[files.roninde-opencv]
-version = "4.12.0"
-fetch = [
-  { url = "https://github.com/opencv/opencv/archive/refs/tags/4.12.0.tar.gz", sha256 = "44c106d5bb47efec04e531fd93008b3fcd1d27138985c5baf4eafac0e1ec9e9d", dest = "fetched/opencv/" },
-  { url = "https://github.com/opencv/opencv_contrib/archive/refs/tags/4.12.0.tar.gz", sha256 = "4197722b4c5ed42b476d42e29beb29a52b6b25c34ec7b4d589c3ae5145fee98e", dest = "fetched/opencv_contrib/" },
-]
-
-# Debian sid source packages rebuilt for trixie (built first, in this order: Hyprland needs the
-# other three). RoninDE's Hyprland configuration needs Hyprland 0.57; trixie-backports has 0.55.
 [deb."lua5.5"]
 dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
 sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"

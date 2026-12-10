@@ -1,0 +1,16 @@
+Source: roninos-session
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+
+Package: roninos-session
+Architecture: all
+Depends: ${misc:Depends}, dms, hyprland, hyprland-plugin-hyprbars, roninos-themes, roninos-branding, gnome-terminal, nautilus, adw-gtk3, darkly, qt6ct
+Description: the RoninOS desktop session (Hyprland with Dux Modular Shell)
+ The "RoninOS" login session: Hyprland with the DMS shell, and the RoninOS
+ defaults a new user starts with (colours, bar, dock, wallpaper, Hatter icons,
+ Bibata cursor, title bars). Defaults are copied once; a user's own files are
+ never replaced.

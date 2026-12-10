@@ -1,5 +1,5 @@
 [Unit]
-Description=RoninOS VM self-test: log a fresh user into RoninDE and check the desktop
+Description=RoninOS VM self-test: log a fresh user into the RoninOS desktop and check the desktop
 After=live-config.service
 Before=greetd.service
 

@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Gallery
-GenericName=Photo Viewer
-Exec=roninde-app gallery %f
-Icon=org.gnome.Loupe
-Terminal=false
-Categories=Graphics;Viewer;
-StartupNotify=true

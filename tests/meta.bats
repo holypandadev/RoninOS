@@ -48,7 +48,7 @@ repo_setup() {
 @test "installing roninos-desktop removes and downgrades nothing" {
   repo_setup
   run apt-get -s install roninos-desktop
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || { grep -v '^W: Symlinking' <<<"$output" | tail -n 25; false; }
   ! grep -q '^Remv' <<<"$output" || false
   # "Inst pkg [old] (new ...)": a downgrade has new < old
   while read -r pkg old new; do
@@ -67,7 +67,7 @@ repo_setup() {
   done
   [[ $(cand coreutils) != *~bpo* ]]
   [[ $(cand kitty) != *~bpo* ]]
-  [ "$(apt-cache policy roninde | awk '/Candidate/{print $2}')" != "(none)" ]
+  [ "$(apt-cache policy dms | awk '/Candidate/{print $2}')" != "(none)" ]
 }
 
 @test "roninos-desktop adds Flathub without network access" {

@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Notes
-GenericName=Notes
-Exec=roninde-app notes
-Icon=notes
-Terminal=false
-Categories=Utility;
-StartupNotify=true

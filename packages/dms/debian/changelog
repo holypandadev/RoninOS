@@ -1,0 +1,6 @@
+dms (2.1.2) trixie; urgency=medium
+
+  * Upstream release 2.1.2 (Dux Modular Shell), prebuilt by upstream, with
+    danksearch 2.1.1 and dgop 2.1.1, checksum-pinned in versions.toml.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:01:11 -0400

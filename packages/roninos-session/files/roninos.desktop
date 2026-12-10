@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=RoninOS
+Comment=The RoninOS desktop: Hyprland with Dux Modular Shell
+Exec=roninos-session
+Type=Application
+DesktopNames=Hyprland

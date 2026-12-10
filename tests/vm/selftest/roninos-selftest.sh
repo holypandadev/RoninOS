@@ -18,10 +18,10 @@ prepare() {
 [terminal]
 vt = 7
 [default_session]
-command = "/usr/bin/roninde-session"
+command = "/usr/bin/roninos-session"
 user = "tester"
 [initial_session]
-command = "/usr/bin/roninde-session"
+command = "/usr/bin/roninos-session"
 user = "tester"
 TOML
   chmod a+rw /dev/ttyS0 2>/dev/null || true
@@ -93,14 +93,14 @@ check() {
   mon=$(hyprctl monitors -j 2>&1 || true)
   [ "$(jq length <<<"$mon" 2>/dev/null || echo 0)" -ge 1 ] 2>/dev/null \
     || fail hyprland "no monitors (sig=${HYPRLAND_INSTANCE_SIGNATURE:-none}; hyprctl: $(printf '%s' "$mon" | tr '\n' ' ' | cut -c1-200))"
-  [ -n "$(shell_pids)" ] || fail shell "the RoninDE shell is not running"
+  [ -n "$(shell_pids)" ] || fail shell "the DMS shell is not running"
   # A running process is not enough: the shell must have put its layers (bar, background) on screen.
   for i in $(seq 1 60); do
-    hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null && break
+    hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("dms:"))] | length > 0' >/dev/null && break
     sleep 1
   done
-  hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("quickshell:"))] | length > 0' >/dev/null \
-    || fail shell "the RoninDE shell shows nothing ($(ls -t "$XDG_RUNTIME_DIR"/quickshell/by-id/*/log.log 2>/dev/null | head -n1 | xargs -r grep ERROR | tail -n 1 | cut -c1-300))"
+  hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("dms:"))] | length > 0' >/dev/null \
+    || fail shell "the DMS shell shows nothing ($(ls -t "$XDG_RUNTIME_DIR"/quickshell/by-id/*/log.log 2>/dev/null | head -n1 | xargs -r grep ERROR | tail -n 1 | cut -c1-300))"
   # roninos-tuning is live, not just installed.
   [ "$(cat /proc/sys/vm/max_map_count)" = 2147483642 ] || fail tuning "vm.max_map_count is $(cat /proc/sys/vm/max_map_count)"
   [ "$(cat /proc/sys/net/ipv4/tcp_congestion_control)" = bbr ] || fail tuning "TCP congestion control is $(cat /proc/sys/net/ipv4/tcp_congestion_control)"
@@ -177,21 +177,21 @@ check() {
   pkill -x roninhub
   # wait for its window to go, or the Files check below counts it as still open
   for i in $(seq 1 15); do hyprctl clients -j | jq -e '.[] | select(.class=="org.roninos.Hub")' >/dev/null || break; sleep 1; done
-  # Every window has a title bar (Hyprland's hyprbars plugin).
+  # Windows without their own title bar get one (Hyprland's hyprbars plugin).
   hyprctl plugin list 2>&1 | grep -qi hyprbars || fail titlebars "the hyprbars plugin is not loaded: $(hyprctl plugin list 2>&1 | tr '\n' ' ' | cut -c1-200)"
-  # RoninDE's own file manager opens (it replaces Dolphin).
-  command -v roninde-app >/dev/null || fail files "roninde-app is not installed"
+  # The file manager (Nautilus) opens.
+  command -v nautilus >/dev/null || fail files "nautilus is not installed"
   before=$(hyprctl clients -j | jq length)
-  roninde-app files >/dev/null 2>&1 &
+  nautilus --new-window >/dev/null 2>&1 &
   ok=
   for i in $(seq 1 30); do [ "$(hyprctl clients -j | jq length)" -gt "$before" ] && { ok=1; break; }; sleep 1; done
-  [ -n "$ok" ] || fail files "RoninDE's Files app did not open a window"
+  [ -n "$ok" ] || fail files "Files (Nautilus) did not open a window"
   sleep 5; say "RONINOS-SHOT: files"; sleep 6
-  pkill -f 'apps/filemanager.qml'
-  # The app drawer, opened over IPC for a capture. --any-display: this script has no WAYLAND_DISPLAY.
-  qs -c ii ipc --any-display call appDrawer open >/dev/null 2>&1 || say "RONINOS-DRAWERDIAG: $(qs -c ii ipc --any-display call appDrawer open 2>&1 | head -n2 | tr '\n' ' ')"
+  pkill -x nautilus
+  # The DMS app launcher, opened over IPC for a capture.
+  dms ipc call launcher open >/dev/null 2>&1 || say "RONINOS-DRAWERDIAG: $(dms ipc call launcher open 2>&1 | head -n2 | tr '\n' ' ')"
   sleep 4; say "RONINOS-SHOT: drawer"; sleep 6
-  qs -c ii ipc --any-display call appDrawer close >/dev/null 2>&1 || true
+  dms ipc call launcher close >/dev/null 2>&1 || true
   # Apps start dark: GTK reads color-scheme, Qt reads /etc/xdg/kdeglobals.
   [ "$(gsettings get org.gnome.desktop.interface color-scheme)" = "'prefer-dark'" ] || fail darkapps "GTK apps do not start dark: color-scheme is $(gsettings get org.gnome.desktop.interface color-scheme)"
   # Title-bar drags reach the snap zones through hyprbars' DEBUG lines in Hyprland's log.

@@ -9,4 +9,4 @@ Package: darkly
 Architecture: amd64
 Depends: ${misc:Depends}, ${shlibs:Depends}
 Description: Darkly widget style for Qt 6 applications
- The Qt widget style RoninDE sets for Qt applications (kdeglobals widgetStyle=Darkly). Built without the KWin window decorations, which Hyprland does not use. Upstream: https://github.com/Bali10050/Darkly (GPL-2.0-or-later).
+ The Qt widget style RoninOS sets for Qt applications (qt6ct and kdeglobals). Built without the KWin window decorations, which Hyprland does not use. Upstream: https://github.com/Bali10050/Darkly (GPL-2.0-or-later).

@@ -19,10 +19,12 @@ teardown() { rm -rf "${W:-}"; }
   [[ "$output" == *"Microsoft"* ]]
 }
 
-@test "the live system holds RoninDE and the backports kernel" {
+@test "the live system holds DMS, the RoninOS session and the backports kernel" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
-  grep -q '^squashfs-root/usr/share/roninde/home/.config/quickshell/ii/shell.qml$' "$W/list"
+  grep -q '^squashfs-root/usr/share/quickshell/dms/shell.qml$' "$W/list"
+  grep -q '^squashfs-root/usr/bin/roninos-session$' "$W/list"
+  ! grep -q '^squashfs-root/usr/share/roninde' "$W/list" || false   # RoninDE is gone
   grep -q '^squashfs-root/boot/vmlinuz-7\.3' "$W/list"
   grep -q '^squashfs-root/usr/bin/helium$' "$W/list"
 }
@@ -79,7 +81,7 @@ teardown() { rm -rf "${W:-}"; }
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   ! grep -qE '^squashfs-root/home/.|/\.gnupg/' "$W/list" || false   # no home directories, no keyrings
-  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc usr/share/roninde usr/share/roninos >/dev/null 2>&1 || true
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc usr/share/roninos >/dev/null 2>&1 || true
   # an armored key starts a line (file-type databases such as ImageMagick's mime.xml quote the marker)
   ! grep -rqaE -- '^-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}\s*$' "$W/root" || false
 }
@@ -91,7 +93,7 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^set timeout=5$' "$BATS_TEST_TMPDIR/grub/config.cfg"
 }
 
-@test "the live system has a Hyprland new enough for RoninDE's configuration (0.57 or later)" {
+@test "the live system has a Hyprland new enough for the Lua configuration (0.57 or later)" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
   v=$(awk '$1 == "hyprland" {print $2}' "$W/packages")
   [ -n "$v" ]

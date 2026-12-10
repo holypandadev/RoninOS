@@ -1,0 +1,20 @@
+-- RoninOS look for every app: Hatter icons, the Bibata cursor, dark GTK and Qt.
+-- (GTK apps read the icon theme from dconf: icon-theme='Hatter-kde-dark'.)
+hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
+hl.env("XCURSOR_SIZE", "24")
+hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")
+hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+hl.env("RONINOS_ICON_THEME", "Hatter-kde-dark")
+
+-- On an Nvidia GPU Qt's threaded render loop avoids stutter in the shell.
+local function read(p) local f = io.open(p) if not f then return nil end local s = f:read("*l") f:close() return s end
+for i = 0, 15 do
+    if read("/sys/class/drm/card" .. i .. "/device/vendor") == "0x10de"
+        and read("/sys/class/drm/card" .. i .. "/device/boot_vga") == "1"
+        and not os.getenv("QSG_RENDER_LOOP") then
+        hl.env("QSG_RENDER_LOOP", "threaded")
+    end
+end
