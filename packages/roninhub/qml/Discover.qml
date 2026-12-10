@@ -3,14 +3,14 @@ import QtQuick.Controls.Basic
 import RoninHub
 import RoninHub.Core
 
-// The store's home: categories, featured apps and a grid of apps; search results use the same grid.
+// The store's home: a featured app, category tiles and wide app cards; search results use the same cards.
 Item {
     id: root
     property string searchText
     signal openApp(string appId)
     readonly property bool searching: searchText.trim().length > 0
     readonly property bool showFeatured: !searching && Hub.featured.count > 0
-    readonly property int columns: Math.max(2, Math.floor((width + 14) / 250))
+    readonly property int columns: Math.max(2, Math.floor((width + 14) / 300))
 
     // Empty, loading and error states
     Column {
@@ -52,10 +52,16 @@ Item {
         clip: true
         // Each cell keeps a 14 px gap on its right; the last one ends 14 px short of the edge.
         cellWidth: Math.floor(width / root.columns)
-        cellHeight: 126
+        cellHeight: 102
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         model: root.searching ? Hub.searchResults : Hub.discover
+        // The header grows when the featured banner and categories arrive; until the person scrolls,
+        // keep showing the top of it rather than the first row of apps.
+        property bool scrolled: false
+        onMovementStarted: scrolled = true
+        onModelChanged: scrolled = false
+        onOriginYChanged: if (!scrolled) contentY = originY
         delegate: Item {
             required property string appId
             required property string name
@@ -86,27 +92,48 @@ Item {
                                          : "Apps for work and play, in one place"
             }
             Item { width: 1; height: 18 }
-            Flow {
+            Hero {
+                objectName: "hero"
+                visible: root.showFeatured
+                width: parent.width - 14
+                model: Hub.featured
+                onOpenApp: (id) => root.openApp(id)
+            }
+            Item { visible: root.showFeatured; width: 1; height: 24 }
+            SectionTitle { visible: !root.searching; text: "Categories" }
+            Item { visible: !root.searching; width: 1; height: 12 }
+            Grid {
+                id: tiles
                 visible: !root.searching
                 width: parent.width - 14
-                spacing: 6
+                columns: 4
+                spacing: 12
+                readonly property var icons: ({ "": "library", "Games": "games", "Create & Design": "create", "Develop": "develop",
+                                                 "Office & Study": "office", "Chat & Social": "chat", "Music & Video": "music", "Utilities": "tools" })
                 Repeater {
                     model: [""].concat(Hub.categories)
                     delegate: Rectangle {
                         required property string modelData
                         readonly property bool active: Hub.category === modelData
+                        readonly property string iconName: tiles.icons[modelData] || "sparkle"
                         objectName: "category-" + (modelData === "" ? "All" : modelData)
-                        height: 32
-                        width: catLabel.implicitWidth + 28
-                        radius: 16
-                        color: active ? Theme.text : catArea.containsMouse ? Theme.hover : "transparent"
-                        border.color: active ? Theme.text : Theme.line2
-                        Text {
-                            id: catLabel
-                            anchors.centerIn: parent
-                            text: modelData === "" ? "All" : modelData
-                            color: active ? Theme.bg : Theme.text
-                            font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium
+                        width: (tiles.width - 3 * tiles.spacing) / 4
+                        height: 52
+                        radius: 14
+                        color: active ? Theme.accentTint : catArea.containsMouse ? Theme.hover : Theme.card
+                        border.color: active ? Theme.accent : Theme.line
+                        Row {
+                            x: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 12
+                            Icon { name: parent.parent.iconName; size: 18; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
+                            Text {
+                                id: catLabel
+                                text: modelData === "" ? "All apps" : modelData
+                                color: Theme.text
+                                font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                         MouseArea { id: catArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hub.showCategory(modelData) }
                         Accessible.role: Accessible.Button
@@ -114,56 +141,7 @@ Item {
                     }
                 }
             }
-            Item { visible: !root.searching; width: 1; height: 18 }
-            Row {
-                visible: root.showFeatured
-                width: parent.width - 14
-                spacing: 14
-                Repeater {
-                    model: Hub.featured
-                    delegate: Rectangle {
-                        required property string appId
-                        required property string name
-                        required property string summary
-                        required property string icon
-                        required property string status
-                        required property int percent
-                        readonly property var info: Hub.revision, Hub.app(appId)
-                        width: (parent.width - 14) / 2
-                        height: 118
-                        radius: Theme.radius
-                        color: featArea.containsMouse ? "#1b1b1b" : Theme.card
-                        border.color: Theme.line
-                        MouseArea { id: featArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openApp(appId) }
-                        Row {
-                            x: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 16
-                            width: parent.width - 40
-                            AppIcon { id: fic; appId: parent.parent.appId; name: parent.parent.name; source: parent.parent.icon; size: 60; anchors.verticalCenter: parent.verticalCenter }
-                            Column {
-                                width: parent.width - fic.width - featButton.width - 32
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 3
-                                Text {
-                                    text: "Featured" + ((info.categories || []).length ? " \u00b7 " + info.categories[0] : "")
-                                    color: Theme.accentText; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium
-                                }
-                                Text { width: parent.width; text: name; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.DemiBold }
-                                Text { width: parent.width; text: summary; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
-                            }
-                            Text {
-                                id: featButton
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: status === "waiting" ? "Waiting" : status === "running" ? percent + "%" : info.installedKind ? "\u2713 Installed" : ""
-                                color: status !== "" ? Theme.accentText : Theme.ok
-                                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium
-                            }
-                        }
-                    }
-                }
-            }
-            Item { visible: root.showFeatured; width: 1; height: 22 }
+            Item { visible: !root.searching; width: 1; height: 26 }
             SectionTitle {
                 visible: !root.searching
                 text: Hub.category === "" ? "Popular on RoninOS" : Hub.category
