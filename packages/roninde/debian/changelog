@@ -1,3 +1,11 @@
+roninde (0.1.4+git20261210.1f309bf) trixie; urgency=medium
+
+  * Follow RoninDE 1f309bf: the app drawer lists RoninDE's apps again;
+    windows keep the same gap from the dock as from the bar; the RoninOS
+    colour scheme is the grey the desktop starts with.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 21:26:25 -0400
+
 roninde (0.1.4+git20261210.78810ef) trixie; urgency=medium
 
   * Follow RoninDE 78810ef: Ronin Field is the default wallpaper.

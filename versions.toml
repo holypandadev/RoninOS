@@ -7,7 +7,7 @@
 
 [git.roninde]
 repo = "https://github.com/holypandadev/RoninDE.git"
-commit = "78810efcbed59667df9da66765250e8645e50cbb"
+commit = "1f309bf1ae85875179ff5aac0ef257f2f7aa2503"
 
 [files.fonts-roninde]
 version = "2026.12.08"
