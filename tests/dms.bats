@@ -33,4 +33,6 @@ setup() {
   d=$(dpkg-deb -f "$DEBS"/dms_*_amd64.deb Depends)
   [[ "$d" == *"quickshell (>= 0.3.0)"* ]]
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
+  # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
+  [[ "$d" == *qt6-wayland* ]]
 }

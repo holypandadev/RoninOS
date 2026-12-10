@@ -68,3 +68,14 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
     grep -q "$app" "$t"
   done
 }
+
+@test "the whole Hyprland config runs: it calls nothing Hyprland's Lua does not have" {
+  # 2026-12-10: a call to an undefined is_file_exists in titlebars.lua stopped the config with an
+  # error banner. hyprland.lua requires every other file, so running it runs them all.
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  cd "$home/.config/hypr"
+  run lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-stub.lua" hyprland.lua
+  echo "$output"
+  [ "$status" -eq 0 ]
+}

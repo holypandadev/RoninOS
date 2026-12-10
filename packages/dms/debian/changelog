@@ -1,3 +1,10 @@
+dms (2.1.2+roninos1) trixie; urgency=medium
+
+  * Depend on qt6-wayland: without Qt's Wayland platform plugin DMS aborts at
+    start.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 16:00:44 -0400
+
 dms (2.1.2) trixie; urgency=medium
 
   * Upstream release 2.1.2 (Dux Modular Shell), prebuilt by upstream, with
