@@ -3,7 +3,9 @@
 -- hl.plugin.load registers the plugin; Hyprland loads it after this parse and parses the
 -- config again, so the hyprbars table exists from the second parse on.
 local hyprbars = "/usr/lib/x86_64-linux-gnu/hyprland/plugins/libhyprbars.so"
-if not is_file_exists(hyprbars) then return end
+local f = io.open(hyprbars)
+if not f then return end
+f:close()
 hl.plugin.load(hyprbars)
 
 if not (hl.plugin and hl.plugin.hyprbars) then return end
