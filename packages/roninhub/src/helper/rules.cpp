@@ -15,7 +15,7 @@ bool validPackageName(const QString &name)
 QSet<QString> protectedPackages()
 {
     return {
-        QStringLiteral("roninos-desktop"), QStringLiteral("roninde"), QStringLiteral("roninhub"), QStringLiteral("roninos-branding"),
+        QStringLiteral("roninos-desktop"), QStringLiteral("roninos-session"), QStringLiteral("dms"), QStringLiteral("roninhub"), QStringLiteral("roninos-branding"),
         QStringLiteral("roninos-archive-keyring"), QStringLiteral("systemd"), QStringLiteral("systemd-sysv"), QStringLiteral("apt"),
         QStringLiteral("dpkg"), QStringLiteral("hyprland"), QStringLiteral("quickshell"), QStringLiteral("polkitd"),
         QStringLiteral("flatpak"), QStringLiteral("network-manager"), QStringLiteral("pipewire"), QStringLiteral("sudo"),

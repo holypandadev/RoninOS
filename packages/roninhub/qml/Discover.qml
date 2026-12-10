@@ -152,13 +152,12 @@ Item {
                                 Text { width: parent.width; text: name; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text { width: parent.width; text: summary; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
                             }
-                            PillButton {
+                            Text {
                                 id: featButton
                                 anchors.verticalCenter: parent.verticalCenter
-                                kind: info.installedKind ? "secondary" : "primary"
-                                text: status === "waiting" ? "Waiting" : status === "running" ? percent + "%" : info.installedKind ? "Open" : "Install"
-                                enabled: status === ""
-                                onClicked: info.installedKind ? Hub.open(appId, info.installedKind) : Hub.install(appId, info.preferredKind)
+                                text: status === "waiting" ? "Waiting" : status === "running" ? percent + "%" : info.installedKind ? "\u2713 Installed" : ""
+                                color: status !== "" ? Theme.accentText : Theme.ok
+                                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium
                             }
                         }
                     }
