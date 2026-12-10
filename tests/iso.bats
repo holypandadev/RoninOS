@@ -32,7 +32,7 @@ teardown() { rm -rf "${W:-}"; }
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   for f in usr/lib/udev/rules.d/60-steam-input.rules usr/bin/mangohud usr/bin/vulkaninfo \
            usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstx264.so \
-           usr/sbin/cupsd usr/sbin/ipp-usb usr/bin/ntfs-3g usr/sbin/mkfs.exfat usr/sbin/mkfs.fat usr/bin/7zz \
+           usr/sbin/cupsd usr/sbin/ipp-usb usr/bin/ntfs-3g usr/sbin/mkfs.exfat usr/sbin/mkfs.fat usr/bin/7z \
            usr/bin/unrar-free usr/bin/fwupdmgr usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
            usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
