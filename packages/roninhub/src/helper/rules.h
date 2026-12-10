@@ -31,6 +31,9 @@ struct AptProgress {
 // One line from apt's APT::Status-Fd.
 std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 
+// The RoninOS package for a graphics driver RoninHub offers ("nvidia", "nvidia-legacy"); empty for anything else.
+QString driverPackageFor(const QString &driver);
+
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);
 

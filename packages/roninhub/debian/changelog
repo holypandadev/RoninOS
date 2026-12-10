@@ -1,3 +1,17 @@
+roninhub (0.1.5) trixie; urgency=medium
+
+  * Updates has a Drivers card: one row per graphics card. Nvidia cards that
+    a newer driver supports get "NVIDIA driver · Recommended" with Install
+    (roninos-nvidia for Turing and newer, roninos-nvidia-legacy for Maxwell
+    to Volta); with Secure Boot on it says to turn it off first; after
+    installing it asks for a restart. AMD, Intel and older cards show the
+    driver in use.
+  * The helper installs those two driver packages by fixed name only
+    (InstallDriver), under the same permission as installing an app.
+  * Depends on pciutils (lspci).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 14:24:41 -0400
+
 roninhub (0.1.4) trixie; urgency=medium
 
   * Discover's new look: a featured app banner with its screenshot, category
