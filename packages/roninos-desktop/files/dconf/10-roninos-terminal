@@ -5,3 +5,6 @@ custom-command='fish'
 # Wide enough for fastfetch's logo and text side by side.
 default-size-columns=110
 default-size-rows=30
+# Its own title bar (header bar), as in GNOME; Hyprland draws no second one over it.
+[org/gnome/terminal/legacy]
+headerbar=@mb true
