@@ -1,3 +1,4 @@
+#include <QQmlComponent>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -251,6 +252,49 @@ private slots:
         window->setProperty("page", QStringLiteral("library"));
         QCoreApplication::processEvents();
         QVERIFY(!shown(find("filter-sources")));
+    }
+    void this_pc_texts_stay_inside_the_card()
+    {
+        qputenv("RONINHUB_OS_RELEASE", FIXTURES "/os/long-os-release");
+        open(false);
+        qunsetenv("RONINHUB_OS_RELEASE");
+        QQuickItem *card = find("thisPc");
+        QVERIFY(shown(card));
+        QList<QQuickItem *> todo{card};
+        int texts = 0;
+        while (!todo.isEmpty()) {
+            QQuickItem *i = todo.takeLast();
+            todo << i->childItems();
+            if (!i->property("text").isValid() || !i->property("elide").isValid())
+                continue;
+            ++texts;
+            const QRectF r = i->mapRectToItem(card, QRectF(0, 0, i->width(), i->height()));
+            QVERIFY2(r.right() <= card->width() - 12, qPrintable(i->property("text").toString()));
+        }
+        QVERIFY(texts >= 3);
+    }
+
+    void pill_button_label_is_centred()
+    {
+        open(false);
+        QQmlComponent c(engine);
+        c.setData("import RoninHub\nPillButton { width: 200; kind: \"primary\"; text: \"Install\" }", QUrl());
+        QScopedPointer<QObject> o(c.create());
+        QVERIFY2(o, qPrintable(c.errorString()));
+        auto *button = qobject_cast<QQuickItem *>(o.data());
+        button->setParentItem(window->contentItem());
+        QCoreApplication::processEvents();
+        QQuickItem *label = nullptr;
+        QList<QQuickItem *> todo{button};
+        while (!todo.isEmpty() && !label) {
+            QQuickItem *i = todo.takeLast();
+            todo << i->childItems();
+            if (i->property("text").toString() == "Install" && i != button)
+                label = i;
+        }
+        QVERIFY(label);
+        const QRectF r = label->mapRectToItem(button, QRectF(0, 0, label->implicitWidth(), label->height()));
+        QVERIFY2(qAbs(r.center().x() - button->width() / 2) < 2, qPrintable(QString::number(r.center().x())));
     }
 };
 
