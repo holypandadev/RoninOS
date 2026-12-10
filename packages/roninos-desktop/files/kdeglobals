@@ -1,4 +1,4 @@
-# RoninOS: Qt apps start dark with RoninDE's icon theme. A user's own
+# RoninOS: Qt apps start dark with the RoninOS icon theme (Hatter). A user's own
 # ~/.config/kdeglobals overrides this.
 [General]
 ColorScheme=BreezeDark

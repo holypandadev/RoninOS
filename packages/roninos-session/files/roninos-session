@@ -1,0 +1,7 @@
+#!/bin/sh
+# Start a RoninOS session: give a new user the RoninOS defaults, then Hyprland (which starts DMS).
+# Hyprland's output goes to the journal (journalctl -t roninos), never to the screen the boot
+# splash hands over to.
+/usr/bin/roninos-session-setup || echo "roninos-session: could not set up the defaults" >&2
+if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
+exec systemd-cat -t roninos Hyprland "$@"

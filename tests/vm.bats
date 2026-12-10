@@ -3,7 +3,7 @@
 
 setup() { [ -n "${SELFTEST_ISO:-}" ] || skip "set SELFTEST_ISO to a self-test ISO"; }
 
-@test "the ISO boots with Secure Boot into RoninDE, opens an app and reports idle use" {
+@test "the ISO boots with Secure Boot into the RoninOS desktop (DMS), opens an app and reports idle use" {
   run tests/vm/boot-test.sh "$SELFTEST_ISO" --secure-boot --out out/vm
   echo "$output"
   [ "$status" -eq 0 ]

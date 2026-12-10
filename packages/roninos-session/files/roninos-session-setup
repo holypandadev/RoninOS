@@ -1,0 +1,14 @@
+#!/bin/bash
+# Copy the RoninOS desktop defaults (Hyprland and DMS) into the user's home.
+# Only files the user does not have are copied; nothing of theirs is ever replaced.
+# Safe to run on every login.
+set -euo pipefail
+src=${RONINOS_SESSION_DIR:-/usr/share/roninos/session}/home
+[ -d "$src" ] || { echo "roninos-session-setup: no defaults in $src" >&2; exit 1; }
+cd "$src"
+find . -type f -print0 | while IFS= read -r -d '' f; do
+  to="$HOME/${f#./}"
+  [ -e "$to" ] || [ -L "$to" ] && continue
+  mkdir -p "$(dirname "$to")"
+  cp "$f" "$to"
+done

@@ -1,0 +1,13 @@
+{
+  "wallpaperPath": "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png",
+  "dockPins": {
+    "dock": [
+      "helium",
+      "org.roninos.Hub",
+      "org.gnome.Terminal",
+      "org.gnome.Nautilus"
+    ]
+  },
+  "configVersion": 7,
+  "isLightMode": false
+}

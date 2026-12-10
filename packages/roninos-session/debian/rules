@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+D := debian/roninos-session
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 files/roninos-session $(D)/usr/bin/roninos-session
+	install -Dm755 files/roninos-session-setup $(D)/usr/bin/roninos-session-setup
+	install -Dm644 files/roninos.desktop $(D)/usr/share/wayland-sessions/roninos.desktop
+	install -Dm644 files/hyprland-session.target $(D)/usr/lib/systemd/user/hyprland-session.target
+	install -Dm644 files/dms/roninos-theme.json $(D)/usr/share/roninos/dms/roninos-theme.json
+	mkdir -p $(D)/usr/share/roninos/session
+	cp -a files/home $(D)/usr/share/roninos/session/
+	mkdir -p $(D)/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../dms.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/dms.service

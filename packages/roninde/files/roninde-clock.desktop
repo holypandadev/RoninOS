@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Clock
-GenericName=Clock
-Exec=roninde-app clock
-Icon=clock
-Terminal=false
-Categories=Utility;Clock;
-StartupNotify=true

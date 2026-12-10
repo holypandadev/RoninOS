@@ -1,7 +1,0 @@
-#!/usr/bin/make -f
-%:
-	dh $@
-
-override_dh_auto_install:
-	install -d debian/breeze-plus-icon-theme/usr/share/icons
-	cp -a src/. debian/breeze-plus-icon-theme/usr/share/icons/

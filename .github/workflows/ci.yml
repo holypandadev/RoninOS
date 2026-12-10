@@ -44,19 +44,11 @@ jobs:
           path: out/debs/*.deb
           if-no-files-found: error
           retention-days: 14
-      - name: Test the RoninDE package
-        run: |
-          deb=$(ls out/debs/roninde_*_amd64.deb)
-          tools/build/run.sh env RONINDE_DEB="$deb" bats tests/roninde-pkg.bats
-      - name: Test the packages built for RoninDE's dependencies
+      - name: Test the desktop shell and session (DMS, roninos-session)
+        run: tools/build/run.sh env DEBS=out/debs bats tests/dms.bats tests/session.bats
+      - name: Test the packages RoninOS builds for the desktop
         run: tools/build/run.sh env DEBS=out/debs bats tests/ours.bats
       - name: Test the desktop meta package and apt pinning
         run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
       - name: Test RoninHub (store, Flatpak, root helper)
         run: tools/build/run.sh env DEBS=out/debs bats tests/roninhub.bats
-      - name: Check RoninDE's dependencies at the pinned commit
-        run: |
-          pin=$(python3 -c 'import tomllib; print(tomllib.load(open("versions.toml","rb"))["git"]["roninde"]["commit"])')
-          git clone -q --filter=blob:none https://github.com/holypandadev/RoninDE.git out/roninde-tree
-          git -C out/roninde-tree checkout -q "$pin"
-          tools/build/run.sh env RONINDE_TREE=out/roninde-tree bats tests/deps.bats
