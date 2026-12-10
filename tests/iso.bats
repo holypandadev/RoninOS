@@ -7,8 +7,8 @@ setup() {
 }
 teardown() { rm -rf "${W:-}"; }
 
-@test "the ISO is smaller than 2 GB" {
-  [ "$(stat -c %s "$ISO")" -lt 2000000000 ]
+@test "the ISO is smaller than 4 GB (FAT32 USB sticks cannot hold a 4 GiB file)" {
+  [ "$(stat -c %s "$ISO")" -lt 4000000000 ]
 }
 
 @test "the ISO boots on UEFI through Debian's Microsoft-signed shim" {

@@ -1,3 +1,10 @@
+roninos-session (0.1.1) trixie; urgency=medium
+
+  * Title bars: check for the hyprbars plugin with io.open; the undefined
+    is_file_exists stopped the Hyprland config with an error.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 16:42:14 -0400
+
 roninos-session (0.1.0) trixie; urgency=medium
 
   * The RoninOS session: Hyprland with Dux Modular Shell, replacing RoninDE.
