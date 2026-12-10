@@ -4,7 +4,7 @@ roninde (0.1.4+git20261210.e34d2e8) trixie; urgency=medium
     windows keep the same gap from the dock as from the bar; the RoninOS
     colour scheme is the grey the desktop starts with; the top bar and
     the dock are see-through with blur, laid out with the system bar on top
-    ( full-width dock with player, Shelf and calendar).
+    and a full-width dock with player, Shelf and calendar.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 21:26:25 -0400
 
