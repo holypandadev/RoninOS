@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Email
-GenericName=Email Client
-Exec=roninde-app email
-Icon=internet-mail
-Terminal=false
-Categories=Network;Email;
-StartupNotify=true

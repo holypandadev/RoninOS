@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=RoninDE
-Comment=The RoninOS desktop, on Hyprland
-Exec=roninde-session
-Type=Application
-DesktopNames=Hyprland

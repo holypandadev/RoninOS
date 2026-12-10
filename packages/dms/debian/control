@@ -1,0 +1,49 @@
+Source: dms
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/AvengeMedia/DankMaterialShell
+
+Package: dms
+Architecture: amd64
+Depends: ${misc:Depends},
+         quickshell (>= 0.3.0),
+         accountsservice,
+         cava,
+         danksearch,
+         dgop,
+         matugen,
+         power-profiles-daemon,
+         qml6-module-qtcore,
+         qml6-module-qtmultimedia,
+         qml6-module-qtqml,
+         qml6-module-qtquick,
+         qml6-module-qtquick-controls,
+         qml6-module-qtquick-dialogs,
+         qml6-module-qtquick-effects,
+         qml6-module-qtquick-layouts,
+         qml6-module-qtquick-templates,
+         qml6-module-qtquick-window,
+         qt6ct
+Suggests: cups-pk-helper
+Description: Dux Modular Shell, the RoninOS desktop shell
+ A Quickshell desktop shell for Hyprland: bar, dock, launcher, control
+ centre, notifications, lock screen and settings. Upstream:
+ https://github.com/AvengeMedia/DankMaterialShell (MIT), prebuilt by upstream
+ and checksum-pinned in versions.toml.
+
+Package: danksearch
+Architecture: amd64
+Depends: ${misc:Depends}
+Description: File search service used by the DMS launcher
+ Indexes files for the launcher's file search. Upstream:
+ https://github.com/AvengeMedia/danksearch (MIT).
+
+Package: dgop
+Architecture: amd64
+Depends: ${misc:Depends}
+Description: System monitor service used by DMS
+ Reports CPU, memory, disk and process data to the shell. Upstream:
+ https://github.com/AvengeMedia/dgop (MIT).

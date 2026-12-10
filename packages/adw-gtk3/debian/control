@@ -9,4 +9,4 @@ Package: adw-gtk3
 Architecture: all
 Depends: ${misc:Depends}
 Description: libadwaita look for GTK 3 applications
- The theme RoninDE's colour scripts apply to GTK 3 apps. Upstream: https://github.com/lassekongo83/adw-gtk3 (LGPL-2.1).
+ The theme DMS applies to GTK 3 apps. Upstream: https://github.com/lassekongo83/adw-gtk3 (LGPL-2.1).
