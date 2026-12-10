@@ -51,7 +51,7 @@ private slots:
     }
     void protected_list_names_the_system()
     {
-        for (const char *p : {"roninos-desktop", "roninde", "roninhub", "roninos-branding", "roninos-archive-keyring", "systemd", "apt", "dpkg"})
+        for (const char *p : {"roninos-desktop", "roninos-session", "dms", "roninhub", "roninos-branding", "roninos-archive-keyring", "systemd", "apt", "dpkg"})
             QVERIFY(protectedPackages().contains(QLatin1String(p)));
     }
     void important_packages_come_from_dpkg_status()

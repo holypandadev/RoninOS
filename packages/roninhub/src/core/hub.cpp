@@ -380,9 +380,13 @@ QVariantMap Hub::app(const QString &id) const
         if (p.installed && installedKind.isEmpty())
             installedKind = kindName(p.kind);
     }
+    QVariantList screenshots;
+    for (const auto &shot : e->screenshots)
+        screenshots << QVariantMap{{QStringLiteral("large"), shot.large}, {QStringLiteral("small"), shot.small}, {QStringLiteral("caption"), shot.caption}};
     const auto job = m_jobs.value(e->id);
     return {
         {QStringLiteral("id"), e->id},
+        {QStringLiteral("screenshots"), screenshots},
         {QStringLiteral("name"), e->name},
         {QStringLiteral("summary"), e->summary},
         {QStringLiteral("description"), e->description},

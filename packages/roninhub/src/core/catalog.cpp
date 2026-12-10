@@ -2,6 +2,8 @@
 
 #include <AppStreamQt/bundle.h>
 #include <AppStreamQt/component.h>
+#include <AppStreamQt/image.h>
+#include <AppStreamQt/screenshot.h>
 #include <AppStreamQt/developer.h>
 #include <AppStreamQt/icon.h>
 #include <AppStreamQt/launchable.h>
@@ -60,6 +62,41 @@ bool loadPool(AppStream::Pool &pool, const QStringList &dirs, QString *error)
     return true;
 }
 
+// The screenshots an app page shows: images only, in order. "large" is the smallest image at
+// least 1000 px wide (the source when none is), "small" the smallest at least 300 px wide.
+QList<AppScreenshot> screenshotsOf(const AppStream::Component &c)
+{
+    QList<AppScreenshot> out;
+    for (const auto &shot : c.screenshotsAll()) {
+        if (shot.mediaKind() != AppStream::Screenshot::MediaKindImage)
+            continue;
+        const auto images = shot.images().isEmpty() ? shot.imagesAll() : shot.images();
+        QString source, large, small;
+        uint largeWidth = 0, smallWidth = 0;
+        for (const auto &img : images) {
+            const QString url = img.url().toString();
+            if (url.isEmpty())
+                continue;
+            if (img.kind() == AppStream::Image::KindSource)
+                source = url;
+            const uint w = img.width();
+            if (w >= 1000 && (largeWidth == 0 || w < largeWidth))
+                large = url, largeWidth = w;
+            if (w >= 300 && (smallWidth == 0 || w < smallWidth))
+                small = url, smallWidth = w;
+        }
+        if (source.isEmpty() && !images.isEmpty())
+            source = images.constFirst().url().toString();
+        if (large.isEmpty())
+            large = source;
+        if (small.isEmpty())
+            small = large;
+        if (!large.isEmpty())
+            out.append({large, small, shot.caption()});
+    }
+    return out;
+}
+
 } // namespace
 
 bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDirs)
@@ -84,6 +121,7 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
         e.keywords = c.searchTokens();
         e.isAddon = c.kind() == AppStream::Component::KindAddon;
         e.desktopId = c.launchable(AppStream::Launchable::KindDesktopId).entries().value(0);
+        e.screenshots = screenshotsOf(c);
         m_index.insert(key, m_apps.size());
         m_apps.append(e);
         return m_apps.last();

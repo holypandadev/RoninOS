@@ -12,6 +12,21 @@
     <launchable type="desktop-id">org.blender.Blender.desktop</launchable>
     <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/24.08">app/org.blender.Blender/x86_64/stable</bundle>
     <releases><release version="5.1" timestamp="1764000000"/></releases>
+    <screenshots>
+      <screenshot type="default">
+        <caption>Modelling a scene</caption>
+        <image type="source" width="2560" height="1440">https://dl.flathub.org/media/blender/image-1_orig.png</image>
+        <image type="thumbnail" width="224" height="126">https://dl.flathub.org/media/blender/image-1-224x126.png</image>
+        <image type="thumbnail" width="1248" height="702">https://dl.flathub.org/media/blender/image-1-1248x702.png</image>
+        <image type="thumbnail" width="752" height="423">https://dl.flathub.org/media/blender/image-1-752x423.png</image>
+      </screenshot>
+      <screenshot>
+        <video container="webm" codec="av1" width="1920" height="1080">https://dl.flathub.org/media/blender/video.webm</video>
+      </screenshot>
+      <screenshot>
+        <image type="source" width="800" height="450">https://dl.flathub.org/media/blender/image-2_orig.png</image>
+      </screenshot>
+    </screenshots>
   </component>
   <component type="desktop-application">
     <id>org.kde.krita</id>

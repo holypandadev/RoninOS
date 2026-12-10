@@ -127,6 +127,36 @@ private slots:
         QVERIFY(!shown(find("packageTypeCard")));
     }
 
+    // The app page shows the app's screenshots: a big view and a thumbnail per screenshot;
+    // a thumbnail picks what the big view shows. Apps without screenshots show no gallery.
+    void app_page_shows_a_screenshot_gallery()
+    {
+        open(false);
+        showApp("org.blender.Blender");
+        QQuickItem *gallery = find("screenshotGallery");
+        QVERIFY(gallery && shown(gallery));
+        QQuickItem *stage = find("screenshotStage");
+        QVERIFY(stage);
+        QCOMPARE(stage->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-1-1248x702.png"));
+        QQuickItem *second = find("screenshotThumb1");
+        QVERIFY(second && shown(second));
+        QCOMPARE(second->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-2_orig.png"));
+        QVERIFY(QMetaObject::invokeMethod(second, "choose"));
+        QTRY_COMPARE(stage->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-2_orig.png"));
+        showApp("org.kde.krita");
+        QVERIFY(!shown(find("screenshotGallery")));
+    }
+
+    // Owner, 2026-12-10: app cards in Discover carry no Install button; the app page has it.
+    void discover_cards_have_no_install_button()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("discover"));
+        QCoreApplication::processEvents();
+        QVERIFY(shownTexts().contains(QStringLiteral("Krita")));
+        QVERIFY2(!shownTexts().contains(QStringLiteral("Install")), qPrintable(shownTexts().join(" | ")));
+    }
+
     void flatpak_option_checked_by_default()
     {
         open(false);
