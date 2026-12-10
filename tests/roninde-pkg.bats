@@ -133,7 +133,7 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   grep -qE '^ +property bool useRandomShapeForActiveIndicator: false' "$c"
 }
 
-@test "new installs: dark bar on top with 3 workspaces; dock at the bottom, translucent with blur, logo button on the left, no pin button; no music widget" {
+@test "new installs: glass bar on top with 3 workspaces; full-width glass dock at the bottom with search, apps, player, Shelf and calendar, no logo or pin button; no desktop music widget" {
   [ -n "${RONINDE_DEB:-}" ] || skip "set RONINDE_DEB to a built roninde .deb"
   x=$(mktemp -d); dpkg-deb -x "$RONINDE_DEB" "$x"
   ii="$x/usr/share/roninde/home/.config/quickshell/ii"
@@ -153,12 +153,15 @@ teardown() { rm -rf "$SYS" "$HOME"; }
   # only apps in the dock (no logo button); Files and Settings are the shell's own windows,
   # pinned by their shell ids so an open one is not shown a second time
   grep -qE '^ {16}property list<string> pinnedApps: \["helium", "shell:filemanager", "org.gnome.Terminal", "shell:settings"\]' <<<"$dock"
-  grep -qE '^ {16}property list<string> order: \["app:helium", "app:shell:filemanager", "app:org.gnome.Terminal", "app:shell:settings",' <<<"$dock"
+  grep -qE '^ {16}property string dockStyle: "full_width"' <<<"$dock"
+  grep -qE '^ {16}property list<string> order: \["util:search", "app:helium", "app:shell:filemanager", "app:org.gnome.Terminal", "app:shell:settings", "runningApps", "media", "util:shelf", "util:calendar",' <<<"$dock"
+  for w in phone sports util:favorites; do ! grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -q "\"$w\"" || false; done
   [ "$(grep -E '^ {16}property list<string> order:' <<<"$dock" | grep -o '"overview"' | wc -l)" -eq 0 ]
   grep -q '"settings"\]$' <(grep 'readonly property var appIds' "$ii/modules/common/ShellActionRegistry.qml")
-  # translucent tray (the compositor blurs every quickshell surface behind it), no shadow through it
+  # glass tray and bar (translucent, blurred by the compositor), no shadow through it
   d="$ii/modules/ii/dock/Dock.qml"
-  grep -q 'ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.55) // RoninOS' "$d"
+  grep -q ': Appearance.colors.colPanel // RoninOS: glass tray' "$d"
+  grep -qE '^ {20}property bool panels: true' "$c"
   grep -q '&& false // RoninOS: no shadow under the translucent tray' "$d"
   grep -q 'namespace = "quickshell.\*" }, blur = true' "$x/usr/share/roninde/home/.config/hypr/hyprland/rules.lua"
   media=$(awk '/^ {12}property JsonObject background: JsonObject \{/{b=1} b&&/^ {20}property JsonObject media: JsonObject \{/{m=1} m&&/property bool enable:/{print; exit}' "$c")
