@@ -1,3 +1,11 @@
+roninos-desktop (0.6.1) trixie; urgency=medium
+
+  * Write Flathub's signing key into the system remote directly: importing
+    it through GnuPG fails inside live-build's chroot, which left Flathub
+    without a key and RoninHub unable to load the catalogue.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 09 Dec 2026 23:42:17 -0400
+
 roninos-desktop (0.6.0) trixie; urgency=medium
 
   * Enablers, not apps: controller udev rules (steam-devices), MangoHud,
