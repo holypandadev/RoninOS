@@ -1,3 +1,9 @@
+roninos-branding (0.6.3) trixie; urgency=medium
+
+  * Katana (3840x2160) is the default wallpaper; Ronin Field is gone.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 10:43:02 -0400
+
 roninos-branding (0.6.2) trixie; urgency=medium
 
   * Ronin Field (3840x2160) is the default wallpaper; Snow Canyon is gone.
