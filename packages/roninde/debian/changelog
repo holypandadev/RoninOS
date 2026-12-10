@@ -1,8 +1,9 @@
-roninde (0.1.4+git20261210.0d17514) trixie; urgency=medium
+roninde (0.1.4+git20261210.f4a42ca) trixie; urgency=medium
 
-  * Follow RoninDE 0d17514: the wallpaper stays centred (no sideways shift
+  * Follow RoninDE f4a42ca: the wallpaper stays centred (no sideways shift
     per workspace), the full-width dock has rounded corners like the top
-    bar, and the bar's circles are dark grey with light icons.
+    bar, the bar's circles are dark grey with light icons, and RoninHub is
+    pinned in the dock after Settings.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 06:16:33 -0400
 

@@ -18,8 +18,11 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   desktop-file-validate /usr/share/applications/org.roninos.Hub.desktop
   appstreamcli validate --no-net --pedantic /usr/share/metainfo/org.roninos.Hub.metainfo.xml
   [ -f /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg ]
-  # the usual app-icon margin, so it looks the same size as the icons next to it in the dock
-  python3 tests/fixtures/svg-artwork-box.py /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg 0.075 0.80
+  # the frame of the Hatter app icons (56 x 56 at 4,4 on a 64 canvas, corner radius 13) on a dark
+  # grey tile, so it is the same size and shape as the icons next to it in the dock
+  python3 tests/fixtures/svg-artwork-box.py /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg 0.04 0.87
+  grep -q 'viewBox="0 0 64 64"' /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg
+  grep -q '<path id="frame" d="M 17,4 L 47,4 C ' /usr/share/icons/hicolor/scalable/apps/org.roninos.Hub.svg
   # double-clicking a downloaded file opens it in RoninHub
   grep -qx 'Exec=roninhub %f' /usr/share/applications/org.roninos.Hub.desktop
   for m in application/vnd.debian.binary-package application/vnd.flatpak application/vnd.flatpak.ref application/vnd.appimage application/x-iso9660-appimage; do
