@@ -54,7 +54,7 @@ UNIT
   systemd-run --quiet --on-active=300 --unit=roninos-selftest-watchdog /usr/lib/roninos-selftest/roninos-selftest.sh watchdog || true
   # Deliberate breakage, to prove the check notices (boot-test.sh --break=...).
   case $(cmdline_break) in
-    shell) for q in /usr/bin/qs /usr/bin/quickshell; do [ -e "$q" ] && chmod a-x "$q"; done ;;
+    shell) for q in /usr/bin/dms /usr/bin/qs /usr/bin/quickshell; do [ -e "$q" ] && chmod a-x "$q"; done ;;
     hyprland) sed -i 's|^command = .*|command = "/usr/bin/sleep infinity"|' /etc/greetd/config.toml ;;
   esac
 }
@@ -93,7 +93,15 @@ check() {
   mon=$(hyprctl monitors -j 2>&1 || true)
   [ "$(jq length <<<"$mon" 2>/dev/null || echo 0)" -ge 1 ] 2>/dev/null \
     || fail hyprland "no monitors (sig=${HYPRLAND_INSTANCE_SIGNATURE:-none}; hyprctl: $(printf '%s' "$mon" | tr '\n' ' ' | cut -c1-200))"
-  [ -n "$(shell_pids)" ] || fail shell "the DMS shell is not running"
+  for i in $(seq 1 30); do [ -n "$(shell_pids)" ] && break; sleep 1; done
+  if [ -z "$(shell_pids)" ]; then
+    # Why: DMS runs as the user unit dms.service, started by hyprland-session.target.
+    say "RONINOS-DMSDIAG: $(systemctl --user is-active dms.service graphical-session.target hyprland-session.target 2>&1 | tr '\n' ' ')"
+    systemctl --user status dms.service --no-pager 2>&1 | tail -n 15 | while IFS= read -r l; do say "RONINOS-DMSDIAG: $l"; done
+    journalctl --user -n 25 --no-pager 2>&1 | grep -iE 'dms|quickshell|qs\[|graphical|hyprland-session' | tail -n 15 | while IFS= read -r l; do say "RONINOS-DMSDIAG: $l"; done
+    journalctl -t roninos -n 15 --no-pager 2>&1 | while IFS= read -r l; do say "RONINOS-DMSDIAG: hypr: $l"; done
+    fail shell "the DMS shell is not running"
+  fi
   # A running process is not enough: the shell must have put its layers (bar, background) on screen.
   for i in $(seq 1 60); do
     hyprctl layers -j 2>/dev/null | jq -e '[.. | .namespace? // empty | select(startswith("dms:"))] | length > 0' >/dev/null && break

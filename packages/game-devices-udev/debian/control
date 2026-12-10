@@ -1,0 +1,14 @@
+Source: game-devices-udev
+Section: misc
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: game-devices-udev
+Architecture: all
+Depends: ${misc:Depends}, udev
+Description: udev rules for game controllers, wheels and VR devices
+ Lets the person at the PC use gamepads (8BitDo, Sony, Nintendo, Microsoft, Valve,
+ PowerA, PDP, Hori and more), racing wheels and VR headsets without root.
+ Upstream: https://codeberg.org/fabiscafe/game-devices-udev (MIT).

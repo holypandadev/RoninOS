@@ -1,5 +1,10 @@
 #!/bin/sh
-# Let 32-bit packages install (Steam's .deb, Wine): dpkg knows i386, nothing i386 is
-# preinstalled. Flatpak apps bring their own 32-bit runtime and need none of this.
+# Let 32-bit packages install (Steam's .deb, Wine): dpkg knows i386. Wine's 32-bit part is
+# preinstalled so 32-bit Windows programs and installers run (a .deb cannot depend on another
+# architecture). apt pinning keeps the 32-bit graphics libraries at the 64-bit versions.
+# Flatpak apps bring their own 32-bit runtime and need none of this.
 set -e
 dpkg --add-architecture i386
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends wine32:i386
+apt-get clean
