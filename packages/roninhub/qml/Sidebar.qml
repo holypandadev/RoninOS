@@ -125,21 +125,26 @@ Rectangle {
         border.color: Theme.line
         Column {
             x: 14; y: 13
+            width: parent.width - 28
             spacing: 6
             Row {
                 spacing: 6
+                width: parent.width
                 Icon { name: "sparkle"; size: 13; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "This PC"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                Text { text: "This PC"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12; width: parent.width - 19; elide: Text.ElideRight }
             }
-            Text { text: Hub.osName; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+            Text { text: Hub.osName; width: parent.width; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
             Row {
                 spacing: 7
+                width: parent.width
                 Rectangle {
                     width: 6; height: 6; radius: 3
                     color: Hub.updateCount > 0 ? Theme.accent : Theme.ok
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
+                    width: parent.width - 13
+                    elide: Text.ElideRight
                     color: Theme.muted
                     font.family: Theme.font
                     font.pixelSize: 13

@@ -15,6 +15,7 @@ roninhub_test(tst_zsync)
 roninhub_test(tst_sources Qt6::Gui)
 roninhub_test(tst_helperrules roninhub-helperlib)
 roninhub_test(tst_hub)
+roninhub_test(tst_flatpakmessages)
 roninhub_test(tst_ui roninhub-ui roninhub-uiplugin Qt6::Quick)
 roninhub_test(tst_perf roninhub-ui roninhub-uiplugin Qt6::Quick)
 # Needs a bus of its own: a private session bus, never the system bus.

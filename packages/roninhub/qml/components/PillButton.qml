@@ -17,21 +17,27 @@ Button {
     hoverEnabled: true
     Accessible.name: text
 
-    contentItem: Row {
-        spacing: 7
-        Icon {
-            visible: control.iconName !== ""
-            name: control.iconName
-            size: 16
-            color: label.color
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            id: label
-            text: control.text
-            font: control.font
-            color: !control.enabled ? Theme.meta : control.kind === "primary" ? "#ffffff" : Theme.text
-            anchors.verticalCenter: parent.verticalCenter
+    contentItem: Item {
+        implicitWidth: row.implicitWidth
+        implicitHeight: row.implicitHeight
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 7
+            Icon {
+                visible: control.iconName !== ""
+                name: control.iconName
+                size: 16
+                color: label.color
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: label
+                text: control.text
+                font: control.font
+                color: !control.enabled ? Theme.meta : control.kind === "primary" ? "#ffffff" : Theme.text
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
     background: Rectangle {

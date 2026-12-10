@@ -10,6 +10,8 @@ struct IFlatpak;
 
 // The architecture Flatpak installs for (x86_64 on RoninOS).
 QString flatpakArch();
+// The message the user sees when installing <name> fails with Flatpak's error text <error>.
+QString flatpakFailureMessage(const QString &error, const QString &name);
 
 struct InstalledFlatpak {
     QString id;       // app id
