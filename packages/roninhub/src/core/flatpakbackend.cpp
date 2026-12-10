@@ -76,6 +76,12 @@ bool looksLikeNetwork(const GError *error)
     return error->domain == G_RESOLVER_ERROR || g_error_matches(error, FLATPAK_ERROR, FLATPAK_ERROR_REF_NOT_FOUND);
 }
 
+bool looksLikeNoSpace(const QString &m)
+{
+    return m.contains(QLatin1String("min-free-space"), Qt::CaseInsensitive)
+        || m.contains(QLatin1String("No space left"), Qt::CaseInsensitive);
+}
+
 InstalledFlatpak toInstalled(FlatpakInstalledRef *r)
 {
     InstalledFlatpak out;
@@ -315,6 +321,8 @@ Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QS
         }
         return flatpak_transaction_add_install(tx, use.constData(), r.constData(), nullptr, error);
     }, [name](const GError *e) {
+        if (e && looksLikeNoSpace(str(e->message)))
+            return QStringLiteral("There isn't enough free space to install %1.").arg(name);
         return looksLikeNetwork(e) ? QStringLiteral("Couldn't download %1. Check your internet connection.").arg(name)
                                    : QStringLiteral("Couldn't install %1. Try again later.").arg(name);
     });
@@ -638,4 +646,14 @@ FileInfo inspectFlatpakRef(const QString &path, const QStringList &knownRemoteUr
         info.permissions = plainPermissions(QByteArray(m, qsizetype(len)));
     }
     return info;
+}
+
+QString flatpakFailureMessage(const QString &error, const QString &name)
+{
+    const QByteArray m = error.toUtf8();
+    GError e{G_IO_ERROR, G_IO_ERROR_FAILED, const_cast<char *>(m.constData())};
+    if (looksLikeNoSpace(error))
+        return QStringLiteral("There isn't enough free space to install %1.").arg(name);
+    return looksLikeNetwork(&e) ? QStringLiteral("Couldn't download %1. Check your internet connection.").arg(name)
+                                : QStringLiteral("Couldn't install %1. Try again later.").arg(name);
 }

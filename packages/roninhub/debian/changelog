@@ -1,3 +1,13 @@
+roninhub (0.1.2) trixie; urgency=medium
+
+  * This PC: the system name and status stay inside the card (long names end
+    with an ellipsis).
+  * Button labels such as "Install" are centred in the button.
+  * Out of disk space, an install says "There isn't enough free space to
+    install <app>." instead of blaming the internet connection.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:11:24 -0400
+
 roninhub (0.1.1) trixie; urgency=medium
 
   * The app icon is the RoninOS logo on a dark grey tile with the frame of
