@@ -16,6 +16,9 @@ override_dh_auto_install:
 	# The release's QML tree: the source archive lacks DCommon (a submodule).
 	cp -rL fetched/qml/. $(Q)/
 	rm -rf $(Q)/core $(Q)/distro $(Q)/tests
+	# RoninOS: Settings uses the icon theme's settings icon (Hatter), not the DMS logo.
+	sed -i '/"dms_settings": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|settings",%icon: "preferences-system",%' $(Q)/Services/AppSearchService.qml
+	grep -A3 '"dms_settings": {' $(Q)/Services/AppSearchService.qml | grep -q 'icon: "preferences-system"'
 	install -Dm644 $(S)/assets/systemd/dms.service debian/dms/usr/lib/systemd/user/dms.service
 	install -Dm644 $(S)/assets/dms-open.desktop debian/dms/usr/share/applications/dms-open.desktop
 	install -Dm644 $(S)/assets/dev.duxlabs.shell.desktop debian/dms/usr/share/applications/dev.duxlabs.shell.desktop

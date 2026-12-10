@@ -36,3 +36,12 @@ setup() {
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
   [[ "$d" == *qt6-wayland* ]]
 }
+
+@test "Settings shows the icon theme's settings icon (Hatter), not the DMS logo" {
+  s="$x/usr/share/quickshell/dms/Services/AppSearchService.qml"
+  block=$(sed -n '/"dms_settings": {/,/}/p' "$s")
+  [[ "$block" == *'icon: "preferences-system"'* ]]
+  [[ "$block" != *dmsLogoPath* ]]
+  # the other built-in entries keep theirs
+  sed -n '/"dms_notepad": {/,/}/p' "$s" | grep -q dmsLogoPath
+}

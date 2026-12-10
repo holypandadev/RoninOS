@@ -35,9 +35,9 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms"
 }
 
-@test "the dock starts with Helium, RoninHub, Terminal and Files pinned" {
+@test "the dock starts with Helium, RoninHub, Terminal, Files and Settings pinned" {
   setup_home
-  [ "$(jq -c .dockPins.dock "$home/.local/state/dms/session.json")" = '["helium","org.roninos.Hub","org.gnome.Terminal","org.gnome.Nautilus"]' ]
+  [ "$(jq -c .dockPins.dock "$home/.local/state/dms/session.json")" = '["helium","org.roninos.Hub","org.gnome.Terminal","org.gnome.Nautilus","dms_settings"]' ]
 }
 
 @test "setup never overwrites what the user already has" {

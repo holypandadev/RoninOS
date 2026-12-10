@@ -5,7 +5,8 @@
       "helium",
       "org.roninos.Hub",
       "org.gnome.Terminal",
-      "org.gnome.Nautilus"
+      "org.gnome.Nautilus",
+      "dms_settings"
     ]
   },
   "configVersion": 7,

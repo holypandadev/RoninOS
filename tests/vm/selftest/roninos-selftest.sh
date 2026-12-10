@@ -135,7 +135,7 @@ check() {
   done
   [ $ssd = 1 ] && [ $hdd = 1 ] || fail tuning "the test disks were not seen (ssd=$ssd hdd=$hdd)"
   # Hyprland 0.57 with a Lua config: dispatch takes Lua.
-  hyprctl dispatch 'hl.dsp.exec_cmd("roninos-terminal")' >/dev/null
+  hyprctl dispatch 'hl.dsp.exec_cmd("gnome-terminal")' >/dev/null
   ok=
   for i in $(seq 1 20); do hyprctl clients -j | jq -e '.[] | select(.class=="org.gnome.Terminal")' >/dev/null && { ok=1; break; }; sleep 1; done
   [ -n "$ok" ] || fail app "GNOME Terminal did not open"
