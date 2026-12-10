@@ -126,6 +126,7 @@ Hub::~Hub()
     if (m_fileWatcher)
         m_fileWatcher->waitForFinished();
     delete m_files;
+    delete m_machine;
     delete m_flatpak;
     // The real IDebs is a QObject child of nothing; fakes are plain objects.
     delete m_debs;
@@ -163,6 +164,10 @@ void Hub::load()
         setState(QStringLiteral("error"));
         setMessage(QStringLiteral("Can't load apps right now. Check your internet connection."));
         return;
+    }
+    if (m_machine) {
+        m_gpus = parseLspci(m_machine->lspci());
+        m_secureBoot = secureBootOn(m_machine->secureBootVariable());
     }
     refreshInstalled();
     if (!m_searchText.isEmpty())
@@ -213,6 +218,10 @@ void Hub::refreshInstalled()
     const QSet<QString> appDebs = m_catalog.debAppPackages();
     m_installedDebs.clear();
     const auto all = m_debs->installed();
+    m_driverPackages.clear();
+    for (const QString &p : {QStringLiteral("roninos-nvidia"), QStringLiteral("roninos-nvidia-legacy")})
+        if (all.contains(p))
+            m_driverPackages.insert(p);
     for (auto it = all.cbegin(); it != all.cend(); ++it)
         if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
@@ -699,6 +708,63 @@ QString Hub::osName() const
 }
 
 qint64 Hub::freeSpace() const { return QStorageInfo(QStringLiteral("/")).bytesAvailable(); }
+
+void Hub::setMachine(IMachine *machine)
+{
+    delete m_machine;
+    m_machine = machine;
+}
+
+namespace {
+QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
+QString driverJobKey(int index) { return QStringLiteral("driver:%1").arg(index); }
+} // namespace
+
+QVariantList Hub::drivers() const
+{
+    QVariantList out;
+    for (int i = 0; i < m_gpus.size(); ++i) {
+        const Gpu &g = m_gpus[i];
+        QString title = g.name, detail, state = QStringLiteral("in-use");
+        bool recommended = false;
+        if (g.vendor == QLatin1String("nvidia") && g.driver == QLatin1String("nvidia")) {
+            title = QStringLiteral("NVIDIA driver");
+            detail = QStringLiteral("For your %1").arg(g.name);
+        } else if (g.vendor == QLatin1String("nvidia") && !g.flavour.isEmpty()) {
+            title = QStringLiteral("NVIDIA driver");
+            recommended = true;
+            if (m_driverPackages.contains(driverPackage(g.flavour))) {
+                state = QStringLiteral("restart");
+                detail = QStringLiteral("Restart your PC to finish installing it");
+            } else if (m_secureBoot) {
+                state = QStringLiteral("secure-boot");
+                detail = QStringLiteral("Turn off Secure Boot in your PC's settings to use it");
+            } else {
+                state = QStringLiteral("install");
+                detail = QStringLiteral("For your %1 · better games and video").arg(g.name);
+            }
+        } else if (g.vendor == QLatin1String("nvidia")) {
+            title = QStringLiteral("Basic driver");
+            detail = QStringLiteral("%1 · no newer driver supports this card").arg(g.name);
+        } else {
+            detail = g.driver.isEmpty() ? QStringLiteral("Built-in driver") : QStringLiteral("Built-in driver (%1)").arg(g.driver);
+        }
+        const auto job = m_jobs.value(driverJobKey(i));
+        out << QVariantMap{{QStringLiteral("title"), title},         {QStringLiteral("detail"), detail},
+                           {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
+                           {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
+                           {QStringLiteral("percent"), job.second}};
+    }
+    return out;
+}
+
+void Hub::installDriver(int index)
+{
+    if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
+        return;
+    const QString flavour = m_gpus[index].flavour;
+    enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this](bool) { refreshInstalled(); }});
+}
 
 void Hub::setFiles(IFiles *files)
 {

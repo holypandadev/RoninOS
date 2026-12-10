@@ -358,6 +358,20 @@ QString HubService::InstallDeb(const QString &name)
     });
 }
 
+QString HubService::InstallDriver(const QString &driver)
+{
+    touch();
+    const QString package = driverPackageFor(driver);
+    if (package.isEmpty())
+        return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
+    return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
+    if (m_apt.isRunning())
+        return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+    return startJob(aptInstallArgs(package), AptMode::Install,
+                    QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    });
+}
+
 QString HubService::RemoveDeb(const QString &name)
 {
     touch();

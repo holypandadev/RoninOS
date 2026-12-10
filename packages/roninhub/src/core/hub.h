@@ -6,6 +6,7 @@
 
 #include "applistmodel.h"
 #include "backends.h"
+#include "gpu.h"
 #include "catalog.h"
 
 class QTimer;
@@ -37,6 +38,8 @@ class Hub : public QObject
     Q_PROPERTY(QVariantMap file READ file NOTIFY fileChanged)
     Q_PROPERTY(QStringList skippedSources READ skippedSources NOTIFY updatesChanged)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY installedChanged)
+    // The Drivers card: one map per graphics card (title, detail, state, recommended, status, percent).
+    Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
 public:
     using Loader = std::function<bool(Catalog &)>;
     // Takes ownership of the backends.
@@ -66,6 +69,9 @@ public:
     int installedAddons() const;
     const Catalog &catalog() const { return m_catalog; }
     void setFiles(IFiles *files);  // takes ownership
+    void setMachine(IMachine *machine);  // takes ownership
+    QVariantList drivers() const;
+    Q_INVOKABLE void installDriver(int index);
 
     // A downloaded file (double-clicked): its page, installing it, opening it afterwards.
     QVariantMap file() const;
@@ -140,6 +146,10 @@ private:
 
     bool launchDesktopFile(const QString &file) const;
     IFiles *m_files = nullptr;
+    IMachine *m_machine = nullptr;
+    QList<Gpu> m_gpus;          // read once per load()
+    bool m_secureBoot = false;
+    QSet<QString> m_driverPackages;  // RoninOS driver packages installed
     FileInfo m_fileInfo;
     QString m_fileState;  // "", "checking", "ready", "error"
     bool m_fileInstalled = false;

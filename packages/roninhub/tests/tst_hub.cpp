@@ -399,6 +399,85 @@ private slots:
         QCOMPARE(hub->updateRowsIn("drivers"), 0);
     }
 
+    // The Drivers card: one row per graphics card (spec 2026-12-10-roninhub-gpu-drivers).
+    static QString rtx3080(const QString &driver)
+    {
+        return "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+               "\tKernel driver in use: " + driver + "\n";
+    }
+    FakeMachine *machine(const QString &lspci, bool secureBoot = false)
+    {
+        auto *m = new FakeMachine;
+        m->lspciText = lspci;
+        m->secureBoot = secureBoot;
+        hub->setMachine(m);
+        return m;
+    }
+    QVariantMap driverRow(int i = 0) { return hub->drivers().value(i).toMap(); }
+
+    void drivers_recommend_the_nvidia_driver()
+    {
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(hub->drivers().size(), 1);
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("title").toString(), QStringLiteral("NVIDIA driver"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("For your GeForce RTX 3080 · better games and video"));
+        QVERIFY(driverRow().value("recommended").toBool());
+    }
+    void drivers_ask_to_turn_off_secure_boot_first()
+    {
+        machine(rtx3080("nouveau"), true);
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("secure-boot"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Turn off Secure Boot in your PC's settings to use it"));
+        hub->installDriver(0);
+        QVERIFY(!debs->calls.contains("driver nvidia"));
+    }
+    void installing_the_driver_asks_for_a_restart()
+    {
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        QVERIFY(debs->calls.contains("driver nvidia"));
+        QCOMPARE(driverRow().value("status").toString(), QStringLiteral("running"));
+        debs->installedList.insert("roninos-nvidia", "1");
+        finish(debs->jobs.last());
+        QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish installing it"));
+    }
+    void older_nvidia_cards_get_the_older_driver()
+    {
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        hub->installDriver(0);
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+    }
+    void drivers_in_use_say_so()
+    {
+        machine(rtx3080("nvidia")
+                + "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 21 [Radeon RX 6800/6800 XT / 6900 XT] [1002:73bf] (rev c1)\n"
+                  "\tKernel driver in use: amdgpu\n"
+                  "04:00.0 VGA compatible controller [0300]: NVIDIA Corporation GK104 [GeForce GTX 680] [10de:1180] (rev a1)\n"
+                  "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QCOMPARE(hub->drivers().size(), 3);
+        QCOMPARE(driverRow(0).value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow(0).value("detail").toString(), QStringLiteral("For your GeForce RTX 3080"));
+        QCOMPARE(driverRow(1).value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow(1).value("title").toString(), QStringLiteral("AMD Radeon RX 6800/6800 XT / 6900 XT"));
+        QCOMPARE(driverRow(1).value("detail").toString(), QStringLiteral("Built-in driver (amdgpu)"));
+        QCOMPARE(driverRow(2).value("title").toString(), QStringLiteral("Basic driver"));
+        QCOMPARE(driverRow(2).value("detail").toString(), QStringLiteral("GeForce GTX 680 · no newer driver supports this card"));
+        QVERIFY(!driverRow(2).value("recommended").toBool());
+    }
+    void no_machine_no_drivers()
+    {
+        hub->load();
+        QVERIFY(hub->drivers().isEmpty());
+    }
+
     void apps_without_a_source_update_from_the_website()
     {
         debs->installedList = {{"discord", "0.0.80"}, {"steam-launcher", "1.0"}};

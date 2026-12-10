@@ -22,7 +22,7 @@ class TstUi : public QObject
     QQmlApplicationEngine *engine = nullptr;
     QQuickWindow *window = nullptr;
 
-    void open(bool emptyCatalogue)
+    void open(bool emptyCatalogue, const QString &lspci = {})
     {
         debs = new FakeDebs;
         fp = new FakeFlatpak;
@@ -31,6 +31,11 @@ class TstUi : public QObject
         });
         files = new FakeFiles;
         hub->setFiles(files);
+        if (!lspci.isEmpty()) {
+            auto *machine = new FakeMachine;
+            machine->lspciText = lspci;
+            hub->setMachine(machine);
+        }
         registerHub(hub);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
@@ -411,6 +416,37 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(shown(apps));
         QVERIFY(shownTexts().contains("Update right away, no restart"));
+    }
+
+    // The Drivers card sits between RoninOS and Apps and shows even with no updates; Install on a
+    // recommended driver installs it.
+    void updates_page_shows_the_drivers_card()
+    {
+        open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                    "\tKernel driver in use: nouveau\n");
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+        QQuickItem *card = find("updates-drivers");
+        QVERIFY(card && shown(card));
+        const QStringList texts = shownTexts();
+        for (const char *t : {"Drivers", "For this PC's graphics card", "NVIDIA driver", "Recommended",
+                              "For your GeForce RTX 3080 · better games and video", "No updates right now."})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        QVERIFY(find("updates-system")->mapToScene({}).y() < card->mapToScene({}).y() || !shown(find("updates-system")));
+        QVERIFY(find("updatesEmpty")->mapToScene({}).y() + find("updatesEmpty")->height() <= card->mapToScene({}).y());
+        QQuickItem *install = find("driverInstall0");
+        QVERIFY(install && shown(install));
+        QCOMPARE(install->property("text").toString(), QStringLiteral("Install"));
+        QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
+        QVERIFY(debs->calls.contains("driver nvidia"));
+    }
+    void no_graphics_card_no_drivers_card()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+        QQuickItem *card = find("updates-drivers");
+        QVERIFY(!card || !shown(card));
     }
 
     void updates_page_says_which_sources_were_skipped()

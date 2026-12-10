@@ -49,8 +49,17 @@ struct FakeDebs : IDebs {
     Job *removeSource(const QString &file) override { return make("remove-source " + file); }
     Job *installFile(const QString &path, const QString &) override { return make("install-file " + path); }
     bool staged() const override { return stagedFlag; }
+    Job *installDriver(const QString &flavour) override { return make("driver " + flavour); }
 };
 
+
+// The PC: what lspci says and the Secure Boot variable.
+struct FakeMachine : IMachine {
+    QString lspciText;
+    bool secureBoot = false;
+    QString lspci() override { return lspciText; }
+    QByteArray secureBootVariable() override { return secureBoot ? QByteArray("\x06\x00\x00\x00\x01", 5) : QByteArray(); }
+};
 
 struct FakeFiles : IFiles {
     QHash<QString, FileInfo> infos;
