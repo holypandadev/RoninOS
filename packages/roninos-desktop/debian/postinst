@@ -3,6 +3,15 @@
 set -e
 if [ "$1" = configure ] && command -v flatpak >/dev/null; then
   flatpak remote-add --system --if-not-exists flathub /usr/share/roninos/flathub.flatpakrepo || true
+  # Flatpak imports the key through GnuPG, which fails inside live-build's chroot
+  # ("GnuPG: General error") and leaves the remote without a key: every catalogue
+  # refresh is then refused. The key in the .flatpakrepo file is a binary OpenPGP
+  # key, which is what the remote's keyring holds, so write it directly.
+  if [ -d /var/lib/flatpak/repo ] && grep -q '^\[remote "flathub"\]' /var/lib/flatpak/repo/config 2>/dev/null; then
+    sed -n 's/^GPGKey=//p' /usr/share/roninos/flathub.flatpakrepo | base64 -d > /var/lib/flatpak/repo/flathub.trustedkeys.gpg.new
+    chmod 644 /var/lib/flatpak/repo/flathub.trustedkeys.gpg.new
+    mv /var/lib/flatpak/repo/flathub.trustedkeys.gpg.new /var/lib/flatpak/repo/flathub.trustedkeys.gpg
+  fi
 fi
 # System dconf defaults (GNOME Terminal runs fish).
 if [ "$1" = configure ] && command -v dconf >/dev/null; then
