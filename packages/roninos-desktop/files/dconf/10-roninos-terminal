@@ -2,3 +2,6 @@
 [org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9]
 use-custom-command=true
 custom-command='fish'
+# Wide enough for fastfetch's logo and text side by side.
+default-size-columns=110
+default-size-rows=30

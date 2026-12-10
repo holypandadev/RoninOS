@@ -2,6 +2,7 @@ roninos-desktop (0.7.0) trixie; urgency=medium
 
   * The desktop is Hyprland with Dux Modular Shell (roninos-session) instead
     of RoninDE.
+  * GNOME Terminal opens at 110x30, wide enough for fastfetch's logo and text.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 13:14:21 -0400
 
