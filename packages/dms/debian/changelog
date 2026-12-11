@@ -6,6 +6,8 @@ dms (2.1.2+roninos4) trixie; urgency=medium
   * "dms ipc call dock overview true|false" shows the dock above RoninOS's
     Overview.
   * The bar's battery shows only when the computer has a battery.
+  * Switching dark/light mode swaps the Katana wallpaper for its matching
+    version; any other wallpaper stays.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
 
