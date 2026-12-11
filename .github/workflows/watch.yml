@@ -1,0 +1,136 @@
+name: Daily update check
+
+# Every day: is there a newer kernel, Mesa, firmware, Wayland ... in Debian's trixie-backports,
+# or a newer Nvidia driver? If so, RoninOS is built with it on a candidate branch and tested:
+# the packages install, both Nvidia drivers build their kernel modules against the new kernel,
+# the ISO builds and boots to the desktop. All green: main moves to it and the packages are
+# published, so people get the update. Anything red: nothing is published, people keep the
+# tested versions, and an issue says what was held back and why.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    if: github.repository == 'holypandadev/RoninOS'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      branch: ${{ steps.push.outputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Build all packages
+        run: tools/build-all.sh >/dev/null
+      - name: Look for newer versions
+        run: |
+          tools/build/run.sh tools/watch/update.sh out/debs
+          sudo chown -R "$(id -u):$(id -g)" .
+          { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Put them on a candidate branch
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then echo "Nothing new." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          branch="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
+          git -c user.name=holypanda.dev -c user.email=239265931+holypandadev@users.noreply.github.com \
+            commit -qa -F - <<EOF
+          Update the tested system packages
+
+          $(cat out/watch.md)
+          EOF
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  iso:
+    needs: detect
+    if: needs.detect.outputs.branch != ''
+    uses: ./.github/workflows/iso.yml
+    with:
+      ref: ${{ needs.detect.outputs.branch }}
+
+  tests:
+    needs: detect
+    if: needs.detect.outputs.branch != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.branch }}
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+      - name: Build all packages
+        run: tools/build-all.sh >/dev/null
+      - name: The system installs whole, with nothing removed or downgraded
+        run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
+      - name: Both Nvidia drivers install and build their modules for the new kernel
+        run: tools/build/run.sh env DEBS=out/debs NVDEBS=out/debs bats tests/nvidia.bats
+
+  release:
+    needs: [detect, iso, tests]
+    if: needs.detect.outputs.branch != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Move main to the tested candidate and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.detect.outputs.branch }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q "$remote" "refs/heads/$BRANCH"
+          # only forward: if main moved meanwhile, this stops and tomorrow's check starts again from it
+          git merge -q --ff-only FETCH_HEAD
+          git push -q "$remote" HEAD:refs/heads/main
+          git push -q "$remote" --delete "refs/heads/$BRANCH"
+          gh workflow run publish.yml --ref main
+          for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
+            gh issue close "$n" -c "A later check passed: published by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          done
+
+  hold:
+    needs: [detect, iso, tests]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Hold the update back and say why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.detect.outputs.branch }}
+          ISO: ${{ needs.iso.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="Nothing was published: people keep the versions tested before.
+
+          - Install and Nvidia tests: $TESTS
+          - ISO build and boot: $ISO
+          - Candidate branch: \`$BRANCH\`
+          - Run: $run"
+          n=$(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" -b "$body"
+          else gh issue create -t "Update held back: a new version failed the daily check" -b "$body"; fi
