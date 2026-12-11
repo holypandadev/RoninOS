@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+Z := debian/zed/opt/zed.app
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p $(Z)
+	cp -a fetched/zed/bin fetched/zed/libexec fetched/zed/lib $(Z)/
+	mkdir -p debian/zed/usr/bin
+	ln -s /opt/zed.app/bin/zed debian/zed/usr/bin/zed
+	install -Dm644 fetched/zed/share/applications/dev.zed.Zed.desktop debian/zed/usr/share/applications/dev.zed.Zed.desktop
+	cp -a fetched/zed/share/icons debian/zed/usr/share/
+	install -Dm644 fetched/zed/licenses.md debian/zed/usr/share/doc/zed/licenses.md
+
+# upstream's binaries and bundled libraries, as they ship them
+override_dh_strip:
+
+override_dh_dwz:
+
+override_dh_shlibdeps:
+
+override_dh_makeshlibs:

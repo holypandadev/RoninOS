@@ -27,7 +27,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(jq -r .currentThemeName "$s")" = custom ]
   [ "$(jq -r .frameEnabled "$s")" = true ]
   [ "$(jq -r '.dockConfigs[0].mode' "$s")" = compact ]
-  [ "$(jq -r '.dockConfigs[0].smartAutoHide' "$s")" = true ]
+  [ "$(jq -r '.dockConfigs[0].smartAutoHide' "$s")" = true ]   # owner 2026-12-10: keep auto-hide; the edge brings it back
   [ "$(jq -r '.barConfigs[0].leftWidgets[0].launcherLogoMode' "$s")" = os ]
   [ "$(jq -r '.dark.primary' "$x/usr/share/roninos/dms/roninos-theme.json")" = "#b8101a" ]
   [ "$(jq -r .wallpaperPath "$home/.local/state/dms/session.json")" = /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png ]
@@ -64,9 +64,19 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   setup_home
   t="$home/.config/hypr/roninos/titlebars.lua"
   [ -f "$t" ]
-  for app in discord helium Nautilus Terminal quickshell; do
+  for app in discord helium Nautilus Terminal quickshell duxlabs Zed zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
     grep -q "$app" "$t"
   done
+}
+
+@test "the Snap Assistant plugin loads when installed and Super+Z opens its layouts" {
+  setup_home
+  t="$home/.config/hypr/roninos/snap.lua"
+  [ -f "$t" ]
+  grep -q 'libroninos-snap.so' "$t"
+  grep -q 'hl.plugin.load' "$t"
+  grep -q '"SUPER + Z".*qs -p /usr/share/roninos/snap ipc call snap layouts' "$t"
+  grep -q 'require("roninos.snap")' "$home/.config/hypr/hyprland.lua"
 }
 
 @test "the whole Hyprland config runs: it calls nothing Hyprland's Lua does not have" {
@@ -95,10 +105,66 @@ hyprdump() {
   [ "$(jq .hyprlandLayoutBorderSize "$home/.config/dms/settings.json")" = 0 ]
 }
 
-@test "title bars look like KDE's Breeze: centred title, minimize, maximize and close icons" {
+@test "title bars look like KDE's Breeze: centred title, clean minimize, maximize and close icons" {
+  # 2026-12-10: DejaVu's ⌄ ⌃ ✕ came out small and off-centre (owner: "se ven mal"). The icons are
+  # Material Symbols glyphs (expand_more, expand_less, close), the font DMS ships, found through fontconfig.
   setup_home
   out=$(hyprdump); echo "$out"
   grep -qx 'bar_text_align=center' <<<"$out"
+  grep -q '^bar_text_font=.*Material Symbols Rounded' <<<"$out"
   # added right to left: close, maximize, minimize
-  grep -qx 'buttons=✕ ⌃ ⌄' <<<"$out"
+  [ "$(grep '^button=' <<<"$out" | cut -c8-10)" = $'\n\n' ]
+}
+
+@test "the title bar is part of the window, so a panel or frame cannot cover it" {
+  # 2026-12-10: with DMS background blur on, the bar of a maximized window was squashed under the top panel.
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'bar_part_of_window=true' <<<"$out"
+}
+
+@test "windows float like KDE: every window opens floating and centred, none is forced to tile" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'float=.*\.\*.*' <<<"$out"
+  grep -qx 'tile=' <<<"$out"
+}
+
+@test "minimize hides a window, from its own button, its title bar or the dock, and the dock brings it back" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -q '^events=.*window\.minimize' <<<"$out"
+  grep -q '^events=.*window\.active' <<<"$out"
+  grep -q 'button=.*special:minimized' <<<"$out"
+}
+
+@test "apps that ask for a terminal (fish, Python) open in GNOME Terminal" {
+  # DMS runs Terminal=true apps in $TERMINAL, else xterm, which RoninOS does not have.
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'env TERMINAL=x-terminal-emulator' <<<"$out"
+  # DMS can start before the session environment reaches systemd, so its own setting says it too
+  [ "$(jq -r .terminalOverride "$home/.local/state/dms/session.json")" = x-terminal-emulator ]
+}
+
+@test "a window bigger than the screen opens shrunk to fit, title bar on screen" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -q '^events=.*window\.open' <<<"$out"
+}
+
+@test "the screen behind the desktop is black, not Hyprland's grey" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'background_color=rgb(000000)' <<<"$out"
+}
+
+@test "the dock sits close to the bottom edge, joined to the frame, and hides when a window covers it" {
+  # owner 2026-12-10: keep smart auto-hide and the frame look; the bottom edge brings it back (dms.bats)
+  setup_home
+  c=$(jq -c '.dockConfigs // {} | .. | objects | select(has("smartAutoHide"))' "$home/.config/dms/settings.json" | head -1)
+  [ -n "$c" ]
+  [ "$(jq .smartAutoHide <<<"$c")" = true ]
+  [ "$(jq .margin <<<"$c")" -le 3 ]
+  [ "$(jq .useOverlayLayer <<<"$c")" = false ]
 }

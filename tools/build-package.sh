@@ -16,6 +16,8 @@
 #                                           the directory needs no debian/ (it holds a README)
 # [pkg.*], [git.*] and [deb.*] sources get the directory's patches/*.patch (-p1) before the build.
 #   no entry                             -> the directory itself is the whole source (native package)
+# A directory with debian/build-from-backports takes its build dependencies from trixie-backports,
+# as [deb.*] packages do (roninos-snap builds against our Hyprland, whose libraries come from there).
 # Packages already in the output directory are offered as build dependencies and preferred, so a
 # package can build against another one built before it.
 # Outside the build container the script re-runs itself inside it.
@@ -153,6 +155,8 @@ target=; opts=
 if [ "$kind" = deb ]; then
   # As Debian's backports are built: backports first; Debian already ran the test suites in sid.
   target="-t trixie-backports"; opts="nocheck noautodbgsym parallel=$(nproc)"
+elif [ -f debian/build-from-backports ]; then
+  target="-t trixie-backports"
 fi
 mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends $target" debian/control >/dev/null
 DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }

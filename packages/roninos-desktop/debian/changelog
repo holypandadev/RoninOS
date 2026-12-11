@@ -1,3 +1,15 @@
+roninos-desktop (0.7.2) trixie; urgency=medium
+
+  * With recommends off the image lacked CA certificates (RoninHub could not
+    reach Flathub), the portal frontend and GTK portal (white Files, slow app
+    starts), xdg-open (the trash), zenity (winetricks) and hyprland-guiutils:
+    depend on them, and on gnome-keyring, upower, wl-clipboard and brightnessctl.
+  * Zed is the code editor.
+  * GTK apps show minimize, maximize and close; the trash opens in Files.
+  * Snap Assistant (roninos-snap), like Windows 11.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 20:41:08 -0400
+
 roninos-desktop (0.7.1) trixie; urgency=medium
 
   * GNOME Terminal draws its own header bar, as in GNOME.

@@ -1,3 +1,17 @@
+dms (2.1.2+roninos3) trixie; urgency=medium
+
+  * Run the packaged shell files (DMS_SHELL_DIR): dms ran the copy embedded in
+    its binary, so RoninOS's changes never showed.
+  * Settings shows Hatter's settings icon in the dock, also while open.
+  * Minimize is offered on Hyprland; the Material Symbols font is installed.
+  * Needs Quickshell 0.3.2 for Hyprland 0.57's workspaces.
+  * Notepad, System Monitor, Color Picker and QR Generator use Hatter's icons;
+    DMS no longer tints its own windows' icons red in the bar and dock.
+  * A hidden dock comes back when the pointer reaches the screen edge.
+  * Settings shows KDE-style minimize, maximize and close buttons.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 20:40:35 -0400
+
 dms (2.1.2+roninos2) trixie; urgency=medium
 
   * Settings uses Hatter's settings icon (preferences-system) instead of the DMS logo.

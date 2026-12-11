@@ -59,9 +59,19 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
 
+[deb.quickshell]
+dsc = "https://deb.debian.org/debian/pool/main/q/quickshell/quickshell_0.3.2-1.dsc"
+sha256 = "68ef55c84f8f91878b531eced6c3eef4c881baae0efa512a213bd9884ea74374"
+
 [deb.hyprland-plugins]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugins_0.57.0-1.dsc"
 sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
+
+[files.zed]
+version = "1.32.0"
+fetch = [
+  { url = "https://github.com/zed-industries/zed/releases/download/v1.32.0/zed-linux-x86_64.tar.gz", sha256 = "ce164b3f1f92cc947379c6c1dad359d0d7ac05fe1439a5ef387f4ddbc2a8221c", dest = "fetched/zed/" },
+]
 
 [files.roninos-themes]
 version = "0.1.0"

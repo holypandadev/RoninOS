@@ -1,0 +1,301 @@
+// RoninOS Snap Assistant, like Windows 11's.
+//  * Drag a window to the left or right edge: it snaps to that half. To a corner: to that quarter.
+//    To the top edge: it fills the screen, or, over the layouts that open there, to a layout's cell.
+//  * After a snap, the rest of the layout shows the other windows: click one to fill that part.
+//  * Hover a window's maximize button (or press Super+Z) for the layouts of that window.
+// The roninos-snap Hyprland plugin reports drags (and maximize-button hovers) on Hyprland's event
+// socket as "roninossnap" events; everything else is done here.
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Wayland
+
+ShellRoot {
+    id: root
+
+    // Layouts, in screen fractions [x, y, w, h], as Windows 11 offers them on a wide screen.
+    readonly property var layouts: [
+        [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]],
+        [[0, 0, 2 / 3, 1], [2 / 3, 0, 1 / 3, 1]],
+        [[0, 0, 1 / 3, 1], [1 / 3, 0, 1 / 3, 1], [2 / 3, 0, 1 / 3, 1]],
+        [[0, 0, 0.5, 1], [0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]],
+        [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]],
+        [[0, 0, 0.25, 1], [0.25, 0, 0.5, 1], [0.75, 0, 0.25, 1]]
+    ]
+    readonly property int gap: 8        // between snapped windows and around them
+    readonly property int edge: 3       // how close to the screen edge the pointer must get
+    readonly property int cornerSize: 120
+
+    // the drag in progress
+    property string dragAddress: ""
+    property var dragExtents: [0, 0, 0, 0]  // title bar etc. around the window: top, right, bottom, left
+    property var zone: null                  // {monitor, layout, cell} or {monitor, maximize: true}
+    property var flyoutMonitor: null         // monitor name whose top layouts flyout is open
+
+    // the window picker after a snap: {monitor, layout, cells: [cell indexes still empty], used: [addresses]}
+    property var picker: null
+    // layouts opened from a maximize button or Super+Z: {monitor, address, x, y}
+    property var menu: null
+
+    function monitorAt(x, y) {
+        for (const m of Hyprland.monitors.values) {
+            const o = m.lastIpcObject;
+            const w = o.width / o.scale, h = o.height / o.scale;
+            if (x >= o.x && x < o.x + w && y >= o.y && y < o.y + h)
+                return m;
+        }
+        return Hyprland.focusedMonitor;
+    }
+
+    // the part of a monitor windows may use, in layout coordinates
+    function workArea(m) {
+        const o = m.lastIpcObject, r = o.reserved || [0, 0, 0, 0]; // left, top, right, bottom
+        return {
+            x: o.x + r[0], y: o.y + r[1],
+            w: o.width / o.scale - r[0] - r[2], h: o.height / o.scale - r[1] - r[3]
+        };
+    }
+
+    // a layout cell's frame (window plus title bar), in layout coordinates
+    function cellRect(m, layout, cell) {
+        const a = workArea(m), f = layouts[layout][cell];
+        const x0 = Math.round(a.x + f[0] * a.w), y0 = Math.round(a.y + f[1] * a.h);
+        const x1 = Math.round(a.x + (f[0] + f[2]) * a.w), y1 = Math.round(a.y + (f[1] + f[3]) * a.h);
+        const half = gap / 2;
+        return {
+            x: x0 + (f[0] > 0 ? half : 0), y: y0 + (f[1] > 0 ? half : 0),
+            w: x1 - x0 - (f[0] > 0 ? half : 0) - (f[0] + f[2] < 1 ? half : 0),
+            h: y1 - y0 - (f[1] > 0 ? half : 0) - (f[1] + f[3] < 1 ? half : 0)
+        };
+    }
+
+    function zoneRect(z) {
+        if (!z) return null;
+        if (z.maximize) { const a = workArea(z.monitor); return {x: a.x, y: a.y, w: a.w, h: a.h}; }
+        return cellRect(z.monitor, z.layout, z.cell);
+    }
+
+    // move and resize a window so its frame fills r
+    function place(address, r, ext) {
+        const e = ext || [0, 0, 0, 0];
+        const x = r.x + e[3], y = r.y + e[0];
+        const w = Math.max(r.w - e[1] - e[3], 100), h = Math.max(r.h - e[0] - e[2], 80);
+        const sel = `window = "address:${address}"`;
+        Hyprland.dispatch(`hl.dsp.window.resize({ x = ${w}, y = ${h}, ${sel} })`);
+        Hyprland.dispatch(`hl.dsp.window.move({ x = ${x}, y = ${y}, ${sel} })`);
+        Hyprland.dispatch(`hl.dsp.window.alter_zorder({ mode = "top", ${sel} })`);
+        lastPlaced = address;
+        // an app with a minimum size bigger than the cell grows around its centre: once it has
+        // answered, put its top-left corner back on the cell's (as Windows does)
+        pendingFix[address] = {x: x, y: y};
+        fixTimer.restart();
+    }
+
+    property var pendingFix: ({})
+    Timer {
+        id: fixTimer
+        interval: 250
+        onTriggered: { Hyprland.refreshToplevels(); fixRead.restart(); }
+    }
+    Timer {
+        id: fixRead
+        interval: 150
+        onTriggered: {
+            for (const address in root.pendingFix) {
+                const want = root.pendingFix[address];
+                const t = Hyprland.toplevels.values.find(t => "0x" + t.address === address);
+                const at = t && t.lastIpcObject ? t.lastIpcObject.at : null;
+                if (at && (Math.abs(at[0] - want.x) > 1 || Math.abs(at[1] - want.y) > 1))
+                    Hyprland.dispatch(`hl.dsp.window.move({ x = ${want.x}, y = ${want.y}, window = "address:${address}" })`);
+            }
+            root.pendingFix = {};
+        }
+    }
+
+    // windows on the monitor's active workspace, newest focus first, except the given ones
+    function otherWindows(m, except) {
+        const ws = m.activeWorkspace;
+        return Hyprland.toplevels.values.filter(t => t.workspace === ws && t.address && !except.includes("0x" + t.address)
+            && !(t.lastIpcObject && t.lastIpcObject.hidden));
+    }
+
+    // which zone is the pointer in while dragging
+    function zoneAt(x, y) {
+        const m = monitorAt(x, y), o = m.lastIpcObject;
+        const w = o.width / o.scale, h = o.height / o.scale;
+        const lx = x - o.x, ly = y - o.y;
+
+        // over the open layouts flyout: the cell under the pointer
+        if (flyoutMonitor === m.name) {
+            const hit = flyoutHit(m, lx, ly);
+            if (hit) return {monitor: m, layout: hit.layout, cell: hit.cell};
+            if (ly > flyoutBottom + 60) flyoutMonitor = null;
+        }
+
+        const left = lx <= edge, right = lx >= w - 1 - edge, top = ly <= edge, bottom = ly >= h - 1 - edge;
+        const nearTop = ly < cornerSize, nearBottom = ly > h - cornerSize;
+        const nearLeft = lx < cornerSize, nearRight = lx > w - cornerSize;
+        if ((left && nearTop) || (top && nearLeft)) return {monitor: m, layout: 4, cell: 0};
+        if ((right && nearTop) || (top && nearRight)) return {monitor: m, layout: 4, cell: 1};
+        if ((left && nearBottom) || (bottom && nearLeft)) return {monitor: m, layout: 4, cell: 2};
+        if ((right && nearBottom) || (bottom && nearRight)) return {monitor: m, layout: 4, cell: 3};
+        if (left) return {monitor: m, layout: 0, cell: 0};
+        if (right) return {monitor: m, layout: 0, cell: 1};
+        if (top) { flyoutMonitor = m.name; return {monitor: m, maximize: true}; }
+        return null;
+    }
+
+    // geometry of the layouts flyout, in monitor coordinates (shared with Flyout.qml)
+    readonly property int thumbW: 96
+    readonly property int thumbH: 60
+    readonly property int thumbGap: 12
+    readonly property int flyoutPad: 12
+    readonly property int flyoutTop: 48
+    readonly property int flyoutWidth: layouts.length * thumbW + (layouts.length - 1) * thumbGap + 2 * flyoutPad
+    readonly property int flyoutBottom: flyoutTop + thumbH + 2 * flyoutPad
+    function flyoutLeft(m) { const o = m.lastIpcObject; return Math.round((o.width / o.scale - flyoutWidth) / 2); }
+
+    // the layout cell at monitor point (lx, ly) of a flyout whose top-left is (fx, fy)
+    function thumbHit(fx, fy, lx, ly) {
+        for (let i = 0; i < layouts.length; i++) {
+            const tx = fx + flyoutPad + i * (thumbW + thumbGap), ty = fy + flyoutPad;
+            if (lx < tx || lx >= tx + thumbW || ly < ty || ly >= ty + thumbH) continue;
+            const u = (lx - tx) / thumbW, v = (ly - ty) / thumbH;
+            for (let c = 0; c < layouts[i].length; c++) {
+                const f = layouts[i][c];
+                if (u >= f[0] && u < f[0] + f[2] && v >= f[1] && v < f[1] + f[3]) return {layout: i, cell: c};
+            }
+        }
+        return null;
+    }
+    function flyoutHit(m, lx, ly) { return thumbHit(flyoutLeft(m), flyoutTop, lx, ly); }
+
+    // snap a window into a layout cell, then offer the other windows for the rest of the layout
+    function snap(address, ext, m, layout, cell) {
+        place(address, cellRect(m, layout, cell), ext);
+        const rest = [];
+        for (let c = 0; c < layouts[layout].length; c++) if (c !== cell) rest.push(c);
+        Hyprland.refreshToplevels();
+        refreshExtents();
+        picker = otherWindows(m, [address]).length > 0 ? {monitor: m, layout: layout, cells: rest, used: [address]} : null;
+        focusLastPlaced();
+    }
+
+    // the picker: a window was chosen for the first empty cell
+    function pick(toplevel) {
+        const p = picker, address = "0x" + toplevel.address;
+        place(address, cellRect(p.monitor, p.layout, p.cells[0]), extentsOf(toplevel));
+        const cells = p.cells.slice(1), used = p.used.concat([address]);
+        picker = cells.length > 0 && otherWindows(p.monitor, used).length > 0
+            ? {monitor: p.monitor, layout: p.layout, cells: cells, used: used} : null;
+    }
+
+    // the decorations (title bar) around each window: top, right, bottom, left, from "hyprctl roninossnap"
+    property var knownExtents: ({})
+    function extentsOf(t) { return knownExtents["0x" + t.address] || [0, 0, 0, 0]; }
+    function refreshExtents() { extentsProc.running = true; }
+    Process {
+        id: extentsProc
+        command: ["hyprctl", "roninossnap"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const known = {};
+                for (const line of text.split("\n")) {
+                    const p = line.trim().split(" ");
+                    if (p.length === 2) known[p[0]] = p[1].split(",").map(Number);
+                }
+                root.knownExtents = known;
+            }
+        }
+    }
+
+    // the picker closed: the last window placed gets the keyboard (the picker held it until now)
+    property string lastPlaced: ""
+    // after the overlay lets the keyboard go: Hyprland refuses focus while a layer holds it
+    function focusLastPlaced() {
+        if (picker === null && menu === null && lastPlaced) { focusTimer.tries = 0; focusTimer.restart(); }
+    }
+    Timer {
+        id: focusTimer
+        property int tries: 0
+        interval: 120
+        repeat: true
+        onTriggered: {
+            const t = Hyprland.activeToplevel;
+            if (root.picker !== null || root.menu !== null || !root.lastPlaced
+                || (t && "0x" + t.address === root.lastPlaced) || ++tries > 8) {
+                stop();
+                root.lastPlaced = "";
+                return;
+            }
+            Hyprland.dispatch(`hl.dsp.focus({ window = "address:${root.lastPlaced}" })`);
+        }
+    }
+    onPickerChanged: focusLastPlaced()
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "roninossnap") root.handle(event.data);
+            // as on Windows: another window opening ends the picker and the menu
+            else if (event.name === "openwindow") { root.picker = null; root.menu = null; }
+        }
+    }
+
+    function handle(data) {
+            const a = data.split(",");
+            if (a[0] === "start") {
+                root.picker = null;
+                root.menu = null;
+                root.dragAddress = a[1];
+                root.dragExtents = [+a[2], +a[3], +a[4], +a[5]];
+                root.zone = null;
+            } else if (a[0] === "move") {
+                if (root.dragAddress) root.zone = root.zoneAt(+a[1], +a[2]);
+            } else if (a[0] === "end") {
+                const z = root.zone;
+                root.zone = null;
+                root.flyoutMonitor = null;
+                if (z && z.maximize) { root.place(a[1], root.zoneRect(z), root.dragExtents); root.focusLastPlaced(); }
+                else if (z) root.snap(a[1], root.dragExtents, z.monitor, z.layout, z.cell);
+                root.dragAddress = "";
+            } else if (a[0] === "hovermax") {
+                // the pointer rests on a window's maximize button: a[1] address, a[2..3] button centre
+                const m = root.monitorAt(+a[2], +a[3]);
+                root.refreshExtents();
+                root.menu = {monitor: m, address: a[1], x: +a[2], y: +a[3], ext: [+a[4], 0, 0, 0], hover: true};
+            }
+    }
+
+    // Super+Z: the layouts for the active window, under the top of the window
+    IpcHandler {
+        target: "snap"
+        function layouts(): void {
+            const t = Hyprland.activeToplevel;
+            if (!t) return;
+            Hyprland.refreshToplevels();
+            root.refreshExtents();
+            const o = t.lastIpcObject, m = Hyprland.focusedMonitor;
+            const at = o.at || [m.lastIpcObject.x, m.lastIpcObject.y], size = o.size || [0, 0];
+            root.menu = {monitor: m, address: "0x" + t.address, x: at[0] + size[0] / 2, y: at[1] + 40, ext: root.extentsOf(t), hover: false};
+        }
+        function close(): void { root.picker = null; root.menu = null; }
+        // the plugin's events by hand, for tests: qs -p /usr/share/roninos/snap ipc call snap feed "move,10,300"
+        function feed(data: string): void { root.handle(data); }
+        function state(): string {
+            return JSON.stringify({active: Hyprland.activeToplevel ? Hyprland.activeToplevel.address : null, drag: root.dragAddress, zone: root.zone ? root.zoneRect(root.zone) : null,
+                flyout: root.flyoutMonitor, menu: root.menu !== null,
+                picker: root.picker ? {layout: root.picker.layout, cells: root.picker.cells} : null});
+        }
+    }
+
+    Variants {
+        model: Quickshell.screens
+        SnapScreen {
+            required property var modelData
+            screen: modelData
+            snap: root
+        }
+    }
+}
