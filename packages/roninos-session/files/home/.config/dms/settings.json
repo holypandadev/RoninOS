@@ -141,7 +141,7 @@
       "useOverlayLayer": false,
       "editOnRightClick": false,
       "showOnFullscreen": false,
-      "openOnOverview": true,
+      "openOnOverview": false,
       "groupByApp": false,
       "separatePinnedAndRunningApps": false,
       "restoreSpecialWorkspaceOnClick": false,

@@ -47,24 +47,15 @@ setup() {
   grep -q 'hl.dsp.window.move' "$q"
 }
 
-@test "the Overview opens on the Windows key's event, like GNOME's: windows, desktops strip, app search" {
+@test "roninos-snap has no Overview (owner 2026-12-11: removed, fewer parts that can break)" {
   d="$x/usr/share/roninos/snap"
-  grep -q '^    Overview {}$' "$d/shell.qml"
-  grep -q 'event.name === "custom" && event.data === "roninos:overview"' "$d/Overview.qml"
-  grep -q "blurEnabled: true" "$d/OverviewScreen.qml"
-  grep -q 'target: "overview"' "$d/Overview.qml"
-  # the dock shows above it (DMS's "dock overview" call, dms.bats)
-  grep -q '"dms", "ipc", "call", "dock", "overview"' "$d/Overview.qml"
-  grep -q 'ScreencopyView' "$d/OverviewScreen.qml"
-  grep -q 'WlrLayershell.namespace: "roninos-overview"' "$d/OverviewScreen.qml"
-  grep -q 'hl.dsp.window.move({ workspace' "$d/Overview.qml"
-  grep -q 'DesktopEntries.applications.values' "$d/Overview.qml"
+  [ ! -e "$d/Overview.qml" ] && [ ! -e "$d/OverviewScreen.qml" ]
+  ! grep -qi 'overview' "$d/shell.qml" || false
 }
 
-@test "Snap Assist and the Overview each turn off with a file RoninHub writes, read at every use" {
+@test "Snap Assist turns off with a file RoninHub writes, read at every use" {
   d="$x/usr/share/roninos/snap"
   grep -q '"/.config/roninos/snap-assist.off"' "$d/shell.qml"
-  grep -q '"/.config/roninos/overview.off"' "$d/Overview.qml"
   # read again at each drag, hover and Super+Z: no restart needed
   grep -q 'if (a\[0\] === "start" && root.snapOff()) return;' "$d/shell.qml"
   grep -q 'if (root.snapOff()) return;' "$d/shell.qml"
@@ -72,6 +63,4 @@ setup() {
   # person's own choice (snap-assist.off is left as it was)
   grep -q '"/.config/roninos/tiling.on"' "$d/shell.qml"
   grep -q 'function snapOff() { snapOffFile.reload(); tilingFile.reload(); return snapOffFile.loaded || tilingFile.loaded; }' "$d/shell.qml"
-  # with the Overview off, the Windows key opens the app launcher instead
-  grep -q '"dms", "ipc", "call", "spotlight", "toggle"' "$d/Overview.qml"
 }

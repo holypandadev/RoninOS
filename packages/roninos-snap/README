@@ -1,8 +1,6 @@
 RoninOS Snap Assistant, like Windows 11's: drag a window to an edge or a corner to snap it to a
 half or a quarter, or to the top edge for the snap layouts; hover a window's maximize button (or
 press Super+Z) for the layouts; after a snap, pick the windows that fill the rest.
-Also the Overview, like GNOME's (shell/Overview.qml): the Windows key shows the desktop's windows
-side by side, the desktops in a strip and an app search.
 
 plugin/  a small Hyprland plugin. It reports window drags and maximize-button hovers on Hyprland's
          event socket ("roninossnap>>..." events) and answers "hyprctl roninossnap" with each
@@ -12,7 +10,5 @@ shell/   the Quickshell overlay (roninos-snap.service): the preview, the layouts
          moves windows with Hyprland's Lua dispatchers. For tests it takes events by hand:
          qs -p /usr/share/roninos/snap ipc call snap feed "start,<address>,30,0,0,0"
          qs -p /usr/share/roninos/snap ipc call snap state
-         The Overview opens on Hyprland's event "custom>>roninos:overview" (keys.lua in
-         roninos-session) or by hand: qs -p /usr/share/roninos/snap ipc call overview toggle
 
 The button geometry in plugin/main.cpp follows hypr/roninos/titlebars.lua in roninos-session.

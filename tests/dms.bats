@@ -117,12 +117,9 @@ setup() {
   grep -q '^    islandPalette: "dim",$' "$q/BarWidgetDefaults.js"
 }
 
-@test "the dock shows above RoninOS's Overview: dms ipc call dock overview true|false" {
+@test "RoninOS adds no overview to DMS (owner 2026-12-11: removed, fewer parts that can break)" {
   q="$x/usr/share/quickshell/dms"
-  grep -q 'HyprlandService.roninosOverview = open === "true";' "$q/DMSShellIPC.qml"
-  grep -q 'return HyprlandService.roninosOverview;' "$q/Services/CompositorService.qml"
-  grep -q 'dock.config.useOverlayLayer || dock.overviewReveal$' "$q/Modules/Dock/DockBody.qml"
-  grep -q 'readonly property bool _usesOverlayLayer: HyprlandService.roninosOverview ||' "$q/Modules/Frame/FrameWindow.qml"
+  ! grep -rq 'roninosOverview' "$q" || false
 }
 
 @test "the bar's battery shows only on a computer with a battery, not on a desktop" {

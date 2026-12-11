@@ -181,14 +181,15 @@ hyprdump() {
   [ "$(jq .useOverlayLayer <<<"$c")" = false ]
 }
 
-@test "the Windows key on its own opens the Overview (or the app launcher without roninos-snap)" {
-  # owner 2026-12-11: pressing it did nothing; then: an overview like GNOME's
+@test "the Windows key on its own opens the app launcher, as the dock's launcher button does" {
+  # owner 2026-12-11: no Overview (fewer parts that can break); the Windows key opens the launcher
   setup_home
   out=$(hyprdump); echo "$out"
   grep -qx 'bind SUPER + Super_L release' <<<"$out"
-  grep -q 'hl.dsp.event("roninos:overview")' "$home/.config/hypr/roninos/keys.lua"
-  grep -q 'dms ipc call spotlight toggle' "$home/.config/hypr/roninos/keys.lua"
-  [ "$(jq '.dockConfigs[0].openOnOverview' "$home/.config/dms/settings.json")" = true ]
+  grep -qx 'bind SUPER + Super_R release' <<<"$out"
+  grep -q 'hl.dsp.exec_cmd("dms ipc call spotlight toggle")' "$home/.config/hypr/roninos/keys.lua"
+  ! grep -rqi 'overview' "$home/.config/hypr" || false
+  [ "$(jq '[.dockConfigs[].openOnOverview] | any' "$home/.config/dms/settings.json")" = false ]
 }
 
 @test "windows resize by dragging their edges" {
