@@ -62,12 +62,6 @@ override_dh_auto_install:
 	# The bar's battery shows only on a computer with a battery (laptops, tablets), not on desktops.
 	sed -i 's/^    visible: true$$/    visible: BatteryService.batteryAvailable/' $(Q)/Modules/DBar/Widgets/Battery.qml
 	grep -q '^    visible: BatteryService.batteryAvailable$$' $(Q)/Modules/DBar/Widgets/Battery.qml
-	# Katana follows dark/light mode: switching the mode swaps it for its matching version; any
-	# other wallpaper stays as the user picked it.
-	sed -i 's|^    function setLightMode(lightMode, skipWallpaperSync) {$$|    function roninosKatanaFor(path, light) {\n        const katana = "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana";\n        if (path !== katana + ".png" \&\& path !== katana + "-Light.png")\n            return path;\n        return katana + (light ? "-Light" : "") + ".png";\n    }\n\n&|' $(Q)/Common/SessionData.qml
-	sed -i 's|^        isLightMode = lightMode;$$|        if (!perModeWallpaper \&\& !perMonitorWallpaper)\n            wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);\n&|' $(Q)/Common/SessionData.qml
-	grep -q 'const katana = "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana";' $(Q)/Common/SessionData.qml
-	grep -q 'wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);' $(Q)/Common/SessionData.qml
 	# DMS windows get the same KDE-style buttons as every other window: no circle behind close.
 	sed -i -e 's/iconName: "minimize"/iconName: "expand_more"/' -e 's/iconName: root.controls?.targetWindow?.maximized ? "fullscreen_exit" : "fullscreen"/iconName: "expand_less"/' -e '/objectName: "closeWindow"/,/onClicked/{/backgroundColor: Style.secondaryContainer/d;/iconColor: Style.onSecondaryContainer/d}' $(Q)/DCommon/Widgets/DWindowHeader.qml
 	grep -q 'iconName: "expand_more"' $(Q)/DCommon/Widgets/DWindowHeader.qml
