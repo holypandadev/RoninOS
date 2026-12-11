@@ -6,8 +6,8 @@ roninos-session (0.1.5) trixie; urgency=medium
     /usr/lib/roninos/session-env.d (the Nvidia driver packages use it).
   * Rust works at the first cargo: rustup defaults to stable, downloaded on
     first use.
-  * The Windows key on its own opens the Overview (roninos-snap), or the app
-    launcher without it. The dock shows on the Overview.
+  * The Windows key on its own opens the app launcher, the same one as the
+    dock's launcher button.
   * Windows resize by dragging their edges and corners.
   * The top bar shows the battery on laptops (DMS hides it without one).
   * A window restored from maximized never lands under the top bar.
