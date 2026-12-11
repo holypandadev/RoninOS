@@ -1,0 +1,7 @@
+#!/usr/bin/make -f
+# ${nvidia:Depends}: every package of mirror.list at its exact version (the i386 ones as :i386).
+%:
+	dh $@
+
+override_dh_gencontrol:
+	dh_gencontrol -- -Vnvidia:Depends="$$(python3 debian/depends.py mirror.list)"

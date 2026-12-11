@@ -63,6 +63,15 @@ version = "1.27.5"
 url = "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
 sha256 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 
+# Nvidia driver branches, mirrored whole into the RoninOS repository (tools/nvidia/make-list.sh)
+[mirrorset.nvidia-620]
+version = "620.70.10-1"
+list = "packages/roninos-nvidia/mirror.list"
+
+[mirrorset.nvidia-580]
+version = "580.196.11-1"
+list = "packages/roninos-nvidia-legacy/mirror.list"
+
 [mirror.helium-bin]
 version = "0.22.7.1"
 url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"
