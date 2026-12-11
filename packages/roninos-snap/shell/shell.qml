@@ -256,7 +256,15 @@ ShellRoot {
         blockAllReads: true
         printErrors: false
     }
-    function snapOff() { snapOffFile.reload(); return snapOffFile.loaded; }
+    // dynamic tiling (RoninHub's Desktop switch) turns Snap Assist off while it is on; the person's
+    // own Snap Assist choice (snap-assist.off) stays as it was for when tiling goes off again
+    FileView {
+        id: tilingFile
+        path: Quickshell.env("HOME") + "/.config/roninos/tiling.on"
+        blockAllReads: true
+        printErrors: false
+    }
+    function snapOff() { snapOffFile.reload(); tilingFile.reload(); return snapOffFile.loaded || tilingFile.loaded; }
 
     function handle(data) {
             const a = data.split(",");
