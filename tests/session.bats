@@ -256,3 +256,22 @@ hyprdump() {
   run env PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e/none" sh "$b/session"
   [ "$status" -eq 0 ]; [ "$output" = "A= B=" ]
 }
+
+@test "RoninHub opens by itself at the first login after installing, and never again" {
+  # owner 2026-12-11: RoninHub is the first app people see, without starting it at every login
+  u="$x/usr/lib/systemd/user/roninos-first-login.service"
+  [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service")" = ../roninos-first-login.service ]
+  grep -qx 'ExecStart=/usr/libexec/roninos/first-login' "$u"
+  f="$x/usr/libexec/roninos/first-login"
+  b=$(mktemp -d); printf '#!/bin/sh\necho opened >> "%s/opened"\n' "$b" > "$b/roninhub"; chmod +x "$b/roninhub"
+  run() { HOME="$home" XDG_STATE_HOME="$home/.local/state" PATH="$b:$PATH" RONINOS_CMDLINE="$1" "$f"; }
+  # the live ISO is not an installed system: nothing opens there
+  run "BOOT_IMAGE=/live/vmlinuz boot=live components quiet"
+  [ ! -e "$b/opened" ]
+  # first login of an installed system: RoninHub opens
+  run "BOOT_IMAGE=/boot/vmlinuz root=UUID=1 ro quiet splash"
+  [ "$(cat "$b/opened")" = opened ]
+  # later logins: it does not open again
+  run "BOOT_IMAGE=/boot/vmlinuz root=UUID=1 ro quiet splash"
+  [ "$(wc -l < "$b/opened")" -eq 1 ]
+}

@@ -1,5 +1,6 @@
 roninos-session (0.1.5) trixie; urgency=medium
 
+  * RoninHub opens by itself at the first login after installing, once.
   * Dynamic tiling, off by default: with ~/.config/roninos/tiling.on (RoninHub's
     Desktop switch) new windows tile instead of floating.
   * The session reads drop-in environment files from
