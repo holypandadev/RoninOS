@@ -167,8 +167,15 @@ teardown() { rm -rf "${W:-}"; }
 @test "the boot menu fills wide screens on black: no 4:3 video mode, the logo keeps its shape" {
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$BATS_TEST_TMPDIR/grub" >/dev/null 2>&1
   ! grep -q 'gfxmode=800x600' "$BATS_TEST_TMPDIR/grub/config.cfg" || false
-  grep -q 'set gfxmode=auto' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  # owner 2026-12-11: still square and grey with gfxmode=auto (the firmware's own mode was 4:3)
+  grep -q 'set gfxmode=2560x1440,1920x1200,1920x1080,.*,auto$' "$BATS_TEST_TMPDIR/grub/config.cfg"
   t="$BATS_TEST_TMPDIR/grub/live-theme/theme.txt"
-  grep -qx 'desktop-color: "#0d0d0f"' "$t"
+  grep -qx 'desktop-color: "#000000"' "$t"
   grep -qx 'desktop-image-scale-method: "padding"' "$t"
+}
+
+@test "X11 apps run: Xwayland is in the live system (Steam needs DISPLAY)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  grep -qx 'squashfs-root/usr/bin/Xwayland' "$W/list"
 }
