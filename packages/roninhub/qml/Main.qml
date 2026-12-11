@@ -12,6 +12,8 @@ ApplicationWindow {
     minimumHeight: 640
     visible: true
     title: "RoninHub"
+    // RoninHub draws its own title bar (like Discord); RoninOS gives it no hyprbars bar.
+    flags: Qt.Window | Qt.FramelessWindowHint
     color: Theme.bg
     font.family: Theme.font
 
@@ -54,7 +56,7 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         anchors.leftMargin: 32
         anchors.rightMargin: 18
-        anchors.topMargin: 28
+        anchors.topMargin: 40
         anchors.bottomMargin: 24
 
         Discover {
@@ -83,6 +85,9 @@ ApplicationWindow {
             visible: window.page === "file"
         }
     }
+
+    TitleBar { window: window; z: 10 }
+    ResizeEdges { window: window; z: 20 }
 
     // Plain-language errors from installs, removals and updates.
     Rectangle {
