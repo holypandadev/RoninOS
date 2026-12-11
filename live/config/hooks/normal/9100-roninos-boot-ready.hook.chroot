@@ -1,0 +1,11 @@
+#!/bin/sh
+# RoninOS: the live system boots with its caches already built. live-build's
+# reproducible hook drops ld.so.cache, so systemd rebuilt it at every live boot
+# (ldconfig.service: 9 of 14 s). Build it here and mark /etc and /var as updated,
+# so the units that wait on ConditionNeedsUpdate= (ldconfig, hwdb, journal catalog)
+# skip at boot.
+set -e
+ldconfig
+systemd-hwdb update
+journalctl --update-catalog || true
+/usr/lib/systemd/systemd-update-done

@@ -2,6 +2,8 @@ roninos-desktop
 live-boot
 live-config
 live-config-systemd
+# live-config creates the live user (ronin) through user-setup; with recommends off it must be listed
+user-setup
 systemd-sysv
 sudo
 zstd
