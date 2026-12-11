@@ -2,6 +2,9 @@ roninos-branding (0.6.6) trixie; urgency=medium
 
   * New wallpaper: Snow Canyon.
   * GRUB boots the saved entry, so an update can keep the previous kernel.
+  * The kernel, Mesa, Wayland, firmware and the other packages RoninOS takes
+    from backports come from the RoninOS repository only, at the versions the
+    daily check built and tested RoninOS with; Debian's newer ones wait.
   * The boot menu stays hidden when RoninOS is the only system (Esc during
     the first second shows it); with another system it shows for 5 seconds.
   * Katana's light-mode version, which DMS shows while light mode is on.

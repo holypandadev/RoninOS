@@ -10,6 +10,7 @@ repo() {
   dpkg --add-architecture i386
   R=$(mktemp -d); chmod 755 "$R"
   cp "$DEBS"/roninos-nvidia*_*.deb "$NVDEBS"/*.deb "$R"/
+  cp "$DEBS"/linux-*.deb "$R"/ 2>/dev/null || true   # the kernel RoninOS serves, as the gate allows
   (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
   echo "deb [trusted=yes] file:$R ./" > /etc/apt/sources.list.d/roninos-test.list
   sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
@@ -31,11 +32,15 @@ all_at() { # list: each package at the version the list gives
 }
 
 @test "each package depends on its whole branch at one version and conflicts with the other" {
+  # the versions come from the mirror lists, which the daily check moves on
+  v=$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)
+  lv=$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia-legacy/mirror.list)
+  [[ $lv == 580.* ]]
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
-  [[ "$d" == *"nvidia-kernel-open-dkms (= 620.70.10-1)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= 620.70.10-1)"* ]]
+  [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
   [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
   l=$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)
-  [[ "$l" == *"nvidia-kernel-dkms (= 580.196.11-1)"* ]]; [[ "$l" == *"nvidia-vulkan-icd:i386 (= 580.196.11-1)"* ]]
+  [[ "$l" == *"nvidia-kernel-dkms (= $lv)"* ]]; [[ "$l" == *"nvidia-vulkan-icd:i386 (= $lv)"* ]]
   [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Conflicts)" == *roninos-nvidia-legacy* ]]
   [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Conflicts)" == *roninos-nvidia* ]]
   [[ "$l" == *"roninos-nvidia-legacy-pin"* ]]
@@ -68,7 +73,7 @@ all_at() { # list: each package at the version the list gives
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
-  k=$(ls /lib/modules | grep '^7\.3' | head -n1); [ -n "$k" ]
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
 }
@@ -76,13 +81,13 @@ all_at() { # list: each package at the version the list gives
 @test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
   repo
   # the 620 test ran in this container first: take every package it installed back out
-  DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq roninos-nvidia $(dpkg-query -W -f='${binary:Package} ${Version}\n' | awk '$2 == "620.70.10-1" {print $1}') >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq roninos-nvidia $(dpkg-query -W -f='${binary:Package} ${Version}\n' | awk -v v="$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)" '$2 == v {print $1}') >/dev/null
   # RoninHub's two steps: apt cannot pick 580 while 620 is in the same repository until the pin is in
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq roninos-nvidia-legacy-pin >/dev/null
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
-  k=$(ls /lib/modules | grep '^7\.3' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
 }
