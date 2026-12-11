@@ -1,3 +1,11 @@
+roninos-snap (0.2.0) trixie; urgency=medium
+
+  * Overview, like GNOME's: the Windows key shows the desktop's windows side
+    by side over the wallpaper, the desktops in a strip and an app search;
+    click a window to go to it, drag it onto a desktop to move it there.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:30:06 -0400
+
 roninos-snap (0.1.0) trixie; urgency=medium
 
   * Snap Assistant, like Windows 11: drag a window to an edge or a corner to
