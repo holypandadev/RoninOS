@@ -8,4 +8,8 @@ if [ "$1" = configure ]; then
     systemctl enable fstrim.timer >/dev/null 2>&1 || true
   fi
 fi
+# The kernel options in /etc/default/grub.d/roninos-tuning.cfg take effect at the next boot.
+if [ "$1" = configure ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
+  update-grub >/dev/null 2>&1 || true
+fi
 #DEBHELPER#

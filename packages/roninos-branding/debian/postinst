@@ -13,4 +13,9 @@ if [ "$1" = configure ]; then
     dpkg-trigger --no-await update-initramfs 2>/dev/null || true
   fi
 fi
+# The boot menu settings in /etc/default/grub.d/roninos.cfg take effect at once, not only at
+# the next kernel update.
+if [ "$1" = configure ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
+  update-grub >/dev/null 2>&1 || true
+fi
 #DEBHELPER#

@@ -100,3 +100,12 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 @test "roninos-desktop pulls in roninos-tuning" {
   grep -q 'roninos-tuning' packages/roninos-desktop/debian/control
 }
+
+@test "the kernel preempts fully, for low audio latency; GRUB picks it up when the package installs" {
+  # owner 2026-12-11: streaming and music production without crackles
+  cfg="$X/etc/default/grub.d/roninos-tuning.cfg"
+  [ "$(GRUB_CMDLINE_LINUX_DEFAULT="quiet splash" sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet splash preempt=full" ]
+  # sourced twice (update-grub reads every file): the option is not repeated
+  [ "$(GRUB_CMDLINE_LINUX_DEFAULT="quiet" sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet preempt=full" ]
+  grep -q 'update-grub' packages/roninos-tuning/debian/postinst
+}
