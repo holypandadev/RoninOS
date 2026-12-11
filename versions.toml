@@ -48,6 +48,21 @@ version = "11.5.0"
 url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.LINUX.Qt6-1_amd64.deb"
 sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
 
+[pkg.uv]
+version = "0.13.14"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
+
+[pkg.fnm]
+version = "1.39.0"
+url = "https://github.com/Schniz/fnm/releases/download/v1.39.0/fnm-linux.zip"
+sha256 = "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224"
+
+[pkg.roninos-go]
+version = "1.27.5"
+url = "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
+sha256 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+
 [mirror.helium-bin]
 version = "0.22.7.1"
 url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"

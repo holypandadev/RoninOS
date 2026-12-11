@@ -1,0 +1,12 @@
+#!/bin/bash
+# RoninOS: the first node, npm, npx or corepack, before any Node is installed. Installs the latest
+# Node LTS with fnm, makes it the default, then runs the command. Once Node is installed, fnm's own
+# commands come first in PATH and this one is never reached.
+set -e
+name=$(basename "$0")
+if ! fnm list 2>/dev/null | grep -q 'v[0-9]'; then
+    echo "Installing the latest Node.js LTS (first use)..." >&2
+    fnm install --lts >&2
+fi
+fnm default "$(fnm list | grep -o 'v[0-9][0-9.]*' | sort -V | tail -n1)" >/dev/null 2>&1 || true
+exec fnm exec --using=default "$name" "$@"

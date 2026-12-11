@@ -1,5 +1,7 @@
 roninos-session (0.1.5) trixie; urgency=medium
 
+  * Rust works at the first cargo: rustup defaults to stable, downloaded on
+    first use.
   * The Windows key on its own opens the Overview (roninos-snap), or the app
     launcher without it. The dock shows on the Overview.
   * Windows resize by dragging their edges and corners.
