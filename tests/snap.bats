@@ -60,3 +60,14 @@ setup() {
   grep -q 'hl.dsp.window.move({ workspace' "$d/Overview.qml"
   grep -q 'DesktopEntries.applications.values' "$d/Overview.qml"
 }
+
+@test "Snap Assist and the Overview each turn off with a file RoninHub writes, read at every use" {
+  d="$x/usr/share/roninos/snap"
+  grep -q '"/.config/roninos/snap-assist.off"' "$d/shell.qml"
+  grep -q '"/.config/roninos/overview.off"' "$d/Overview.qml"
+  # read again at each drag, hover and Super+Z: no restart needed
+  grep -q 'if (a\[0\] === "start" && root.snapOff()) return;' "$d/shell.qml"
+  grep -q 'if (root.snapOff()) return;' "$d/shell.qml"
+  # with the Overview off, the Windows key opens the app launcher instead
+  grep -q '"dms", "ipc", "call", "spotlight", "toggle"' "$d/Overview.qml"
+}

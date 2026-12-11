@@ -138,11 +138,27 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (event.name === "custom" && event.data === "roninos:overview")
-                overview.toggle();
+            if (event.name === "custom" && event.data === "roninos:overview") {
+                if (!overview.open && overview.overviewOff()) launcherProc.running = true;
+                else overview.toggle();
+            }
             else if (overview.open && (event.name === "openwindow" || event.name === "closewindow" || event.name === "movewindowv2"))
                 refreshSoon.restart();
         }
+    }
+
+    // RoninHub's switch: the Overview is off while ~/.config/roninos/overview.off exists, and the
+    // Windows key opens the app launcher instead. Read at every press.
+    FileView {
+        id: overviewOffFile
+        path: Quickshell.env("HOME") + "/.config/roninos/overview.off"
+        blockAllReads: true
+        printErrors: false
+    }
+    function overviewOff() { overviewOffFile.reload(); return overviewOffFile.loaded; }
+    Process {
+        id: launcherProc
+        command: ["dms", "ipc", "call", "spotlight", "toggle"]
     }
 
     IpcHandler {
