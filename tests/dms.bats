@@ -147,3 +147,18 @@ JS
   # called when the mode switches, before the new mode applies
   grep -q 'wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);' "$f"
 }
+
+@test "DMS opens none of its own windows or notices: no welcome, no What's New, no updater (RoninHub updates the system)" {
+  # owner 2026-12-11: "desactiva cualquiera de esas ventanas de dux shell, como What's New o cualquier cosa que no sea nuestra"
+  q="$x/usr/share/quickshell/dms"
+  grep -q '^    readonly property bool changelogEnabled: false' "$q/Services/ChangelogService.qml"
+  grep -q '^        isFirstLaunch = false;' "$q/Services/FirstLaunchService.qml"
+  # DMS's own updater would upgrade apt packages outside RoninHub's tested, at-restart updates
+  grep -q '^        const has = false;' "$q/Services/SystemUpdateService.qml"
+  # the bar's updates icon stays, and shows RoninHub's updates (owner 2026-12-11)
+  w="$q/Modules/DBar/Widgets/SystemUpdate.qml"
+  grep -q 'roninhub/updates.json' "$w"
+  grep -q '"roninhub", "--page", "updates"' "$w"
+  ! grep -q 'SystemUpdateService' "$w" || false
+  sed -n '/"id": "updater",/,/}/p' "$q/Common/SettingsTabs.qml" | grep -q '"hidden": true'
+}

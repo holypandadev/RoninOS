@@ -1,5 +1,9 @@
 dms (2.1.2+roninos4) trixie; urgency=medium
 
+  * No DMS windows or notices of its own: no welcome, no What's New, no
+    DMS updater (RoninHub updates the system).
+  * The bar's updates icon shows RoninHub's updates and a waiting restart;
+    a click opens RoninHub's Updates page.
   * A hidden dock comes back at the screen edge with every bar style, not only
     Frame (Standard and Island watched a 1 px line).
   * Defaults: foreground layers at 50% and the Dim palette for the island bar.

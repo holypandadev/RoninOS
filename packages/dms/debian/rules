@@ -45,6 +45,22 @@ override_dh_auto_install:
 	sed -n '/^    foregroundLayerTransparency: {$$/{n;p}' $(Q)/Common/settings/SettingsSpec.js | grep -q 'def: 0.5,'
 	sed -i 's/^    islandPalette: "default",$$/    islandPalette: "dim",/' $(Q)/Common/settings/BarWidgetDefaults.js
 	grep -q '^    islandPalette: "dim",$$' $(Q)/Common/settings/BarWidgetDefaults.js
+	# RoninOS shows no DMS windows or notices of its own (owner 2026-12-11): no first-launch welcome,
+	# no What's New, and no DMS updater, which would upgrade apt packages outside RoninHub's tested,
+	# at-restart updates. Its settings page is hidden; RoninHub updates the system.
+	sed -i 's/^    readonly property bool changelogEnabled: true$$/    readonly property bool changelogEnabled: false/' $(Q)/Services/ChangelogService.qml
+	grep -q '^    readonly property bool changelogEnabled: false$$' $(Q)/Services/ChangelogService.qml
+	sed -i 's/^        isFirstLaunch = firstLaunch;$$/        isFirstLaunch = false;/' $(Q)/Services/FirstLaunchService.qml
+	grep -q '^        isFirstLaunch = false;$$' $(Q)/Services/FirstLaunchService.qml
+	sed -i 's/^        const has = DMSService.capabilities.includes("sysupdate");$$/        const has = false;/' $(Q)/Services/SystemUpdateService.qml
+	grep -q '^        const has = false;$$' $(Q)/Services/SystemUpdateService.qml
+	# The bar's updates icon stays and shows RoninHub's updates; a click opens RoninHub's Updates page.
+	test -f $(Q)/Modules/DBar/Widgets/SystemUpdate.qml
+	install -m644 debian/roninos-SystemUpdate.qml $(Q)/Modules/DBar/Widgets/SystemUpdate.qml
+	sed -i 's/^                "enabled": SystemUpdateService.sysupdateAvailable,$$/                "enabled": true,/; s/^                "warning": SystemUpdateService.sysupdateAvailable ? undefined : .*$$/                "warning": undefined/' $(Q)/Modules/Settings/WidgetsTab.qml
+	! grep -q 'SystemUpdateService.sysupdateAvailable' $(Q)/Modules/Settings/WidgetsTab.qml
+	sed -i '/^                    "id": "updater",$$/a\                    "hidden": true,' $(Q)/Common/SettingsTabs.qml
+	sed -n '/"id": "updater",/,/}/p' $(Q)/Common/SettingsTabs.qml | grep -q '"hidden": true'
 	# The bar's battery shows only on a computer with a battery (laptops, tablets), not on desktops.
 	sed -i 's/^    visible: true$$/    visible: BatteryService.batteryAvailable/' $(Q)/Modules/DBar/Widgets/Battery.qml
 	grep -q '^    visible: BatteryService.batteryAvailable$$' $(Q)/Modules/DBar/Widgets/Battery.qml
