@@ -53,6 +53,16 @@ teardown() { rm -rf "${W:-}"; }
   [ -n "$(ver wine32 i386)" ]
   # multiarch libraries must match: the 32-bit Wayland client is the backports one, like the 64-bit
   [ "$(ver libwayland-client0 i386)" = "$(ver libwayland-client0 amd64)" ]
+  # old 32-bit games under Wine draw through 32-bit OpenGL and Vulkan, at the 64-bit Mesa (2026-12-11:
+  # --no-install-recommends had left them out), and play sound and video through 32-bit libraries
+  for p in libgl1-mesa-dri mesa-vulkan-drivers libgl1 libvulkan1 libasound2-plugins libopenal1 libsdl2-2.0-0 \
+           gstreamer1.0-plugins-base gstreamer1.0-plugins-good; do
+    [ -n "$(ver $p i386)" ] || { echo "no $p:i386"; false; }
+  done
+  [ "$(ver libgl1-mesa-dri i386)" = "$(ver libgl1-mesa-dri amd64)" ]
+  [ "$(ver mesa-vulkan-drivers i386)" = "$(ver mesa-vulkan-drivers amd64)" ]
+  # winetricks installs old Windows runtimes (VC++, DirectX 9, .NET) from cabinet files
+  [ -n "$(ver cabextract amd64)" ] && [ -n "$(ver fonts-wine all)" ]
 }
 
 @test "the live user may administer the system and printers: sudo and lpadmin are default groups" {
