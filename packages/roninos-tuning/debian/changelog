@@ -1,3 +1,10 @@
+roninos-tuning (0.1.2) trixie; urgency=medium
+
+  * Full kernel preemption (preempt=full), for low audio latency when
+    streaming or making music.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 19:09:21 -0400
+
 roninos-tuning (0.1.1) trixie; urgency=medium
 
   * zram settings ship as a snippet in zram-generator.conf.d, so the package

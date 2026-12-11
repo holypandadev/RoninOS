@@ -7,3 +7,6 @@ files/dconf/10-roninos-windows etc/dconf/db/local.d/
 files/mimeapps.list etc/xdg/
 files/xdg-terminals.list etc/xdg/
 files/environment.d/50-roninos-opencl.conf usr/lib/environment.d/
+files/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf etc/ld.so.conf.d/
+files/modules-load.d/roninos-v4l2loopback.conf usr/lib/modules-load.d/
+files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/

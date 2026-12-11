@@ -1,5 +1,7 @@
 roninos-desktop (0.7.3) trixie; urgency=medium
 
+  * Ready for streaming and music: real-time audio (rtkit), JACK and ALSA
+    programs through PipeWire, and OBS's virtual camera (v4l2loopback).
   * Default apps: Helium for the web, Files for folders, Zed for text.
   * Developer and creator enablers: git, curl, wget, unzip, C/C++ build
     tools, cmake, pip and venv, rustup, uv, fnm and Go; ffmpeg, OpenCL on AMD and

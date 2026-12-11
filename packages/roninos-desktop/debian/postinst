@@ -17,4 +17,8 @@ fi
 if [ "$1" = configure ] && command -v dconf >/dev/null; then
   dconf update || true
 fi
+# JACK programs load PipeWire's libjack (/etc/ld.so.conf.d/pipewire-jack-*.conf).
+if [ "$1" = configure ]; then
+  ldconfig || true
+fi
 #DEBHELPER#
