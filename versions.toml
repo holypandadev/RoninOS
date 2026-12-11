@@ -63,6 +63,12 @@ version = "1.27.5"
 url = "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
 sha256 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 
+# What RoninOS takes from trixie-backports (kernel, firmware, Mesa, Wayland, ...), served by the
+# RoninOS repository (tools/stack/make-list.sh); .github/workflows/watch.yml moves it on once
+# RoninOS built, installed and booted with the new versions and the Nvidia drivers built.
+[mirrorset.backports]
+list = "mirror/backports.list"
+
 # Nvidia driver branches, mirrored whole into the RoninOS repository (tools/nvidia/make-list.sh)
 [mirrorset.nvidia-620]
 version = "620.70.10-1"
