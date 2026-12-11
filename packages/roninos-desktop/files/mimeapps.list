@@ -1,3 +1,55 @@
 # RoninOS defaults for every user (a user's own ~/.config/mimeapps.list wins).
 [Default Applications]
 x-scheme-handler/trash=org.gnome.Nautilus.desktop
+# Videos open in GNOME's Video Player (Showtime), pictures in its Image Viewer (Loupe)
+video/mp4=org.gnome.Showtime.desktop
+video/x-matroska=org.gnome.Showtime.desktop
+video/webm=org.gnome.Showtime.desktop
+video/quicktime=org.gnome.Showtime.desktop
+video/x-msvideo=org.gnome.Showtime.desktop
+video/mpeg=org.gnome.Showtime.desktop
+video/ogg=org.gnome.Showtime.desktop
+video/x-flv=org.gnome.Showtime.desktop
+video/mp2t=org.gnome.Showtime.desktop
+video/3gpp=org.gnome.Showtime.desktop
+image/png=org.gnome.Loupe.desktop
+image/jpeg=org.gnome.Loupe.desktop
+image/webp=org.gnome.Loupe.desktop
+image/gif=org.gnome.Loupe.desktop
+image/svg+xml=org.gnome.Loupe.desktop
+image/bmp=org.gnome.Loupe.desktop
+image/tiff=org.gnome.Loupe.desktop
+image/avif=org.gnome.Loupe.desktop
+image/heif=org.gnome.Loupe.desktop
+image/x-icon=org.gnome.Loupe.desktop
+# Audio opens in GNOME's audio player (Decibels)
+audio/mpeg=org.gnome.Decibels.desktop
+audio/flac=org.gnome.Decibels.desktop
+audio/ogg=org.gnome.Decibels.desktop
+audio/x-vorbis+ogg=org.gnome.Decibels.desktop
+audio/x-opus+ogg=org.gnome.Decibels.desktop
+audio/x-wav=org.gnome.Decibels.desktop
+audio/mp4=org.gnome.Decibels.desktop
+audio/x-m4a=org.gnome.Decibels.desktop
+audio/aac=org.gnome.Decibels.desktop
+audio/webm=org.gnome.Decibels.desktop
+# Documents open in GNOME's document viewer (Papers)
+application/pdf=org.gnome.Papers.desktop
+application/x-cbz=org.gnome.Papers.desktop
+application/x-cbr=org.gnome.Papers.desktop
+application/vnd.comicbook+zip=org.gnome.Papers.desktop
+image/vnd.djvu=org.gnome.Papers.desktop
+application/postscript=org.gnome.Papers.desktop
+# Archives open in PeaZip
+application/zip=peazip.desktop
+application/x-7z-compressed=peazip.desktop
+application/vnd.rar=peazip.desktop
+application/x-rar=peazip.desktop
+application/x-tar=peazip.desktop
+application/x-compressed-tar=peazip.desktop
+application/x-xz-compressed-tar=peazip.desktop
+application/x-bzip2-compressed-tar=peazip.desktop
+application/x-zstd-compressed-tar=peazip.desktop
+application/gzip=peazip.desktop
+application/x-xz=peazip.desktop
+application/zstd=peazip.desktop

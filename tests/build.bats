@@ -297,3 +297,25 @@ make_dsc() {
   empty=$(mktemp -d)
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE")" = hidden ]
 }
+
+@test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw showtime <<<"$deps"
+  grep -qw loupe <<<"$deps"
+  m=packages/roninos-desktop/files/mimeapps.list
+  for t in video/mp4 video/x-matroska video/webm video/quicktime; do grep -qx "$t=org.gnome.Showtime.desktop" "$m"; done
+  for t in image/png image/jpeg image/webp image/gif image/svg+xml; do grep -qx "$t=org.gnome.Loupe.desktop" "$m"; done
+  # and audio in its audio player (Decibels)
+  grep -qw decibels <<<"$deps"
+  # and documents in its document viewer (Papers)
+  grep -qw papers <<<"$deps"
+  for t in application/pdf application/x-cbz image/vnd.djvu; do grep -qx "$t=org.gnome.Papers.desktop" "$m"; done
+  # Flatseal, to review and change Flatpak apps' permissions
+  grep -qw flatseal <<<"$deps"
+  # PeaZip, the archive manager, opens archives
+  grep -qw peazip <<<"$deps"
+  for t in application/zip application/x-7z-compressed application/vnd.rar application/x-tar application/gzip; do grep -qx "$t=peazip.desktop" "$m"; done
+  # GNOME Disks
+  grep -qw gnome-disk-utility <<<"$deps"
+  for t in audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4; do grep -qx "$t=org.gnome.Decibels.desktop" "$m"; done
+}
