@@ -1,5 +1,7 @@
 roninos-branding (0.6.6) trixie; urgency=medium
 
+  * New wallpaper: Snow Canyon.
+  * GRUB boots the saved entry, so an update can keep the previous kernel.
   * The boot menu stays hidden when RoninOS is the only system (Esc during
     the first second shows it); with another system it shows for 5 seconds.
   * Katana's light-mode version, which DMS shows while light mode is on.
