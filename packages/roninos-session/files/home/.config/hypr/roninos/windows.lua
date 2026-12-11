@@ -47,3 +47,27 @@ hl.on("window.active", function(w)
         bring_back(w)
     end
 end)
+
+-- A window restored from maximized can come back at the screen's corner, under the top bar (an app
+-- that opened maximized has no earlier place to return to). Put it back inside the free area, and
+-- give one that still fills the screen 90% of it, centred.
+hl.on("window.fullscreen", function(w)
+    if not (w and w.floating and w.fullscreen == 0 and w.monitor and w.at and w.size) then return end
+    local m, r = w.monitor, w.monitor.reserved or {}
+    local scale = m.scale or 1
+    local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)
+    local free_w = m.width / scale - (r.left or 0) - (r.right or 0)
+    local free_h = m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR
+    local width, height = w.size.x, w.size.y
+    if width >= free_w and height >= free_h then
+        width, height = math.floor(free_w * 0.9), math.floor(free_h * 0.9)
+        hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
+        hl.dispatch(hl.dsp.window.move({
+            x = math.floor(left + (free_w - width) / 2), y = math.floor(top + TITLE_BAR + (free_h - height) / 2), window = w,
+        }))
+    elseif w.at.x < left or w.at.y < top + TITLE_BAR then
+        hl.dispatch(hl.dsp.window.move({
+            x = math.max(w.at.x, left), y = math.max(w.at.y, top + TITLE_BAR), window = w,
+        }))
+    end
+end)

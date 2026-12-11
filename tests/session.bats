@@ -168,3 +168,35 @@ hyprdump() {
   [ "$(jq .margin <<<"$c")" -le 3 ]
   [ "$(jq .useOverlayLayer <<<"$c")" = false ]
 }
+
+@test "the Windows key on its own opens the Overview (or the app launcher without roninos-snap)" {
+  # owner 2026-12-11: pressing it did nothing; then: an overview like GNOME's
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'bind SUPER + Super_L release' <<<"$out"
+  grep -q 'hl.dsp.event("roninos:overview")' "$home/.config/hypr/roninos/keys.lua"
+  grep -q 'dms ipc call spotlight toggle' "$home/.config/hypr/roninos/keys.lua"
+  [ "$(jq '.dockConfigs[0].openOnOverview' "$home/.config/dms/settings.json")" = true ]
+}
+
+@test "windows resize by dragging their edges" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'resize_on_border=true' <<<"$out"
+}
+
+@test "a window restored from maximized is put back below the top bar" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -q '^events=.*window\.fullscreen' <<<"$out"
+}
+
+@test "GTK apps (Files, Terminal) use the shell's colours, the panel's greys" {
+  setup_home
+  for v in 3.0 4.0; do grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-$v/gtk.css"; done
+}
+
+@test "the top bar has the battery (DMS shows it only on laptops)" {
+  setup_home
+  jq -e '.barConfigs[0].rightWidgets | map(if type == "object" then .id else . end) | index("battery")' "$home/.config/dms/settings.json"
+}
