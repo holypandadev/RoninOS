@@ -1,0 +1,9 @@
+[Unit]
+Description=RoninOS Snap Assistant
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/qs -p /usr/share/roninos/snap
+Restart=on-failure
+RestartSec=2

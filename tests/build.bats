@@ -253,3 +253,27 @@ make_dsc() {
   grep -qw i965-va-driver <<<"$deps"           # older Intel
   grep -qw mesa-vulkan-drivers <<<"$deps"      # radv, anv, nvk
 }
+
+@test "GTK apps show minimize, maximize and close, as in KDE (dconf system default)" {
+  # 2026-12-10: Nautilus, GNOME Terminal and Helium showed only close.
+  k=packages/roninos-desktop/files/dconf/10-roninos-windows
+  grep -qx '\[org/gnome/desktop/wm/preferences\]' "$k"
+  grep -qx "button-layout='appmenu:minimize,maximize,close'" "$k"
+}
+
+@test "roninos-desktop has what the desktop needs with recommends off: certificates, portals, xdg-open, dialogs" {
+  # 2026-12-10, preview ISO: no CA certificates (Flathub over HTTPS failed: RoninHub empty), no portal
+  # frontend or GTK portal (white Nautilus, slow app starts), no xdg-open (the trash did nothing),
+  # no zenity (winetricks), no hyprland-guiutils (Hyprland's warning at start).
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in ca-certificates xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils zenity hyprland-guiutils \
+           gnome-keyring upower wl-clipboard brightnessctl zed; do
+    grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; return 1; }
+  done
+}
+
+@test "the dock's trash opens in Files (xdg-open needs a handler for trash:///)" {
+  grep -qx 'files/mimeapps.list etc/xdg/' packages/roninos-desktop/debian/install
+  grep -qx '\[Default Applications\]' packages/roninos-desktop/files/mimeapps.list
+  grep -qx 'x-scheme-handler/trash=org.gnome.Nautilus.desktop' packages/roninos-desktop/files/mimeapps.list
+}

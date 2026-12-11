@@ -1,0 +1,23 @@
+Description: pass an app's minimize request to the config's window.minimize event
+ Hyprland emits window.minimize only for a dock's (wlr-foreign-toplevel) request and drops the
+ request an app sends from its own minimize button. RoninOS hides minimized windows from its
+ Lua config, so the app's request has to reach it too.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -846,6 +846,13 @@
+ }
+ 
+ void CWindow::onUpdateState(const SBackendStateRequest& request) {
++    // RoninOS: an app's own minimize button (xdg_toplevel.set_minimized, or an X11 iconify) reaches
++    // the config as window.minimize, as a dock's request does, so the config can hide the window.
++    if (request.minimized.has_value() && m_isMapped) {
++        IPC::Socket2::sock()->postEvent({.event = "minimized", .data = std::format("{:x},{}", rc<uintptr_t>(this), request.minimized.value() ? 1 : 0)});
++        Event::bus()->m_events.window.minimize.emit(m_self.lock(), request.minimized.value());
++    }
++
+     requestClientFullscreen({
+         .fullscreen        = request.fullscreen,
+         .maximized         = request.maximized,

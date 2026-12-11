@@ -128,7 +128,7 @@
       "iconSize": 42,
       "spacing": 8,
       "itemSpacing": 8,
-      "margin": 8,
+      "margin": 2,
       "bottomGap": 0,
       "transparency": 1,
       "followInterfaceStyle": true,

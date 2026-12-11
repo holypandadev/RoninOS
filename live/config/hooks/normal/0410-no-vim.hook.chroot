@@ -1,0 +1,5 @@
+#!/bin/sh
+# Zed is the editor (2026-12-10). Debian's base system brings vim-tiny (priority important), and its
+# Vim entry in the app list opened nothing: remove it. nano stays as the terminal editor.
+set -e
+DEBIAN_FRONTEND=noninteractive apt-get purge -y vim-tiny vim-common
