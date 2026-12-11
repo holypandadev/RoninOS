@@ -295,6 +295,9 @@ ShellRoot {
         }
     }
 
+    // the Windows key's overview (Overview.qml), in the same process so that it opens at once
+    Overview {}
+
     Variants {
         model: Quickshell.screens
         SnapScreen {

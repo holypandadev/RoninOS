@@ -46,3 +46,17 @@ setup() {
   grep -q 'hl.dsp.window.resize' "$q"
   grep -q 'hl.dsp.window.move' "$q"
 }
+
+@test "the Overview opens on the Windows key's event, like GNOME's: windows, desktops strip, app search" {
+  d="$x/usr/share/roninos/snap"
+  grep -q '^    Overview {}$' "$d/shell.qml"
+  grep -q 'event.name === "custom" && event.data === "roninos:overview"' "$d/Overview.qml"
+  grep -q "blurEnabled: true" "$d/OverviewScreen.qml"
+  grep -q 'target: "overview"' "$d/Overview.qml"
+  # the dock shows above it (DMS's "dock overview" call, dms.bats)
+  grep -q '"dms", "ipc", "call", "dock", "overview"' "$d/Overview.qml"
+  grep -q 'ScreencopyView' "$d/OverviewScreen.qml"
+  grep -q 'WlrLayershell.namespace: "roninos-overview"' "$d/OverviewScreen.qml"
+  grep -q 'hl.dsp.window.move({ workspace' "$d/Overview.qml"
+  grep -q 'DesktopEntries.applications.values' "$d/Overview.qml"
+}
