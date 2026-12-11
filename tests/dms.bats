@@ -102,3 +102,29 @@ setup() {
   # as big as the title bars' icons (owner: too small at 16 px)
   sed -n '/component WindowButton/,/}/p' "$h" | grep -q 'iconSize: Math.round(Style.iconSizeSmall \* 1.5)'
 }
+
+@test "the hidden dock watches a 6 px edge strip with every bar style, not only Frame" {
+  # owner 2026-12-11: with the Standard and Island bars the dock never came back
+  b="$x/usr/share/quickshell/dms/Modules/Dock/DockBody.qml"
+  grep -q 'dock.height - 6) : dock.height - 6;' "$b"
+  grep -q 'dock.width - 6) : dock.width - 6;' "$b"
+  ! grep -q 'dock.height - 1) : dock.height - 1;' "$b" || false
+}
+
+@test "defaults: foreground layers at 50% and the island bar's Dim palette" {
+  q="$x/usr/share/quickshell/dms/Common/settings"
+  sed -n '/^    foregroundLayerTransparency: {$/{n;p}' "$q/SettingsSpec.js" | grep -q 'def: 0.5,'
+  grep -q '^    islandPalette: "dim",$' "$q/BarWidgetDefaults.js"
+}
+
+@test "the dock shows above RoninOS's Overview: dms ipc call dock overview true|false" {
+  q="$x/usr/share/quickshell/dms"
+  grep -q 'HyprlandService.roninosOverview = open === "true";' "$q/DMSShellIPC.qml"
+  grep -q 'return HyprlandService.roninosOverview;' "$q/Services/CompositorService.qml"
+  grep -q 'dock.config.useOverlayLayer || dock.overviewReveal$' "$q/Modules/Dock/DockBody.qml"
+  grep -q 'readonly property bool _usesOverlayLayer: HyprlandService.roninosOverview ||' "$q/Modules/Frame/FrameWindow.qml"
+}
+
+@test "the bar's battery shows only on a computer with a battery, not on a desktop" {
+  grep -q '^    visible: BatteryService.batteryAvailable$' "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/Battery.qml"
+}

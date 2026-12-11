@@ -1,3 +1,14 @@
+dms (2.1.2+roninos4) trixie; urgency=medium
+
+  * A hidden dock comes back at the screen edge with every bar style, not only
+    Frame (Standard and Island watched a 1 px line).
+  * Defaults: foreground layers at 50% and the Dim palette for the island bar.
+  * "dms ipc call dock overview true|false" shows the dock above RoninOS's
+    Overview.
+  * The bar's battery shows only when the computer has a battery.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
+
 dms (2.1.2+roninos3) trixie; urgency=medium
 
   * Run the packaged shell files (DMS_SHELL_DIR): dms ran the copy embedded in

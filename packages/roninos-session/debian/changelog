@@ -1,3 +1,14 @@
+roninos-session (0.1.5) trixie; urgency=medium
+
+  * The Windows key on its own opens the Overview (roninos-snap), or the app
+    launcher without it. The dock shows on the Overview.
+  * Windows resize by dragging their edges and corners.
+  * The top bar shows the battery on laptops (DMS hides it without one).
+  * A window restored from maximized never lands under the top bar.
+  * Files, Terminal and other GTK apps use the panel's greys.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
+
 roninos-session (0.1.4) trixie; urgency=medium
 
   * Windows float and open centred, like KDE; one bigger than the screen opens

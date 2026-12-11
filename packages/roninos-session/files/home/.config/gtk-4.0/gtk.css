@@ -1,0 +1,3 @@
+/* RoninOS: GTK apps take the shell's colours (written by Dux Modular Shell), so Files and Terminal
+   use the same greys as the panel. */
+@import url("dank-colors.css");

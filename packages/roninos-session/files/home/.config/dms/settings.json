@@ -40,6 +40,10 @@
           "enabled": true
         },
         {
+          "id": "battery",
+          "enabled": true
+        },
+        {
           "id": "controlCenterButton",
           "enabled": true
         },
@@ -137,7 +141,7 @@
       "useOverlayLayer": false,
       "editOnRightClick": false,
       "showOnFullscreen": false,
-      "openOnOverview": false,
+      "openOnOverview": true,
       "groupByApp": false,
       "separatePinnedAndRunningApps": false,
       "restoreSpecialWorkspaceOnClick": false,
