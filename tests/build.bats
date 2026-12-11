@@ -318,6 +318,8 @@ make_dsc() {
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE")" = hidden ]
   # the boot entry is the saved one: RoninHub's update falls back to the previous kernel with grub-set-default
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_DEFAULT")" = saved ]
+  # an update applies it at once, not only at the next kernel update
+  grep -q 'update-grub' packages/roninos-branding/debian/postinst
 }
 
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {
@@ -381,4 +383,19 @@ make_dsc() {
   git show HEAD:live/config/package-lists/roninos.list.chroot >/dev/null
   grep -qx 'user-setup' live/config/package-lists/roninos.list.chroot
   git ls-files --error-unmatch live/config/package-lists/roninos.list.chroot >/dev/null
+}
+
+@test "roninos-desktop has what streamers and musicians need: real-time audio, JACK and ALSA through PipeWire, OBS's virtual camera" {
+  # owner 2026-12-11: download OBS and stream, or make music, without problems
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in rtkit pipewire-jack pipewire-alsa v4l2loopback-dkms linux-headers-amd64; do grep -qw "$p" <<<"$deps"; done
+  run tools/build-package.sh packages/roninos-desktop --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-desktop_*_all.deb)" "$x"
+  # JACK programs (Ardour, Bitwig, Reaper...) load PipeWire's libjack
+  grep -qx '/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/' "$x/etc/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf"
+  # OBS's virtual camera: the loopback device exists from boot (a Flatpak OBS cannot load the module)
+  grep -qx 'v4l2loopback' "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf"
+  grep -q '^options v4l2loopback .*exclusive_caps=1' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
+  grep -q 'card_label="OBS Virtual Camera"' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
 }
