@@ -1,5 +1,6 @@
 roninos-snap (0.2.0) trixie; urgency=medium
 
+  * Snap Assist is off while dynamic tiling is on (~/.config/roninos/tiling.on).
   * Overview, like GNOME's: the Windows key shows the desktop's windows side
     by side over the wallpaper, the desktops in a strip and an app search;
     click a window to go to it, drag it onto a desktop to move it there.

@@ -1,6 +1,13 @@
 -- RoninOS window behaviour, like KDE: every window opens floating and centred at the size it asks
 -- for; maximize from the title bar (or a double click on it) fills the screen above the dock.
-hl.window_rule({ match = { class = ".*" }, float = true, center = true })
+-- RoninHub's "Dynamic tiling" switch (off by default) writes ~/.config/roninos/tiling.on and reloads
+-- Hyprland: then new windows split the screen instead (the dwindle layout set in hyprland.lua).
+local tiling = io.open((os.getenv("HOME") or "") .. "/.config/roninos/tiling.on")
+if tiling then
+    tiling:close()
+else
+    hl.window_rule({ match = { class = ".*" }, float = true, center = true })
+end
 
 -- A window that asks for more than the screen holds (on a small or scaled screen) opens at 90% of
 -- the free area instead, placed so that its title bar (drawn above the window) stays below the top bar.

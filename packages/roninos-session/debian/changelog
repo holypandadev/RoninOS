@@ -1,5 +1,9 @@
 roninos-session (0.1.5) trixie; urgency=medium
 
+  * Dynamic tiling, off by default: with ~/.config/roninos/tiling.on (RoninHub's
+    Desktop switch) new windows tile instead of floating.
+  * The session reads drop-in environment files from
+    /usr/lib/roninos/session-env.d (the Nvidia driver packages use it).
   * Rust works at the first cargo: rustup defaults to stable, downloaded on
     first use.
   * The Windows key on its own opens the Overview (roninos-snap), or the app

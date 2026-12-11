@@ -130,6 +130,18 @@ hyprdump() {
   grep -qx 'tile=' <<<"$out"
 }
 
+@test "dynamic tiling is off by default and RoninHub turns it on with a file, read when Hyprland loads its config" {
+  # owner 2026-12-11: a Desktop switch in RoninHub, off by default
+  setup_home
+  out=$(HOME="$home" hyprdump); grep -qx 'float=.*\.\*.*' <<<"$out"
+  mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
+  out=$(HOME="$home" hyprdump); echo "$out"
+  run grep -qx 'float=.*\.\*.*' <<<"$out"; [ "$status" -ne 0 ]
+  # the apps that always float still do; the rest split the screen (dwindle)
+  grep -q '^float=.*gnome-calculator' <<<"$out"
+  grep -q 'layout = "dwindle"' "$home/.config/hypr/hyprland.lua"
+}
+
 @test "minimize hides a window, from its own button, its title bar or the dock, and the dock brings it back" {
   setup_home
   out=$(hyprdump); echo "$out"
@@ -227,4 +239,19 @@ hyprdump() {
   setup_home
   grep -qx 'default_toolchain = "stable"' "$home/.rustup/settings.toml"
   grep -qx 'version = "12"' "$home/.rustup/settings.toml"
+}
+
+@test "the session reads drop-in environment files first (the Nvidia driver puts its variables there)" {
+  e=$(mktemp -d); b=$(mktemp -d)
+  printf 'export RONINOS_TEST_A=1\n' > "$e/50-a.sh"; printf 'RONINOS_TEST_B="$RONINOS_TEST_A"2\n' > "$e/60-b.sh"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$b/systemd-cat"
+  printf '#!/bin/sh\necho "A=$RONINOS_TEST_A B=$RONINOS_TEST_B"\n' > "$b/start-hyprland"
+  printf '#!/bin/sh\nexit 0\n' > "$b/roninos-session-setup"
+  chmod +x "$b"/*
+  sed "s|/usr/bin/roninos-session-setup|$b/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$b/session"
+  run env PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ "$status" -eq 0 ]; [ "$output" = "A=1 B=12" ]
+  # no drop-ins: the session still starts
+  run env PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e/none" sh "$b/session"
+  [ "$status" -eq 0 ]; [ "$output" = "A= B=" ]
 }
