@@ -10,14 +10,11 @@ Standards-Version: 4.7.0
 Package: roninos-snap
 Architecture: amd64
 Depends: ${misc:Depends}, ${shlibs:Depends}, hyprland (= ${hyprland:Version}), quickshell (>= 0.3.2)
-Description: RoninOS Snap Assistant and Overview
+Description: RoninOS Snap Assistant
  Like Windows 11's Snap Assistant: drag a window to an edge or a corner of the
  screen to snap it to a half or a quarter, or to the top to choose a snap
  layout; then pick which of the other windows fill the rest of the screen.
  Super+Z shows the layouts for the active window.
- .
- The Overview, like GNOME's, opens with the Windows key: the desktop's
- windows side by side, the desktops in a strip, and an app search.
  .
  A small Hyprland plugin reports window drags; a Quickshell overlay shows the
  preview, the layouts and the window picker, and moves the windows.

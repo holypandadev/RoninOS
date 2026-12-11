@@ -45,20 +45,6 @@ override_dh_auto_install:
 	sed -n '/^    foregroundLayerTransparency: {$$/{n;p}' $(Q)/Common/settings/SettingsSpec.js | grep -q 'def: 0.5,'
 	sed -i 's/^    islandPalette: "default",$$/    islandPalette: "dim",/' $(Q)/Common/settings/BarWidgetDefaults.js
 	grep -q '^    islandPalette: "dim",$$' $(Q)/Common/settings/BarWidgetDefaults.js
-	# RoninOS's Overview (roninos-snap) shows the dock above it, as GNOME's does: "dms ipc call dock
-	# overview true|false" marks Hyprland as in an overview, which reveals a dock set to open on the
-	# overview, on the overlay layer.
-	sed -i 's/^    property bool inOverview: false$$/    property bool inOverview: false\n    property bool roninosOverview: false/' $(Q)/Services/HyprlandService.qml
-	grep -q '^    property bool roninosOverview: false$$' $(Q)/Services/HyprlandService.qml
-	sed -i '/^    function overviewActiveForScreen(screenName) {$$/,/^    }$$/s/^        case "mango":$$/        case "hyprland":\n            return HyprlandService.roninosOverview;\n        case "mango":/' $(Q)/Services/CompositorService.qml
-	grep -q 'return HyprlandService.roninosOverview;' $(Q)/Services/CompositorService.qml
-	sed -i 's/^        function toggleAutoHide(): string {$$/        function overview(open: string): string {\n            HyprlandService.roninosOverview = open === "true";\n            return "DOCK_OVERVIEW_" + (open === "true" ? "ON" : "OFF");\n        }\n        function toggleAutoHide(): string {/' $(Q)/DMSShellIPC.qml
-	grep -q 'HyprlandService.roninosOverview = open === "true";' $(Q)/DMSShellIPC.qml
-	sed -i 's/^    readonly property bool usesOverlayLayer: \(.*\) || dock.config.useOverlayLayer$$/    readonly property bool usesOverlayLayer: \1 || dock.config.useOverlayLayer || dock.overviewReveal/' $(Q)/Modules/Dock/DockBody.qml
-	grep -q 'dock.config.useOverlayLayer || dock.overviewReveal$$' $(Q)/Modules/Dock/DockBody.qml
-	# ...and with the Frame bar style, the frame (bar and dock in one surface) rises above it too.
-	sed -i 's/^    readonly property bool _usesOverlayLayer: (win._modalDescriptor.presented \(.*\)$$/    readonly property bool _usesOverlayLayer: HyprlandService.roninosOverview || (win._modalDescriptor.presented \1/' $(Q)/Modules/Frame/FrameWindow.qml
-	grep -q 'readonly property bool _usesOverlayLayer: HyprlandService.roninosOverview ||' $(Q)/Modules/Frame/FrameWindow.qml
 	# The bar's battery shows only on a computer with a battery (laptops, tablets), not on desktops.
 	sed -i 's/^    visible: true$$/    visible: BatteryService.batteryAvailable/' $(Q)/Modules/DBar/Widgets/Battery.qml
 	grep -q '^    visible: BatteryService.batteryAvailable$$' $(Q)/Modules/DBar/Widgets/Battery.qml
