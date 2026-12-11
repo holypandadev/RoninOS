@@ -68,6 +68,10 @@ setup() {
   # read again at each drag, hover and Super+Z: no restart needed
   grep -q 'if (a\[0\] === "start" && root.snapOff()) return;' "$d/shell.qml"
   grep -q 'if (root.snapOff()) return;' "$d/shell.qml"
+  # owner 2026-12-11: dynamic tiling turns Snap Assist off; turning tiling off brings back the
+  # person's own choice (snap-assist.off is left as it was)
+  grep -q '"/.config/roninos/tiling.on"' "$d/shell.qml"
+  grep -q 'function snapOff() { snapOffFile.reload(); tilingFile.reload(); return snapOffFile.loaded || tilingFile.loaded; }' "$d/shell.qml"
   # with the Overview off, the Windows key opens the app launcher instead
   grep -q '"dms", "ipc", "call", "spotlight", "toggle"' "$d/Overview.qml"
 }
