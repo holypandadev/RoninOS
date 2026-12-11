@@ -23,9 +23,11 @@ teardown() { rm -rf "$OUT"; }
   # and the owner's other two, which the wallpaper picker opens on
   # Katana's light version, shown when light mode is on (dms.bats)
   file "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana-Light.png" | grep -q 'PNG image data, 3840 x 2160'
-  for n in Asanoha Seigaiha; do
+  for n in Asanoha Seigaiha Snow-Canyon; do
     file "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-$n.png" | grep -q 'PNG image data, 3840 x 2160'
   done
+  # no camera or editor metadata in a shipped picture
+  ! grep -qa 'eXIf\|iTXt\|Exif' "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Snow-Canyon.png" || false
 }
 
 @test "installing roninos-branding makes os-release and the login banner say RoninOS, purging restores Debian" {
@@ -314,6 +316,8 @@ make_dsc() {
   grep -q "os-prober" packages/roninos-desktop/debian/control
   empty=$(mktemp -d)
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE")" = hidden ]
+  # the boot entry is the saved one: RoninHub's update falls back to the previous kernel with grub-set-default
+  [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_DEFAULT")" = saved ]
 }
 
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {

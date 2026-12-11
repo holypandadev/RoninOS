@@ -9,6 +9,7 @@ files/backgrounds/RoninOS-Wallpaper-4K-Katana.png usr/share/backgrounds/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Katana-Light.png usr/share/backgrounds/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Asanoha.png usr/share/backgrounds/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Seigaiha.png usr/share/backgrounds/roninos/
+files/backgrounds/RoninOS-Wallpaper-4K-Snow-Canyon.png usr/share/backgrounds/roninos/
 files/fastfetch/config.jsonc etc/fastfetch/
 files/fastfetch/roninos-logo.ansi usr/share/roninos/fastfetch/
 files/fastfetch/roninos-fastfetch.fish usr/share/fish/vendor_conf.d/
