@@ -95,3 +95,10 @@ require("roninos.windows")
 require("roninos.titlebars")
 require("roninos.snap")
 require("roninos.keys")
+
+-- RoninHub's desktop switches (see-through windows, animations), loaded last so they win. A
+-- broken file is skipped and logged; the rest of the config stays as it is.
+local user_ok, user_err = pcall(require, "roninos.user")
+if not user_ok and not tostring(user_err):find("module 'roninos.user' not found", 1, true) then
+	print("roninos.user: " .. tostring(user_err))
+end

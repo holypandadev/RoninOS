@@ -6,6 +6,9 @@ roninos-session (0.1.5) trixie; urgency=medium
   * The top bar shows the battery on laptops (DMS hides it without one).
   * A window restored from maximized never lands under the top bar.
   * Files, Terminal and other GTK apps use the panel's greys.
+  * RoninHub's hooks: ~/.config/hypr/roninos/user.lua loads last (a broken
+    one is skipped), apps in ~/.config/autostart open at login, and Super+T
+    opens the default terminal (xdg-terminal-exec).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
 

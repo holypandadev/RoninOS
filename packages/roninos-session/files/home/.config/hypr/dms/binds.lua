@@ -22,8 +22,8 @@ if hl.dsp.event then
 end
 
 -- === Application Launchers ===
-hl.bind("SUPER + T", hl.dsp.exec_cmd("gnome-terminal"))
-hl.bind("SUPER + Return", hl.dsp.exec_cmd("gnome-terminal"))
+hl.bind("SUPER + T", hl.dsp.exec_cmd("xdg-terminal-exec"))
+hl.bind("SUPER + Return", hl.dsp.exec_cmd("xdg-terminal-exec"))
 hl.bind("SUPER + space", hl.dsp.exec_cmd("dms ipc call spotlight toggle"))
 hl.bind("ALT + space", hl.dsp.exec_cmd("dms ipc call spotlight-bar toggle"))
 hl.bind("SUPER + V", hl.dsp.exec_cmd("dms ipc call clipboard toggle"))

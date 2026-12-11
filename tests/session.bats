@@ -200,3 +200,25 @@ hyprdump() {
   setup_home
   jq -e '.barConfigs[0].rightWidgets | map(if type == "object" then .id else . end) | index("battery")' "$home/.config/dms/settings.json"
 }
+
+@test "RoninHub's Hyprland settings (~/.config/hypr/roninos/user.lua) load last and win" {
+  setup_home
+  printf 'hl.config({ decoration = { inactive_opacity = 1.0 } })\n' > "$home/.config/hypr/roninos/user.lua"
+  out=$(hyprdump); echo "$out"
+  grep -qx 'inactive_opacity=1.0' <<<"$out"
+  # a broken file never stops the session's own config
+  printf 'this is not lua\n' > "$home/.config/hypr/roninos/user.lua"
+  out=$(hyprdump); echo "$out"
+  grep -qx 'inactive_opacity=0.92' <<<"$out"
+  grep -qx 'resize_on_border=true' <<<"$out"
+}
+
+@test "the session starts the apps set to open at login (XDG autostart)" {
+  grep -qx 'Wants=xdg-desktop-autostart.target' "$x/usr/lib/systemd/user/hyprland-session.target"
+}
+
+@test "Super+T and Super+Return open the default terminal (xdg-terminal-exec)" {
+  setup_home
+  grep -qx 'hl.bind("SUPER + T", hl.dsp.exec_cmd("xdg-terminal-exec"))' "$home/.config/hypr/dms/binds.lua"
+  grep -qx 'hl.bind("SUPER + Return", hl.dsp.exec_cmd("xdg-terminal-exec"))' "$home/.config/hypr/dms/binds.lua"
+}

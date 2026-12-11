@@ -248,8 +248,19 @@ ShellRoot {
         }
     }
 
+    // RoninHub's switch: Snap Assist is off while ~/.config/roninos/snap-assist.off exists. Read at
+    // every drag, hover and Super+Z, so the switch works at once.
+    FileView {
+        id: snapOffFile
+        path: Quickshell.env("HOME") + "/.config/roninos/snap-assist.off"
+        blockAllReads: true
+        printErrors: false
+    }
+    function snapOff() { snapOffFile.reload(); return snapOffFile.loaded; }
+
     function handle(data) {
             const a = data.split(",");
+            if (a[0] === "start" && root.snapOff()) return;
             if (a[0] === "start") {
                 root.picker = null;
                 root.menu = null;
@@ -266,6 +277,7 @@ ShellRoot {
                 else if (z) root.snap(a[1], root.dragExtents, z.monitor, z.layout, z.cell);
                 root.dragAddress = "";
             } else if (a[0] === "hovermax") {
+                if (root.snapOff()) return;
                 // the pointer rests on a window's maximize button: a[1] address, a[2..3] button centre
                 const m = root.monitorAt(+a[2], +a[3]);
                 root.refreshExtents();
@@ -277,6 +289,7 @@ ShellRoot {
     IpcHandler {
         target: "snap"
         function layouts(): void {
+            if (root.snapOff()) return;
             const t = Hyprland.activeToplevel;
             if (!t) return;
             Hyprland.refreshToplevels();
