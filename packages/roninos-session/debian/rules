@@ -13,3 +13,6 @@ override_dh_auto_install:
 	cp -a files/home $(D)/usr/share/roninos/session/
 	mkdir -p $(D)/usr/lib/systemd/user/graphical-session.target.wants
 	ln -s ../dms.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/dms.service
+	install -Dm755 files/first-login $(D)/usr/libexec/roninos/first-login
+	install -Dm644 files/roninos-first-login.service $(D)/usr/lib/systemd/user/roninos-first-login.service
+	ln -s ../roninos-first-login.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service
