@@ -1,0 +1,8 @@
+[Unit]
+Description=Open RoninHub at the first login after installing RoninOS
+PartOf=graphical-session.target
+After=graphical-session.target dms.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/roninos/first-login

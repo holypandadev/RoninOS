@@ -1,0 +1,12 @@
+#!/bin/sh
+# RoninOS: open RoninHub at a person's first login on an installed system, once, so it is the
+# first app they see. The live ISO is skipped (it starts fresh at every boot). The mark is written
+# before RoninHub starts, so a crash cannot make it open at every login.
+set -e
+case " ${RONINOS_CMDLINE:-$(cat /proc/cmdline)} " in *" boot=live "*) exit 0 ;; esac
+mark="${XDG_STATE_HOME:-$HOME/.local/state}/roninos/first-login-done"
+[ -e "$mark" ] && exit 0
+mkdir -p "${mark%/*}"
+: > "$mark"
+command -v roninhub >/dev/null 2>&1 || exit 0
+exec roninhub
