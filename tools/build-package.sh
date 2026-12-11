@@ -78,7 +78,9 @@ case $kind in
     curl -fsSL "$b" -o "$work/orig" || die "cannot download $b"
     echo "$c  $work/orig" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($b)"
     mkdir "$work/unpack" "$src"
-    tar -xf "$work/orig" -C "$work/unpack"
+    # a .zip (some upstreams ship only that) or any tarball
+    if [ "$(head -c2 "$work/orig")" = PK ]; then python3 -m zipfile -e "$work/orig" "$work/unpack"
+    else tar -xf "$work/orig" -C "$work/unpack"; fi
     shopt -s dotglob
     top=("$work/unpack"/*)
     if [ ${#top[@]} -eq 1 ] && [ -d "${top[0]}" ]; then mv "${top[0]}"/* "$src"/; else mv "$work/unpack"/* "$src"/; fi

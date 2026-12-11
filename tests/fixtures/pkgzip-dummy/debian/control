@@ -1,0 +1,8 @@
+Source: pkgzip-dummy
+Maintainer: T <t@example.invalid>
+Build-Depends: debhelper-compat (= 13)
+
+Package: pkgzip-dummy
+Architecture: all
+Description: test
+ test

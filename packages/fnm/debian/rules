@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+D := debian/fnm
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 fnm $(D)/usr/bin/fnm
+	install -Dm755 debian/extra/first-use $(D)/usr/lib/fnm/first-use/node
+	for c in npm npx corepack; do ln -s node $(D)/usr/lib/fnm/first-use/$$c; done
+	install -Dm644 debian/extra/fnm.fish $(D)/usr/share/fish/vendor_conf.d/fnm.fish
+	install -Dm644 debian/extra/fnm.sh $(D)/etc/profile.d/fnm.sh
+	install -Dm644 debian/extra/60-fnm.conf $(D)/usr/lib/environment.d/60-fnm.conf
+
+override_dh_strip:
+override_dh_dwz:
+override_dh_shlibdeps:

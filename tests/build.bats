@@ -68,6 +68,17 @@ teardown() { rm -rf "$OUT"; }
   [[ "$output" == *"checksum mismatch"* ]]
 }
 
+@test "[pkg.*] unpacks a .zip source as it does a tarball" {
+  src=$(mktemp -d); echo hello > "$src/f"; (cd "$src" && python3 -m zipfile -c dummy-1.0.zip f)
+  sum=$(sha256sum "$src/dummy-1.0.zip" | cut -d' ' -f1)
+  printf '[pkg.pkgzip-dummy]\nversion = "1.0"\nurl = "file://%s/dummy-1.0.zip"\nsha256 = "%s"\n' "$src" "$sum" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/pkgzip-dummy --out "$OUT"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$OUT"/pkgzip-dummy_1.0_all.deb "$x"
+  grep -qx hello "$x/usr/share/pkgzip-dummy/f"
+}
+
 @test "[files.*] fetches each listed file into the source after checking its sha256" {
   src=$(mktemp -d); echo one > "$src/one.txt"; mkdir -p "$src/t/top-1.0"; echo two > "$src/t/top-1.0/two.txt"; tar -C "$src/t" -czf "$src/two.tar.gz" top-1.0
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1); s2=$(sha256sum "$src/two.tar.gz" | cut -d' ' -f1)
@@ -327,4 +338,15 @@ make_dsc() {
   grep -qw xdg-terminal-exec <<<"$deps"
   grep -qx 'files/xdg-terminals.list etc/xdg/' packages/roninos-desktop/debian/install
   grep -qx 'org.gnome.Terminal.desktop' packages/roninos-desktop/files/xdg-terminals.list
+}
+
+@test "roninos-desktop has what developers and creators need for apps to work at first launch" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  # development: git, download tools, C/C++, Python's pip and venv, and the newest Rust, Python, Node and Go
+  for p in git curl wget unzip build-essential cmake pkg-config python3-pip python3-venv rustup uv fnm roninos-go; do grep -qw "$p" <<<"$deps"; done
+  # video, image and 3D: ffmpeg, OpenCL on AMD and Intel, fonts for every script
+  for p in ffmpeg ocl-icd-libopencl1 mesa-opencl-icd clinfo fonts-noto-core fonts-noto-cjk; do grep -qw "$p" <<<"$deps"; done
+  # Mesa's OpenCL driver (rusticl) is on for AMD and Intel (trixie has no intel-opencl-icd)
+  grep -qx 'RUSTICL_ENABLE=radeonsi,iris' packages/roninos-desktop/files/environment.d/50-roninos-opencl.conf
+  grep -qx 'files/environment.d/50-roninos-opencl.conf usr/lib/environment.d/' packages/roninos-desktop/debian/install
 }

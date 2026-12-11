@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 uv debian/uv/usr/bin/uv
+	install -Dm755 uvx debian/uv/usr/bin/uvx
+
+override_dh_strip:
+override_dh_dwz:
+override_dh_shlibdeps:

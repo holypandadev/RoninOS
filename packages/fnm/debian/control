@@ -1,0 +1,14 @@
+Source: fnm
+Section: devel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: fnm
+Architecture: amd64
+Depends: ${misc:Depends}, ca-certificates
+Description: Node.js versions manager
+ fnm installs and switches Node.js versions per user. The first node, npm,
+ npx or corepack installs the latest Node LTS, so Node works at once.
+ Upstream: https://github.com/Schniz/fnm (GPL-3.0). Debian has no package.

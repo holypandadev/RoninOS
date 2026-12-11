@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+D := debian/roninos-go
+%:
+	dh $@
+
+override_dh_auto_build:
+override_dh_auto_test:
+override_dh_auto_install:
+	install -d $(D)/usr/lib/go-official $(D)/usr/bin
+	cp -a $(filter-out debian,$(wildcard *)) $(D)/usr/lib/go-official/
+	ln -s ../lib/go-official/bin/go $(D)/usr/bin/go
+	ln -s ../lib/go-official/bin/gofmt $(D)/usr/bin/gofmt
+
+override_dh_strip:
+override_dh_dwz:
+override_dh_shlibdeps:
+override_dh_strip_nondeterminism:
+override_dh_fixperms:
+override_dh_compress:

@@ -1,0 +1,5 @@
+roninos-go (1.27.5) trixie; urgency=medium
+
+  * Go 1.27.5 from go.dev, pinned by sha256 in versions.toml.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 10:36:41 -0400
