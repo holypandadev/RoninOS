@@ -4,6 +4,12 @@ roninos-desktop (0.7.3) trixie; urgency=medium
     DISPLAY was never set.
   * Depend on os-prober, so the boot menu finds Windows or another system and
     shows itself only then.
+  * Install GNOME's Video Player (Showtime), Image Viewer (Loupe), audio
+    player (Decibels) and Document Viewer (Papers), and open videos,
+    pictures, audio and documents with them.
+  * Install Flatseal, to review and change Flatpak apps' permissions, and
+    GNOME Disks.
+  * Install PeaZip as the archive manager and open archives with it.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
 

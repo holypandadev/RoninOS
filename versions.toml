@@ -38,6 +38,16 @@ version = "0.5.44"
 url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"
 sha256 = "450e46bbe3679f8566d43006ca44ff4b0466a96a7ddea95bb1d9fb4240a47c92"
 
+[pkg.decibels]
+version = "48.0"
+url = "https://download.gnome.org/sources/decibels/48/decibels-48.0.tar.xz"
+sha256 = "229b11a9263147bcb8c3e21ff0d4af659fb26262f8aece547adcf8c65e031f74"
+
+[mirror.peazip]
+version = "11.5.0"
+url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.LINUX.Qt6-1_amd64.deb"
+sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
+
 [mirror.helium-bin]
 version = "0.22.7.1"
 url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"

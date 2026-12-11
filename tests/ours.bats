@@ -40,3 +40,22 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [ -f /usr/share/icons/hicolor/512x512/apps/zed.png ]
   ls /usr/share/doc/zed/licenses.md* >/dev/null   # dh_compress gzips it
 }
+
+@test "Decibels installs as GNOME's audio player and opens audio files" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/decibels_*_all.deb)" >/dev/null
+  d=/usr/share/applications/org.gnome.Decibels.desktop
+  grep -q '^Exec=org.gnome.Decibels' "$d"
+  grep -q '^MimeType=.*audio/mpeg;' "$d"
+  [ -x /usr/bin/org.gnome.Decibels ]
+  ls /usr/share/org.gnome.Decibels/org.gnome.Decibels.src.gresource >/dev/null
+  # every GNOME library it imports is installed
+  dpkg -s gjs libadwaita-1-0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-bad-1.0 >/dev/null
+}
+
+@test "PeaZip installs as the archive manager and finds every library it links" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/peazip_*_amd64.deb)" libqt6widgets6 libqt6printsupport6 >/dev/null
+  [ -x /usr/lib/peazip/peazip ]
+  ! ldd /usr/lib/peazip/peazip | grep -q 'not found' || false
+  [ -x /usr/lib/peazip/res/bin/7z/7z ]
+  grep -q '^MimeType=.*application/zip;' /usr/share/applications/peazip.desktop
+}

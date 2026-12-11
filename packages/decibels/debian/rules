@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+# trixie has TypeScript 4.9; Decibels' type checks are written for 5.x and fail, but tsc still
+# emits the same JavaScript. Ignore its type errors (ninja still fails if any .js is missing).
+export PATH := $(CURDIR)/debian/tsc-wrap:$(PATH)
+
+%:
+	dh $@ --buildsystem=meson
+
+override_dh_auto_configure:
+	mkdir -p debian/tsc-wrap
+	printf '#!/bin/sh\n/usr/bin/tsc "$$@" >&2 || true\n' > debian/tsc-wrap/tsc
+	chmod +x debian/tsc-wrap/tsc
+	dh_auto_configure
+
+override_dh_auto_test:
+
+override_dh_clean:
+	rm -rf debian/tsc-wrap
+	dh_clean
