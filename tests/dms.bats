@@ -128,3 +128,25 @@ setup() {
 @test "the bar's battery shows only on a computer with a battery, not on a desktop" {
   grep -q '^    visible: BatteryService.batteryAvailable$' "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/Battery.qml"
 }
+
+@test "switching dark/light mode swaps Katana for its matching version and leaves any other wallpaper alone" {
+  f="$x/usr/share/quickshell/dms/Common/SessionData.qml"
+  grep -q 'const katana = "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana";' "$f"
+  # the rule itself, run as JavaScript: (current path, light mode) -> new path
+  rule=$(sed -n '/^    function roninosKatanaFor(path, light) {$/,/^    }$/p' "$f" | sed 's/^    function/function/')
+  [ -n "$rule" ]
+  cat > /tmp/katana.js <<JS
+$rule
+const k = "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana";
+const ok = roninosKatanaFor(k + ".png", true) === k + "-Light.png"
+  && roninosKatanaFor(k + "-Light.png", false) === k + ".png"
+  && roninosKatanaFor(k + ".png", false) === k + ".png"
+  && roninosKatanaFor("/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png", true) === "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Asanoha.png"
+  && roninosKatanaFor("#112233", false) === "#112233";
+process.exit(ok ? 0 : 1);
+JS
+  command -v node >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null; }
+  node /tmp/katana.js
+  # called when the mode switches, before the new mode applies
+  grep -q 'wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);' "$f"
+}
