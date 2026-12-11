@@ -13,3 +13,4 @@ files/fastfetch/roninos-logo.ansi usr/share/roninos/fastfetch/
 files/fastfetch/roninos-fastfetch.fish usr/share/fish/vendor_conf.d/
 files/plymouth/roninos/* usr/share/plymouth/themes/roninos/
 files/initramfs/roninos-splash-framebuffer usr/share/initramfs-tools/hooks/
+files/grub/roninos.cfg etc/default/grub.d/

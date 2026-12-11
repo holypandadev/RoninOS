@@ -277,3 +277,23 @@ make_dsc() {
   grep -qx '\[Default Applications\]' packages/roninos-desktop/files/mimeapps.list
   grep -qx 'x-scheme-handler/trash=org.gnome.Nautilus.desktop' packages/roninos-desktop/files/mimeapps.list
 }
+
+@test "GRUB stays hidden when RoninOS is the only system and shows its menu when another one is found" {
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  cfg="$x/etc/default/grub.d/roninos.cfg"
+  [ -f "$cfg" ]
+  bin=$(mktemp -d)
+  # grub-mkconfig sources the file with sh: alone, the menu waits 1 s hidden (Esc shows it)
+  printf '#!/bin/sh\nexit 0\n' > "$bin/os-prober"; chmod +x "$bin/os-prober"
+  [ "$(PATH="$bin:$PATH" sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE \$GRUB_TIMEOUT")" = "hidden 1" ]
+  # with Windows on another disk: the menu shows for 5 s and lists it
+  printf '#!/bin/sh\necho /dev/sdb1:Windows Boot Manager:Windows:efi\n' > "$bin/os-prober"
+  [ "$(PATH="$bin:$PATH" sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE \$GRUB_TIMEOUT \$GRUB_DISABLE_OS_PROBER")" = "menu 5 false" ]
+  # without os-prober, nothing else can be listed: hidden
+  # the installed system has os-prober (roninos-desktop depends on it)
+  grep -q "os-prober" packages/roninos-desktop/debian/control
+  empty=$(mktemp -d)
+  [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE")" = hidden ]
+}
