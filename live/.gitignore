@@ -31,4 +31,5 @@
 !/config/hooks/normal/0110-live-user-groups.hook.chroot
 !/config/hooks/normal/0400-multiarch-i386.hook.chroot
 !/config/hooks/normal/0410-no-vim.hook.chroot
+!/config/hooks/normal/9100-roninos-boot-ready.hook.chroot
 /.lock
