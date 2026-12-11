@@ -5,3 +5,4 @@ files/dconf/20-roninos-dark etc/dconf/db/local.d/
 files/kdeglobals etc/xdg/
 files/dconf/10-roninos-windows etc/dconf/db/local.d/
 files/mimeapps.list etc/xdg/
+files/xdg-terminals.list etc/xdg/

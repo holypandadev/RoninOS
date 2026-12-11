@@ -2,5 +2,7 @@
 Description=Hyprland Session Target
 BindsTo=graphical-session.target
 Wants=graphical-session-pre.target
+# apps set to open at login (~/.config/autostart, RoninHub's Startup apps)
+Wants=xdg-desktop-autostart.target
 After=graphical-session-pre.target
 PropagatesStopTo=graphical-session.target

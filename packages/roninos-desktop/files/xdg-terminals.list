@@ -1,0 +1,2 @@
+# The terminal Super+T and apps open (xdg-terminal-exec). A user's ~/.config/xdg-terminals.list wins.
+org.gnome.Terminal.desktop

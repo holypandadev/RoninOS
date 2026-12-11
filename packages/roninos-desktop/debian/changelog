@@ -10,6 +10,8 @@ roninos-desktop (0.7.3) trixie; urgency=medium
   * Install Flatseal, to review and change Flatpak apps' permissions, and
     GNOME Disks.
   * Install PeaZip as the archive manager and open archives with it.
+  * Open terminals through xdg-terminal-exec, GNOME Terminal by default, so
+    RoninHub can change the default terminal.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 07:22:12 -0400
 
