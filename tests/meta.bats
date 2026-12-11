@@ -108,7 +108,10 @@ repo_setup() {
 @test "32-bit games and Windows apps install: Wine and the 32-bit graphics stack follow the same versions as 64-bit" {
   repo_setup
   dpkg --add-architecture i386; apt-get update -qq
-  run apt-get -s install --no-install-recommends roninos-desktop wine32:i386 mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 libwayland-client0:i386
+  # the same 32-bit set the ISO installs (live/config/hooks/normal/0400-multiarch-i386.hook.chroot)
+  i386=$(sed -n '/apt-get install/,/^$/p' live/config/hooks/normal/0400-multiarch-i386.hook.chroot | grep -o '[a-z0-9.+-]*:i386')
+  [ -n "$i386" ]
+  run apt-get -s install --no-install-recommends roninos-desktop $i386 libwayland-client0:i386
   [ "$status" -eq 0 ] || { grep -v '^W: Symlinking' <<<"$output" | tail -n 25; false; }
   cand() { apt-cache policy "$1" | awk '/Candidate:/{print $2}'; }
   for p in mesa-vulkan-drivers libgl1-mesa-dri libwayland-client0; do
