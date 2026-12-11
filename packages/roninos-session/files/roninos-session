@@ -3,5 +3,10 @@
 # Hyprland's output goes to the journal (journalctl -t roninos), never to the screen the boot
 # splash hands over to.
 /usr/bin/roninos-session-setup || echo "roninos-session: could not set up the defaults" >&2
+# Drop-in environment for the session (the Nvidia driver packages put their variables here).
+for f in "${RONINOS_SESSION_ENV_DIR:-/usr/lib/roninos/session-env.d}"/*.sh; do
+    [ -r "$f" ] || continue
+    set -a; . "$f"; set +a
+done
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"

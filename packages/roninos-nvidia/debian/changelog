@@ -1,0 +1,6 @@
+roninos-nvidia (620.70.10) trixie; urgency=medium
+
+  * Nvidia 620.70.10 driver (open kernel modules, Turing and newer) from the RoninOS repository, 64- and 32-bit,
+    with modesetting, suspend and the Hyprland session variables.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 11:14:25 -0400

@@ -1,0 +1,2 @@
+files/roninos-nvidia.conf etc/modprobe.d/
+files/50-nvidia.sh usr/lib/roninos/session-env.d/

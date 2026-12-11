@@ -1,0 +1,28 @@
+Source: roninos-nvidia-legacy
+Section: non-free/x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.7.0
+
+Package: roninos-nvidia-legacy
+Architecture: all
+Depends: ${misc:Depends}, roninos-nvidia-legacy-pin, ${nvidia:Depends}, dkms, linux-headers-amd64 (>= 7.3~), nvidia-vaapi-driver
+Conflicts: roninos-nvidia
+Description: Nvidia driver for GeForce GTX 900 and 10 cards (Maxwell to Volta)
+ Installs Nvidia's driver 580.196.11 (kernel modules built with DKMS for the RoninOS
+ kernel, OpenGL, Vulkan, CUDA, OpenCL and video, 32-bit included for Steam
+ and Wine), every package at one tested version, and sets it up for the
+ RoninOS session: kernel modesetting with a framebuffer, video memory kept
+ across suspend, and the variables Hyprland needs. RoninHub installs it for
+ the cards it detects. Secure Boot must be off: DKMS modules are not signed
+ by a key the firmware trusts.
+
+Package: roninos-nvidia-legacy-pin
+Architecture: all
+Depends: ${misc:Depends}
+Description: keep Nvidia's driver at the 580 branch (Maxwell to Volta)
+ The RoninOS repository holds two Nvidia driver branches with the same package
+ names. This pin makes apt pick 580, the last branch for GeForce GTX 900 and
+ 10 cards, for installs and upgrades alike. RoninHub installs it right before
+ roninos-nvidia-legacy, which depends on it.

@@ -1,0 +1,88 @@
+#!/usr/bin/env bats
+# roninos-nvidia (620, Turing and newer, open modules) and roninos-nvidia-legacy (580, Maxwell to
+# Volta): RoninHub installs one with a single `apt-get install`, from the RoninOS repository that
+# holds both branches. Needs DEBS=<built .debs> and NVDEBS=<the mirrored Nvidia .debs>;
+# run as root in the build container (it installs into it, DKMS build included).
+
+setup() { [ -n "${DEBS:-}" ] && [ -n "${NVDEBS:-}" ] || skip "set DEBS and NVDEBS"; }
+
+repo() {
+  dpkg --add-architecture i386
+  R=$(mktemp -d); chmod 755 "$R"
+  cp "$DEBS"/roninos-nvidia*_*.deb "$NVDEBS"/*.deb "$R"/
+  (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
+  echo "deb [trusted=yes] file:$R ./" > /etc/apt/sources.list.d/roninos-test.list
+  sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+  # as on RoninOS: trixie-backports, pinned for the kernel and the graphics stack
+  printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' > /etc/apt/sources.list.d/backports.sources
+  cp packages/roninos-branding/files/preferences.d/roninos /etc/apt/preferences.d/
+  apt-get update -qq
+}
+
+# every package of the branch's mirror list is installed at that version, 64- and 32-bit
+all_at() { # list: each package at the version the list gives
+  while read -r url sha want; do
+    case $url in \#*|"") continue ;; esac
+    f=${url##*/}; n=${f%%_*}; a=${f##*_}; a=${a%.deb}
+    [ "$a" = all ] && q=$n || q=$n:$a
+    v=$(dpkg-query -W -f='${Version}' "$q" 2>/dev/null || dpkg-query -W -f='${Version}' "$n" 2>/dev/null) || { echo "missing $q"; return 1; }
+    [ "$v" = "$want" ] || { echo "$q is $v, not $want"; return 1; }
+  done < "$1"
+}
+
+@test "each package depends on its whole branch at one version and conflicts with the other" {
+  d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
+  [[ "$d" == *"nvidia-kernel-open-dkms (= 620.70.10-1)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= 620.70.10-1)"* ]]
+  [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
+  l=$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)
+  [[ "$l" == *"nvidia-kernel-dkms (= 580.196.11-1)"* ]]; [[ "$l" == *"nvidia-vulkan-icd:i386 (= 580.196.11-1)"* ]]
+  [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Conflicts)" == *roninos-nvidia-legacy* ]]
+  [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Conflicts)" == *roninos-nvidia* ]]
+  [[ "$l" == *"roninos-nvidia-legacy-pin"* ]]
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/roninos-nvidia-legacy-pin_*_all.deb "$x"
+  grep -qx 'Pin: version 580.\*' "$x/etc/apt/preferences.d/roninos-nvidia-legacy.pref"
+  # every mirrored .deb is one of the list's, unchanged
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    while read -r url sha _v; do case $url in \#*|"") continue ;; esac
+      echo "$sha  $NVDEBS/${url##*/}" | sha256sum -c --quiet -; done < packages/$p/mirror.list
+  done
+}
+
+@test "the driver's settings: modesetting with a framebuffer, video memory kept across suspend, session variables" {
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    x=$(mktemp -d); dpkg-deb -x "$DEBS"/${p}_*_all.deb "$x"
+    grep -qx 'options nvidia_drm modeset=1 fbdev=1' "$x/etc/modprobe.d/roninos-nvidia.conf"
+    grep -q 'NVreg_PreserveVideoMemoryAllocations=1' "$x/etc/modprobe.d/roninos-nvidia.conf"
+    s=$x/usr/lib/roninos/session-env.d/50-nvidia.sh; sh -n "$s"
+    # only Nvidia screens: VA-API and GLX go to Nvidia
+    sys=$(mktemp -d); mkdir -p "$sys/card1/device"; echo 0x10de > "$sys/card1/device/vendor"
+    [ "$(env -i RONINOS_DRM="$sys" sh -c "set -a; . $s; echo \$LIBVA_DRIVER_NAME/\$__GLX_VENDOR_LIBRARY_NAME/\$NVD_BACKEND")" = nvidia/nvidia/direct ]
+    # a laptop whose Intel or AMD GPU drives the screen keeps Mesa for GL; Nvidia renders on demand
+    mkdir -p "$sys/card0/device"; echo 0x8086 > "$sys/card0/device/vendor"
+    [ "$(env -i RONINOS_DRM="$sys" sh -c "set -a; . $s; echo \$LIBVA_DRIVER_NAME/\$__GLX_VENDOR_LIBRARY_NAME/\$NVD_BACKEND")" = //direct ]
+  done
+}
+
+@test "apt-get install roninos-nvidia installs 620 whole and builds its modules for the RoninOS kernel" {
+  repo
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  k=$(ls /lib/modules | grep '^7\.3' | head -n1); [ -n "$k" ]
+  for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
+  modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
+}
+
+@test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
+  repo
+  # the 620 test ran in this container first: take every package it installed back out
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq roninos-nvidia $(dpkg-query -W -f='${binary:Package} ${Version}\n' | awk '$2 == "620.70.10-1" {print $1}') >/dev/null
+  # RoninHub's two steps: apt cannot pick 580 while 620 is in the same repository until the pin is in
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq roninos-nvidia-legacy-pin >/dev/null
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia-legacy
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  k=$(ls /lib/modules | grep '^7\.3' | head -n1)
+  for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
+  modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+}

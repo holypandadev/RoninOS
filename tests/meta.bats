@@ -19,6 +19,18 @@
   cmp "$src/x_1_amd64.deb" "$out/debs/x_1_amd64.deb"
 }
 
+@test "mirror.sh copies every .deb of a [mirrorset.*] list, each checked against its sha256" {
+  src=$(mktemp -d); out=$(mktemp -d); echo a > "$src/a_1_amd64.deb"; echo b > "$src/b_1_i386.deb"
+  for f in a_1_amd64 b_1_i386; do printf '%s %s\n' "file://$src/$f.deb" "$(sha256sum "$src/$f.deb" | cut -d' ' -f1)"; done > "$out/set.list"
+  printf '[mirrorset.s]\nversion = "1"\nlist = "%s/set.list"\n' "$out" > "$out/versions.toml"
+  VERSIONS_FILE="$out/versions.toml" run tools/mirror.sh --out "$out/debs"
+  [ "$status" -eq 0 ]
+  cmp "$src/a_1_amd64.deb" "$out/debs/a_1_amd64.deb"; cmp "$src/b_1_i386.deb" "$out/debs/b_1_i386.deb"
+  echo changed > "$src/b_1_i386.deb"; rm -rf "$out/debs"
+  VERSIONS_FILE="$out/versions.toml" run tools/mirror.sh --out "$out/debs"
+  [ "$status" -ne 0 ]; [[ "$output" == *"checksum mismatch for s"* ]]
+}
+
 @test "apps start dark for every user: GTK through dconf, Qt through the KDE platform theme" {
   P=packages/roninos-desktop
   grep -qx "color-scheme='prefer-dark'" $P/files/dconf/20-roninos-dark

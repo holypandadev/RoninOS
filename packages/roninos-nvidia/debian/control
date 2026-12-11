@@ -1,0 +1,19 @@
+Source: roninos-nvidia
+Section: non-free/x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.7.0
+
+Package: roninos-nvidia
+Architecture: all
+Depends: ${misc:Depends}, ${nvidia:Depends}, dkms, linux-headers-amd64 (>= 7.3~), nvidia-vaapi-driver
+Conflicts: roninos-nvidia-legacy
+Description: Nvidia driver for GeForce GTX 16 and RTX cards (Turing and newer)
+ Installs Nvidia's driver 620.70.10 (kernel modules built with DKMS for the RoninOS
+ kernel, OpenGL, Vulkan, CUDA, OpenCL and video, 32-bit included for Steam
+ and Wine), every package at one tested version, and sets it up for the
+ RoninOS session: kernel modesetting with a framebuffer, video memory kept
+ across suspend, and the variables Hyprland needs. RoninHub installs it for
+ the cards it detects. Secure Boot must be off: DKMS modules are not signed
+ by a key the firmware trusts.
