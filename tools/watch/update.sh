@@ -11,21 +11,6 @@ set -euo pipefail
 debs=${1:?directory of RoninOS .debs}
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 mkdir -p out; : > out/watch.md
-nv() { echo "https://developer.download.nvidia.com/compute/cuda/repos/debian$1/x86_64"; }
-
-# The newest version of a package in one of Nvidia's indexes, optionally only a branch (580.*).
-newest() { # <debian 12|13> <package> [version prefix]
-  curl -fsSL "$(nv "$1")/Packages.gz" | gzip -dc | python3 -I -c '
-import re, subprocess, sys
-name, prefix = sys.argv[1], sys.argv[2]
-vs = [m for m in re.findall(r"^Package: (\S+)\n(?:.+\n)*?Version: (\S+)", sys.stdin.read(), re.M) if m[0] == name]
-vs = [v for n, v in vs if v.startswith(prefix)]
-best = vs[0]
-for v in vs[1:]:
-    if subprocess.run(["dpkg", "--compare-versions", v, "gt", best]).returncode == 0:
-        best = v
-print(best)' "$2" "${3:-}"
-}
 
 # A new top entry in a package's debian/changelog.
 bump() { # <package dir> <new version> <text>
@@ -38,7 +23,8 @@ bump() { # <package dir> <new version> <text>
 for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 nvidia-kernel-dkms 580."; do
   read -r pkg deb kmod prefix <<<"$b"
   have=$(awk '/\/nvidia-driver_/{print $3; exit}' "packages/$pkg/mirror.list")
-  want=$(newest "$deb" nvidia-driver "${prefix:-}")
+  # the newest one Flathub also has GL extensions for (Flatpak apps on Nvidia need them)
+  want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || want=$have
   if [ "$want" != "$have" ]; then
     tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
     bump "packages/$pkg" "${want%-*}" "Nvidia ${want%-*} driver (was ${have%-*}), built and tested by the daily check."
