@@ -1,0 +1,22 @@
+# How tools/stack/make-list.sh picks what RoninOS takes from trixie-backports: the desktop
+# stack (kernel, firmware, graphics, Hyprland, Quickshell and the libraries they need), in
+# 64 and 32 bit alike (Steam, Wine). Used only there, never installed: apt matches pattern pins
+# against every package, which made each apt call take about 28 s. Installed systems get the
+# exact names and versions in the gate of roninos-branding's preferences instead.
+Package: /^(linux-.*|firmware-.*|intel-microcode|amd64-microcode)$/
+Pin: release n=trixie-backports
+Pin-Priority: 500
+
+Package: /^(.*mesa.*|libgl1.*|libglx.*|libegl.*|libgles.*|libgbm.*|libdrm.*|libvulkan.*|vulkan-.*|libllvm.*|libclc.*|libxatracker.*|libva.*|va-driver.*)$/
+Pin: release n=trixie-backports
+Pin-Priority: 500
+
+Package: /^(hypr.*|libhypr.*|aquamarine.*|libaquamarine.*|xdg-desktop-portal-hyprland|quickshell|libcpptrace.*|libwayland.*|wayland-protocols|libxkbcommon.*|libxkbregistry.*|xkb-data|libinput.*|libliftoff.*|libdisplay-info.*|libudis86.*|greetd)$/
+Pin: release n=trixie-backports
+Pin-Priority: 500
+
+# The same graphics and desktop libraries in 32 bit: apt names them "<package>:i386", which the
+# patterns above do not match; "/regex/:i386" does. Multiarch needs both at the same version.
+Package: /^(.*mesa.*|libgl1.*|libglx.*|libegl.*|libgles.*|libgbm.*|libdrm.*|libvulkan.*|vulkan-.*|libllvm.*|libclc.*|libxatracker.*|libva.*|va-driver.*|libwayland.*|libxkbcommon.*|libxkbregistry.*|libinput.*|libdisplay-info.*)$/:i386
+Pin: release n=trixie-backports
+Pin-Priority: 500

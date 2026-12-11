@@ -110,6 +110,20 @@ repo_setup() {
   dpkg --add-architecture i386; apt-get update -qq
   run apt-get -s install --no-install-recommends roninos-desktop wine32:i386 mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 libwayland-client0:i386
   [ "$status" -eq 0 ] || { grep -v '^W: Symlinking' <<<"$output" | tail -n 25; false; }
+  cand() { apt-cache policy "$1" | awk '/Candidate:/{print $2}'; }
+  for p in mesa-vulkan-drivers libgl1-mesa-dri libwayland-client0; do
+    [ "$(cand "$p:i386")" = "$(cand "$p:amd64")" ] || { echo "$p: i386 $(cand "$p:i386"), amd64 $(cand "$p:amd64")"; false; }
+  done
+}
+
+@test "apt stays quick with RoninOS's pins: no pattern pins, which cost about 28 s per apt call" {
+  # 2026-12-11: regex Package: lines made every apt call (RoninHub's .deb page, update checks) take ~28 s
+  ! grep -q '^Package: /' packages/roninos-branding/files/preferences.d/roninos || false
+  repo_setup
+  dpkg --add-architecture i386; apt-get update -qq
+  s=$(date +%s%N); apt-cache policy bat >/dev/null; e=$(date +%s%N)
+  echo "apt-cache policy: $(( (e - s) / 1000000 )) ms"
+  [ $(( (e - s) / 1000000 )) -lt 5000 ]
 }
 
 @test "roninos-desktop adds Flathub without network access" {

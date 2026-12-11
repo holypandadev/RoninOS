@@ -1,5 +1,7 @@
 roninos-branding (0.6.6) trixie; urgency=medium
 
+  * apt answers at once again: the backports pins name each package instead of
+    matching patterns, which cost about 28 s per apt call.
   * New wallpaper: Snow Canyon.
   * GRUB boots the saved entry, so an update can keep the previous kernel.
   * The kernel, Mesa, Wayland, firmware and the other packages RoninOS takes

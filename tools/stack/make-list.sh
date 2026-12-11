@@ -17,7 +17,7 @@ pref=$root/packages/roninos-branding/files/preferences.d/roninos
 list=$root/mirror/backports.list
 
 # A clean apt view: trixie and trixie-backports, 64 and 32 bit, RoninOS's own packages, and
-# RoninOS's preferences without the gate (so backports' newest versions are the candidates).
+# the backports selection (tools/stack/backports.pref, so backports' newest versions are candidates).
 dpkg --add-architecture i386
 sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
 printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' \
@@ -25,7 +25,7 @@ printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports
 r=$(mktemp -d); chmod 755 "$r"; cp "$debs"/*.deb "$r"/
 (cd "$r" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
 echo "deb [trusted=yes] file:$r ./" > /etc/apt/sources.list.d/roninos-local.list
-sed '/^# BEGIN gate/,/^# END gate/d' "$pref" > /etc/apt/preferences.d/roninos
+cp "$root/tools/stack/backports.pref" /etc/apt/preferences.d/roninos
 apt-get update -qq
 
 # What RoninOS installs: the desktop, the kernel headers DKMS needs, and the 32-bit stack Steam
@@ -85,10 +85,12 @@ print("# BEGIN gate (written by tools/stack/make-list.sh from mirror/backports.l
 print("# The tested versions of what RoninOS takes from trixie-backports, and nothing newer:")
 print("# a new version reaches people once the daily check (.github/workflows/watch.yml)")
 print("# built and tested RoninOS with it and the RoninOS repository serves it.")
+# A bare name pins only the native (64-bit) package: the 32-bit ones (Steam, Wine) are named too.
+both = lambda names: " ".join(sorted(names) + [n + ":i386" for n in sorted(names)])
 for ver in sorted(by_ver):
-    print(f"Package: {' '.join(sorted(by_ver[ver]))}\nPin: version {ver}\nPin-Priority: 990\n")
-allnames = sorted(set().union(*by_ver.values()))
-print(f"Package: {' '.join(allnames)}\nPin: release o=Debian Backports\nPin-Priority: -1")
+    print(f"Package: {both(by_ver[ver])}\nPin: version {ver}\nPin-Priority: 990\n")
+allnames = set().union(*by_ver.values())
+print(f"Package: {both(allnames)}\nPin: release o=Debian Backports\nPin-Priority: -1")
 print("# END gate")
 PY
 for f in /var/lib/apt/lists/*_trixie-backports_*_Packages*; do /usr/lib/apt/apt-helper cat-file "$f"; echo; done \
