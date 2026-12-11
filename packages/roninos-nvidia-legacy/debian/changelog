@@ -1,0 +1,6 @@
+roninos-nvidia-legacy (580.196.11) trixie; urgency=medium
+
+  * Nvidia 580.196.11 driver (Maxwell, Pascal and Volta: GeForce GTX 900 and 10) from the RoninOS repository, 64- and 32-bit,
+    with modesetting, suspend and the Hyprland session variables.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 11:14:25 -0400

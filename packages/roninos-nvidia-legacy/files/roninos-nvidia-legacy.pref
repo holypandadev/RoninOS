@@ -1,0 +1,9 @@
+# RoninOS: Nvidia's 580 driver branch, the last for Maxwell, Pascal and Volta cards. The RoninOS
+# repository also carries newer branches under the same package names; this keeps apt on 580.
+Package: /^(nvidia-.*|libnvidia-.*|libcuda1|libnvcuvid1|libnvoptix1|lib(egl|gles|glx)-nvidia.*|libxnvctrl0|firmware-nvidia-gsp|xserver-xorg-video-nvidia)$/
+Pin: version 580.*
+Pin-Priority: 1001
+
+Package: /^(nvidia-.*|libnvidia-.*|libcuda1|libnvcuvid1|libnvoptix1|lib(egl|gles|glx)-nvidia.*)$/:i386
+Pin: version 580.*
+Pin-Priority: 1001
