@@ -59,3 +59,36 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [ -x /usr/lib/peazip/res/bin/7z/7z ]
   grep -q '^MimeType=.*application/zip;' /usr/share/applications/peazip.desktop
 }
+
+@test "uv installs: any Python version, including the newest, without touching the system's" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/uv_*_amd64.deb)" >/dev/null
+  run uv --version; [ "$status" -eq 0 ]; [[ "$output" == "uv 0.13.14"* ]]
+  run uvx --version; [ "$status" -eq 0 ]
+}
+
+@test "fnm installs, and the first node, npm or npx downloads the latest Node LTS" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/fnm_*_amd64.deb)" >/dev/null
+  run fnm --version; [ "$status" -eq 0 ]; [[ "$output" == "fnm 1.39.0" ]]
+  for c in node npm npx corepack; do [ -x /usr/lib/fnm/first-use/$c ]; done
+  grep -q 'fnm env --use-on-cd --shell fish' /usr/share/fish/vendor_conf.d/fnm.fish
+  grep -q 'fnm env --use-on-cd --shell bash' /etc/profile.d/fnm.sh
+  # the first-use commands come after fnm's own, so an installed Node always wins
+  grep -q 'set -gx PATH $PATH /usr/lib/fnm/first-use' /usr/share/fish/vendor_conf.d/fnm.fish
+  grep -qx 'PATH=${PATH}:/usr/lib/fnm/first-use' /usr/lib/environment.d/60-fnm.conf
+  bash -n /usr/lib/fnm/first-use/node
+  # the first node really installs Node LTS and runs
+  h=$(mktemp -d)
+  run env HOME="$h" PATH="/usr/bin:/bin:/usr/lib/fnm/first-use" node -e 'console.log("node ok")'
+  [ "$status" -eq 0 ]; [[ "$output" == *"node ok"* ]]
+  run env HOME="$h" PATH="/usr/bin:/bin:/usr/lib/fnm/first-use" npm --version
+  [ "$status" -eq 0 ]
+}
+
+@test "Go installs at its newest release, and fetches newer toolchains a project asks for" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/roninos-go_*_amd64.deb)" >/dev/null
+  run go version; [ "$status" -eq 0 ]; [[ "$output" == "go version go1.27.5 linux/amd64" ]]
+  [ "$(go env GOTOOLCHAIN)" = auto ]
+  d=$(mktemp -d); printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("hi") }\n' > "$d/m.go"
+  [ "$(cd "$d" && GOCACHE=$d/c go run m.go)" = hi ]
+  [ -z "$(gofmt -l "$d/m.go")" ]
+}

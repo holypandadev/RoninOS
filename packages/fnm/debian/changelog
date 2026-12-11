@@ -1,0 +1,5 @@
+fnm (1.39.0) trixie; urgency=medium
+
+  * Upstream 1.39.0, binary pinned by sha256 in versions.toml; the first node, npm or npx installs the latest Node LTS.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 10:36:41 -0400

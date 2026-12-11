@@ -1,0 +1,14 @@
+Source: uv
+Section: devel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: uv
+Architecture: amd64
+Depends: ${misc:Depends}
+Description: Python versions and packages manager
+ uv installs any Python version, the newest included, next to the system's,
+ and manages projects, virtual environments and packages. Upstream:
+ https://github.com/astral-sh/uv (Apache-2.0 or MIT). Debian has no package.

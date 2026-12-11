@@ -1,0 +1,16 @@
+Source: roninos-go
+Section: devel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: roninos-go
+Architecture: amd64
+Depends: ${misc:Depends}
+Conflicts: golang-go
+Provides: go-compiler
+Description: Go, newest release from go.dev
+ The Go toolchain as go.dev ships it. A project that asks for a newer Go
+ gets it downloaded on its own (GOTOOLCHAIN=auto). Debian's golang-go is
+ older (1.24 in trixie). Upstream: https://go.dev (BSD-3-Clause).

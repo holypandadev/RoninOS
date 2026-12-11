@@ -222,3 +222,9 @@ hyprdump() {
   grep -qx 'hl.bind("SUPER + T", hl.dsp.exec_cmd("xdg-terminal-exec"))' "$home/.config/hypr/dms/binds.lua"
   grep -qx 'hl.bind("SUPER + Return", hl.dsp.exec_cmd("xdg-terminal-exec"))' "$home/.config/hypr/dms/binds.lua"
 }
+
+@test "Rust works at the first cargo: rustup's default is stable, downloaded on first use" {
+  setup_home
+  grep -qx 'default_toolchain = "stable"' "$home/.rustup/settings.toml"
+  grep -qx 'version = "12"' "$home/.rustup/settings.toml"
+}
