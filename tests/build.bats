@@ -371,3 +371,14 @@ make_dsc() {
   grep -qx linux-image-amd64_7_amd64.deb "$o.list"
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
 }
+
+@test "the ISO build uses only tracked files: every RoninOS hook and the live user's package are in git" {
+  # 2026-12-11: CI built an ISO without the boot-ready hook and user-setup, which only existed locally
+  for h in live/config/hooks/normal/*; do
+    [ -L "$h" ] && continue   # links into live-build's own hooks, written by lb config
+    git ls-files --error-unmatch "$h" >/dev/null
+  done
+  git show HEAD:live/config/package-lists/roninos.list.chroot >/dev/null
+  grep -qx 'user-setup' live/config/package-lists/roninos.list.chroot
+  git ls-files --error-unmatch live/config/package-lists/roninos.list.chroot >/dev/null
+}
