@@ -531,6 +531,39 @@ private slots:
         const QRectF r = label->mapRectToItem(button, QRectF(0, 0, label->implicitWidth(), label->height()));
         QVERIFY2(qAbs(r.center().x() - button->width() / 2) < 2, qPrintable(QString::number(r.center().x())));
     }
+    void window_draws_its_own_title_bar()
+    {
+        open(false);
+        QVERIFY(window->flags() & Qt::FramelessWindowHint);
+        for (const char *name : {"titleBar", "windowMinimize", "windowMaximize", "windowClose"})
+            QVERIFY2(shown(find(name)), name);
+        // the buttons sit at the top right, above the pages
+        QQuickItem *close = find("windowClose");
+        const QPointF at = close->mapToScene(QPointF(close->width(), 0));
+        QVERIFY2(window->width() - at.x() < 16 && at.y() < 16, qPrintable(QString("%1,%2").arg(at.x()).arg(at.y())));
+    }
+
+    void title_bar_buttons_maximize_restore_and_close()
+    {
+        open(false);
+        window->show();
+        QVERIFY(shown(find("resizeEdges")));
+        QVERIFY(QMetaObject::invokeMethod(find("windowMaximize"), "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Maximized);
+        QVERIFY(!shown(find("resizeEdges")));
+        QVERIFY(QMetaObject::invokeMethod(find("windowMaximize"), "clicked"));
+        QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+        QVERIFY(QMetaObject::invokeMethod(find("windowClose"), "clicked"));
+        QTRY_VERIFY(!window->isVisible());
+    }
+
+    void title_bar_minimize_asks_for_a_minimized_window()
+    {
+        open(false);
+        window->show();
+        QVERIFY(QMetaObject::invokeMethod(find("windowMinimize"), "clicked"));
+        QTRY_VERIFY(window->windowStates() & Qt::WindowMinimized);
+    }
 };
 
 QTEST_MAIN(TstUi)
