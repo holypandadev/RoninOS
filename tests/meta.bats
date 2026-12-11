@@ -82,6 +82,29 @@ repo_setup() {
   [ "$(apt-cache policy dms | awk '/Candidate/{print $2}')" != "(none)" ]
 }
 
+@test "what RoninOS takes from backports comes only from the RoninOS repository, never straight from Debian" {
+  # a new kernel, Mesa, firmware, ... reaches people only after the daily check tested RoninOS with it
+  repo_setup
+  f=packages/roninos-branding/files/preferences.d/roninos
+  grep -q '^# BEGIN gate' "$f"
+  # the gate names every package of the list, and each one's candidate is the list's version
+  n=0
+  while read -r url sha ver; do
+    file=${url##*/}; name=${file%%_*}; arch=${file%.deb}; arch=${arch##*_}
+    [ "$arch" = i386 ] && continue
+    for p in linux-image-amd64 linux-headers-amd64 mesa-vulkan-drivers libgl1-mesa-dri firmware-amd-graphics libwayland-client0; do
+      [ "$name" = "$p" ] || continue
+      c=$(apt-cache policy "$p" | awk '/Candidate:/{print $2}')
+      [ "$c" = "$ver" ] || { echo "$p candidate $c, list $ver"; return 1; }
+      n=$((n+1))
+    done
+  done < <(grep -v '^#' mirror/backports.list)
+  [ "$n" -eq 6 ]
+  # Debian's own copies are pinned out
+  sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | grep -qx 'Pin: release o=Debian Backports'
+  sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | grep -qx 'Pin-Priority: -1'
+}
+
 @test "32-bit games and Windows apps install: Wine and the 32-bit graphics stack follow the same versions as 64-bit" {
   repo_setup
   dpkg --add-architecture i386; apt-get update -qq

@@ -15,9 +15,15 @@ import re
 import sys
 from functools import cmp_to_key
 
-import apt_pkg
+import subprocess
 
-apt_pkg.init_system()
+
+def vercmp(a, b):  # dpkg's own order (no python3-apt in the build container)
+    if a == b:
+        return 0
+    return -1 if subprocess.run(["dpkg", "--compare-versions", a, "lt", b]).returncode == 0 else 1
+
+
 idx, ver, roots = sys.argv[1], sys.argv[2], sys.argv[3:]
 by_name = {}
 for para in open(idx).read().split("\n\n"):
@@ -48,7 +54,7 @@ def pick(name, arch):
         same = [f for f in cands if f["Version"] == ver]
         if same:
             return same[0]
-        return max(cands, key=cmp_to_key(lambda x, y: apt_pkg.version_compare(x["Version"], y["Version"])))
+        return max(cands, key=cmp_to_key(lambda x, y: vercmp(x["Version"], y["Version"])))
     return None
 
 
