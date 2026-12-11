@@ -21,6 +21,8 @@ teardown() { rm -rf "$OUT"; }
   w="$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png"
   file "$w" | grep -q 'PNG image data, 3840 x 2160'
   # and the owner's other two, which the wallpaper picker opens on
+  # Katana's light version, shown when light mode is on (dms.bats)
+  file "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana-Light.png" | grep -q 'PNG image data, 3840 x 2160'
   for n in Asanoha Seigaiha; do
     file "$x/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-$n.png" | grep -q 'PNG image data, 3840 x 2160'
   done
@@ -318,4 +320,11 @@ make_dsc() {
   # GNOME Disks
   grep -qw gnome-disk-utility <<<"$deps"
   for t in audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4; do grep -qx "$t=org.gnome.Decibels.desktop" "$m"; done
+}
+
+@test "roninos-desktop opens terminals through xdg-terminal-exec, GNOME Terminal by default" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw xdg-terminal-exec <<<"$deps"
+  grep -qx 'files/xdg-terminals.list etc/xdg/' packages/roninos-desktop/debian/install
+  grep -qx 'org.gnome.Terminal.desktop' packages/roninos-desktop/files/xdg-terminals.list
 }
