@@ -1,5 +1,6 @@
 roninos-desktop (0.7.3) trixie; urgency=medium
 
+  * Default apps: Helium for the web, Files for folders, Zed for text.
   * Developer and creator enablers: git, curl, wget, unzip, C/C++ build
     tools, cmake, pip and venv, rustup, uv, fnm and Go; ffmpeg, OpenCL on AMD and
     Intel through Mesa (rusticl), and the Noto fonts for every script.

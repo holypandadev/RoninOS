@@ -289,6 +289,11 @@ make_dsc() {
   grep -qx 'files/mimeapps.list etc/xdg/' packages/roninos-desktop/debian/install
   grep -qx '\[Default Applications\]' packages/roninos-desktop/files/mimeapps.list
   grep -qx 'x-scheme-handler/trash=org.gnome.Nautilus.desktop' packages/roninos-desktop/files/mimeapps.list
+  # the system's default apps, shown in RoninHub's Settings: Helium, Files, Zed (Zed also claims folders)
+  m=packages/roninos-desktop/files/mimeapps.list
+  for t in x-scheme-handler/http x-scheme-handler/https text/html; do grep -qx "$t=helium.desktop" $m; done
+  grep -qx 'inode/directory=org.gnome.Nautilus.desktop' $m
+  grep -qx 'text/plain=dev.zed.Zed.desktop' $m
 }
 
 @test "GRUB stays hidden when RoninOS is the only system and shows its menu when another one is found" {
@@ -349,4 +354,16 @@ make_dsc() {
   # Mesa's OpenCL driver (rusticl) is on for AMD and Intel (trixie has no intel-opencl-icd)
   grep -qx 'RUSTICL_ENABLE=radeonsi,iris' packages/roninos-desktop/files/environment.d/50-roninos-opencl.conf
   grep -qx 'files/environment.d/50-roninos-opencl.conf usr/lib/environment.d/' packages/roninos-desktop/debian/install
+}
+
+@test "the ISO gets every RoninOS package except the Nvidia drivers, which RoninHub installs for the card" {
+  d=$(mktemp -d); o=$(mktemp -d)
+  touch "$d"/roninos-desktop_1_all.deb "$d"/roninos-nvidia_620_all.deb "$d"/roninos-nvidia-legacy_580_all.deb \
+        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-amd64_7_amd64.deb
+  while read -r url sha ver; do case $url in \#*|"") continue ;; esac; touch "$d/${url##*/}"; done < packages/roninos-nvidia/mirror.list
+  live/select-debs.sh "$d" "$o"
+  ls "$o" | sort > "$o.list"
+  grep -qx roninos-desktop_1_all.deb "$o.list"
+  grep -qx linux-image-amd64_7_amd64.deb "$o.list"
+  ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
 }

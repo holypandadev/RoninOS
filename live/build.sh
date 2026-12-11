@@ -10,7 +10,7 @@ rm -rf config/packages.chroot config/package-lists/selftest.list.chroot config/i
 lb config
 # RoninOS packages go into the image as a local package set; apt pinning matches an installed system.
 mkdir -p config/packages.chroot
-cp "$repo"/*.deb config/packages.chroot/
+../live/select-debs.sh "$repo" config/packages.chroot   # not the Nvidia drivers
 mkdir -p config/archives
 cp ../packages/roninos-branding/files/preferences.d/roninos config/archives/roninos.pref.chroot
 if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
