@@ -88,7 +88,8 @@ ShellRoot {
         lastPlaced = address;
         // an app with a minimum size bigger than the cell grows around its centre: once it has
         // answered, put its top-left corner back on the cell's (as Windows does)
-        pendingFix[address] = {x: x, y: y};
+        const m = monitorAt(r.x + r.w / 2, r.y + r.h / 2), a = workArea(m);
+        pendingFix[address] = {x: x, y: y, right: a.x + a.w - e[1], bottom: a.y + a.h - e[2], left: a.x + e[3], top: a.y + e[0]};
         fixTimer.restart();
     }
 
@@ -105,9 +106,13 @@ ShellRoot {
             for (const address in root.pendingFix) {
                 const want = root.pendingFix[address];
                 const t = Hyprland.toplevels.values.find(t => "0x" + t.address === address);
-                const at = t && t.lastIpcObject ? t.lastIpcObject.at : null;
-                if (at && (Math.abs(at[0] - want.x) > 1 || Math.abs(at[1] - want.y) > 1))
-                    Hyprland.dispatch(`hl.dsp.window.move({ x = ${want.x}, y = ${want.y}, window = "address:${address}" })`);
+                const o = t && t.lastIpcObject, at = o ? o.at : null, size = o ? o.size : null;
+                if (!at || !size) continue;
+                // the cell's corner, but kept on the screen when the window is bigger than the cell
+                const x = Math.max(want.left, Math.min(want.x, want.right - size[0]));
+                const y = Math.max(want.top, Math.min(want.y, want.bottom - size[1]));
+                if (Math.abs(at[0] - x) > 1 || Math.abs(at[1] - y) > 1)
+                    Hyprland.dispatch(`hl.dsp.window.move({ x = ${x}, y = ${y}, window = "address:${address}" })`);
             }
             root.pendingFix = {};
         }
