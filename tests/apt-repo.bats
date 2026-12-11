@@ -21,7 +21,7 @@ teardown_file() {
 @test "apt installs a package from a published batch" {
   APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-1
   [ "$status" -eq 0 ]
-  apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
+  apt-get update -qq   # Debian too: roninos-branding depends on Debian packages (plymouth)
   apt-get install -y -qq roninos-branding
   . /etc/os-release; [ "$ID" = roninos ]
 }
@@ -41,7 +41,7 @@ teardown_file() {
 
 @test "a batch still uploading does not affect users of the latest batch" {
   mkdir -p "$SITE/batch-20261208-2"; cp "$SITE/latest/InRelease" "$SITE/batch-20261208-2/"
-  apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -qq
+  apt-get update -qq   # Debian too: roninos-branding depends on Debian packages (plymouth)
   apt-get install -y -qq --reinstall roninos-branding
 }
 

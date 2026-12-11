@@ -20,7 +20,8 @@ compgen -G "$debs/*.deb" >/dev/null || die "no .deb files in $debs"
 target=${APT_PUBLISH:-github}
 
 tmpbase=/dev/shm; [ -w $tmpbase ] || tmpbase=${TMPDIR:-/tmp}
-work=$(mktemp -d "$tmpbase/roninos-publish.XXXXXX")
+# the packages are unpacked on disk (they outgrow a container's 64 MB /dev/shm); only the key stays in memory
+work=$(mktemp -d "${TMPDIR:-/tmp}/roninos-publish.XXXXXX")
 gnupg=$(mktemp -d "$tmpbase/roninos-gnupg.XXXXXX"); chmod 700 "$gnupg"
 trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" "$gnupg"' EXIT
 

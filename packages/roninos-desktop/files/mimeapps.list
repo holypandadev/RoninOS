@@ -1,6 +1,12 @@
 # RoninOS defaults for every user (a user's own ~/.config/mimeapps.list wins).
 [Default Applications]
 x-scheme-handler/trash=org.gnome.Nautilus.desktop
+# The system's default apps (RoninHub's Settings shows and changes them): web browser, files, text
+x-scheme-handler/http=helium.desktop
+x-scheme-handler/https=helium.desktop
+text/html=helium.desktop
+inode/directory=org.gnome.Nautilus.desktop
+text/plain=dev.zed.Zed.desktop
 # Videos open in GNOME's Video Player (Showtime), pictures in its Image Viewer (Loupe)
 video/mp4=org.gnome.Showtime.desktop
 video/x-matroska=org.gnome.Showtime.desktop
