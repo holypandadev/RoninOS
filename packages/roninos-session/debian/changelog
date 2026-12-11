@@ -1,3 +1,20 @@
+roninos-session (0.1.4) trixie; urgency=medium
+
+  * Windows float and open centred, like KDE; one bigger than the screen opens
+    shrunk to fit. Minimize hides a window (from its own button, the title bar
+    or the dock) and the dock brings it back.
+  * Title bars: cleaner icons (Material Symbols), part of the window, none on
+    DMS, Zed or zenity windows, which draw their own.
+  * The dock sits closer to the bottom edge; it still hides when a window
+    covers it, and the bottom edge brings it back. RoninHub draws its own
+    title bar. Bigger title bar buttons; big windows open below the top bar.
+  * Terminal apps (fish, Python) open in GNOME Terminal; the screen behind the
+    desktop is black.
+  * Snap Assistant keys: Super+Z shows the snap layouts for the active window;
+    the roninos-snap plugin is loaded when it is installed.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 20:40:35 -0400
+
 roninos-session (0.1.3) trixie; urgency=medium
 
   * Windows: no border, the inactive ones slightly see-through; title bars

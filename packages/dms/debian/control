@@ -9,7 +9,7 @@ Homepage: https://github.com/AvengeMedia/DankMaterialShell
 Package: dms
 Architecture: amd64
 Depends: ${misc:Depends},
-         quickshell (>= 0.3.0),
+         quickshell (>= 0.3.2),
          accountsservice,
          cava,
          danksearch,

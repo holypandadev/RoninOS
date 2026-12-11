@@ -1,0 +1,48 @@
+#!/usr/bin/env bats
+# roninos-snap: the Snap Assistant (Hyprland plugin + Quickshell overlay). Needs DEBS=<dir with built .debs>.
+
+setup() {
+  [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
+  deb=$(ls "$DEBS"/roninos-snap_*_amd64.deb)
+  x=$(mktemp -d)
+  dpkg-deb -x "$deb" "$x"
+}
+
+@test "the plugin is a Hyprland plugin that reports drags and answers hyprctl" {
+  so="$x/usr/lib/x86_64-linux-gnu/hyprland/plugins/libroninos-snap.so"
+  [ -f "$so" ]
+  syms=$(nm -D --defined-only "$so")
+  grep -q 'pluginInit' <<<"$syms"
+  grep -q 'pluginExit' <<<"$syms"
+  grep -q 'pluginAPIVersion' <<<"$syms"
+  # (short strings such as the event name are built into the code, not stored as text)
+  for e in 'start,{},{}' 'hovermax,{},{},{},{}' '[roninos-snap] built for another Hyprland'; do strings "$so" | grep -qF "$e"; done
+}
+
+@test "it loads only into the Hyprland it was built against" {
+  dep=$(dpkg-deb -f "$deb" Depends)
+  echo "$dep"
+  [[ "$dep" =~ hyprland\ \(=\ [0-9] ]]
+  [[ "$dep" == *"quickshell (>= 0.3.2)"* ]]
+}
+
+@test "the overlay is installed and starts with the session" {
+  [ -f "$x/usr/share/roninos/snap/shell.qml" ]
+  [ -f "$x/usr/share/roninos/snap/SnapScreen.qml" ]
+  grep -q 'ExecStart=/usr/bin/qs -p /usr/share/roninos/snap' "$x/usr/lib/systemd/user/roninos-snap.service"
+  grep -q 'PartOf=graphical-session.target' "$x/usr/lib/systemd/user/roninos-snap.service"
+  [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service")" = ../roninos-snap.service ]
+}
+
+@test "the overlay offers Windows 11's snap layouts and the window picker" {
+  q="$x/usr/share/roninos/snap/shell.qml"
+  # halves, 2/3 + 1/3, thirds, half + two quarters, quarters, 1/4 + 1/2 + 1/4
+  [ "$(grep -c '^        \[\[' "$q")" -eq 6 ]
+  grep -q 'event.name === "roninossnap"' "$q"
+  grep -q 'command: \["hyprctl", "roninossnap"\]' "$q"
+  grep -q 'function layouts(): void' "$q"
+  grep -q 'ScreencopyView' "$x/usr/share/roninos/snap/SnapScreen.qml"
+  # it moves windows with Hyprland's Lua dispatchers
+  grep -q 'hl.dsp.window.resize' "$q"
+  grep -q 'hl.dsp.window.move' "$q"
+}

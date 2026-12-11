@@ -30,3 +30,13 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [ -z "$(grep -rL uaccess "$r")" ]              # every rule grants access through the seat (uaccess)
   grep -q 'MIT License' "$x/usr/share/doc/game-devices-udev/copyright"
 }
+
+@test "Zed installs as the desktop's code editor and starts" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/zed_*_amd64.deb)" >/dev/null
+  run runuser -u nobody -- env HOME=/tmp zed --version   # Zed refuses to run as root
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1.32.0"* ]]
+  grep -qx 'Exec=zed %U' /usr/share/applications/dev.zed.Zed.desktop
+  [ -f /usr/share/icons/hicolor/512x512/apps/zed.png ]
+  ls /usr/share/doc/zed/licenses.md* >/dev/null   # dh_compress gzips it
+}

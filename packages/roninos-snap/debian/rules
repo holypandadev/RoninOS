@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+P := debian/roninos-snap
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) -C plugin
+
+override_dh_auto_install:
+	install -Dm644 plugin/libroninos-snap.so $(P)/usr/lib/x86_64-linux-gnu/hyprland/plugins/libroninos-snap.so
+	mkdir -p $(P)/usr/share/roninos/snap
+	cp -r shell/. $(P)/usr/share/roninos/snap/
+	install -Dm644 debian/roninos-snap.service $(P)/usr/lib/systemd/user/roninos-snap.service
+	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../roninos-snap.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service
+
+# the plugin loads only into the exact Hyprland it was built against
+override_dh_gencontrol:
+	dh_gencontrol -- -Vhyprland:Version="$$(dpkg-query -W -f='$${Version}' hyprland-dev)"
+
+override_dh_installsystemduser:
+
+override_dh_auto_clean:
+	test ! -e plugin/libroninos-snap.so || unlink plugin/libroninos-snap.so

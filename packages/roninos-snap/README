@@ -1,0 +1,14 @@
+RoninOS Snap Assistant, like Windows 11's: drag a window to an edge or a corner to snap it to a
+half or a quarter, or to the top edge for the snap layouts; hover a window's maximize button (or
+press Super+Z) for the layouts; after a snap, pick the windows that fill the rest.
+
+plugin/  a small Hyprland plugin. It reports window drags and maximize-button hovers on Hyprland's
+         event socket ("roninossnap>>..." events) and answers "hyprctl roninossnap" with each
+         window's decorations. It only loads into the exact Hyprland it was built against, so it is
+         rebuilt with every Hyprland update (Build-Depends pins hyprland-dev).
+shell/   the Quickshell overlay (roninos-snap.service): the preview, the layouts, the picker. It
+         moves windows with Hyprland's Lua dispatchers. For tests it takes events by hand:
+         qs -p /usr/share/roninos/snap ipc call snap feed "start,<address>,30,0,0,0"
+         qs -p /usr/share/roninos/snap ipc call snap state
+
+The button geometry in plugin/main.cpp follows hypr/roninos/titlebars.lua in roninos-session.

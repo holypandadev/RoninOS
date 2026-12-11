@@ -47,6 +47,7 @@ hl.config({
 	misc = {
 		disable_hyprland_logo = true,
 		disable_splash_rendering = true,
+		background_color = "rgb(000000)",  -- black behind the desktop while it starts, not grey
 	},
 	dwindle = {
 		preserve_split = true,
@@ -63,11 +64,7 @@ hl.animation({ leaf = "windowsMove", enabled = true, speed = 4, bezier = "defaul
 hl.animation({ leaf = "fade", enabled = true, speed = 3, bezier = "default" })
 hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "default" })
 
-hl.window_rule({ match = { class = "^(org\\.wezfurlong\\.wezterm)$" }, tile = true })
 hl.window_rule({ match = { class = "^(org\\.gnome\\.)" }, rounding = 12 })
-hl.window_rule({ match = { class = "^(gnome-control-center)$" }, tile = true })
-hl.window_rule({ match = { class = "^(pavucontrol)$" }, tile = true })
-hl.window_rule({ match = { class = "^(nm-connection-editor)$" }, tile = true })
 hl.window_rule({ match = { class = "^(org\\.gnome\\.Calculator)$" }, float = true })
 hl.window_rule({ match = { class = "^(gnome-calculator)$" }, float = true })
 hl.window_rule({ match = { class = "^(galculator)$" }, float = true })
@@ -94,4 +91,6 @@ require("dms.input")
 require("dms.binds")
 require("dms.binds-user")
 require("dms.windowrules")
+require("roninos.windows")
 require("roninos.titlebars")
+require("roninos.snap")

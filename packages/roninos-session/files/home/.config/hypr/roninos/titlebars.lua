@@ -19,30 +19,33 @@ hl.config({
             bar_color = "rgb(272c31)",
             ["col.text"] = "rgb(fcfcfc)",
             bar_text_size = 10,
-            bar_text_font = "DejaVu Sans",
+            -- the icons are Material Symbols glyphs (the font DMS ships); text falls back to DejaVu Sans
+            bar_text_font = "DejaVu Sans, Material Symbols Rounded",
             bar_text_align = "center",
             bar_padding = 10,
-            bar_button_padding = 6,
+            bar_button_padding = 4,
             bar_buttons_alignment = "right",
+            -- inside the window's box: a maximized window's bar cannot slip under the top panel
+            bar_part_of_window = true,
             on_double_click = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
         },
     },
 })
 
--- Added right to left: close is the rightmost, as in KDE. Plain icons on the bar's colour, like
--- Breeze's (DejaVu Sans has the three glyphs).
+-- Added right to left: close is the rightmost, as in KDE. Breeze-like plain icons on the bar's
+-- colour: Material Symbols close (U+E5CD), expand_less (U+E5CE) and expand_more (U+E5CF).
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "✕",
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5cd}",
     action = "hyprctl dispatch 'hl.dsp.window.close()'",
 })
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "⌃",
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5ce}",
     action = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
 })
--- Minimize: the window goes to a hidden workspace; its dock icon brings it back.
+-- Minimize: the window goes to the hidden workspace (see windows.lua); its dock icon brings it back.
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 18, icon = "⌄",
-    action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", silent = true })']],
+    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5cf}",
+    action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", follow = false })']],
 })
 
 -- Apps that draw their own title bar (client-side decorations) get no second bar on top.
@@ -52,7 +55,9 @@ for _, class in ipairs({
     "^(helium|Helium|chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
     "^(org\\.gnome\\..*|gnome-.*|nautilus|org\\.gnome\\.Nautilus|org\\.gnome\\.Terminal)$",  -- GTK/libadwaita
     "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client|com\\.valvesoftware\\.Steam|steam)$",
-    "^(org\\.quickshell|dms)$",  -- DMS windows (Settings) draw their own header
+    "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
+    "^(dev\\.zed\\.Zed|Zed|zenity)$",  -- Zed and zenity's dialogs (winetricks) too
+    "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
 }) do
     hl.window_rule({ match = { class = class }, ["hyprbars:no_bar"] = true })
 end

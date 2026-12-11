@@ -1,13 +1,19 @@
 -- Runs the RoninOS Hyprland config outside Hyprland and prints what Hyprland would get:
 -- the merged hl.config values, the hyprbars buttons and the windows without a hyprbars bar.
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
-local cfg, buttons, nobar = {}, {}, {}
+local cfg, buttons, nobar, floats, tiles, events, env = {}, {}, {}, {}, {}, {}, {}
 local function merge(dst, src) for k, v in pairs(src) do if type(v) == "table" and type(dst[k]) == "table" then merge(dst[k], v) else dst[k] = v end end end
 local function proxy() return setmetatable({}, { __index = function() return proxy() end, __call = function() return proxy() end }) end
 hl = setmetatable({
   config = function(t) merge(cfg, t) end,
-  window_rule = function(r) if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class end end,
-  plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon end } }, { __index = function() return proxy() end }),
+  window_rule = function(r)
+    if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class end
+    if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
+    if r.tile then tiles[#tiles + 1] = r.match.class end
+  end,
+  on = function(ev) events[#events + 1] = ev; return proxy() end,
+  env = function(k, v) env[#env + 1] = k .. "=" .. v end,
+  plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action end } }, { __index = function() return proxy() end }),
 }, { __index = function() return proxy() end })
 -- the plugin file is "there", as on the installed system
 local real_open = io.open
@@ -21,4 +27,12 @@ print("inactive_opacity=" .. tostring(d.inactive_opacity))
 print("bar_text_align=" .. tostring(b.bar_text_align))
 print("bar_color=" .. tostring(b.bar_color))
 print("buttons=" .. table.concat(buttons, " "))
+for _, b in ipairs(buttons) do print("button=" .. b) end
+print("bar_text_font=" .. tostring(b.bar_text_font))
+print("bar_part_of_window=" .. tostring(b.bar_part_of_window))
+print("background_color=" .. tostring((cfg.misc or {}).background_color))
+print("float=" .. table.concat(floats, " "))
+print("tile=" .. table.concat(tiles, " "))
+print("events=" .. table.concat(events, " "))
+for _, e in ipairs(env) do print("env " .. e) end
 print("no_bar=" .. table.concat(nobar, " "))

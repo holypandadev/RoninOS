@@ -10,5 +10,6 @@
     ]
   },
   "configVersion": 7,
-  "isLightMode": false
+  "isLightMode": false,
+  "terminalOverride": "x-terminal-emulator"
 }

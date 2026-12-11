@@ -1,0 +1,17 @@
+Source: zed
+Section: editors
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://zed.dev
+
+Package: zed
+Architecture: amd64
+Depends: ${misc:Depends}, libc6, libgcc-s1, libglib2.0-0t64, libasound2t64, libvulkan1, libwayland-client0, libfontconfig1
+Description: Zed, a fast code editor
+ A code editor written in Rust with GPU rendering. Upstream:
+ https://github.com/zed-industries/zed (GPL-3.0, AGPL-3.0 and Apache-2.0; the
+ licences of everything it bundles are in licenses.md), prebuilt by upstream
+ and checksum-pinned in versions.toml. Installed in /opt/zed.app as upstream
+ ships it; updates come with RoninOS updates.

@@ -1,0 +1,5 @@
+zed (1.32.0) trixie; urgency=medium
+
+  * Upstream release 1.32.0, prebuilt by upstream, checksum-pinned in versions.toml.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 20:41:20 -0400

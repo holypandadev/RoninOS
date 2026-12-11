@@ -1,0 +1,20 @@
+Source: roninos-snap
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), pkgconf,
+ hyprland-dev (>= 0.57.2+ds-1~roninos13+1), hyprland-dev (<< 0.57.3),
+ libpixman-1-dev, libdrm-dev, libinput-dev, libudev-dev, libwayland-dev, libxkbcommon-dev
+Standards-Version: 4.7.0
+
+Package: roninos-snap
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, hyprland (= ${hyprland:Version}), quickshell (>= 0.3.2)
+Description: RoninOS Snap Assistant: snap windows to halves, quarters and layouts
+ Like Windows 11's Snap Assistant: drag a window to an edge or a corner of the
+ screen to snap it to a half or a quarter, or to the top to choose a snap
+ layout; then pick which of the other windows fill the rest of the screen.
+ Super+Z shows the layouts for the active window.
+ .
+ A small Hyprland plugin reports window drags; a Quickshell overlay shows the
+ preview, the layouts and the window picker, and moves the windows.

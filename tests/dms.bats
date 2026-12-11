@@ -31,7 +31,8 @@ setup() {
 
 @test "dms depends on the quickshell that RoninOS ships and on its helpers" {
   d=$(dpkg-deb -f "$DEBS"/dms_*_amd64.deb Depends)
-  [[ "$d" == *"quickshell (>= 0.3.0)"* ]]
+  # 0.3.2: older Quickshell collapses Hyprland 0.57's workspace addresses to workspace 0 (dms doctor)
+  [[ "$d" == *"quickshell (>= 0.3.2)"* ]]
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
   [[ "$d" == *qt6-wayland* ]]
@@ -40,8 +41,64 @@ setup() {
 @test "Settings shows the icon theme's settings icon (Hatter), not the DMS logo" {
   s="$x/usr/share/quickshell/dms/Services/AppSearchService.qml"
   block=$(sed -n '/"dms_settings": {/,/}/p' "$s")
-  [[ "$block" == *'icon: "preferences-system"'* ]]
+  # the dock draws built-in entries only from an SVG file (a plain icon name left it empty)
+  [[ "$block" == *'icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg"'* ]]
   [[ "$block" != *dmsLogoPath* ]]
-  # the other built-in entries keep theirs
-  sed -n '/"dms_notepad": {/,/}/p' "$s" | grep -q dmsLogoPath
+}
+
+@test "DMS offers minimize on Hyprland (RoninOS floats windows and hides minimized ones)" {
+  c="$x/usr/share/quickshell/dms/DCommon/Common/Compositor.qml"
+  grep -q 'supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")' "$c"
+}
+
+@test "the running Settings window shows the settings icon in the dock, not the DMS logo" {
+  grep -qx 'Icon=preferences-system' "$x/usr/share/applications/dev.duxlabs.shell.desktop"
+}
+
+@test "the Material Symbols icon font DMS ships is visible to fontconfig (title bar icons)" {
+  l="$x/usr/share/fonts/truetype/material-symbols/MaterialSymbolsRounded.ttf"
+  [ -L "$l" ]
+  # debhelper makes the link relative; it must land on the font DMS ships
+  [ "$(cd "$(dirname "$l")" && realpath "$(readlink "$l")")" = "$x/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf" ]
+}
+
+@test "DMS runs the packaged shell files, not the copy embedded in the dms binary" {
+  # 2026-12-10: dms ran its embedded UI, so the RoninOS changes to the QML never showed.
+  grep -qx 'Environment=DMS_SHELL_DIR=/usr/share/quickshell/dms' "$x/usr/lib/systemd/user/dms.service.d/roninos.conf"
+  [ -f "$x/usr/share/quickshell/dms/shell.qml" ]
+}
+
+@test "DMS's other apps use Hatter's matching icons, not the DMS logo" {
+  s="$x/usr/share/quickshell/dms/Services/AppSearchService.qml"
+  for pair in dms_notepad:accessories-text-editor dms_sysmon:utilities-system-monitor \
+              dms_colorpicker:color-picker dms_qr_generator:qr-creator; do
+    id=${pair%%:*} icon=${pair#*:}
+    block=$(sed -n "/\"$id\": {/,/}/p" "$s")
+    [[ "$block" == *"icon: \"svg:/usr/share/icons/Hatter-kde/apps/scalable/$icon.svg\""* ]] || { echo "$id: $block"; false; }
+  done
+  ! grep -q 'icon: "svg+corner:" + dmsLogoPath' "$s"
+  grep -qx 'Icon=accessories-text-editor' "$x/usr/share/applications/dev.duxlabs.shell.notepad.desktop"
+}
+
+@test "DMS does not tint its own windows' icons red in the bar and dock" {
+  q="$x/usr/share/quickshell/dms/Modules"
+  ! grep -n 'layer.enabled: .*isDmsAppId' "$q/DBar/Widgets/RunningApps.qml" "$q/DBar/Widgets/FocusedApp.qml" "$q/Dock/DockAppButton.qml"
+}
+
+@test "a hidden dock comes back when the pointer reaches the bottom edge (6 px strip, not 1)" {
+  # 2026-12-10: in frame mode the 1 px strip never caught the pointer, so a dock hidden by a window
+  # could not be brought back.
+  b="$x/usr/share/quickshell/dms/Modules/Dock/DockBody.qml"
+  [ "$(grep -c 'return dock.reveal ? Theme.px(dockGeometry.motionThickness, _dpr) : 6;' "$b")" -eq 2 ]
+  ! grep -q 'motionThickness, _dpr) : 1;' "$b"
+}
+
+@test "DMS windows (Settings) show KDE-style minimize, maximize and close, like every other window" {
+  h="$x/usr/share/quickshell/dms/DCommon/Widgets/DWindowHeader.qml"
+  grep -q 'iconName: "expand_more"' "$h"
+  grep -q 'iconName: "expand_less"' "$h"
+  ! grep -q 'iconName: "minimize"' "$h"
+  ! sed -n '/objectName: "closeWindow"/,/onClicked/p' "$h" | grep -q 'backgroundColor'
+  # as big as the title bars' icons (owner: too small at 16 px)
+  sed -n '/component WindowButton/,/}/p' "$h" | grep -q 'iconSize: Math.round(Style.iconSizeSmall \* 1.5)'
 }

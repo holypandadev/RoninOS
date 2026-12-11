@@ -16,13 +16,49 @@ override_dh_auto_install:
 	# The release's QML tree: the source archive lacks DCommon (a submodule).
 	cp -rL fetched/qml/. $(Q)/
 	rm -rf $(Q)/core $(Q)/distro $(Q)/tests
-	# RoninOS: Settings uses the icon theme's settings icon (Hatter), not the DMS logo.
-	sed -i '/"dms_settings": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|settings",%icon: "preferences-system",%' $(Q)/Services/AppSearchService.qml
-	grep -A3 '"dms_settings": {' $(Q)/Services/AppSearchService.qml | grep -q 'icon: "preferences-system"'
+	# RoninOS: Settings uses Hatter's settings icon, not the DMS logo. The dock draws built-in
+	# entries only from an SVG file, so the entry names Hatter's file.
+	sed -i '/"dms_settings": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|settings",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg",%' $(Q)/Services/AppSearchService.qml
+	grep -A3 '"dms_settings": {' $(Q)/Services/AppSearchService.qml | grep -q 'icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg"'
+	# DMS's other apps get Hatter's matching icons too (owner 2026-12-10).
+	sed -i '/"dms_notepad": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/accessories-text-editor.svg",%' $(Q)/Services/AppSearchService.qml
+	sed -n '/"dms_notepad": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/accessories-text-editor.svg'
+	sed -i '/"dms_sysmon": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/utilities-system-monitor.svg",%' $(Q)/Services/AppSearchService.qml
+	sed -n '/"dms_sysmon": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/utilities-system-monitor.svg'
+	sed -i '/"dms_colorpicker": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/color-picker.svg",%' $(Q)/Services/AppSearchService.qml
+	sed -n '/"dms_colorpicker": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/color-picker.svg'
+	sed -i '/"dms_qr_generator": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/qr-creator.svg",%' $(Q)/Services/AppSearchService.qml
+	sed -n '/"dms_qr_generator": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/qr-creator.svg'
+	# ...and keep their own colours in the bar and dock (DMS tinted its windows' icons with the accent red).
+	sed -i -E 's/^( *)layer\.enabled: .*isDmsAppId.*$$/\1layer.enabled: false/' $(Q)/Modules/DBar/Widgets/RunningApps.qml $(Q)/Modules/DBar/Widgets/FocusedApp.qml $(Q)/Modules/Dock/DockAppButton.qml
+	! grep -q 'layer.enabled: .*isDmsAppId' $(Q)/Modules/DBar/Widgets/RunningApps.qml $(Q)/Modules/DBar/Widgets/FocusedApp.qml $(Q)/Modules/Dock/DockAppButton.qml
+	# A hidden dock watches a 6 px strip at the screen edge, not 1 px (which never caught the pointer).
+	sed -i 's/return dock.reveal ? Theme.px(dockGeometry.motionThickness, _dpr) : 1;/return dock.reveal ? Theme.px(dockGeometry.motionThickness, _dpr) : 6;/' $(Q)/Modules/Dock/DockBody.qml
+	grep -c 'motionThickness, _dpr) : 6;' $(Q)/Modules/Dock/DockBody.qml | grep -qx 2
+	# DMS windows get the same KDE-style buttons as every other window: no circle behind close.
+	sed -i -e 's/iconName: "minimize"/iconName: "expand_more"/' -e 's/iconName: root.controls?.targetWindow?.maximized ? "fullscreen_exit" : "fullscreen"/iconName: "expand_less"/' -e '/objectName: "closeWindow"/,/onClicked/{/backgroundColor: Style.secondaryContainer/d;/iconColor: Style.onSecondaryContainer/d}' $(Q)/DCommon/Widgets/DWindowHeader.qml
+	grep -q 'iconName: "expand_more"' $(Q)/DCommon/Widgets/DWindowHeader.qml
+	grep -q 'iconName: "expand_less"' $(Q)/DCommon/Widgets/DWindowHeader.qml
+	# ...as big and bright as the title bars' (DMS drew them at 16 px in a dimmer colour)
+	sed -i '/component WindowButton: DActionButton {/,/}/{s/iconSize: Style.iconSizeSmall$$/iconSize: Math.round(Style.iconSizeSmall * 1.5)/;s/iconColor: Style.onSurfaceVariant$$/iconColor: Style.onSurface/}' $(Q)/DCommon/Widgets/DWindowHeader.qml
+	grep -q 'iconSize: Math.round(Style.iconSizeSmall \* 1.5)' $(Q)/DCommon/Widgets/DWindowHeader.qml
+	# RoninOS floats windows on Hyprland, so DMS's minimize (window controls, dock) is offered there too.
+	sed -i 's/readonly property bool supportsMinimize: !tiling$$/readonly property bool supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")/' $(Q)/DCommon/Common/Compositor.qml
+	grep -q 'supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")' $(Q)/DCommon/Common/Compositor.qml
+	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
+	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
+	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \
+	  debian/dms/usr/share/fonts/truetype/material-symbols/MaterialSymbolsRounded.ttf
+	test -f '$(Q)/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf'
+	# dms runs the UI embedded in its binary unless told otherwise: run these (patched) files.
+	install -Dm644 debian/dms-shell-dir.conf debian/dms/usr/lib/systemd/user/dms.service.d/roninos.conf
 	install -Dm644 $(S)/assets/systemd/dms.service debian/dms/usr/lib/systemd/user/dms.service
 	install -Dm644 $(S)/assets/dms-open.desktop debian/dms/usr/share/applications/dms-open.desktop
 	install -Dm644 $(S)/assets/dev.duxlabs.shell.desktop debian/dms/usr/share/applications/dev.duxlabs.shell.desktop
+	# its window is Settings: the dock shows it with the settings icon
+	sed -i 's/^Icon=.*/Icon=preferences-system/' debian/dms/usr/share/applications/dev.duxlabs.shell.desktop
 	install -Dm644 $(S)/assets/dev.duxlabs.shell.notepad.desktop debian/dms/usr/share/applications/dev.duxlabs.shell.notepad.desktop
+	sed -i 's/^Icon=.*/Icon=accessories-text-editor/' debian/dms/usr/share/applications/dev.duxlabs.shell.notepad.desktop
 	install -Dm644 $(S)/assets/dev.duxlabs.shell.svg debian/dms/usr/share/icons/hicolor/scalable/apps/dev.duxlabs.shell.svg
 	install -Dm644 $(S)/LICENSE debian/dms/usr/share/doc/dms/LICENSE
 	install -Dm755 fetched/dsearch debian/danksearch/usr/bin/dsearch

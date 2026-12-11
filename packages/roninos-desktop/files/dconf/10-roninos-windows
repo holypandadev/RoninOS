@@ -1,0 +1,3 @@
+# GTK apps (Files, GNOME Terminal, Helium) show minimize, maximize and close, as in KDE.
+[org/gnome/desktop/wm/preferences]
+button-layout='appmenu:minimize,maximize,close'

@@ -1,0 +1,5 @@
+Debian's quickshell source package from sid, rebuilt for Debian 13 trixie by tools/build-package.sh.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.quickshell].
+DMS needs Quickshell 0.3.2 or newer with Hyprland 0.57: older releases collapse Hyprland 0.57's
+workspace addresses to workspace 0, which breaks named and special workspaces (minimized windows).
+trixie-backports has 0.3.0.

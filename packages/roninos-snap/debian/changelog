@@ -1,0 +1,8 @@
+roninos-snap (0.1.0) trixie; urgency=medium
+
+  * Snap Assistant, like Windows 11: drag a window to an edge or a corner to
+    snap it to a half or a quarter, or to the top for the snap layouts; then
+    pick which windows fill the rest. Super+Z opens the layouts for the active
+    window.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 21:28:30 -0400

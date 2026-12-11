@@ -37,7 +37,9 @@ teardown() { rm -rf "${W:-}"; }
            usr/sbin/cupsd usr/sbin/ipp-usb usr/bin/ntfs-3g usr/sbin/mkfs.exfat usr/sbin/mkfs.fat usr/bin/7z \
            usr/bin/unrar-free usr/bin/fwupdmgr usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf \
            usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf \
-           usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules; do
+           usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules \
+           etc/ssl/certs/ca-certificates.crt usr/libexec/xdg-desktop-portal usr/libexec/xdg-desktop-portal-gtk \
+           usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/zed; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
   done
 }
@@ -145,4 +147,28 @@ teardown() { rm -rf "${W:-}"; }
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs2.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/k" "$W/fs2.squashfs" 'boot/config-*' >/dev/null
   grep -qx 'CONFIG_FB_EFI=y' "$W"/k/boot/config-*
+}
+
+@test "Zed is the editor: no Vim in the live system" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  ! grep -qE '^squashfs-root/usr/(bin/vim|share/applications/vim.desktop)' "$W/list" || false
+}
+
+@test "the Snap Assistant is in the live system and starts with the session" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  grep -qx 'squashfs-root/usr/lib/x86_64-linux-gnu/hyprland/plugins/libroninos-snap.so' "$W/list"
+  grep -qx 'squashfs-root/usr/share/roninos/snap/shell.qml' "$W/list"
+  grep -qx 'squashfs-root/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service' "$W/list"
+  grep -qx 'squashfs-root/usr/share/roninos/session/home/.config/hypr/roninos/snap.lua' "$W/list"
+}
+
+@test "the boot menu fills wide screens on black: no 4:3 video mode, the logo keeps its shape" {
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$BATS_TEST_TMPDIR/grub" >/dev/null 2>&1
+  ! grep -q 'gfxmode=800x600' "$BATS_TEST_TMPDIR/grub/config.cfg" || false
+  grep -q 'set gfxmode=auto' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  t="$BATS_TEST_TMPDIR/grub/live-theme/theme.txt"
+  grep -qx 'desktop-color: "#0d0d0f"' "$t"
+  grep -qx 'desktop-image-scale-method: "padding"' "$t"
 }
