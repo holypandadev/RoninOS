@@ -6,6 +6,7 @@ files/preferences.d/roninos etc/apt/preferences.d/
 files/issue usr/lib/roninos/
 files/issue.net usr/lib/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Katana.png usr/share/backgrounds/roninos/
+files/backgrounds/RoninOS-Wallpaper-4K-Katana-Light.png usr/share/backgrounds/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Asanoha.png usr/share/backgrounds/roninos/
 files/backgrounds/RoninOS-Wallpaper-4K-Seigaiha.png usr/share/backgrounds/roninos/
 files/fastfetch/config.jsonc etc/fastfetch/
