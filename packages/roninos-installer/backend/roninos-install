@@ -17,6 +17,7 @@ LOG=${RONINOS_INSTALL_LOG:-/var/log/roninos-install.log}
 SQUASHFS=${RONINOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}
 LIVE_MEDIUM=${RONINOS_LIVE_MEDIUM:-/run/live/medium}
 OFFLINE_DEBS=${RONINOS_OFFLINE_DEBS:-/usr/share/roninos-installer/debs}
+INITRAMFS_DIR=${RONINOS_INITRAMFS_DIR:-/usr/share/roninos-installer/initramfs}
 T=${RONINOS_TARGET:-/target}
 GiB=$((1024 ** 3)); MiB=$((1024 ** 2))
 MIN_RONINOS=$((40 * GiB))
@@ -25,7 +26,8 @@ LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-syste
 
 exec 3>&1 >>"$LOG" 2>&1          # fd 3: the app; stdout/stderr: the log
 echo "=== roninos-install $(date -Is)"
-progress() { echo "PROGRESS $1 $2" >&3; echo "--- $1% $2"; }
+progress() { echo "PROGRESS $1 $2" >&3; echo "--- ${SECONDS}s $1% $2"; }
+mark() { echo "--- ${SECONDS}s $*"; }   # timings in the log, to keep the install fast
 fail() { echo "FAILED $*" >&3; echo "FAILED: $*"; exit 1; }
 trap 'fail "Something went wrong while installing (line $LINENO). Nothing was changed outside the chosen disk."' ERR
 
@@ -164,6 +166,11 @@ UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
 EOF
 
+# While installing, package changes do not remake the initramfs (25 s each time): the installed
+# system's initramfs comes ready-made from the USB stick at the end.
+ic="$T/etc/initramfs-tools/update-initramfs.conf"
+sed -i 's/^update_initramfs=.*/update_initramfs=no/' "$ic"
+
 # Live-only parts out: live-boot and live-config (and this installer), the live autologin.
 present=$(for p in $LIVE_PACKAGES; do inroot dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && echo "$p"; done || true)
 [ -z "$present" ] || inroot dpkg --purge $present
@@ -188,10 +195,11 @@ inroot passwd -l root >/dev/null
 # The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
 if [ -d "$OFFLINE_DEBS" ] && ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
   mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
-  inroot sh -c 'dpkg -i --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
+  mark offline packages; inroot sh -c 'dpkg -i --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
 fi
 progress 84 "Setting your language, keyboard and time zone"
 sed -i "s/^# *\($(sed 's/[.]/\\./g' <<<"$locale") UTF-8\)/\1/; s/^# *\(en_US\.UTF-8 UTF-8\)/\1/" "$T/etc/locale.gen"
+mark locale-gen
 inroot locale-gen
 printf 'LANG=%s\n' "$locale" > "$T/etc/default/locale"
 cat > "$T/etc/default/keyboard" <<EOF
@@ -238,12 +246,22 @@ GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 EOF
 fi
-inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
+mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 [ "$mode" = whole ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
 
 progress 94 "Finishing"
-inroot update-initramfs -u -k all
+sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"
+for k in "$T"/boot/vmlinuz-*; do
+  v=${k#"$T"/boot/vmlinuz-}
+  if [ -f "$INITRAMFS_DIR/initrd.img-$v" ]; then
+    mark "initramfs $v (ready-made)"; cp "$INITRAMFS_DIR/initrd.img-$v" "$T/boot/initrd.img-$v"
+  else
+    mark "initramfs $v"; inroot update-initramfs -c -k "$v" >/dev/null 2>&1 || inroot update-initramfs -u -k "$v"
+  fi
+done
+rm -rf "$T/usr/share/roninos-installer"
+mark update-grub
 inroot update-grub
 sync
 
