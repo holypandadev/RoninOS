@@ -7,3 +7,13 @@ user-setup
 systemd-sysv
 sudo
 zstd
+# The installer and what it puts on the disk: boot loader (Debian's signed shim and GRUB, for
+# Secure Boot), btrfs, languages; and the login screen of installed systems.
+roninos-installer
+dms-greeter
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+shim-signed
+efibootmgr
+btrfs-progs
+locales

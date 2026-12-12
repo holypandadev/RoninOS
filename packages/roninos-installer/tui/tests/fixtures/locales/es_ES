@@ -1,0 +1,9 @@
+% test fixture
+LC_IDENTIFICATION
+language   "Spanish"
+territory  "Spain"
+END LC_IDENTIFICATION
+LC_ADDRESS
+country_name "Espa<U00F1>a"
+lang_name     "espa<U00F1>ol"
+END LC_ADDRESS

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for roninos-install: reports progress, then waits until $SLOW_GATE exists (at most 30 s).
+echo "backend $*" >> "${FAKE_CALLS:-/dev/null}"
+rm -f "$2"
+echo "PROGRESS 10 Preparing the disk"
+echo "PROGRESS 40 Copying the system"
+echo "PROGRESS 30 Copying the system"
+i=0
+while [ ! -e "$SLOW_GATE" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+echo "PROGRESS 95 Finishing"
+echo "DONE"

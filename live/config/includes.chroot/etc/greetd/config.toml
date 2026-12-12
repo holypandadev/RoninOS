@@ -1,4 +1,6 @@
-# Live session: the live user goes straight into the RoninOS desktop (Hyprland with DMS). vt 7 as in Debian: tty1 is a text console.
+# Live session. vt 7 as in Debian: tty1 is a text console.
+# The USB stick opens the installer first (full screen); "Try RoninOS first" or closing it starts the
+# RoninOS desktop (Hyprland with DMS). Logging out of the desktop comes back to the desktop.
 [terminal]
 vt = 7
 
@@ -7,5 +9,5 @@ command = "/usr/bin/roninos-session"
 user = "ronin"
 
 [initial_session]
-command = "/usr/bin/roninos-session"
+command = "/usr/lib/roninos-installer/roninos-installer-session"
 user = "ronin"

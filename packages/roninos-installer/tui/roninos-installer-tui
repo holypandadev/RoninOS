@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+"""Starts the RoninOS installer (text version)."""
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+if os.path.isdir(os.path.join(here, "roninos_installer_tui")):
+    sys.path.insert(0, here)
+
+from roninos_installer_tui.app import main  # noqa: E402
+
+sys.exit(main())

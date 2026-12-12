@@ -22,6 +22,36 @@ MS_DATA_TYPE = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
 WINDOWS_LOADER = "::/EFI/Microsoft/Boot/bootmgfw.efi"
 
 
+SECURE_BOOT_VAR = "firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+NVIDIA = "0x10de"
+
+
+def sysfs(*parts):
+    return os.path.join(os.environ.get("RONINOS_PROBE_SYSFS", "/sys"), *parts)
+
+
+def secure_boot():
+    """True when the firmware has Secure Boot on (the variable's last byte is 1)."""
+    try:
+        with open(sysfs(SECURE_BOOT_VAR), "rb") as f:
+            return f.read()[-1:] == b"\x01"
+    except OSError:
+        return False
+
+
+def nvidia_graphics():
+    """True when a graphics device (PCI class 03xx) is made by Nvidia; its sound or USB parts don't count."""
+    devices = sysfs("bus", "pci", "devices")
+    for d in os.listdir(devices) if os.path.isdir(devices) else []:
+        try:
+            with open(os.path.join(devices, d, "vendor")) as v, open(os.path.join(devices, d, "class")) as c:
+                if v.read().strip().lower() == NVIDIA and c.read().strip().lower().startswith("0x03"):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def run(*cmd, check=True):
     return subprocess.run(cmd, capture_output=True, text=True, check=check)
 
@@ -112,7 +142,7 @@ def disks():
             "used": used,
             "windows": win,
         })
-    return {"minRoninOS": MIN_RONINOS, "disks": found}
+    return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "secureBoot": secure_boot()}
 
 
 def keyboard(layout, variant=""):

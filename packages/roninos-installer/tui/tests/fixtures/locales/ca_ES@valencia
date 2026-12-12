@@ -1,0 +1,7 @@
+LC_IDENTIFICATION
+language   "Valencian"
+territory  "Spain"
+END LC_IDENTIFICATION
+LC_ADDRESS
+copy "ca_ES"
+END LC_ADDRESS

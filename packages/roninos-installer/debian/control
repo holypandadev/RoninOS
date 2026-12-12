@@ -1,0 +1,35 @@
+Source: roninos-installer
+Section: admin
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+
+Package: roninos-installer
+Architecture: all
+Depends: ${misc:Depends},
+         python3,
+         python3-textual,
+         python3-rich,
+         python3-pil,
+         python3-textual-image,
+         foot,
+         cage,
+         fonts-jetbrains-mono,
+         pkexec,
+         btrfs-progs,
+         dosfstools,
+         gdisk,
+         mtools,
+         ntfs-3g,
+         os-prober,
+         parted,
+         squashfs-tools,
+         efibootmgr,
+         locales
+Description: RoninOS installer
+ Puts RoninOS from the live USB stick onto a disk: on a whole disk or next to
+ Windows, with an account, language, keyboard and time zone. A full-screen text
+ installer that opens first when the USB stick starts. Only on the live system:
+ installing removes it.

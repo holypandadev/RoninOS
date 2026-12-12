@@ -28,10 +28,13 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
         "usable": true
       }
     }
-  ]
+  ],
+  "nvidia": true,
+  "secureBoot": true
 }
 ```
 
+- `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes in use by existing file systems on the disk (0 for a blank disk).
 - `windows` is `null` unless Windows was found on that disk. `minSize`/`maxSize` bound the Windows side of the slider (bytes); the RoninOS side is `size of the Windows partition - chosen Windows size + freeAfter` (the free space right after the Windows partition, bytes), and is never below `minRoninOS`. If `hibernated` is true, "Install alongside Windows" is shown disabled with: "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."

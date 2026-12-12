@@ -88,3 +88,35 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
   run "$probe" --keyboard 'us"});os.execute("x' ''
   [ "$status" -ne 0 ]
 }
+
+fake_pci() {  # fake_pci SYSFS NAME VENDOR CLASS
+  mkdir -p "$1/bus/pci/devices/$2"; echo "$3" > "$1/bus/pci/devices/$2/vendor"; echo "$4" > "$1/bus/pci/devices/$2/class"
+}
+
+@test "an Nvidia graphics card with Secure Boot on is reported, so the installer can ask to turn it off" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"
+  fake_pci "$sys" 0000:00:02.0 0x8086 0x030000          # Intel graphics
+  fake_pci "$sys" 0000:01:00.0 0x10de 0x030000          # Nvidia graphics
+  mkdir -p "$sys/firmware/efi/efivars"; printf '\x06\x00\x00\x00\x01' > "$sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.nvidia, .secureBoot]' <<<"$output")" = '[true,true]' ]
+  rm -rf "$sys"
+}
+
+@test "no Nvidia graphics (an Nvidia sound or USB part doesn't count) and Secure Boot off: nothing to ask" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"
+  fake_pci "$sys" 0000:00:02.0 0x1002 0x030000          # AMD graphics
+  fake_pci "$sys" 0000:01:00.1 0x10de 0x040300          # Nvidia HDMI audio
+  mkdir -p "$sys/firmware/efi/efivars"; printf '\x06\x00\x00\x00\x00' > "$sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+  run "$probe"
+  [ "$(jq -c '[.nvidia, .secureBoot]' <<<"$output")" = '[false,false]' ]
+  rm -rf "$sys"
+}
+
+@test "no Secure Boot variable at all (old firmware) counts as off" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"
+  run "$probe"
+  [ "$(jq -c '[.nvidia, .secureBoot]' <<<"$output")" = '[false,false]' ]
+  rm -rf "$sys"
+}
