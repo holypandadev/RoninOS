@@ -1,0 +1,5 @@
+#!/bin/sh
+# The key DKMS signs kernel modules with (made while the ISO was built) must not ship: it would be one
+# private key for every RoninOS PC, published with the ISO. The installer makes each PC its own.
+set -e
+rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub

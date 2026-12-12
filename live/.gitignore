@@ -35,3 +35,4 @@
 /.lock
 !/config/hooks/normal/0500-installer-offline-debs.hook.chroot
 !/config/hooks/normal/9000-installer-initramfs.hook.chroot
+!/config/hooks/normal/8055-remove-dkms-signing-key.hook.chroot
