@@ -1,5 +1,8 @@
 #pragma once
 #include "backends.h"
+#include "commands.h"
+#include "notifier.h"
+#include <QHash>
 #include "job.h"
 #include <QThread>
 #include <atomic>
@@ -21,6 +24,7 @@ struct FakeFlatpak : IFlatpak {
     Job *install(const QString &ref, const QString &, const QString &) override { return make("install " + ref); }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
     Job *updateAll() override { return make("update-all"); }
+    Job *removeUnused() override { return make("remove-unused"); }
     Job *refreshAppstream() override { return make("refresh"); }
     Job *installBundle(const QString &path, const QString &) override { return make("install-bundle " + path); }
     Job *installRef(const QString &path, const QString &) override { return make("install-ref " + path); }
@@ -50,6 +54,10 @@ struct FakeDebs : IDebs {
     Job *installFile(const QString &path, const QString &) override { return make("install-file " + path); }
     bool staged() const override { return stagedFlag; }
     Job *installDriver(const QString &flavour) override { return make("driver " + flavour); }
+    QHash<QString, QString> candidates{{"roninos-nvidia", "1"}, {"roninos-nvidia-legacy", "1"}};
+    QString candidate(const QString &package) const override { return candidates.value(package); }
+    Job *setAutologin(bool on) override { return make(on ? "autologin on" : "autologin off"); }
+    Job *restartToUpdate() override { return make("restart-to-update"); }
 };
 
 
@@ -88,4 +96,32 @@ struct FakeFiles : IFiles {
     }
     void cancelChecks() override { cancelled = true; }
     Job *updateAppImage(const QString &id) override { return make("update " + id); }
+};
+
+// Records every command; answers from `outputs`, keyed the same way as `calls`.
+struct FakeCommands : ICommands {
+    QStringList calls;
+    QHash<QString, QString> outputs;
+    int exitCode = 0;
+    int run(const QString &program, const QStringList &args, QString *out = nullptr) override
+    {
+        const QString call = program + QLatin1Char(' ') + args.join(QLatin1Char(' '));
+        calls << call;
+        if (out)
+            *out = outputs.value(call);
+        return exitCode;
+    }
+};
+
+// Records notifications; the test can press the action button.
+struct FakeNotifier : INotifier {
+    QStringList titles, bodies, labels;
+    std::function<void()> action;
+    void notify(const QString &title, const QString &body, const QString &label, std::function<void()> onAction) override
+    {
+        titles << title;
+        bodies << body;
+        labels << label;
+        action = std::move(onAction);
+    }
 };

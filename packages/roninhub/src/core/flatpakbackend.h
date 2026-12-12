@@ -45,6 +45,7 @@ public:
     Job *install(const QString &ref, const QString &remote, const QString &name);
     Job *remove(const QString &ref, const QString &name);
     Job *updateAll();
+    Job *removeUnused();
     Job *refreshAppstream();
     Job *installBundle(const QString &path, const QString &name);
     Job *installRef(const QString &path, const QString &name);

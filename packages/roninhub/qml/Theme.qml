@@ -23,6 +23,7 @@ QtObject {
     readonly property string font: "Inter"
     readonly property int radius: 16
     readonly property int sidebarWidth: 248
+    readonly property int railWidth: 72  // the sidebar below 960 px: icons only
 
     // Letter tiles for apps without an icon: a steady colour per app.
     readonly property var tileColors: ["#c3381f", "#2a4b7c", "#4f5bd5", "#6a3fa0", "#2f8a7a", "#b8621b", "#3d7a3a", "#8a2f5a", "#46607a", "#7a5a2f"]

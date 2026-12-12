@@ -11,6 +11,28 @@ static QStringList ids(const QList<AppEntry> &apps)
     out.sort();
     return out;
 }
+static QStringList ordered(const QList<AppEntry> &apps)
+{
+    QStringList out;
+    for (const auto &a : apps)
+        out << a.id;
+    return out;
+}
+// Everything a card or an app page shows, to compare two loads.
+static QStringList dump(const Catalog &c)
+{
+    QStringList out;
+    for (const auto &a : c.apps()) {
+        QStringList f{a.id, a.name, a.summary, a.description, a.developer, a.license, a.iconPath, a.desktopId,
+                      a.storeCategories.join(','), a.keywords.join(','), a.isAddon ? "addon" : "app"};
+        for (const auto &p : a.packages)
+            f << QString("%1 %2 %3 %4 %5").arg(int(p.kind)).arg(p.ref, p.remote, p.version).arg(p.downloadSize);
+        for (const auto &s : a.screenshots)
+            f << s.large + ' ' + s.small + ' ' + s.caption;
+        out << f.join('|');
+    }
+    return out;
+}
 
 class TstCatalog : public QObject
 {
@@ -58,6 +80,92 @@ private slots:
         QCOMPARE(b->screenshots[1].large, QStringLiteral("https://dl.flathub.org/media/blender/image-2_orig.png"));
         QCOMPARE(b->screenshots[1].small, QStringLiteral("https://dl.flathub.org/media/blender/image-2_orig.png"));
         QVERIFY(cat.find("org.kde.krita")->screenshots.isEmpty());
+    }
+
+    // Search puts the best match first: the app called that, then names that start with it,
+    // then names with it as a word, then apps that only mention it.
+    void search_puts_the_best_match_first()
+    {
+        Catalog c;
+        QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}));
+        QCOMPARE(ordered(c.search("steam")), (QStringList{"com.valvesoftware.Steam", "com.steamgriddb.SteamROMManager",
+                                                          "io.example.FullSteamAhead", "net.lutris.Lutris"}));
+        QCOMPARE(ordered(c.search("Steam")).value(0), QStringLiteral("com.valvesoftware.Steam"));
+    }
+    void search_matches_every_word_in_any_order()
+    {
+        Catalog c;
+        QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}));
+        QCOMPARE(ordered(c.search("rom manager")), QStringList{"com.steamgriddb.SteamROMManager"});
+        QCOMPARE(ordered(c.search("manager steam")), QStringList{"com.steamgriddb.SteamROMManager"});
+        QCOMPARE(ordered(c.search("music streaming")), QStringList{"com.spotify.Client"});
+    }
+    // The words together in a summary count more than one of them in a name plus a passing
+    // mention in a description.
+    void search_prefers_the_whole_phrase_over_scattered_words()
+    {
+        Catalog c;
+        QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}));
+        QCOMPARE(ordered(c.search("video editor")), (QStringList{"org.kde.kdenlive", "org.example.PowerTabEditor"}));
+    }
+    void search_forgives_a_typo()
+    {
+        Catalog c;
+        QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}));
+        QCOMPARE(ordered(c.search("spotfy")), QStringList{"com.spotify.Client"});
+        QCOMPARE(ordered(c.search("steem")).value(0), QStringLiteral("com.valvesoftware.Steam"));
+    }
+
+    // The parsed catalogue is kept in a cache file: the next start reads it instead of the
+    // AppStream data (Flathub's is 50 MB of XML), until that data changes.
+    void second_load_comes_from_the_cache_and_matches()
+    {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath("apps.cache");
+        Catalog first;
+        QVERIFY(first.load({QStringLiteral(FIXTURES "/catalog/flatpak")}, {QStringLiteral(FIXTURES "/catalog/roninos")}, cache));
+        QVERIFY(!first.loadedFromCache());
+        QVERIFY(QFileInfo::exists(cache));
+        Catalog second;
+        QVERIFY(second.load({QStringLiteral(FIXTURES "/catalog/flatpak")}, {QStringLiteral(FIXTURES "/catalog/roninos")}, cache));
+        QVERIFY(second.loadedFromCache());
+        QCOMPARE(dump(second), dump(first));
+        QVERIFY(second.find("org.kde.krita"));
+        QCOMPARE(second.find("org.kde.krita")->packages.size(), 2);
+    }
+    void changed_data_is_read_again()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath("flathub/xml")));
+        const QString xml = dir.filePath("flathub/xml/flathub.xml");
+        QVERIFY(QFile::copy(FIXTURES "/catalog/search/xml/flathub.xml", xml));
+        const QString cache = dir.filePath("apps.cache");
+        Catalog c;
+        QVERIFY(c.load({dir.filePath("flathub")}, {}, cache));
+        QFile f(xml);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        f.close();
+        Catalog again;
+        QVERIFY(again.load({dir.filePath("flathub")}, {}, cache));
+        QVERIFY(!again.loadedFromCache());
+        QCOMPARE(again.apps().size(), 7);
+    }
+    void a_damaged_cache_is_ignored()
+    {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath("apps.cache");
+        QFile f(cache);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not a cache at all");
+        f.close();
+        Catalog c;
+        QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}, cache));
+        QVERIFY(!c.loadedFromCache());
+        QCOMPARE(c.apps().size(), 7);
+        Catalog again;
+        QVERIFY(again.load({QStringLiteral(FIXTURES "/catalog/search")}, {}, cache));
+        QVERIFY(again.loadedFromCache());
     }
     void flatpak_is_preferred_when_nothing_is_installed()
     {

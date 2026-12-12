@@ -135,6 +135,7 @@ Item {
             model: Hub.library
             ScrollBar.vertical: ScrollBar {}
             delegate: Item {
+                id: libraryRow
                 required property string appId
                 required property string name
                 required property string summary
@@ -182,7 +183,7 @@ Item {
                             anchors.right: parent.right
                             spacing: 8
                             PillButton { small: true; text: "Open"; visible: !addon; onClicked: Hub.open(appId, kind) }
-                            PillButton { small: true; kind: "ghost"; text: "Remove"; onClicked: Hub.remove(appId, parent.parent.parent.kind) }
+                            PillButton { objectName: "libraryRemove"; small: true; kind: "ghost"; text: "Remove"; onClicked: window.askRemove(libraryRow.appId, libraryRow.kind, libraryRow.name) }
                         }
                     }
                 }

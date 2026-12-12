@@ -1,3 +1,37 @@
+roninhub (0.1.7) trixie; urgency=medium
+
+  * New "This PC" group in the sidebar: Desktop, Drivers and Settings.
+  * Desktop: one-click looks with real screenshots. Each look is a folder
+    in /usr/share/roninhub/looks (look.json, screenshot.png and an optional
+    hyprland.lua), so new ones need no code: Ronin (the default), Dock,
+    Focus, Modern and Island, dark or light mode, and switches for Snap Assist, dynamic
+    tiling (off unless switched on; while it is on, Snap Assist shows off
+    and comes back as it was when tiling goes off), see-through windows in the back and animations. "Advanced settings" opens Dux Shell's own settings; "Back to
+    RoninOS default" undoes everything RoninHub changed.
+  * Settings: apps that open when the PC starts (chat apps start hidden in
+    the tray), default apps for nine kinds of files, the update note in the
+    bar, logging in without a password, and when the screen locks.
+  * Drivers moves from Updates to its own page. A driver whose package is not
+    in the RoninOS repository yet says it comes in an update soon, with no
+    Install button. The legacy NVIDIA driver (Maxwell to Volta) installs its
+    pin package first, then the driver, as one job.
+  * roninhub --page also opens desktop, drivers and settings.
+  * After a system update, a driver or a package that needs it, RoninHub
+    shows a notification and a "Restart needed" card with a Restart button.
+  * Below 960 px the sidebar becomes a rail of icons; the window goes down
+    to 720 px wide.
+  * RoninOS updates install at the restart, with no desktop running
+    (systemd offline updates): the downloaded batch exactly as staged, never
+    removing a program, skipped with a reason on low space or a low battery.
+    If the NVIDIA driver can't be built for a new kernel, the previous
+    kernel keeps booting. A boot repair finishes packages a power cut left
+    half installed, before the login screen. RoninHub says how it went.
+  * Restart asks first, and says when the update installs during it.
+  * Depends on fonts-inter: without it RoninHub was drawn in a wider
+    fallback font and some texts ran under the buttons next to them.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 11:05:36 -0400
+
 roninhub (0.1.6) trixie; urgency=medium
 
   * RoninHub draws its own title bar, as Discord does: the top strip drags
@@ -21,6 +55,32 @@ roninhub (0.1.5) trixie; urgency=medium
   * Depends on pciutils (lspci).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 14:24:41 -0400
+
+roninhub (0.1.4.2) trixie; urgency=medium
+
+  * Starts fast: the parsed catalogue is kept in a cache and read back while
+    the AppStream data is unchanged (Flathub: 3.2 s to parse, 60 ms from the
+    cache). It is read on a worker thread, so the window never freezes.
+  * First start (a live USB): Flathub's apps show as soon as Flathub's
+    catalogue is in; the system's package lists refresh after, without
+    holding Discover on "Loading".
+  * Search puts the best match first (the app with that name, then names
+    starting with it, then name words, then the summary), matches every word
+    in any order, prefers the whole phrase in a summary, and forgives one
+    typo when nothing else matches ("spotfy": Spotify).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 11 Dec 2026 08:05:14 -0400
+
+roninhub (0.1.4.1) trixie; urgency=medium
+
+  * RoninHub draws its own title bar, as Discord does: the top strip drags
+    the window, a double click maximizes it, and minimize, maximize/restore
+    and close sit at the top right (close turns red on hover). The window
+    has no frame and resizes from its edges and corners. Window class and
+    app id: org.roninos.Hub. (0.1.4 plus the title bar, without 0.1.5's
+    Drivers card.)
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 10 Dec 2026 21:02:13 -0400
 
 roninhub (0.1.4) trixie; urgency=medium
 

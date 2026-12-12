@@ -1,0 +1,11 @@
+{
+  "name": "Classic",
+  "summary": "One bar at the bottom with your open apps.",
+  "order": 30,
+  "keys": {
+    "barConfigs/default/position": 1,
+    "barConfigs/default/autoHide": false,
+    "dockConfigs/dock/enabled": false,
+    "dockConfigs/dock/autoHide": false
+  }
+}

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Hidden helper
+Icon=hidden-helper
+Exec=helper
+NoDisplay=true

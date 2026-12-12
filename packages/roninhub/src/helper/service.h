@@ -1,4 +1,5 @@
 #pragma once
+#include <QProcess>
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusMessage>
@@ -23,6 +24,8 @@ class HubService : public QObject, protected QDBusContext
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.roninos.Hub1")
 public:
+    void startRepair();     // finishes what a power cut or a kill left half installed
+    bool repairing() const;
     explicit HubService(QObject *parent = nullptr);
     // Root callers need no polkit check; tests that run as root turn this off.
     void setTrustRoot(bool trust) { m_trustRoot = trust; }
@@ -34,10 +37,13 @@ public slots:
     QString InstallDriver(const QString &driver);  // "nvidia" or "nvidia-legacy"
     QString Refresh();
     QString DownloadUpgrades();
+    QString RestartToUpdate();  // the staged batch installs at this restart, with no desktop running
     // Deletes an apt source added by software from outside RoninOS (and its keyring when nothing
     // else owns it); asks for the admin password.
     QString RemoveSource(const QString &file);
     QList<UpgradeInfo> ListUpgrades();
+    // Log in without a password (greetd's initial_session for the caller), or stop doing so.
+    QString SetAutologin(bool on);
     bool JobStatus(const QString &job, bool &ok, QString &message);
 
 signals:
@@ -47,6 +53,7 @@ signals:
 private:
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool reject(const QString &error, const QString &message);
+    void runDriverStep(const QString &id, const QStringList &packages, int step);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
     uint callerUid();
@@ -55,6 +62,7 @@ private:
     void touch();
 
     AptRunner m_apt;
+    QProcess *m_repair = nullptr;
     Catalog m_catalog;
     QHash<QString, HelperJob> m_jobs;
     QString m_current;

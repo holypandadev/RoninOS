@@ -1,4 +1,5 @@
 #include "localfiles.h"
+#include <QStandardPaths>
 
 #include <QDir>
 #include <QFile>
@@ -61,14 +62,21 @@ FileInfo inspectDeb(const QString &path)
     }
     // Its files and its install scripts: a new apt source shows up in either.
     QStringList paths;
-    for (const QString &line : run(QStringLiteral("dpkg-deb"), {QStringLiteral("--contents"), QFileInfo(path).absoluteFilePath()}).split(QLatin1Char('\n'))) {
+    int contentsRc = 0;
+    const QString contents = run(QStringLiteral("dpkg-deb"), {QStringLiteral("--contents"), QFileInfo(path).absoluteFilePath()}, &contentsRc);
+    if (contentsRc != 0) {  // a download cut short: its header still reads, its files don't
+        info.error = QStringLiteral("This file is damaged or incomplete. Download it again.");
+        return info;
+    }
+    for (const QString &line : contents.split(QLatin1Char('\n'))) {
         QString p = line.section(QLatin1Char(' '), 5, -1, QString::SectionSkipEmpty);
         if (p.contains(QLatin1String(" -> ")))
             p = p.section(QStringLiteral(" -> "), 0, 0);
         if (!p.isEmpty())
             paths << p;
     }
-    // the name on its launcher, when it has one ("Steam" rather than "steam-launcher")
+    // the name and icon on its launcher, when it has one ("Steam" rather than "steam-launcher")
+    QString iconName;
     for (const QString &p : paths)
         if (p.startsWith(QLatin1String("./usr/share/applications/")) && p.endsWith(QLatin1String(".desktop"))) {
             QProcess deb, tar;
@@ -78,12 +86,22 @@ FileInfo inspectDeb(const QString &path)
             deb.waitForFinished(60000);
             tar.waitForFinished(60000);
             for (const QString &line : QString::fromUtf8(tar.readAllStandardOutput().left(1 << 20)).split(QLatin1Char('\n')))
-                if (line.startsWith(QLatin1String("Name=")) && line.size() > 5) {
+                if (line.startsWith(QLatin1String("Name=")) && line.size() > 5 && info.name == info.id)
                     info.name = line.mid(5).trimmed();
-                    break;
-                }
+                else if (line.startsWith(QLatin1String("Icon=")) && iconName.isEmpty())
+                    iconName = line.mid(5).trimmed();
             break;
         }
+    if (const QString member = debIconMember(paths, iconName, info.id); !member.isEmpty()) {
+        QProcess deb, tar;
+        deb.setStandardOutputProcess(&tar);
+        deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
+        tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), member});
+        deb.waitForFinished(60000);
+        tar.waitForFinished(60000);
+        if (tar.exitCode() == 0)
+            info.iconPath = keepIcon(tar.readAllStandardOutput(), info.id);
+    }
     QHash<QString, QByteArray> scripts;
     QTemporaryDir control;
     if (control.isValid()
@@ -107,6 +125,10 @@ FileInfo inspectDeb(const QString &path)
             info.error = QStringLiteral("Installing this would remove other software, so RoninHub won't.");
         else
             qWarning("apt simulation: %s", qPrintable(sim.right(2000)));
+        return info;
+    }
+    if (const QString installed = downgradedFrom(sim, info.id); !installed.isEmpty()) {
+        info.error = QStringLiteral("A newer version of %1 (%2) is already installed.").arg(info.name.isEmpty() ? info.id : info.name, installed);
         return info;
     }
     info.pullsIn = simulatedInstalls(sim, info.id);

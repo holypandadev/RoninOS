@@ -1,4 +1,5 @@
 #include "catalog.h"
+#include "timing.h"
 
 #include <AppStreamQt/bundle.h>
 #include <AppStreamQt/component.h>
@@ -12,7 +13,13 @@
 #include <AppStreamQt/release-list.h>
 #include <AppStreamQt/release.h>
 
+#include <QDataStream>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <algorithm>
 
 #include "categories.h"
 
@@ -97,9 +104,212 @@ QList<AppScreenshot> screenshotsOf(const AppStream::Component &c)
     return out;
 }
 
+
+// --- search ---
+
+// Lower case without accents: "Café" matches "cafe".
+QString fold(const QString &s)
+{
+    const QString d = s.normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(d.size());
+    for (const QChar c : d)
+        if (c.category() != QChar::Mark_NonSpacing)
+            out += c;
+    return out.toCaseFolded();
+}
+
+QStringList wordsOf(const QString &s)
+{
+    QStringList out;
+    QString w;
+    for (const QChar c : fold(s)) {
+        if (c.isLetterOrNumber()) {
+            w += c;
+        } else if (!w.isEmpty()) {
+            out << w;
+            w.clear();
+        }
+    }
+    if (!w.isEmpty())
+        out << w;
+    return out;
+}
+
+// Edits (insert, delete, change, swap two neighbours) from a to b, or max + 1 when more.
+int editDistance(const QString &a, const QString &b, int max)
+{
+    constexpr qsizetype longest = 47;
+    const qsizetype n = a.size(), m = b.size();
+    if (qAbs(n - m) > max || n > longest || m > longest)
+        return max + 1;
+    int rows[3][longest + 1];
+    int *prev2 = rows[0], *prev = rows[1], *cur = rows[2];
+    for (qsizetype j = 0; j <= m; ++j)
+        prev[j] = int(j);
+    for (qsizetype i = 1; i <= n; ++i) {
+        cur[0] = int(i);
+        int rowBest = cur[0];
+        for (qsizetype j = 1; j <= m; ++j) {
+            const int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            int v = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost});
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                v = std::min(v, prev2[j - 2] + 1);
+            cur[j] = v;
+            rowBest = std::min(rowBest, v);
+        }
+        if (rowBest > max)
+            return max + 1;
+        int *t = prev2;
+        prev2 = prev;
+        prev = cur;
+        cur = t;
+    }
+    return prev[m];
+}
+
+// A typo: one edit in words of 4 to 7 letters, two from 8 letters on.
+bool nearly(const QString &word, const QString &candidate)
+{
+    if (word.size() < 4)
+        return false;
+    const int max = word.size() >= 8 ? 2 : 1;
+    return editDistance(word, candidate, max) <= max;
+}
+
+bool anyEquals(const QStringList &list, const QString &w)
+{
+    return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return x == w; });
+}
+bool anyStartsWith(const QStringList &list, const QString &w)
+{
+    return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return x.startsWith(w); });
+}
+bool anyNearly(const QStringList &list, const QString &w)
+{
+    return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return nearly(w, x); });
+}
+
+constexpr quint32 cacheMagic = 0x52484331;  // "RHC1"
+constexpr qint32 cacheVersion = 1;
+
 } // namespace
 
-bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDirs)
+// --- cache --- (outside the anonymous namespace: QList's stream operators look them up there)
+
+QDataStream &operator<<(QDataStream &s, const AppPackage &p)
+{
+    return s << qint32(p.kind) << p.ref << p.remote << p.version << p.downloadSize;
+}
+QDataStream &operator>>(QDataStream &s, AppPackage &p)
+{
+    qint32 kind = 0;
+    s >> kind >> p.ref >> p.remote >> p.version >> p.downloadSize;
+    p.kind = kind == AppPackage::Deb ? AppPackage::Deb : AppPackage::Flatpak;
+    return s;
+}
+QDataStream &operator<<(QDataStream &s, const AppScreenshot &x) { return s << x.large << x.small << x.caption; }
+QDataStream &operator>>(QDataStream &s, AppScreenshot &x) { return s >> x.large >> x.small >> x.caption; }
+QDataStream &operator<<(QDataStream &s, const AppEntry &e)
+{
+    return s << e.id << e.name << e.summary << e.description << e.developer << e.license << e.iconPath << e.desktopId
+             << e.storeCategories << e.keywords << e.isAddon << e.packages << e.screenshots;
+}
+QDataStream &operator>>(QDataStream &s, AppEntry &e)
+{
+    return s >> e.id >> e.name >> e.summary >> e.description >> e.developer >> e.license >> e.iconPath >> e.desktopId
+             >> e.storeCategories >> e.keywords >> e.isAddon >> e.packages >> e.screenshots;
+}
+
+namespace {
+
+// What the catalogue was read from: each AppStream file with its size and time.
+QByteArray sourceStamp(const QStringList &flatpakDirs, const QStringList &roninosDirs)
+{
+    QByteArray out = "v" + QByteArray::number(cacheVersion);
+    auto add = [&out](const QStringList &dirs, const char *kind) {
+        for (const auto &dir : dirs) {
+            out += '\n';
+            out += kind;
+            out += dir.toUtf8();
+            for (const char *sub : {"xml", "yaml"}) {
+                QDir d(dir + QLatin1Char('/') + QLatin1String(sub));
+                for (const auto &name : d.entryList(QDir::Files, QDir::Name)) {
+                    const QFileInfo f(d.filePath(name));
+                    out += '\n' + name.toUtf8() + ' ' + f.symLinkTarget().toUtf8() + ' ' + QByteArray::number(f.size()) + ' '
+                           + QByteArray::number(f.lastModified().toMSecsSinceEpoch());
+                }
+            }
+        }
+    };
+    add(flatpakDirs, "flatpak ");
+    add(roninosDirs, "roninos ");
+    return out;
+}
+} // namespace
+
+bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDirs, const QString &cacheFile)
+{
+    m_fromCache = false;
+    m_search.clear();
+    if (cacheFile.isEmpty())
+        return parse(flatpakDirs, roninosDirs);
+    const QByteArray stamp = sourceStamp(flatpakDirs, roninosDirs);
+    if (readCache(cacheFile, stamp)) {
+        m_fromCache = true;
+    } else {
+        timingMark(QStringLiteral("catalogue: no cache, parsing"));
+        if (!parse(flatpakDirs, roninosDirs))
+            return false;
+        timingMark(QStringLiteral("catalogue: parse done"));
+        writeCache(cacheFile, stamp);
+        timingMark(QStringLiteral("catalogue: cache written"));
+    }
+    searchIndex();  // here, on the loading thread, not on the first key typed
+    timingMark(QStringLiteral("catalogue: search index built"));
+    return true;
+}
+
+bool Catalog::readCache(const QString &file, const QByteArray &stamp)
+{
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    QDataStream in(&f);
+    in.setVersion(QDataStream::Qt_6_5);
+    quint32 magic = 0;
+    QByteArray savedStamp;
+    QList<AppEntry> apps;
+    in >> magic;
+    if (magic != cacheMagic)
+        return false;
+    in >> savedStamp;
+    if (in.status() != QDataStream::Ok || savedStamp != stamp)
+        return false;
+    in >> apps;
+    if (in.status() != QDataStream::Ok || !in.atEnd())
+        return false;
+    m_apps = apps;
+    m_index.clear();
+    m_error.clear();
+    for (qsizetype i = 0; i < m_apps.size(); ++i)
+        m_index.insert(m_apps[i].id, i);
+    return true;
+}
+
+void Catalog::writeCache(const QString &file, const QByteArray &stamp) const
+{
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly))
+        return;
+    QDataStream out(&f);
+    out.setVersion(QDataStream::Qt_6_5);
+    out << cacheMagic << stamp << m_apps;
+    if (out.status() == QDataStream::Ok)
+        f.commit();
+}
+
+bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDirs)
 {
     m_apps.clear();
     m_index.clear();
@@ -136,7 +346,9 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
         QString dirRemote = QFileInfo(dir).fileName();
         if (dirRemote.startsWith(QLatin1String("flatpak-")))
             dirRemote = dirRemote.mid(8);
-        for (const auto &c : pool.componentsByKind(AppStream::Component::KindDesktopApp).toList()) {
+        const auto components = pool.componentsByKind(AppStream::Component::KindDesktopApp).toList();
+        timingMark(QStringLiteral("catalogue: flatpak metadata read"));
+        for (const auto &c : components) {
             const auto bundle = c.bundle(AppStream::Bundle::KindFlatpak);
             if (bundle.isEmpty())
                 continue;
@@ -181,19 +393,98 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
 
 QList<AppEntry> Catalog::apps() const { return m_apps; }
 
+const QList<Catalog::Searchable> &Catalog::searchIndex() const
+{
+    if (m_search.size() == m_apps.size())
+        return m_search;
+    m_search.clear();
+    m_search.reserve(m_apps.size());
+    for (const auto &a : m_apps) {
+        Searchable x;
+        x.name = wordsOf(a.name).join(QLatin1Char(' '));
+        x.nameWords = wordsOf(a.name);
+        for (const auto &k : a.keywords)
+            x.keywords << wordsOf(k);
+        x.summaryWords = wordsOf(a.summary);
+        static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
+        x.descriptionWords = wordsOf(QString(a.description).replace(tags, QStringLiteral(" ")));
+        // the id's last part (com.valvesoftware.Steam: steam), the developer, the store categories
+        x.otherWords = wordsOf(a.id.section(QLatin1Char('.'), -1)) + wordsOf(a.developer) + wordsOf(a.storeCategories.join(QLatin1Char(' ')));
+        m_search << x;
+    }
+    return m_search;
+}
+
+// Every word of the text must match. Score: the app called that, then names that start with it,
+// then a name word, then the summary, the developer and the category, then AppStream's search
+// tokens and the description; the words together in the summary count extra. Only when
+// nothing matches does a word with a typo match a name word or keyword ("spotfy": Spotify).
 QList<AppEntry> Catalog::search(const QString &text) const
 {
-    const QString t = text.trimmed();
+    const QStringList words = wordsOf(text);
+    if (words.isEmpty())
+        return {};
+    QList<AppEntry> out = search(words, false);
+    return out.isEmpty() ? search(words, true) : out;
+}
+
+QList<AppEntry> Catalog::search(const QStringList &words, bool typos) const
+{
     QList<AppEntry> out;
-    if (t.isEmpty())
-        return out;
-    for (const auto &a : m_apps) {
-        bool hit = a.name.contains(t, Qt::CaseInsensitive) || a.summary.contains(t, Qt::CaseInsensitive);
-        for (const auto &k : a.keywords)
-            hit = hit || k.compare(t, Qt::CaseInsensitive) == 0;
-        if (hit)
-            out << a;
+    const QString whole = words.join(QLatin1Char(' '));
+    const auto &index = searchIndex();
+    struct Hit {
+        int score;
+        qsizetype i;
+    };
+    QList<Hit> hits;
+    for (qsizetype i = 0; i < m_apps.size(); ++i) {
+        const Searchable &x = index[i];
+        int score = x.name == whole ? 1000 : x.name.startsWith(whole) ? 800 : 0;
+        // several words together, as the summary says them
+        if (words.size() > 1 && x.summaryWords.join(QLatin1Char(' ')).contains(whole))
+            score += 300;
+        bool all = true;
+        for (const auto &w : words) {
+            int best = 0;
+            if (anyEquals(x.nameWords, w))
+                best = 300;
+            else if (anyStartsWith(x.nameWords, w))
+                best = 200;
+            else if (x.name.contains(w))
+                best = 120;
+            else if (anyStartsWith(x.summaryWords, w))
+                best = 40;
+            else if (anyStartsWith(x.otherWords, w))
+                best = 20;
+            // AppStream's search tokens: keywords and stemmed words from the whole text
+            else if (anyStartsWith(x.keywords, w))
+                best = 15;
+            else if (anyStartsWith(x.descriptionWords, w))
+                best = 10;
+            else if (typos && anyNearly(x.nameWords, w))
+                best = 30;
+            else if (typos && anyNearly(x.keywords, w))
+                best = 15;
+            if (best == 0) {
+                all = false;
+                break;
+            }
+            score += best;
+        }
+        if (all)
+            hits << Hit{score, i};
     }
+    std::stable_sort(hits.begin(), hits.end(), [this](const Hit &a, const Hit &b) {
+        if (a.score != b.score)
+            return a.score > b.score;
+        const AppEntry &x = m_apps[a.i], &y = m_apps[b.i];
+        if (x.name.size() != y.name.size())
+            return x.name.size() < y.name.size();
+        return x.name.localeAwareCompare(y.name) < 0;
+    });
+    for (const auto &h : hits)
+        out << m_apps[h.i];
     return out;
 }
 
@@ -223,6 +514,7 @@ QSet<QString> Catalog::debAppPackages() const
 
 void Catalog::markInstalled(const QSet<QString> &flatpakRefs, const QSet<QString> &debs)
 {
+    // the search index follows m_apps by position; installed flags do not change it
     for (auto &a : m_apps)
         for (auto &p : a.packages)
             p.installed = p.kind == AppPackage::Flatpak ? flatpakRefs.contains(p.ref) : debs.contains(p.ref);

@@ -1,0 +1,14 @@
+[Unit]
+Description=Finish RoninOS packages a power cut left half installed
+After=local-fs.target
+Before=greetd.service display-manager.service systemd-user-sessions.service
+ConditionPathExists=!/system-update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/roninhub-boot-repair
+StandardOutput=journal+console
+TimeoutStartSec=1h
+
+[Install]
+WantedBy=multi-user.target

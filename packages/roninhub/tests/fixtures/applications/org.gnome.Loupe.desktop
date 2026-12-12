@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Image Viewer
+Icon=org.gnome.Loupe
+Exec=loupe %U
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;

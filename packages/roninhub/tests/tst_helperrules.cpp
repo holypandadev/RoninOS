@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <cerrno>
 
 #include "dpkgstatus.h"
 #include "rules.h"
@@ -16,6 +17,42 @@ class TstHelperRules : public QObject
     Q_OBJECT
     const QSet<QString> important{QStringLiteral("coreutils"), QStringLiteral("apt")};
 private slots:
+    // Copying a downloaded file into the helper's spool: a full disk says so, not "couldn't read".
+    void a_full_disk_while_copying_says_so()
+    {
+        QCOMPARE(copyFailureMessage(ENOSPC), QStringLiteral("There isn't enough free space to install this app."));
+        QCOMPARE(copyFailureMessage(EDQUOT), QStringLiteral("There isn't enough free space to install this app."));
+        QCOMPARE(copyFailureMessage(EIO), QStringLiteral("RoninHub couldn't read this file."));
+    }
+
+    void greetd_autologin_on_adds_initial_session_for_the_user()
+    {
+        const QString config = "[terminal]\nvt = 7\n\n[default_session]\ncommand = \"greeter\"\nuser = \"_greetd\"\n";
+        const QString on = greetdWithAutologin(config, "ana", true);
+        QVERIFY(on.startsWith(config));
+        QVERIFY2(on.contains("\n[initial_session]\ncommand = \"/usr/bin/roninos-session\"\nuser = \"ana\"\n"), qPrintable(on));
+        QCOMPARE(greetdWithAutologin(on, "ana", true), on);  // twice: one section
+        QVERIFY(greetdWithAutologin(on, "ben", true).contains("user = \"ben\""));
+        QVERIFY(!greetdWithAutologin(on, "ben", true).contains("user = \"ana\""));
+    }
+
+    void greetd_autologin_off_removes_only_initial_session()
+    {
+        const QString config = "[default_session]\ncommand = \"greeter\"\nuser = \"_greetd\"\n\n"
+                               "[initial_session]\ncommand = \"/usr/bin/roninos-session\"\nuser = \"ana\"\n\n"
+                               "[terminal]\nvt = 7\n";
+        const QString off = greetdWithAutologin(config, "ana", false);
+        QVERIFY(!off.contains("initial_session"));
+        QVERIFY(!off.contains("user = \"ana\""));
+        QVERIFY(off.contains("[default_session]\ncommand = \"greeter\"\nuser = \"_greetd\""));
+        QVERIFY(off.contains("[terminal]\nvt = 7"));
+    }
+
+    void greetd_autologin_refuses_odd_user_names()
+    {
+        QVERIFY(greetdWithAutologin("", "ana\"\ncommand = \"x", true).isNull());
+    }
+
     void rejects_hostile_names()
     {
         for (const QString &n : {QStringLiteral("-o=APT::x"), QStringLiteral("foo;rm"), QStringLiteral("../x"), QStringLiteral("Foo"),
@@ -57,10 +94,11 @@ private slots:
     // The graphics drivers RoninHub may install, by fixed name only.
     void driver_names_map_to_roninos_packages()
     {
-        QCOMPARE(driverPackageFor("nvidia"), QStringLiteral("roninos-nvidia"));
-        QCOMPARE(driverPackageFor("nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy"));
-        QCOMPARE(driverPackageFor("roninos-nvidia"), QString());
-        QCOMPARE(driverPackageFor(""), QString());
+        QCOMPARE(driverPackagesFor("nvidia"), QStringList{"roninos-nvidia"});
+        // apt picks the older branch only once the pin is installed: two runs, pin first
+        QCOMPARE(driverPackagesFor("nvidia-legacy"), (QStringList{"roninos-nvidia-legacy-pin", "roninos-nvidia-legacy"}));
+        QCOMPARE(driverPackagesFor("roninos-nvidia"), QStringList());
+        QCOMPARE(driverPackagesFor(""), QStringList());
     }
     void important_packages_come_from_dpkg_status()
     {

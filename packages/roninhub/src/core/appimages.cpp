@@ -1,4 +1,5 @@
 #include "appimages.h"
+#include "localfile.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -333,14 +334,8 @@ FileInfo AppImages::inspect(const QString &path)
         info.name = QFileInfo(path).completeBaseName();
     info.version = desktopValue(e.desktop, QStringLiteral("X-AppImage-Version"));
     info.summary = desktopValue(e.desktop, QStringLiteral("Comment"));
-    if (const QString ext = iconExtension(e.icon); !ext.isEmpty()) {
-        const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/files");
-        QDir().mkpath(cache);
-        info.iconPath = cache + QLatin1Char('/') + info.id + QLatin1Char('.') + ext;
-        QFile::remove(info.iconPath);
-        if (!QFile::copy(e.icon, info.iconPath))
-            info.iconPath.clear();
-    }
+    if (QFile icon(e.icon); !e.icon.isEmpty() && icon.open(QIODevice::ReadOnly))
+        info.iconPath = keepIcon(icon.read(512 * 1024 + 1), info.id);
     return info;
 }
 

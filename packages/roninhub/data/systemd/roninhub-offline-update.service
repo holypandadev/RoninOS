@@ -1,0 +1,18 @@
+[Unit]
+Description=Install the RoninOS update
+Documentation=man:systemd.offline-updates(7)
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target local-fs.target systemd-journald.socket
+Before=shutdown.target system-update.target
+ConditionPathExists=/system-update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/roninhub-offline-update
+StandardOutput=journal+console
+TimeoutStartSec=3h
+FailureAction=reboot
+
+[Install]
+WantedBy=system-update.target

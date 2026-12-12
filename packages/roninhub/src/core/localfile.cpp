@@ -1,8 +1,11 @@
 #include "localfile.h"
 
+#include <QStandardPaths>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QUrl>
 #include <QtEndian>
 
 FileKind detectKind(const QString &path)
@@ -65,7 +68,8 @@ bool addsAptSource(const QStringList &dataPaths, const QHash<QString, QByteArray
             return true;
     }
     for (const QByteArray &s : scripts)
-        if (s.contains("/etc/apt/sources.list") || s.contains("add-apt-repository"))
+        if (s.contains("/etc/apt/sources.list") || s.contains("add-apt-repository")
+            || s.contains("Dir::Etc::sourceparts") || s.contains("Dir::Etc::sourcelist"))  // the path from apt-config
             return true;
     return false;
 }
@@ -323,4 +327,115 @@ QString makeLauncher(const QString &embeddedDesktop, const QString &appImagePath
     lines << QStringLiteral("Icon=") + (iconPath.isEmpty() ? QStringLiteral("application-x-executable") : escapeString(iconPath));
     lines << QStringLiteral("X-RoninHub-AppImage=") + escapeString(appImagePath);
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+// Larger is better up to 512 px; the size is the biggest number in the path ("256x256", "logo_256").
+static int iconScore(const QString &path)
+{
+    if (path.endsWith(QLatin1String(".svg")))
+        return 1000;
+    static const QRegularExpression number(QStringLiteral("(\\d+)"));
+    int best = 1;
+    for (auto it = number.globalMatch(path); it.hasNext();) {
+        const int n = it.next().captured(1).toInt();
+        if (n <= 512 && n > best)
+            best = n;
+    }
+    return best;
+}
+
+QString debIconMember(const QStringList &paths, const QString &iconName, const QString &package)
+{
+    auto isImage = [](const QString &p) { return p.endsWith(QLatin1String(".png")) || p.endsWith(QLatin1String(".svg")); };
+    // a path in the launcher: that file
+    if (iconName.startsWith(QLatin1Char('/'))) {
+        const QString member = QLatin1Char('.') + iconName;
+        return paths.contains(member) && isImage(member) ? member : QString();
+    }
+    auto pick = [](const QStringList &candidates) {
+        QString best;
+        for (const QString &c : candidates)
+            if (best.isEmpty() || iconScore(c) > iconScore(best))
+                best = c;
+        return best;
+    };
+    // a theme name: the icon theme or pixmaps
+    QStringList themed;
+    if (!iconName.isEmpty())
+        for (const QString &p : paths)
+            if (isImage(p) && (p.startsWith(QLatin1String("./usr/share/icons/")) || p.startsWith(QLatin1String("./usr/share/pixmaps/")))
+                && QFileInfo(p).completeBaseName() == iconName)
+                themed << p;
+    if (!themed.isEmpty())
+        return pick(themed);
+    // installed by its scripts from its own folder (Google Chrome: /opt/google/chrome/product_logo_256.png)
+    const QString word = (iconName.isEmpty() ? package : iconName).section(QLatin1Char('-'), -1);
+    if (word.isEmpty())
+        return {};
+    QStringList logos;
+    for (const QString &p : paths) {
+        const QString base = QFileInfo(p).fileName().toLower();
+        if (isImage(p) && p.contains(word) && (base.contains(QLatin1String("logo")) || base.contains(QLatin1String("icon"))))
+            logos << p;
+    }
+    return pick(logos);
+}
+
+QString sanitizedIconSuffix(const QByteArray &data)
+{
+    if (data.isEmpty() || data.size() > 512 * 1024)
+        return {};
+    if (data.startsWith(QByteArray("\x89PNG\r\n\x1a\n", 8))) {
+        if (data.size() < 24 || data.mid(12, 4) != "IHDR")
+            return {};
+        const quint32 w = qFromBigEndian<quint32>(data.constData() + 16), h = qFromBigEndian<quint32>(data.constData() + 20);
+        return w >= 1 && h >= 1 && w <= 1024 && h <= 1024 ? QStringLiteral("png") : QString();
+    }
+    const QByteArray text = data.toLower();
+    const QByteArray head = text.left(4096).trimmed();
+    if (!head.startsWith("<svg") && !(head.startsWith("<?xml") && head.contains("<svg")))
+        return {};
+    for (const char *bad : {"<script", "<foreignobject", "<!entity", "javascript:", "@import"})
+        if (text.contains(bad))
+            return {};
+    // references only inside the file (href="#id", url(#id)); no event handlers
+    static const QRegularExpression outside(QStringLiteral(R"((href\s*=\s*["']\s*[^#"'\s])|(url\(\s*["']?\s*[^#"'\s)])|(\son[a-z]+\s*=))"));
+    if (outside.match(QString::fromUtf8(text)).hasMatch())
+        return {};
+    return QStringLiteral("svg");
+}
+
+bool refIconUrlAllowed(const QString &url)
+{
+    const QUrl u(url, QUrl::StrictMode);
+    return u.isValid() && u.scheme() == QLatin1String("https") && !u.host().isEmpty();
+}
+
+QString keepIcon(const QByteArray &data, const QString &id)
+{
+    const QString ext = sanitizedIconSuffix(data);
+    if (ext.isEmpty() || id.isEmpty() || id.contains(QLatin1Char('/')))
+        return {};
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/files");
+    QDir().mkpath(dir);
+    for (const char *old : {".png", ".svg"})
+        QFile::remove(dir + QLatin1Char('/') + id + QLatin1String(old));
+    QFile f(dir + QLatin1Char('/') + id + QLatin1Char('.') + ext);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(data) != data.size())
+        return {};
+    return f.fileName();
+}
+
+QString downgradedFrom(const QString &simulation, const QString &self)
+{
+    if (!simulation.contains(QLatin1String("will be DOWNGRADED")))
+        return {};
+    // "Inst bat [0.24.0] (0.23.0 /path/bat_0.23.0_amd64.deb)": the installed version in brackets
+    static const QRegularExpression inst(QStringLiteral("^Inst (\\S+) \\[([^\\]]+)\\]"), QRegularExpression::MultilineOption);
+    for (auto it = inst.globalMatch(simulation); it.hasNext();) {
+        const auto m = it.next();
+        if (m.captured(1) == self)
+            return m.captured(2);
+    }
+    return {};
 }
