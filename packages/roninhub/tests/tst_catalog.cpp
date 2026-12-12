@@ -46,6 +46,14 @@ private slots:
         qputenv("XDG_CACHE_HOME", (home.path() + "/cache").toUtf8());
         QVERIFY2(cat.load({QStringLiteral(FIXTURES "/catalog/flatpak")}, {QStringLiteral(FIXTURES "/catalog/roninos")}), qPrintable(cat.error()));
     }
+    void descriptions_keep_only_appstream_markup()
+    {
+        // Shown as styled text: no pictures or links from the store's data, only AppStream's own markup.
+        const QString in = QStringLiteral("<p onclick=\"x\">Fast <em>and</em> small</p><img src=\"https://tracker.example/p.png\">"
+                                          "<ul><li>one</li><li><a href=\"https://evil.example\">two</a></li></ul><script>bad()</script>");
+        QCOMPARE(safeDescription(in), QStringLiteral("<p>Fast <em>and</em> small</p><ul><li>one</li><li>two</li></ul>bad()"));
+    }
+
     void merges_same_app_from_both_formats()
     {
         const AppEntry *b = cat.find("org.blender.Blender");

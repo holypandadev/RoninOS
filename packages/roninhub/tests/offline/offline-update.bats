@@ -57,6 +57,26 @@ teardown() { rm -rf "$T"; }
   [ "$(tail -n1 "$LOG")" = "systemctl reboot" ]
 }
 
+@test "a failed install never claims nothing changed, and still keeps a kernel whose driver did not build" {
+  export APT_RC=100 NVIDIA=roninos-nvidia NEW_KERNEL=6.2.0-1 DKMS_OK=0   # it got as far as the new kernel
+  run "$S"
+  result | grep -q "^failed	"
+  ! result | grep -q "kept working as before" || false
+  result | grep -q "^failed	Part of the update couldn't be installed"
+  grep -qx "grub-set-default gnulinux-advanced-abc>gnulinux-6.1.0-1-advanced-abc" "$LOG"   # no black screen
+  result | grep -q "^kept-kernel	6.1.0-1	"
+  [ "$(tail -n1 "$LOG")" = "systemctl reboot" ]
+}
+
+@test "/system-update set by another program (a firmware update): left to it, nothing installed here" {
+  rm "$RONINHUB_SYSTEM_UPDATE"; mkdir -p "$T/fwupd"; ln -s "$T/fwupd" "$RONINHUB_SYSTEM_UPDATE"
+  run "$S"
+  [ "$status" -eq 0 ]
+  [ -L "$RONINHUB_SYSTEM_UPDATE" ]                 # still there for its owner
+  ! grep -q "^apt-get\|^systemctl reboot" "$LOG" || false
+  [ -s "$RONINHUB_STATE_DIR/staged" ]               # our update waits for the next restart
+}
+
 @test "nothing staged: no install, a reboot" {
   rm "$RONINHUB_STATE_DIR/staged"
   run "$S"

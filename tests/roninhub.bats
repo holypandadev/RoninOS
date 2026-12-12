@@ -683,6 +683,20 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [ -n "$icon" ] && cmp -s "$icon" packages/roninhub/data/looks/dark.png
 }
 
+@test "a .deb with an oversized launcher or icon inside: neither is read into memory" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  W=$(mktemp -d); d=$W/pkg; mkdir -p "$d/DEBIAN" "$d/usr/share/applications" "$d/usr/share/pixmaps"
+  printf 'Package: huge-app\nVersion: 1.0\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: big\n big\n' > "$d/DEBIAN/control"
+  { printf '[Desktop Entry]\nType=Application\nName=Huge App\nIcon=huge-app\nExec=huge\n'; head -c 3000000 /dev/zero | tr '\0' '#'; } > "$d/usr/share/applications/huge-app.desktop"
+  { printf '\x89PNG\r\n\x1a\n'; head -c 5000000 /dev/zero; } > "$d/usr/share/pixmaps/huge-app.png"
+  dpkg-deb -Zgzip --build --root-owner-group "$d" "$W/huge-app.deb" >/dev/null
+  run roninhub --cli file-info "$W/huge-app.deb"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: huge-app"* ]]        # the launcher was too big to read: the package's own name
+  ! grep -q '^icon: .' <<<"$output" || false
+}
+
 # A download cut short still has a readable header: the page and the helper read the whole file.
 @test "a damaged .deb says so on its page and is refused" {
   helper_setup; file_debs
@@ -745,6 +759,7 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [ "$status" -eq 0 ]
   [[ "$output" == *"admin-install yes"* ]]
   [[ "$output" == *"admin-install-file none"* ]]
+  [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
   [[ "$output" == *"admin-flatpak-install yes"* ]]
   [[ "$output" == *"admin-flatpak-appstream yes"* ]]
   [[ "$output" == *"admin-reboot none"* ]]

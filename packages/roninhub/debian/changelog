@@ -6,6 +6,15 @@ roninhub (0.1.8) trixie; urgency=medium
   * Security: opening a .deb never hands a name from inside it to tar as
     an option (a file named like "--checkpoint-action=..." could run a
     command as you, before you pressed Install).
+  * Security: installing a file and changing settings always ask for the
+    password; the helper no longer quits while the password is asked; app
+    descriptions show only plain AppStream markup; very large files inside a
+    .deb or an AppImage are not read.
+  * Updates: a failed update says so and RoninHub offers the rest again; the
+    Nvidia kernel guard still runs; a firmware update waiting for a restart
+    is left alone; a check apt could not finish says so instead of "no
+    updates"; Check now works after Update all.
+  * The licence is in /usr/share/doc/roninhub/copyright.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 17:00:00 -0400
 
