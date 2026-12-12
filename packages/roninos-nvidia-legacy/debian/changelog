@@ -1,3 +1,10 @@
+roninos-nvidia-legacy (580.196.11+1) trixie; urgency=medium
+
+  * When the Nvidia driver did not load, the session keeps Mesa for GL
+    instead of Nvidia's, so the fallback picture still works.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 17:30:00 -0400
+
 roninos-nvidia-legacy (580.196.11) trixie; urgency=medium
 
   * Nvidia 580.196.11 driver (Maxwell, Pascal and Volta: GeForce GTX 900 and 10) from the RoninOS repository, 64- and 32-bit,
