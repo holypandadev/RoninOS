@@ -23,6 +23,14 @@ fetch = [
   { url = "https://raw.githubusercontent.com/AvengeMedia/danksearch/v2.1.1/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
 ]
 
+
+[files.dms-greeter]
+# DMS's greetd login screen (Dux Labs, MIT): one binary with its Quickshell UI inside; matches dms 2.1.2.
+version = "2.1.2"
+fetch = [
+  { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-amd64.tar.gz", sha256 = "27aa7dd5f9b6c84d4a21fc96be1ffafad56137ad0e7c6da3130bb88771cbd318", dest = "fetched/bin.tar.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.1.2.tar.gz", sha256 = "29bf015285a63d41df32995d5e4661c3fbb46796a3954dd8427bcf1e1675d5f4", dest = "fetched/src/" },
+]
 [pkg.adw-gtk3]
 version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"

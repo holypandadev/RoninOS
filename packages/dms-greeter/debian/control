@@ -1,0 +1,25 @@
+Source: dms-greeter
+Section: x11
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/duxlabs-dev/dux-greeter
+
+Package: dms-greeter
+Architecture: amd64
+Depends: ${misc:Depends},
+         greetd,
+         quickshell (>= 0.3.2),
+         hyprland,
+         qml6-module-qtcore,
+         qml6-module-qtqml,
+         qml6-module-qtquick,
+         qml6-module-qtquick-controls,
+         qml6-module-qtquick-effects,
+         qml6-module-qtquick-layouts,
+         qml6-module-qtquick-window
+Description: Login screen of Dux Modular Shell, for greetd
+ The RoninOS login screen: it looks like the DMS lock screen and runs on
+ Hyprland under greetd. Upstream: https://github.com/duxlabs-dev/dux-greeter
+ (MIT), prebuilt by upstream and checksum-pinned in versions.toml.

@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+S := fetched/src
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	mkdir -p fetched/bin && tar -xzf fetched/bin.tar.gz -C fetched/bin
+
+override_dh_auto_install:
+	install -Dm755 fetched/bin/dms-greeter-linux-amd64 debian/dms-greeter/usr/bin/dms-greeter
+	# its system user and cache folder (upstream's files)
+	install -Dm644 $(S)/assets/systemd/sysusers-dms-greeter.conf debian/dms-greeter/usr/lib/sysusers.d/dms-greeter.conf
+	install -Dm644 $(S)/assets/systemd/tmpfiles-dms-greeter.conf debian/dms-greeter/usr/lib/tmpfiles.d/dms-greeter.conf
+	install -Dm644 $(S)/LICENSE debian/dms-greeter/usr/share/doc/dms-greeter/LICENSE
+
+override_dh_strip:
+
+override_dh_dwz:
