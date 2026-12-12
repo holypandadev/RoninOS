@@ -8,6 +8,12 @@ for f in "${RONINOS_SESSION_ENV_DIR:-/usr/lib/roninos/session-env.d}"/*.sh; do
     [ -r "$f" ] || continue
     set -a; . "$f"; set +a
 done
+# The language chosen when installing: greetd's PAM, unlike login's, does not read /etc/default/locale.
+locfile=${RONINOS_LOCALE_FILE:-/etc/default/locale}
+if [ -z "${LANG:-}" ] && [ -r "$locfile" ]; then
+    l=$(sed -n 's/^LANG="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$locfile")
+    [ -n "$l" ] && export LANG="$l"
+fi
 # The keyboard chosen when installing (/etc/default/keyboard); a layout set some other way wins.
 kbfile=${RONINOS_KEYBOARD_FILE:-/etc/default/keyboard}
 if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r "$kbfile" ]; then

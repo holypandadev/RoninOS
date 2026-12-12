@@ -16,8 +16,10 @@ end)
 
 hl.config({
 	input = {
-		-- empty inherits XKB_DEFAULT_LAYOUT (libxkbcommon), falls back to "us"
-		kb_layout = "",
+		-- the keyboard chosen when installing, which roninos-session puts in XKB_DEFAULT_LAYOUT
+		-- (an empty kb_layout does not inherit it: Hyprland then builds a US keymap)
+		kb_layout = os.getenv("XKB_DEFAULT_LAYOUT") or "us",
+		kb_variant = os.getenv("XKB_DEFAULT_VARIANT") or "",
 		numlock_by_default = true,
 		follow_mouse = 0,
 		-- dms/input.lua is required later and wins per key
