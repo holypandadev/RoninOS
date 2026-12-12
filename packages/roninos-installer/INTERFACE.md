@@ -1,0 +1,82 @@
+# roninos-installer: how the app and the backend talk
+
+The app (Qt6/QML, runs as the live user) only asks questions and shows progress.
+The backend (shell, runs as root through pkexec) does the work.
+
+## 1. Disks: `/usr/lib/roninos-installer/roninos-install-probe`
+
+Runs as the live user (no root needed), prints one JSON document on stdout, exit 0.
+
+```json
+{
+  "minRoninOS": 42949672960,
+  "disks": [
+    {
+      "path": "/dev/nvme0n1",
+      "model": "Samsung 980 PRO",
+      "size": 1000204886016,
+      "ssd": true,
+      "used": 312000000000,
+      "windows": {
+        "name": "Windows 11",
+        "partition": "/dev/nvme0n1p3",
+        "size": 999000000000,
+        "minSize": 322000000000,
+        "maxSize": 957000000000,
+        "freeAfter": 0,
+        "hibernated": false,
+        "usable": true
+      }
+    }
+  ]
+}
+```
+
+- `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
+- `used`: bytes in use by existing file systems on the disk (0 for a blank disk).
+- `windows` is `null` unless Windows was found on that disk. `minSize`/`maxSize` bound the Windows side of the slider (bytes); the RoninOS side is `size of the Windows partition - chosen Windows size + freeAfter` (the free space right after the Windows partition, bytes), and is never below `minRoninOS`. If `hibernated` is true, "Install alongside Windows" is shown disabled with: "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."
+- `usable`: "Install alongside Windows" is offered only when true. False and not hibernated means Windows has too little free space: "There isn't enough free space in Windows to put RoninOS next to it." (only "Use a whole disk" is offered).
+- The model name is shown as given; disk kind: "Fast SSD" when `ssd`, else "Hard disk".
+
+`roninos-install-probe --keyboard <layout> [<variant>]` switches the live desktop's keyboard to that XKB layout (for the test field on screen 2). Exit 0 on success.
+
+`roninos-install-probe --timezone-guess` prints an IANA zone (e.g. `Europe/Madrid`) when online, nothing and exit 1 otherwise. (The app may call this instead of doing the request itself.)
+
+## 2. Install: `pkexec /usr/lib/roninos-installer/roninos-install --config <file>`
+
+The app writes `<file>` with mode 0600 in `$XDG_RUNTIME_DIR`, one `KEY=value` per line, values taken literally to the end of the line (no quoting, no escapes). A value must not contain a newline; the app refuses such input.
+
+```
+DISK=/dev/nvme0n1
+MODE=whole                  # whole | alongside
+WINDOWS_SIZE=480000000000   # bytes, only with MODE=alongside
+USERNAME=maria
+PASSWORD=the password as typed
+HOSTNAME=maria-pc
+LOCALE=es_ES.UTF-8
+KEYBOARD_LAYOUT=es
+KEYBOARD_VARIANT=
+TIMEZONE=Europe/Madrid
+```
+
+The backend deletes the file as soon as it has read it.
+
+Standard output, one line per event:
+
+```
+PROGRESS 12 Preparing the disk
+PROGRESS 64 Copying the system
+DONE
+```
+or, on failure, a last line
+```
+FAILED Plain words for the person
+```
+(exit code non-zero). The full log is at `/var/log/roninos-install.log`. `PROGRESS` numbers only go up, 0–100.
+
+## 3. Rules the app enforces before step 5
+
+- Username: `^[a-z_][a-z0-9_-]{0,31}$`, not `root`, `ronin`, or any name in `/etc/passwd`.
+- Password: at least 1 character; confirm must match.
+- Computer name: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`; suggested as `<username>-pc` until the person edits it.
+- Restart at the end: `systemctl reboot`.
