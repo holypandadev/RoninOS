@@ -184,6 +184,7 @@ t0 = time.time()
 out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
 took = time.time() - t0
 log(f"install took {took:.0f} s")
+log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
 LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
 check("RC=0" in out and "\nDONE" in out, "the installer finished (DONE)")
 if failures:
