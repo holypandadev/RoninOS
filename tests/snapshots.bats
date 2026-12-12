@@ -132,3 +132,15 @@ menu() {
   grep -q 'inroot /usr/lib/roninos-snapshots/setup' $b
   grep -q 'roninos-snapshots' packages/roninos-desktop/debian/control
 }
+
+@test "apps from Flathub and the logs stay out of the snapshots: their own subvolumes, mounted before the copy" {
+  b=packages/roninos-installer/backend/roninos-install
+  for v in flatpak:/var/lib/flatpak log:/var/log; do
+    sv=${v%%:*}; at=${v#*:}
+    grep -q "btrfs subvolume create \"\$T/@$sv\"" $b
+    grep -q "UUID=\$(uuid \"\$root\") $at .*btrfs subvol=@$sv," $b
+    # mounted before unsquashfs, so the files the system ships there land in the subvolume
+    [ "$(grep -n "subvol=@$sv,\$opts\" \"\$root\" \"\$T$at\"" $b | cut -d: -f1)" -lt "$(grep -n '^unsquashfs' $b | cut -d: -f1)" ]
+  done
+  ! grep -q '/var/cache .*subvol' $b || false     # debconf's database lives in /var/cache: it goes back with the system
+}
