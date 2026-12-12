@@ -26,10 +26,11 @@ gnupg=$(mktemp -d "$tmpbase/roninos-gnupg.XXXXXX"); chmod 700 "$gnupg"
 trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" "$gnupg"' EXIT
 
 repo="$work/$tag"; mkdir "$repo"
-# Each file under the name GitHub keeps for a release asset (it turns ~ into .); the index is
+# Each file under the name GitHub keeps for a release asset (it turns ~ and % into .); the index is
 # written from these names, so apt asks for what GitHub serves. Versions inside stay as they are.
 for deb in "$debs"/*.deb; do
-  n=$(basename "$deb"); n=${n//\~/.}
+  n=$(basename "$deb"); n=$(printf '%b' "${n//%/\\x}")   # mirrored files: %7e, %2b as in the URL
+  n=${n//\~/.}
   [[ $n =~ ^[A-Za-z0-9._+-]+$ ]] || die "file name GitHub would change: $n"
   cp "$deb" "$repo/$n"
 done
