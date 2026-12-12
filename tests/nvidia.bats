@@ -65,6 +65,11 @@ all_at() { # list: each package at the version the list gives
     # a laptop whose Intel or AMD GPU drives the screen keeps Mesa for GL; Nvidia renders on demand
     mkdir -p "$sys/card0/device"; echo 0x8086 > "$sys/card0/device/vendor"
     [ "$(env -i RONINOS_DRM="$sys" sh -c "set -a; . $s; echo \$LIBVA_DRIVER_NAME/\$__GLX_VENDOR_LIBRARY_NAME/\$NVD_BACKEND")" = //direct ]
+    # the Nvidia driver did not load (only the firmware's framebuffer, or no screen at all): Mesa,
+    # never Nvidia's GL, or the fallback picture breaks too
+    sys=$(mktemp -d); mkdir -p "$sys/card0"
+    [ "$(env -i RONINOS_DRM="$sys" sh -c "set -a; . $s; echo \$LIBVA_DRIVER_NAME/\$__GLX_VENDOR_LIBRARY_NAME/\$NVD_BACKEND")" = //direct ]
+    [ "$(env -i RONINOS_DRM="$(mktemp -d)" sh -c "set -a; . $s; echo \$LIBVA_DRIVER_NAME/\$__GLX_VENDOR_LIBRARY_NAME/\$NVD_BACKEND")" = //direct ]
   done
 }
 
