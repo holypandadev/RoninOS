@@ -137,3 +137,11 @@ repo_setup() {
   http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 flatpak remote-add --system --if-not-exists flathub "$x/usr/share/roninos/flathub.flatpakrepo"
   flatpak remotes --system | grep -q '^flathub'
 }
+
+@test "OBS's virtual camera builds for the RoninOS kernel: v4l2loopback-dkms is the RoninOS rebuild of sid" {
+  # 2026-12-11: trixie's 0.15.0 fails against kernel 7.3 (v4l2_fh_add, setup_timer) and broke the ISO
+  repo_setup
+  v=$(apt-cache policy v4l2loopback-dkms | awk '/Candidate:/{print $2}')
+  [[ $v == *~roninos13* ]] || { echo "v4l2loopback-dkms candidate $v is not the RoninOS rebuild"; false; }
+  dpkg --compare-versions "$v" ge 0.15.4
+}

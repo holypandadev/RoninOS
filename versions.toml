@@ -91,6 +91,10 @@ sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
 dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.31.3-1.dsc"
 sha256 = "a5a9a0757728b30093a97261cd59e51fe5b1464749b1bfc02e4431994fa9f926"
 
+[deb.v4l2loopback]
+dsc = "https://deb.debian.org/debian/pool/main/v/v4l2loopback/v4l2loopback_0.15.4-2.dsc"
+sha256 = "77d139b54b13a660c99fb22bd1d5fb7cd92fa63dc62ca5767fb154c79b732494"
+
 [deb.wayland-protocols]
 dsc = "https://deb.debian.org/debian/pool/main/w/wayland-protocols/wayland-protocols_1.50-1.dsc"
 sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
