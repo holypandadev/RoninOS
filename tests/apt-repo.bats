@@ -86,12 +86,18 @@ teardown_file() {
   d=$(mktemp -d); mkdir -p "$d/p/DEBIAN" "$d/debs"
   printf 'Package: roninos-tilde-test\nVersion: 1.0-1~roninos13+1\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' > "$d/p/DEBIAN/control"
   dpkg-deb -b "$d/p" "$d/debs/roninos-tilde-test_1.0-1~roninos13+1_all.deb" >/dev/null
+  # mirrored Debian files keep the URL's encoding (%7e, %2b); GitHub turns % into . as well
+  sed -i 's/^Package: .*/Package: roninos-pct-test/; s/^Version: .*/Version: 2.0-1~bpo13+1/' "$d/p/DEBIAN/control"
+  dpkg-deb -b "$d/p" "$d/debs/roninos-pct-test_2.0-1%7ebpo13%2b1_all.deb" >/dev/null
   APT_PUBLISH="local:$d/site" run tools/publish-apt.sh "$d/debs" batch-20261212-1
   [ "$status" -eq 0 ]
-  f=$(sed -n 's|^Filename: ./||p' "$d/site/latest/Packages")
-  [ -n "$f" ]
-  # only characters a GitHub asset name keeps as they are, and the file is there under that name
-  [[ $f =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "index names $f"; false; }
-  [ -f "$d/site/latest/$f" ]
+  n=0
+  for f in $(sed -n 's|^Filename: ./||p' "$d/site/latest/Packages"); do
+    # only characters a GitHub asset name keeps as they are, and the file is there under that name
+    [[ $f =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "index names $f"; false; }
+    [ -f "$d/site/latest/$f" ]; n=$((n + 1))
+  done
+  [ "$n" -eq 2 ]
+  grep -q '^Filename: ./roninos-pct-test_2.0-1.bpo13+1_all.deb$' "$d/site/latest/Packages"
   grep -q '^Version: 1.0-1~roninos13+1$' "$d/site/latest/Packages"
 }
