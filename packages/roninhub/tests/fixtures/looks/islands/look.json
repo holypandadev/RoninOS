@@ -1,0 +1,12 @@
+{
+  "name": "Islands",
+  "summary": "Floating pieces with round corners.",
+  "order": 20,
+  "keys": {
+    "barConfigs/default/position": 0,
+    "barConfigs/default/autoHide": false,
+    "barConfigs/default/barLengthMode": "fit",
+    "dockConfigs/dock/enabled": true,
+    "dockConfigs/dock/autoHide": false
+  }
+}

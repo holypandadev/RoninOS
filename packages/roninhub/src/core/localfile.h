@@ -35,6 +35,8 @@ bool addsAptSource(const QStringList &dataPaths, const QHash<QString, QByteArray
 QStringList simulatedInstalls(const QString &simulation, const QString &self);
 // From a failed simulation: the dependencies apt can't satisfy, e.g. "libfoo1 (>= 2)".
 QStringList missingFromSimulation(const QString &simulation);
+// From a simulation: the installed version of `self` when apt would replace it with an older one.
+QString downgradedFrom(const QString &simulation, const QString &self);
 
 // A Flatpak app's metadata keyfile, as sentences a person understands.
 QStringList plainPermissions(const QByteArray &metadata);
@@ -75,3 +77,16 @@ ZsyncHeader parseZsyncHeader(const QByteArray &data);
 
 // From a GitHub release (API JSON): the download URL of the asset whose name matches glob.
 QString releaseAssetUrl(const QByteArray &releaseJson, const QString &glob);
+
+// The member of a .deb's file list to show as its icon ("./usr/share/icons/...png"), from the Icon=
+// its launcher names (a theme name or a path) and the package name; empty when it has none.
+QString debIconMember(const QStringList &paths, const QString &iconName, const QString &package);
+
+// "png" or "svg" when data is an icon RoninHub keeps: at most 512 KiB, a PNG from 1 to 1024 px a side,
+// or an SVG with no scripts, foreign content or outside references. Empty: not kept.
+QString sanitizedIconSuffix(const QByteArray &data);
+// Whether the Icon= address of a .flatpakref may be fetched: https only.
+bool refIconUrlAllowed(const QString &url);
+// Keeps an icon read from a downloaded file in RoninHub's cache as <id>.png or <id>.svg, if
+// sanitizedIconSuffix accepts it; returns its path, or empty.
+QString keepIcon(const QByteArray &data, const QString &id);

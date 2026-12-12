@@ -1,0 +1,105 @@
+#!/bin/bash
+# Installs the RoninOS update RoninHub downloaded, at a restart into system-update.target:
+# no desktop runs, so nothing is in use while packages change. Always ends in a reboot.
+set -u
+STATE=${RONINHUB_STATE_DIR:-/var/lib/roninhub}
+LINK=${RONINHUB_SYSTEM_UPDATE:-/system-update}
+POWER=${RONINHUB_POWER_DIR:-/sys/class/power_supply}
+MODULES=${RONINHUB_MODULES_DIR:-/lib/modules}
+GRUB_CFG=${RONINHUB_GRUB_CFG:-/boot/grub/grub.cfg}
+DRIVER_MSG="Your graphics driver isn't ready for the new system version yet; RoninOS kept the previous one."
+
+# First: a crash or a power cut from here on must never bring this run back at every boot.
+rm -f "$LINK"
+
+log() { echo "roninhub-offline-update: $*"; }
+result() {  # lines of the result RoninHub reads after the restart
+  printf '%s\n' "$@" > "$STATE/offline-result.new" && mv -f "$STATE/offline-result.new" "$STATE/offline-result"
+}
+finish() { sync; systemctl reboot; exit 0; }
+
+if [ ! -s "$STATE/staged" ]; then
+  log "nothing staged"
+  finish
+fi
+
+# Room for the packages to unpack: twice the download and 1 GiB.
+need_kb=$(( $(cat "$STATE/staged-size" 2>/dev/null || echo 0) * 2 / 1024 + 1048576 ))
+free_kb=$(df -Pk / | awk 'NR==2 {print $4}')
+if [ "${free_kb:-0}" -lt "$need_kb" ]; then
+  log "not enough free space: ${free_kb} KiB free, ${need_kb} KiB needed"
+  result "skipped	There wasn't enough free space to install the update. Free some space and restart to try again."
+  finish
+fi
+
+# On a battery that isn't charging, 30% or more.
+on_ac=0 battery=""
+for d in "$POWER"/*; do
+  [ -r "$d/type" ] || continue
+  case "$(cat "$d/type")" in
+    Mains|USB) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && on_ac=1 ;;
+    Battery) [ "$(cat "$d/scope" 2>/dev/null)" = Device ] || battery=$(cat "$d/capacity" 2>/dev/null) ;;
+  esac
+done
+if [ -n "$battery" ] && [ "$on_ac" = 0 ] && [ "$battery" -lt 30 ]; then
+  log "battery at ${battery}% and not charging"
+  result "skipped	The battery was low. Plug in your PC and restart to install the update."
+  finish
+fi
+
+kernels_before=$(ls "$MODULES" 2>/dev/null)
+mapfile -t opts < <(grep -v '^$' "$STATE/staged-options" 2>/dev/null)
+
+log "finishing any package left half done"
+dpkg --configure -a
+log "installing $(wc -l < "$STATE/staged") updates"
+if ! apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold -y --no-download --no-remove full-upgrade; then
+  log "the update failed"
+  dpkg --configure -a
+  rm -f "$STATE/staged" "$STATE/staged-size"
+  result "failed	The update couldn't be installed. Your PC kept working as before; RoninHub will offer it again."
+  finish
+fi
+rm -f "$STATE/staged" "$STATE/staged-size"
+rm -rf "$STATE/staged-lists"
+lines=(ok)
+
+# The NVIDIA driver must be built for every new kernel; never boot into a black screen.
+has_module() { compgen -G "$MODULES/$1/updates/dkms/nvidia.ko*" > /dev/null; }
+entry_for() {  # GRUB's saved-entry id for a kernel version
+  local sub entry
+  sub=$(sed -n "s/^submenu .*\$menuentry_id_option '\([^']*\)'.*/\1/p" "$GRUB_CFG" | head -n1)
+  entry=$(grep -o "'gnulinux-$1-advanced-[^']*'" "$GRUB_CFG" | head -n1 | tr -d "'")
+  [ -n "$sub" ] && [ -n "$entry" ] && echo "$sub>$entry"
+}
+if dpkg-query -W -f='${Package} ${Status}\n' 'roninos-nvidia*' 2>/dev/null | grep -q ' install ok installed'; then
+  for k in $(ls "$MODULES" | sort -V); do
+    grep -qx "$k" <<< "$kernels_before" && continue
+    has_module "$k" && continue
+    log "the NVIDIA driver isn't built for $k; building it again"
+    dkms autoinstall -k "$k" || true
+    has_module "$k" && continue
+    keep=""
+    for old in $(ls "$MODULES" | sort -Vr); do
+      [ "$old" = "$k" ] && continue
+      grep -qx "$old" <<< "$kernels_before" && has_module "$old" && { keep=$old; break; }
+    done
+    if [ -n "$keep" ] && entry=$(entry_for "$keep"); then
+      log "keeping kernel $keep: the driver didn't build for $k"
+      grub-set-default "$entry"
+      echo "$keep" > "$STATE/kernel-kept"
+      lines+=("kept-kernel	$keep	$DRIVER_MSG")
+    fi
+  done
+  # An earlier kept kernel: once the newest kernel has the driver, it boots again.
+  newest=$(ls "$MODULES" | sort -V | tail -n1)
+  if [ -f "$STATE/kernel-kept" ] && [ "$(cat "$STATE/kernel-kept")" != "$newest" ] && has_module "$newest"; then
+    log "the driver is built for $newest; booting the newest kernel again"
+    grub-set-default 0
+    rm -f "$STATE/kernel-kept"
+  fi
+fi
+
+result "${lines[@]}"
+log "done"
+finish

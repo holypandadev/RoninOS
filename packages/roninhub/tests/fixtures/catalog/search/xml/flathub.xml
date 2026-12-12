@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Search ranking: listed in an order that is wrong for the query "steam". -->
+<components version="1.0" origin="flathub">
+  <component type="desktop-application">
+    <id>com.steamgriddb.SteamROMManager</id>
+    <name>Steam ROM Manager</name>
+    <summary>Add emulated games to your library</summary>
+    <bundle type="flatpak">app/com.steamgriddb.SteamROMManager/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>net.lutris.Lutris</id>
+    <name>Lutris</name>
+    <summary>Play all your games, Steam ones included</summary>
+    <bundle type="flatpak">app/net.lutris.Lutris/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>io.example.FullSteamAhead</id>
+    <name>Full Steam Ahead</name>
+    <summary>A train puzzle</summary>
+    <bundle type="flatpak">app/io.example.FullSteamAhead/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.valvesoftware.Steam</id>
+    <name>Steam</name>
+    <summary>Launcher for the Steam software distribution service</summary>
+    <bundle type="flatpak">app/com.valvesoftware.Steam/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.spotify.Client</id>
+    <name>Spotify</name>
+    <summary>Online music streaming service</summary>
+    <bundle type="flatpak">app/com.spotify.Client/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.example.PowerTabEditor</id>
+    <name>Power Tab Editor</name>
+    <summary>Guitar tablature</summary>
+    <description><p>Write tabs while you watch a video lesson.</p></description>
+    <bundle type="flatpak">app/org.example.PowerTabEditor/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.kde.kdenlive</id>
+    <name>Kdenlive</name>
+    <summary>Video editor</summary>
+    <bundle type="flatpak">app/org.kde.kdenlive/x86_64/stable</bundle>
+  </component>
+</components>

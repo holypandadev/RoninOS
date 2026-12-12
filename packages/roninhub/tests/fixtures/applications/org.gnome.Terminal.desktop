@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Icon=org.gnome.Terminal
+Exec=gnome-terminal --window
+Categories=GNOME;GTK;System;TerminalEmulator;

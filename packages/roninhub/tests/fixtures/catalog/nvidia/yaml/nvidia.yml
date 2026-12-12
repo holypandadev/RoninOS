@@ -1,0 +1,14 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: roninos-nvidia
+---
+Type: desktop-application
+ID: nvidia-settings.desktop
+Package: nvidia-settings
+Name:
+  C: NVIDIA X Server Settings
+Summary:
+  C: Configure the NVIDIA graphics driver
+Categories:
+  - System

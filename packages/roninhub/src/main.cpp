@@ -1,4 +1,5 @@
 #include <QFileInfo>
+#include "timing.h"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -14,6 +15,9 @@
 #include "windowbus.h"
 #include "defaultloader.h"
 #include "hub.h"
+#include "imagenetwork.h"
+#include <QQmlNetworkAccessManagerFactory>
+#include <QStandardPaths>
 #include "register.h"
 #include "version.h"
 
@@ -21,9 +25,11 @@ Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
 
 namespace {
 
-// --screenshot <page> <file.png> [--app <id>] [--file <path>]: draw one page at 1280x800, save it, exit.
+// --screenshot <page> <file.png> [--app <id>] [--file <path>] [--size WxH]: draw one page (1280x800 unless
+// --size says otherwise), save it, exit.
 struct Screenshot {
     QString page, file, app, opened;
+    QSize size{1280, 800};
 };
 
 std::optional<Screenshot> screenshotArgs(const QStringList &args)
@@ -38,6 +44,12 @@ std::optional<Screenshot> screenshotArgs(const QStringList &args)
     const qsizetype f = args.indexOf(QStringLiteral("--file"));
     if (f >= 0)
         s.opened = args.value(f + 1);
+    const qsizetype z = args.indexOf(QStringLiteral("--size"));
+    if (z >= 0) {
+        const QStringList wh = args.value(z + 1).split(QLatin1Char('x'));
+        if (wh.size() == 2 && wh[0].toInt() > 0 && wh[1].toInt() > 0)
+            s.size = QSize(wh[0].toInt(), wh[1].toInt());
+    }
     return s;
 }
 
@@ -75,6 +87,7 @@ int main(int argc, char *argv[])
         if (std::strcmp(argv[i], "--cli") == 0)
             return runCli(argc, argv);
     }
+    timingStart();
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("RoninHub"));
     app.setDesktopFileName(QStringLiteral("org.roninos.Hub"));
@@ -88,16 +101,37 @@ int main(int argc, char *argv[])
     Hub *hub = makeHub(&app);
     registerHub(hub);
     QQmlApplicationEngine engine;
+    // screenshots and remote icons: from the disk after the first time
+    struct ImageNetworkFactory : QQmlNetworkAccessManagerFactory {
+        QNetworkAccessManager *create(QObject *parent) override
+        {
+            return makeImageNetwork(parent, QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/images"));
+        }
+    } imageNetwork;
+    engine.setNetworkAccessManagerFactory(&imageNetwork);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("RoninHub", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    timingMark(QStringLiteral("window: made"));
+    QObject::connect(window, &QQuickWindow::frameSwapped, window, [] { timingMark(QStringLiteral("window: frame")); });
 
     if (!shot) {
         hub->start();  // loads the update lists in the background
         auto *bus = new WindowBus(window);
         bus->claim();
+        // RoninHub's notices: only while its window is behind; a click shows the page they are about
+        hub->setWindowActive(window->isActive());
+        QObject::connect(window, &QWindow::activeChanged, hub, [hub, window] { hub->setWindowActive(window->isActive()); });
+        hub->setPageOpener([window](const QString &page, const QString &app) {
+            if (!app.isEmpty())
+                window->setProperty("currentApp", app);
+            window->setProperty("page", page);
+            window->show();
+            window->raise();
+            window->requestActivate();
+        });
         if (!file.isEmpty()) {
             hub->openFile(file);
             window->setProperty("page", QStringLiteral("file"));
@@ -110,6 +144,7 @@ int main(int argc, char *argv[])
 
     hub->load();
     hub->refreshUpdateList();
+    window->resize(shot->size);
     if (shot->page == QLatin1String("app")) {
         window->setProperty("currentApp", shot->app);
         window->setProperty("page", QStringLiteral("app"));

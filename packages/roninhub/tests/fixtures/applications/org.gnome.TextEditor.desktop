@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Icon=org.gnome.TextEditor
+Exec=gnome-text-editor %U
+Categories=GNOME;GTK;Utility;TextEditor;
+MimeType=text/plain;

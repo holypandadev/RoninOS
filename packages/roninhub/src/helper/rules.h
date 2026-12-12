@@ -31,8 +31,9 @@ struct AptProgress {
 // One line from apt's APT::Status-Fd.
 std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 
-// The RoninOS package for a graphics driver RoninHub offers ("nvidia", "nvidia-legacy"); empty for anything else.
-QString driverPackageFor(const QString &driver);
+// The RoninOS packages for a graphics driver RoninHub offers ("nvidia", "nvidia-legacy"), one apt
+// run each, in order; empty for anything else.
+QStringList driverPackagesFor(const QString &driver);
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);
@@ -64,3 +65,10 @@ struct CallerFile {
 };
 // Empty when the helper may copy it; else the message for the caller.
 QString checkCallerFile(const CallerFile &file, uint callerUid);
+
+// greetd's config with (on) an [initial_session] that starts the RoninOS desktop for `user` at boot,
+// or (off) without one; everything else kept. Null for a user name that is not a plain login name.
+QString greetdWithAutologin(const QString &config, const QString &user, bool on);
+
+// What to say when a downloaded file couldn't be copied into the helper's spool (errno).
+QString copyFailureMessage(int error);

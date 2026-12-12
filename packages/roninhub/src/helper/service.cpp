@@ -1,5 +1,9 @@
 #include "service.h"
 
+#include <QTimer>
+#include <QSaveFile>
+#include <pwd.h>
+
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -163,11 +167,16 @@ QStringList dpkgArchitectures()
 }
 
 // Copies everything readable from fd into a new root-only file; false if it doesn't fit.
-bool copyInto(int fd, const QString &target)
+bool copyInto(int fd, const QString &target, int *failure = nullptr)
 {
+    int dummy = 0;
+    int &err = failure ? *failure : dummy;
+    err = 0;
     const int out = ::open(QFile::encodeName(target).constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (out < 0)
+    if (out < 0) {
+        err = errno;
         return false;
+    }
     char buf[1 << 16];
     qint64 total = 0;
     bool ok = true;
@@ -182,6 +191,7 @@ bool copyInto(int fd, const QString &target)
         for (ssize_t done = 0; done < n;) {
             const ssize_t w = ::write(out, buf + done, size_t(n - done));
             if (w <= 0) {
+                err = w < 0 ? errno : ENOSPC;
                 ok = false;
                 break;
             }
@@ -190,7 +200,11 @@ bool copyInto(int fd, const QString &target)
         if (!ok)
             break;
     }
-    ok = ::close(out) == 0 && ok;
+    if (::close(out) != 0) {  // ext4 may only find the disk full here
+        if (ok)
+            err = errno;
+        ok = false;
+    }
     return ok;
 }
 
@@ -229,7 +243,7 @@ HubService::HubService(QObject *parent) : QObject(parent)
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (!m_apt.isRunning())
+        if (!m_apt.isRunning() && !repairing())
             QCoreApplication::quit();
     });
     m_idle.start();
@@ -258,6 +272,8 @@ bool HubService::reject(const QString &error, const QString &message)
 // never the helper. Without `interactive`, polkit answers at once and never shows a prompt.
 QString HubService::authorize(const QString &action, bool interactive, const std::function<QString()> &next)
 {
+    if (repairing() && action != QLatin1String("org.roninos.hub.settings"))
+        return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is finishing an install that was cut off. Try again in a minute.")), QString();
     const QDBusMessage call = message();
     QDBusConnection bus = connection();
     const QString sender = call.service();
@@ -313,6 +329,31 @@ uint HubService::callerUid()
     return uid.isValid() ? uid.value() : uint(-1);
 }
 
+// The boot repair, run when the helper starts: after a kill or a power cut mid-install, apt
+// refuses everything until dpkg is finished. It returns at once when dpkg is clean.
+void HubService::startRepair()
+{
+    if (repairing())
+        return;
+    // dpkg --audit takes milliseconds; a clean dpkg must not hold up the call that started us
+    QProcess audit;
+    audit.start(qEnvironmentVariable("RONINHUB_DPKG", QStringLiteral("/usr/bin/dpkg")), {QStringLiteral("--audit")});
+    if (!audit.waitForFinished(30000) || audit.readAllStandardOutput().trimmed().isEmpty())
+        return;
+    delete m_repair;
+    m_repair = new QProcess(this);
+    m_repair->setProcessChannelMode(QProcess::MergedChannels);
+    connect(m_repair, &QProcess::finished, this, [this] {
+        const QByteArray out = m_repair->readAll().trimmed();
+        if (!out.isEmpty())
+            qInfo("repair:\n%s", out.right(4000).constData());
+        touch();
+    });
+    m_repair->start(qEnvironmentVariable("RONINHUB_REPAIR", QStringLiteral("/usr/libexec/roninhub-boot-repair")), {});
+}
+
+bool HubService::repairing() const { return m_repair && m_repair->state() != QProcess::NotRunning; }
+
 QString HubService::startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after,
                              std::function<void()> always, std::function<bool(bool, const QString &)> verdict)
 {
@@ -361,15 +402,42 @@ QString HubService::InstallDeb(const QString &name)
 QString HubService::InstallDriver(const QString &driver)
 {
     touch();
-    const QString package = driverPackageFor(driver);
-    if (package.isEmpty())
+    const QStringList packages = driverPackagesFor(driver);
+    if (packages.isEmpty())
         return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    return startJob(aptInstallArgs(package), AptMode::Install,
-                    QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    const QString id = jobId(helperInstance(), m_next++);
+    m_jobs.insert(id, HelperJob{});
+    m_current = id;
+    m_idle.stop();
+    runDriverStep(id, packages, 0);
+    return id;
     });
+}
+
+// One apt run per package; the job finishes after the last one, or at the first that fails.
+void HubService::runDriverStep(const QString &id, const QStringList &packages, int step)
+{
+    disconnect(&m_apt, &AptRunner::finished, this, nullptr);
+    connect(&m_apt, &AptRunner::finished, this, [this, id, packages, step](bool ok, const QString &output) {
+        if (ok && step + 1 < packages.size()) {
+            // apt's process is still finishing: start the next run from the event loop.
+            QTimer::singleShot(0, this, [this, id, packages, step] { runDriverStep(id, packages, step + 1); });
+            return;
+        }
+        if (!ok)
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+        HelperJob &j = m_jobs[id];
+        j.finished = true;
+        j.ok = ok;
+        j.message = ok ? QString() : QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.");
+        m_current.clear();
+        emit Finished(id, ok, j.message);
+        touch();
+    });
+    m_apt.start(aptInstallArgs(packages.at(step)), AptMode::Install);
 }
 
 QString HubService::RemoveDeb(const QString &name)
@@ -426,9 +494,10 @@ QString HubService::InstallFile(const QString &path)
     ::chmod(QFile::encodeName(spool).constData(), 0700);
     const QString copy = spool + QLatin1Char('/') + helperInstance() + QLatin1Char('-') + QString::number(m_next) + QStringLiteral(".deb");
     QFile::remove(copy);
-    if (!copyInto(fd, copy)) {
+    int copyError = 0;
+    if (!copyInto(fd, copy, &copyError)) {
         QFile::remove(copy);
-        return reject(QStringLiteral("BadFile"), QStringLiteral("RoninHub couldn't read this file.")), QString();
+        return reject(QStringLiteral("BadFile"), copyFailureMessage(copyError)), QString();
     }
     auto drop = qScopeGuard([copy] { QFile::remove(copy); });
     int rc = 0;
@@ -437,6 +506,9 @@ QString HubService::InstallFile(const QString &path)
                                              protectedPackages(), importantInstalledPackages(statusFile()));
     if (!verdict.ok)
         return reject(verdict.error, verdict.message), QString();
+    run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc);
+    if (rc != 0)  // a download cut short: its header still reads, its files don't
+        return reject(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again.")), QString();
     const QString sim = AptRunner::simulate({QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy}, &rc);
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
@@ -573,16 +645,64 @@ QString HubService::DownloadUpgrades()
     writeSkipped(skipped);
     if (changed)
         m_upgradesStamp.clear();
+    // The restart installs upgrades only: a batch that would remove a program is never staged.
+    static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
+    if (remv.match(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")})).hasMatch())
+        return reject(QStringLiteral("WouldRemove"), QStringLiteral("This update would remove programs, so RoninHub won't install it on its own.")), QString();
     const QList<UpgradeInfo> batch = ListUpgrades();
-    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d")} + batchOptions() + QStringList{QStringLiteral("full-upgrade")}, AptMode::DownloadOnly,
-                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch] {
-        // What milestone 2 installs at the next restart.
+    const QStringList options = batchOptions();
+    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + QStringList{QStringLiteral("full-upgrade")}, AptMode::DownloadOnly,
+                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options] {
+        // What roninhub-offline-update installs at the restart: the batch, its download size, the
+        // apt options, and the package lists as they are now, so a refresh can't change the batch.
         QDir().mkpath(stateDir());
+        const QString lists = stateDir() + QStringLiteral("/staged-lists");
+        QDir(lists).removeRecursively();
+        if (QProcess::execute(QStringLiteral("cp"), {QStringLiteral("-al"), listsDir(), lists}) != 0) {
+            QDir(lists).removeRecursively();
+            QProcess::execute(QStringLiteral("cp"), {QStringLiteral("-a"), listsDir(), lists});
+        }
+        QFile::remove(lists + QStringLiteral("/lock"));
+        QSaveFile o(stateDir() + QStringLiteral("/staged-options"));
+        if (o.open(QIODevice::WriteOnly)) {
+            for (const QString &opt : options + QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists,
+                                                            QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="),
+                                                            QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")})
+                o.write((opt + QLatin1Char('\n')).toUtf8());
+            o.commit();
+        }
+        qint64 size = 0;
+        for (const auto &u : batch)
+            size += u.size;
+        QSaveFile z(stateDir() + QStringLiteral("/staged-size"));
+        if (z.open(QIODevice::WriteOnly)) {
+            z.write(QByteArray::number(size) + '\n');
+            z.commit();
+        }
         QFile f(stateDir() + QStringLiteral("/staged"));
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
             for (const auto &u : batch)
                 f.write((u.name + QLatin1Char(' ') + u.to + QLatin1Char('\n')).toUtf8());
     });
+    });
+}
+
+QString HubService::RestartToUpdate()
+{
+    touch();
+    if (QFileInfo(stateDir() + QStringLiteral("/staged")).size() == 0)
+        return reject(QStringLiteral("NothingStaged"), QStringLiteral("There's no downloaded update to install.")), QString();
+    return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
+    if (m_apt.isRunning())
+        return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+    // systemd boots into system-update.target when /system-update exists; the update service
+    // removes it before anything else.
+    const QString link = qEnvironmentVariable("RONINHUB_SYSTEM_UPDATE", QStringLiteral("/system-update"));
+    QFile::remove(link);
+    if (!QFile::link(stateDir(), link))
+        return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready for the restart.")), QString();
+    QProcess::startDetached(qEnvironmentVariable("RONINHUB_SYSTEMCTL", QStringLiteral("systemctl")), {QStringLiteral("reboot")});
+    return QString();
     });
 }
 
@@ -649,4 +769,31 @@ bool HubService::JobStatus(const QString &job, bool &ok, QString &message)
     ok = it->ok;
     message = it->message;
     return it->finished;
+}
+
+QString HubService::SetAutologin(bool on)
+{
+    touch();
+    const uint uid = callerUid();
+    const struct passwd *pw = uid == uint(-1) ? nullptr : ::getpwuid(uid);
+    const QString user = pw ? QString::fromLocal8Bit(pw->pw_name) : QString();
+    if (user.isEmpty())
+        return reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QString();
+    return authorize(QStringLiteral("org.roninos.hub.settings"), true, [=, this] {
+    const QString path = qEnvironmentVariable("RONINHUB_GREETD_CONFIG", QStringLiteral("/etc/greetd/config.toml"));
+    QFile in(path);
+    const QString before = in.open(QIODevice::ReadOnly) ? QString::fromUtf8(in.readAll()) : QString();
+    in.close();
+    const QString after = greetdWithAutologin(before, user, on);
+    if (after.isNull())
+        return reject(QStringLiteral("Failed"), QStringLiteral("Your user name can't log in on its own.")), QString();
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(after.toUtf8()) < 0 || !out.commit())
+        return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't change how you log in.")), QString();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+    const QString id = jobId(helperInstance(), m_next++);
+    m_jobs.insert(id, HelperJob{true, true, {}});
+    emit Finished(id, true, {});
+    return id;
+    });
 }

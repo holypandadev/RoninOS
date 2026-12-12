@@ -13,6 +13,7 @@ public:
     Job *install(const QString &ref, const QString &remote, const QString &name) override { return m_backend->install(ref, remote, name); }
     Job *remove(const QString &ref, const QString &name) override { return m_backend->remove(ref, name); }
     Job *updateAll() override { return m_backend->updateAll(); }
+    Job *removeUnused() override { return m_backend->removeUnused(); }
     Job *refreshAppstream() override { return m_backend->refreshAppstream(); }
     Job *installBundle(const QString &path, const QString &name) override { return m_backend->installBundle(path, name); }
     Job *installRef(const QString &path, const QString &name) override { return m_backend->installRef(path, name); }

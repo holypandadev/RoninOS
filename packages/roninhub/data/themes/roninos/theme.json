@@ -1,0 +1,6 @@
+{
+  "name": "RoninOS",
+  "summary": "Our own colours. The default.",
+  "order": 0,
+  "file": "/usr/share/roninos/dms/roninos-theme.json"
+}
