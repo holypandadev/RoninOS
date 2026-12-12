@@ -196,6 +196,13 @@ teardown() { rm -rf "${W:-}"; }
   unsquashfs -q -l "$W/fs.squashfs" | grep -q '/lib/modules/[^/]*/updates/dkms/v4l2loopback\.ko'
 }
 
+@test "the ISO carries no key that signs kernel modules: each PC makes its own when installed" {
+  # 2026-12-12 audit: DKMS made /var/lib/dkms/mok.key while the ISO was built, so every RoninOS PC
+  # shared one private key, published with the ISO; a PC that enrolled it would trust any module signed with it
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  ! unsquashfs -q -l "$W/fs.squashfs" | grep -E '/var/lib/dkms/mok\.(key|pub)$|/var/lib/shim-signed/mok/'
+}
+
 @test "the installer is on the live system with everything it puts on the disk, offline" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"

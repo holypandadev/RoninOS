@@ -285,6 +285,10 @@ check(f'"lastSuccessfulUser": "{USER}"' in sh.run("cat /mnt/t/var/cache/dms-gree
       "the login screen has the RoninOS look and the account already chosen")
 check(PASSWORD not in sh.run(f"grep -r {PASSWORD} /mnt/t/etc /mnt/t/var/log 2>/dev/null | head -n 3; echo end"),
       "the password is in no file on the installed system (only its hash in /etc/shadow)")
+# Kernel modules are signed with a key of this PC's own (the ISO carries none).
+sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1); modinfo -F sig_key \"$f\" | tr -d ':'")
+serial = sh.run("chroot /mnt/t openssl x509 -inform DER -in /var/lib/dkms/mok.pub -noout -serial 2>&1 | sed 's/^serial=//'")
+check(bool(sig) and sig.upper() == serial.upper(), "kernel modules are signed with this PC's own key")
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 sh.run("umount /mnt/t/home /mnt/t")
 efi = sh.run("mkdir -p /mnt/e; mount -o ro LABEL=EFI /mnt/e 2>/dev/null || mount -o ro /dev/vda1 /mnt/e; find /mnt/e -iname '*.efi' | sort; umount /mnt/e")
