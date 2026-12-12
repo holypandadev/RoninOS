@@ -188,6 +188,15 @@ menu() {
   grep -q 'exec.path">/usr/sbin/roninos-restore<' /usr/share/polkit-1/actions/org.roninos.snapshots.policy
 }
 
+@test "only updates make snapshots: none at every start, so ten starts never push out the earlier versions" {
+  # snapper turns on snapper-boot.timer; its snapshots count against NUMBER_LIMIT (2026-12-12, VM round)
+  run systemctl is-enabled snapper-boot.timer
+  [ "$output" = disabled ]
+  dpkg-reconfigure -fnoninteractive snapper >/dev/null 2>&1 || true   # an upgrade of snapper keeps it off
+  run systemctl is-enabled snapper-boot.timer
+  [ "$output" = disabled ]
+}
+
 @test "the installer turns snapshots on: @snapshots at /.snapshots, snapper config, start mark" {
   b=packages/roninos-installer/backend/roninos-install
   grep -q 'btrfs subvolume create "$T/@snapshots"' $b
