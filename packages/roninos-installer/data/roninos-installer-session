@@ -1,6 +1,11 @@
 #!/bin/sh
 # The RoninOS USB stick's first screen: the installer, full screen, before the desktop (greetd's
 # initial session). "Try RoninOS first", or closing the installer, starts the live desktop.
+# Booting with roninos.desktop on the kernel line goes straight to the desktop.
+session=${RONINOS_SESSION:-/usr/bin/roninos-session}
+case " ${RONINOS_CMDLINE:-$(cat /proc/cmdline)} " in
+    *" roninos.desktop "*) exec "$session" ;;
+esac
 export RONINOS_INSTALLER_FIRST=1
 cage -s -- foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
-exec /usr/bin/roninos-session
+exec "$session"

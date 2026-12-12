@@ -14,6 +14,10 @@ Phase 1 runs the live system from the ISO's kernel (the installer's backend is d
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
 Exit 0 and "RONINOS-INSTALL-TEST: PASS" only when every check passed. Needs qemu, ovmf, xorriso.
 
+INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
+the keyboard as a person would, from the language to "Erase and install", and checks that the USB
+stick opened the installer first and that it restarts the PC when done.
+
 Development only: INSTALL_TEST_XFER=<dir> shares a folder as /mnt/x in the live system and
 INSTALL_TEST_LIVE_SETUP=<shell command> runs there first (to try a new backend on an older ISO).
 """
@@ -24,6 +28,8 @@ MODE = sys.argv[2]
 OUT = os.path.abspath(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else os.path.abspath("out/install-test-" + MODE)
 assert MODE in ("whole", "alongside"), __doc__
 os.makedirs(OUT, exist_ok=True)
+UI = os.environ.get("INSTALL_TEST_UI") == "1"     # install through the installer's screens (whole disk only)
+assert not (UI and MODE != "whole"), "INSTALL_TEST_UI=1 needs mode whole"
 DISK = f"{OUT}/disk.qcow2"
 USER, PASSWORD = "tester", "roninpass1"      # test values: lower case letters and digits (typed with QMP keys)
 GiB = 1024 ** 3
@@ -172,26 +178,84 @@ check("/dev/sr0" not in probe, "the installer does not offer the ISO itself")
 if MODE == "alongside":
     check('"usable": true' in probe, "the installer finds Windows and can put RoninOS next to it")
 
-cfg = (f"DISK=/dev/vda\nMODE={MODE}\nUSERNAME={USER}\nPASSWORD={PASSWORD}\nHOSTNAME={USER}-pc\n"
-       f"LOCALE=es_ES.UTF-8\nKEYBOARD_LAYOUT=es\nKEYBOARD_VARIANT=\nTIMEZONE=Europe/Madrid\n")
-if MODE == "alongside":
-    cfg += f"WINDOWS_SIZE={30 * GiB}\n"
-import base64
-sh.run("umask 077; : > /tmp/answers")
-for line in cfg.splitlines():    # one short command per line: the serial console loses the end of long lines
-    sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
-t0 = time.time()
-out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
-took = time.time() - t0
-log(f"install took {took:.0f} s")
-log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
-LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
-check("RC=0" in out and "\nDONE" in out, "the installer finished (DONE)")
-if failures:
-    log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
-check(re.findall(r"PROGRESS (\d+)", out) == sorted(re.findall(r"PROGRESS (\d+)", out), key=int), "progress only goes up")
-check("No such file" in sh.run("ls /tmp/answers 2>&1"), "the answers file (with the password) is deleted")
-check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
+if UI:
+    # Through the installer's own screens, with the keyboard, as a person would.
+    qmp = Qmp(f"{OUT}/qmp.sock")
+    up = False
+    for _ in range(90):
+        if sh.run("pgrep -u ronin -f /usr/bin/roninos-installer >/dev/null && echo RU''N", 5).endswith("RUN"):
+            up = True; break
+        time.sleep(2)
+    check(up, "the USB stick opens the installer first (before the desktop)")
+    time.sleep(10); qmp.shot("ui-1-welcome")
+    check("roninos-session" not in sh.run("pgrep -af roninos-session | grep -v pgrep; echo -"), "the desktop is not started yet")
+    boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
+    QCODE = {" ": "spc", "\n": "ret"}
+    # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step.
+    steps = [("spanish spain", "ret"), ("", "ret"), ("madrid", "ret"),
+             (USER, "tab"), (PASSWORD, "tab"), (PASSWORD, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
+    names = ["language", "keyboard", "timezone", "username", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
+    for (text, key), name in zip(steps, names):
+        for ch in text:
+            qmp.key(QCODE.get(ch, ch)); time.sleep(0.12)
+        time.sleep(1)
+        if name in ("language", "account", "summary", "disk", "confirm-tab"):
+            qmp.shot(f"ui-2-{name}")
+        qmp.key(key)
+        time.sleep(20 if name == "summary" else 3)     # the disk list waits for the probe
+    t0 = time.time()
+    seen_backend = done = False
+    for i in range(400):                              # up to ~30 min
+        running = sh.run("pgrep -f /usr/lib/roninos-installer/roninos-install >/dev/null && echo RU''N || echo IDLE", 10)
+        if running.endswith("RUN"):
+            seen_backend = True
+            if i == 6: qmp.shot("ui-3-installing")
+        elif seen_backend:
+            took = time.time() - t0
+            time.sleep(2); qmp.shot("ui-4-done")
+            log(f"install took {took:.0f} s (through the screens)")
+            log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
+            LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
+            check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
+            check(sh.run("grep -rl PASSWORD= /run/user /tmp 2>/dev/null; echo -").strip() == "-",
+                  "the installer's answers (with the password) are deleted")
+            done = True; break
+        time.sleep(5)
+    check(seen_backend, "the installer started the install after Erase and install")
+    check(done, "the install finished")
+    # The done screen restarts the PC by itself; the live system comes back (same kernel line).
+    rebooted = False
+    for _ in range(60):
+        time.sleep(5)
+        try:
+            if sh.up(3) and sh.run("cat /proc/sys/kernel/random/boot_id") not in ("", boot_id):
+                rebooted = True; break
+        except OSError:
+            pass
+    check(rebooted, "the installer restarts the PC when it is done")
+    if failures:
+        log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
+else:
+    cfg = (f"DISK=/dev/vda\nMODE={MODE}\nUSERNAME={USER}\nPASSWORD={PASSWORD}\nHOSTNAME={USER}-pc\n"
+           f"LOCALE=es_ES.UTF-8\nKEYBOARD_LAYOUT=es\nKEYBOARD_VARIANT=\nTIMEZONE=Europe/Madrid\n")
+    if MODE == "alongside":
+        cfg += f"WINDOWS_SIZE={30 * GiB}\n"
+    import base64
+    sh.run("umask 077; : > /tmp/answers")
+    for line in cfg.splitlines():    # one short command per line: the serial console loses the end of long lines
+        sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
+    t0 = time.time()
+    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
+    took = time.time() - t0
+    log(f"install took {took:.0f} s")
+    log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
+    LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
+    check("RC=0" in out and "\nDONE" in out, "the installer finished (DONE)")
+    if failures:
+        log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
+    check(re.findall(r"PROGRESS (\d+)", out) == sorted(re.findall(r"PROGRESS (\d+)", out), key=int), "progress only goes up")
+    check("No such file" in sh.run("ls /tmp/answers 2>&1"), "the answers file (with the password) is deleted")
+    check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
 
 # What is on the disk now (mounted read-only from the live system).
 sh.run("mkdir -p /mnt/t; mount -o ro,subvol=@ LABEL=RoninOS /mnt/t; mount -o ro,subvol=@home LABEL=RoninOS /mnt/t/home")
