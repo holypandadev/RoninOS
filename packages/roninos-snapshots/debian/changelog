@@ -4,5 +4,7 @@ roninos-snapshots (0.1.0) trixie; urgency=medium
     boot menu, the menu shown after a failed start, and "Keep this version".
   * Each earlier version says what came after it: an update, installing
     software or removing software.
+  * Only updates make snapshots: snapper's snapshot at every start is off,
+    so it never pushes the earlier versions out of the boot menu.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 15:30:00 -0400
