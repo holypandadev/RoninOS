@@ -732,8 +732,9 @@ class InstallerApp(App):
             self.go(step)
 
     def sync_screen(self):
+        # A screen still opening has no widgets yet; it syncs itself when it is up (on_mount).
         sync = getattr(self.screen, "sync", None)
-        if sync:
+        if sync and self.screen.is_mounted:
             sync()
 
     def action_quit(self):
