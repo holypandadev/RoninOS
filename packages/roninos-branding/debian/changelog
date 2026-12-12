@@ -1,3 +1,9 @@
+roninos-branding (0.6.7) trixie; urgency=medium
+
+  * Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 21:55:03 +0000
+
 roninos-branding (0.6.6) trixie; urgency=medium
 
   * apt answers at once again: the backports pins name each package instead of

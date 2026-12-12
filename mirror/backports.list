@@ -14,6 +14,7 @@ http://deb.debian.org/debian/pool/main/h/hyprutils/libhyprutils12_0.13.1-2%7ebpo
 http://deb.debian.org/debian/pool/main/h/hyprutils/libhyprutils13_0.14.4-2%7ebpo13%2b1_amd64.deb 9005d1f5fc1806d2486c81067024aed023563a0ba744f61177fbb4751a78c23c 0.14.4-2~bpo13+1
 http://deb.debian.org/debian/pool/main/h/hyprwire/libhyprwire3_0.3.1-4%7ebpo13%2b1_amd64.deb afb222bf8293431b8a4714d0080312b5f6b0f07b18cd7f6393f84f6aa9e382d0 0.3.1-4~bpo13+1
 http://deb.debian.org/debian/pool/main/l/linux-base/linux-base_4.17%7ebpo13%2b1_all.deb 9c1a30ccf8d94672d8a89425fe419d954096718527155fd58974bd1a1043c55f 4.17~bpo13+1
+http://deb.debian.org/debian/pool/main/l/linux-base/linux-sysctl-defaults_4.17%7ebpo13%2b1_all.deb 96659c0ea7c1bdd9fdfc2e3bff70b62f4922854db36215e17445962229b18b19 4.17~bpo13+1
 http://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-base-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb 41d42bc3016b0502b1a74203aefe0133cb7d459576688aedd93f3bb56f66f815 7.3.4-1~bpo13+1
 http://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-binary-7.3.4%2bdeb13-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb 7e3248d03a84dcdda88c567aa8c4038f2e7795d2dd167b112c56f8901b6f513f 7.3.4-1~bpo13+1
 http://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-headers-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb b367dbad2ae2e373aa2033d69d2e7aa3f1d6cc63ba56d23330db826012fecaaa 7.3.4-1~bpo13+1
