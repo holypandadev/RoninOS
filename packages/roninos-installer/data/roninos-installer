@@ -1,0 +1,8 @@
+#!/usr/bin/python3
+"""Starts the RoninOS installer (in a terminal: foot shows its logo as a picture)."""
+import sys
+
+sys.path.insert(0, "/usr/lib/roninos-installer/tui")
+from roninos_installer_tui.app import main  # noqa: E402
+
+sys.exit(main())

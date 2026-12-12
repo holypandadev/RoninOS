@@ -1,0 +1,152 @@
+"""The disk probe's JSON, the Windows/RoninOS split and the words for disks (INTERFACE.md section 1)."""
+import json
+import math
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+GB = 1_000_000_000
+
+HIBERNATED = ("Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, "
+              "then try again.")
+NO_ROOM = "There isn't enough free space in Windows to put RoninOS next to it."
+NOT_UNDERSTOOD = "The disk check gave an answer the installer doesn't understand."
+PROBE_FAILED = "The installer couldn't check the disks."
+
+
+@dataclass
+class WindowsInfo:
+    name: str
+    partition: str
+    size: int
+    min_size: int
+    max_size: int
+    free_after: int
+    hibernated: bool
+    usable: bool
+
+
+@dataclass
+class DiskInfo:
+    path: str
+    model: str
+    size: int
+    ssd: bool
+    used: int
+    windows: Optional[WindowsInfo] = None
+
+
+@dataclass
+class ProbeResult:
+    ok: bool = False
+    error: str = ""
+    min_ronin: int = 0
+    disks: List[DiskInfo] = field(default_factory=list)
+    nvidia: bool = False          # an Nvidia graphics card
+    secure_boot: bool = False     # Secure Boot is on
+
+
+def _bytes(v) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_probe(text) -> ProbeResult:
+    try:
+        root = json.loads(text)
+    except (ValueError, TypeError):
+        return ProbeResult(error=NOT_UNDERSTOOD)
+    if not isinstance(root, dict) or not isinstance(root.get("disks"), list):
+        return ProbeResult(error=NOT_UNDERSTOOD)
+    r = ProbeResult(ok=True, min_ronin=_bytes(root.get("minRoninOS")),
+                    nvidia=root.get("nvidia") is True, secure_boot=root.get("secureBoot") is True)
+    for o in root["disks"]:
+        if not isinstance(o, dict) or not o.get("path"):
+            continue
+        d = DiskInfo(path=str(o["path"]), model=str(o.get("model") or "").strip(), size=_bytes(o.get("size")),
+                     ssd=bool(o.get("ssd")), used=_bytes(o.get("used")))
+        w = o.get("windows")
+        if isinstance(w, dict):
+            d.windows = WindowsInfo(
+                name=str(w.get("name") or "Windows"), partition=str(w.get("partition") or ""),
+                size=_bytes(w.get("size")), min_size=_bytes(w.get("minSize")), max_size=_bytes(w.get("maxSize")),
+                free_after=_bytes(w.get("freeAfter")), hibernated=bool(w.get("hibernated")),
+                usable=bool(w.get("usable", True)))
+        r.disks.append(d)
+    return r
+
+
+@dataclass
+class SplitBounds:
+    total: int = 0
+    min_windows: int = 0
+    max_windows: int = 0
+    suggested: int = 0
+    possible: bool = False
+
+    def clamp(self, windows_size) -> int:
+        rounded = int(round(float(windows_size) / GB)) * GB
+        return min(max(rounded, self.min_windows), max(self.min_windows, self.max_windows))
+
+    def ronin_for(self, windows_size: int) -> int:
+        return self.total - windows_size
+
+
+def split_bounds(w: WindowsInfo, min_ronin: int) -> SplitBounds:
+    b = SplitBounds(total=w.size + w.free_after)
+    hi = min(w.max_size, b.total - min_ronin)
+    b.min_windows = -(-w.min_size // GB) * GB
+    b.max_windows = hi // GB * GB
+    b.possible = hi > 0 and b.max_windows >= b.min_windows
+    b.suggested = b.clamp(b.total / 2) if b.possible else b.min_windows
+    return b
+
+
+def alongside_problem(disk: DiskInfo, min_ronin: int) -> str:
+    """Empty when "Install alongside Windows" can be offered on this disk."""
+    w = disk.windows
+    if w is None:
+        return NO_ROOM
+    if w.hibernated:
+        return HIBERNATED
+    if not w.usable or not split_bounds(w, min_ronin).possible:
+        return NO_ROOM
+    return ""
+
+
+def human_size(n: int) -> str:
+    if n >= 1000 * GB:
+        tenth = round(n / (1000 * GB) * 10) / 10
+        if abs(tenth - round(tenth)) < 0.05:
+            return f"{int(round(tenth))} TB"
+        return f"{tenth:.1f} TB"
+    if n >= GB:
+        return f"{int(round(n / GB))} GB"
+    return f"{int(round(n / 1e6))} MB"
+
+
+def gb(n: int) -> str:
+    return f"{int(round(n / GB))} GB"
+
+
+def disk_name(d: DiskInfo) -> str:
+    return d.model or "Unnamed disk"
+
+
+def disk_kind(d: DiskInfo) -> str:
+    return "Fast SSD" if d.ssd else "Hard disk"
+
+
+def disk_detail(d: DiskInfo) -> str:
+    if d.windows:
+        second = "has " + d.windows.name
+    elif d.used > 0:
+        second = human_size(d.used) + " used"
+    else:
+        second = "empty"
+    return f"{disk_kind(d)} · {second}"
+
+
+def disk_title(d: DiskInfo) -> str:
+    return f"{disk_name(d)} ({human_size(d.size)})"

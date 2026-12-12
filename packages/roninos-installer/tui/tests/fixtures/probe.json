@@ -1,0 +1,38 @@
+{
+  "minRoninOS": 42949672960,
+  "disks": [
+    {
+      "path": "/dev/nvme0n1",
+      "model": "Samsung 980 PRO",
+      "size": 1000204886016,
+      "ssd": true,
+      "used": 312000000000,
+      "windows": {
+        "name": "Windows 11",
+        "partition": "/dev/nvme0n1p3",
+        "size": 999000000000,
+        "minSize": 322000000000,
+        "maxSize": 957000000000,
+        "hibernated": false,
+        "usable": true,
+        "freeAfter": 0
+      }
+    },
+    {
+      "path": "/dev/sda",
+      "model": "Seagate Barracuda",
+      "size": 2000398934016,
+      "ssd": false,
+      "used": 412000000000,
+      "windows": null
+    },
+    {
+      "path": "/dev/sdb",
+      "model": "",
+      "size": 256060514304,
+      "ssd": true,
+      "used": 0,
+      "windows": null
+    }
+  ]
+}

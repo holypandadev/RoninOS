@@ -1,0 +1,24 @@
+#!/bin/sh
+# Stands in for roninos-install in tests: saves the config it got, then reports progress.
+echo "backend $*" >> "${FAKE_CALLS:-/dev/null}"
+[ "$1" = "--config" ] && [ -f "$2" ] || { echo "FAILED The installer was started the wrong way."; exit 2; }
+if [ "$FAKE_MODE" = cancel ]; then exit 126; fi
+cp "$2" "$FAKE_SAVE_CONFIG"
+stat -c %a "$2" > "$FAKE_SAVE_CONFIG.mode"
+rm -f "$2"
+echo "PROGRESS 5 Preparing the disk"
+sleep 0.2
+echo "PROGRESS 40 Copying the system"
+echo "some noise from a tool"
+echo "PROGRESS 30 Copying the system"
+sleep 0.2
+printf 'PROGRESS 90 Setting up'
+sleep 0.1
+printf ' your account\n'
+if [ "$FAKE_MODE" = fail ]; then
+    echo "mkfs: cannot write to /dev/sdz" >> "$FAKE_INSTALL_LOG"
+    echo "FAILED The disk could not be written to."
+    exit 1
+fi
+if [ "$FAKE_MODE" = crash ]; then exit 3; fi
+echo "DONE"

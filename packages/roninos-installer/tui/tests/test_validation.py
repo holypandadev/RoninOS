@@ -1,0 +1,56 @@
+from roninos_installer_tui import validation as v
+
+
+def test_username_rules():
+    assert v.username_problem("", []) == "Choose a user name."
+    assert v.username_problem("Maria", []) == "Use lowercase letters, numbers, - and _, and start with a letter."
+    assert v.username_problem("1abc", []) != ""
+    assert v.username_problem("a" * 33, []) == "Use at most 32 characters."
+    assert v.username_problem("a" * 32, []) == ""
+    assert v.username_problem("_x-y_1", []) == ""
+    assert v.username_problem("root", []) == "This name is already used by the system. Pick another one."
+    assert v.username_problem("ronin", []) != ""
+    assert v.username_problem("alex", ["alex"]) != ""
+    assert v.username_problem("maria", ["alex"]) == ""
+    assert v.username_problem("ma ria", []) != ""
+    assert v.username_problem("maria\n", []) != ""
+
+
+def test_password_rules():
+    assert v.password_problem("") == "Choose a password."
+    assert v.password_problem("a") == ""
+    assert v.password_problem("a b ü") == ""
+    assert v.password_problem("a\nb") == "The password can't contain a line break."
+    assert v.password_problem("a\rb") != ""
+    assert v.passwords_match("abc", "abc")
+    assert not v.passwords_match("abc", "abd")
+    assert not v.passwords_match("", "")
+
+
+def test_hostname_rules():
+    assert v.hostname_problem("") == "Give this computer a name."
+    assert v.hostname_problem("maria-pc") == ""
+    assert v.hostname_problem("A1") == ""
+    assert v.hostname_problem("a") == ""
+    assert v.hostname_problem("-a") == "Use letters, numbers and -, and don't start or end with -."
+    assert v.hostname_problem("a-") != ""
+    assert v.hostname_problem("a_b") != ""
+    assert v.hostname_problem("a" * 63) == ""
+    assert v.hostname_problem("a" * 64) == "Use at most 63 characters."
+
+
+def test_suggested_hostname():
+    assert v.suggested_hostname("maria") == "maria-pc"
+    assert v.suggested_hostname("ma_ria") == "ma-ria-pc"
+    assert v.suggested_hostname("_x_") == "x-pc"
+    assert v.suggested_hostname("___") == "my-pc"
+    assert v.suggested_hostname("") == ""
+    long = v.suggested_hostname("a" * 32)
+    assert v.hostname_problem(long) == ""
+
+
+def test_names_in_passwd(tmp_path):
+    p = tmp_path / "passwd"
+    p.write_text("root:x:0:0::/root:/bin/bash\nalex:x:1000:1000::/home/alex:/bin/bash\n\n")
+    assert v.names_in_passwd(str(p)) == ["root", "alex"]
+    assert v.names_in_passwd(str(tmp_path / "missing")) == []

@@ -1,0 +1,5 @@
+2026-12-12 10:41:02 copying the system: 61%
+2026-12-12 10:41:09 copying the system: 63%
+2026-12-12 10:41:15 rsync: [receiver] write failed on "/target/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1": No space left on device (28)
+2026-12-12 10:41:15 rsync error: error in file IO (code 11) at receiver.c(381) [receiver=3.4.1]
+2026-12-12 10:41:15 step "copy" failed with exit code 11

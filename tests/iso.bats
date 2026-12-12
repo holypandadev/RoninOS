@@ -195,3 +195,29 @@ teardown() { rm -rf "${W:-}"; }
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -l "$W/fs.squashfs" | grep -q '/lib/modules/[^/]*/updates/dkms/v4l2loopback\.ko'
 }
+
+@test "the installer is on the live system with everything it puts on the disk, offline" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  for f in usr/bin/roninos-installer usr/lib/roninos-installer/roninos-install usr/lib/roninos-installer/roninos-install-probe \
+           usr/share/applications/roninos-installer.desktop usr/bin/dms-greeter usr/sbin/sgdisk usr/bin/mdir \
+           usr/bin/mkfs.btrfs usr/bin/unsquashfs usr/sbin/ntfsresize usr/lib/shim/shimx64.efi.signed \
+           usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed \
+           usr/lib/roninos-installer/roninos-installer-session usr/lib/roninos-installer/tui/roninos_installer_tui/app.py \
+           usr/share/roninos-installer/foot.ini usr/share/roninos-installer/roninos-logo.png usr/bin/foot usr/bin/cage \
+           usr/lib/python3/dist-packages/textual_image/widget/sixel.py; do
+    grep -q "^squashfs-root/$f\$" "$W/list" || { echo "missing $f"; return 1; }
+  done
+  grep -q '^squashfs-root/usr/share/roninos-installer/debs/grub-efi-amd64_.*\.deb$' "$W/list"
+  # GRUB's EFI package is kept for the new system, not installed in the live one
+  ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list"
+}
+
+@test "the USB stick opens the installer first; the desktop comes after it" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/fs" "$W/fs.squashfs" etc/greetd/config.toml usr/lib/roninos-installer/roninos-installer-session >/dev/null
+  grep -A2 '^\[initial_session\]' "$W/fs/etc/greetd/config.toml" | grep -q 'command = "/usr/lib/roninos-installer/roninos-installer-session"'
+  grep -A2 '^\[default_session\]' "$W/fs/etc/greetd/config.toml" | grep -q 'command = "/usr/bin/roninos-session"'
+  grep -q 'RONINOS_INSTALLER_FIRST=1' "$W/fs/usr/lib/roninos-installer/roninos-installer-session"
+  tail -n1 "$W/fs/usr/lib/roninos-installer/roninos-installer-session" | grep -qx 'exec /usr/bin/roninos-session'
+}

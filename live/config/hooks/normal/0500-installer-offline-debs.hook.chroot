@@ -1,0 +1,10 @@
+#!/bin/sh
+# The installer puts GRUB's EFI package on the new system offline. It is kept as .debs on the
+# live system, not installed there: installed, it would try to set up a boot loader inside the
+# image being built.
+set -e
+d=/usr/share/roninos-installer/debs
+mkdir -p "$d" "$d/partial"
+apt-get install -y -qq --no-install-recommends --download-only -o Dir::Cache::archives="$d" grub-efi-amd64
+rm -rf "$d/partial" "$d/lock"
+ls "$d"/grub-efi-amd64_*.deb >/dev/null

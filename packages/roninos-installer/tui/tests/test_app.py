@@ -1,0 +1,367 @@
+import os
+import stat
+
+import pytest
+
+from conftest import APP_FIXTURES, FIXTURES, HERE
+from helpers import PASSWORD, screen_text, type_text, wait_for
+from roninos_installer_tui.app import InstallerApp
+from roninos_installer_tui.paths import Paths
+
+pytestmark = pytest.mark.asyncio
+SIZE = (120, 36)
+
+
+def make_app(**kw):
+    kw.setdefault("countdown", 1)
+    return InstallerApp(Paths.from_environment(), **kw)
+
+
+async def walk_to_summary(app, pilot, seen):
+    """Language (Spanish, Spain) → keyboard → time zone → account; leaves the app on the summary."""
+    m = app.model
+    assert m.step == "language"
+    seen.append(screen_text(app))
+    assert "Welcome to RoninOS" in seen[-1] and "Step" not in seen[-1]   # dots only, no "Step N of 7"
+    await type_text(pilot, "españa")
+    await pilot.pause()
+    assert m.locale == "es_ES.UTF-8"
+    await pilot.press("enter")
+    await wait_for(pilot, lambda: m.step == "keyboard", what="keyboard step")
+    assert (m.layout, m.variant) == ("es", "")
+    seen.append(screen_text(app))
+    assert "Type here to test it" in seen[-1] and app.model.dot == 2
+    await pilot.click("#kbtest")
+    await type_text(pilot, "ñ")
+    await pilot.press("enter")
+    await wait_for(pilot, lambda: m.step == "timezone", what="time zone step")
+    await wait_for(pilot, lambda: m.timezone == "Atlantic/Canary", what="time zone guess")
+    await pilot.pause()
+    seen.append(screen_text(app))
+    assert "Canary" in seen[-1] and "Detected automatically" in seen[-1]
+    await pilot.press("enter")
+    await wait_for(pilot, lambda: m.step == "account", what="account step")
+    await type_text(pilot, "maria")
+    assert m.hostname == "maria-pc"
+    await pilot.press("tab")
+    await type_text(pilot, PASSWORD)
+    await pilot.press("tab")
+    await type_text(pilot, PASSWORD[:-1])
+    await pilot.pause()
+    assert "Not the same yet" in screen_text(app)
+    await type_text(pilot, PASSWORD[-1])
+    await pilot.pause()
+    seen.append(screen_text(app))
+    assert "They match" in seen[-1]
+    await pilot.press("enter")
+    await wait_for(pilot, lambda: m.step == "summary", what="summary step")
+    seen.append(screen_text(app))
+    text = seen[-1]
+    assert "Does everything look right?" in text
+    for value in ("Español (España)", "Spanish", "Canary", "maria", "maria-pc", "••••"):
+        assert value in text, value
+
+
+async def finish_install(app, pilot, seen, env):
+    m = app.model
+    await wait_for(pilot, lambda: m.step == "done", what="done step")
+    seen.append(screen_text(app))
+    assert "RoninOS is installed." in seen[-1] and "Remove the USB stick." in seen[-1]
+    await wait_for(pilot, lambda: "reboot now" in env["calls"].read_text(), what="restart")
+    saved = env["saved"].read_text()
+    assert (env["saved"].parent / "saved.conf.mode").read_text().strip() == "600"
+    assert os.listdir(env["runtime"]) == []          # config file and its folder are gone
+    return dict(line.split("=", 1) for line in saved.splitlines())
+
+
+def assert_password_hidden(env, seen):
+    assert PASSWORD not in env["calls"].read_text()
+    for text in seen:
+        assert PASSWORD not in text
+        assert PASSWORD[:8] not in text
+
+
+async def test_walk_whole_disk(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
+    seen = []
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await walk_to_summary(app, pilot, seen)
+        await pilot.click("#next")                         # "Yes"
+        await wait_for(pilot, lambda: app.model.step == "disk" and app.model.disks, what="disks")
+        await pilot.pause()
+        seen.append(screen_text(app))
+        assert "Samsung 980 PRO" in seen[-1] and "Seagate Barracuda" in seen[-1] and "Unnamed disk" in seen[-1]
+        await pilot.click("#disk-1")
+        assert app.model.disk.path == "/dev/sda"
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: app.model.step == "confirm", what="confirm step")
+        seen.append(screen_text(app))
+        assert "Everything on Seagate Barracuda (2 TB) will be erased" in seen[-1]
+        assert "Erase and install" in seen[-1] and "Go back" in seen[-1]
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step in ("installing", "done"), what="install start")
+        cfg = await finish_install(app, pilot, seen, fake_env)
+    assert cfg == {"DISK": "/dev/sda", "MODE": "whole", "USERNAME": "maria", "PASSWORD": PASSWORD,
+                   "HOSTNAME": "maria-pc", "LOCALE": "es_ES.UTF-8", "KEYBOARD_LAYOUT": "es",
+                   "KEYBOARD_VARIANT": "", "TIMEZONE": "Atlantic/Canary"}
+    calls = fake_env["calls"].read_text()
+    assert "probe --keyboard es" in calls
+    assert "backend --config " in calls
+    assert_password_hidden(fake_env, seen)
+
+
+async def test_walk_alongside_with_split(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
+    seen = []
+    app = make_app()
+    m = app.model
+    async with app.run_test(size=SIZE) as pilot:
+        await walk_to_summary(app, pilot, seen)
+        await pilot.press("enter")                        # "Yes" is the default
+        await wait_for(pilot, lambda: m.step == "disk" and m.disks, what="disks")
+        await pilot.press("enter")                        # first disk, the one with Windows
+        await wait_for(pilot, lambda: m.step == "how", what="how step")
+        seen.append(screen_text(app))
+        assert "Install alongside Windows" in seen[-1] and "Use a whole disk" in seen[-1]
+        assert m.mode == "alongside"
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "split", what="split step")
+        b = m.bounds
+        start = m.windows_size
+        assert start == b.suggested
+        await pilot.press("right", "right", "right")
+        assert m.windows_size == start + 3 * 10**9
+        await pilot.press("shift+left")
+        assert m.windows_size == start - 7 * 10**9
+        await pilot.press("end")
+        assert m.windows_size == b.max_windows
+        await pilot.press("home")
+        assert m.windows_size == b.min_windows
+        split = app.screen.query_one("#split")
+        width = split.content_region.width
+        await pilot.click("#split", offset=(1 + width * 3 // 4, 2))
+        assert abs(m.windows_size - b.clamp(b.total * 0.75)) <= 12 * 10**9
+        await pilot.click("#split", offset=(1, 2))         # far left: clamped to Windows' minimum
+        assert m.windows_size == b.min_windows
+        await pilot.press("right")
+        chosen = m.windows_size
+        seen.append(screen_text(app))
+        assert f"{chosen // 10**9} GB" in seen[-1] and "RoninOS needs at least" in seen[-1]
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "confirm", what="confirm step")
+        seen.append(screen_text(app))
+        ronin = (b.total - chosen) // 10**9
+        assert f"Windows 11 will shrink to {chosen // 10**9} GB and RoninOS will use {ronin} GB" in seen[-1]
+        await pilot.click("#next")                          # "Install"
+        cfg = await finish_install(app, pilot, seen, fake_env)
+    assert cfg["MODE"] == "alongside" and cfg["WINDOWS_SIZE"] == str(chosen) and cfg["DISK"] == "/dev/nvme0n1"
+    assert_password_hidden(fake_env, seen)
+
+
+async def jump_to_confirm(app, pilot, disk_index=1):
+    """Fills the answers directly and goes to the confirm screen of the given disk."""
+    m = app.model
+    m.set_username("maria")
+    m.password = m.confirm = PASSWORD
+    await app.go("disk")
+    await wait_for(pilot, lambda: m.disks, what="disks")
+    m.choose_disk(disk_index)
+    await app.go("confirm")
+    await pilot.pause()
+
+
+async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "fail")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "failed", what="failed step")
+        await pilot.pause()
+        text = screen_text(app)
+        assert "The installation didn't finish" in text
+        assert "The disk could not be written to." in text
+        assert "mkfs: cannot write to /dev/sdz" in text
+        assert os.listdir(fake_env["runtime"]) == []
+        probes = fake_env["calls"].read_text().count("probe \n")
+        await pilot.click("#next")                          # "Try again"
+        await wait_for(pilot, lambda: app.model.step == "disk", what="disk step")
+        await wait_for(pilot, lambda: fake_env["calls"].read_text().count("probe \n") == probes + 1,
+                       what="probe again")
+
+
+@pytest.mark.parametrize("mode,message", [
+    ("cancel", "The installer didn't get permission to make changes, so nothing was changed."),
+    ("crash", "The installation stopped unexpectedly."),
+])
+async def test_backend_refused_or_crashed_removes_config(fake_env, monkeypatch, mode, message):
+    monkeypatch.setenv("FAKE_MODE", mode)
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "failed", what="failed step")
+        await pilot.pause()
+        assert message in screen_text(app)
+        assert os.listdir(fake_env["runtime"]) == []
+
+
+async def test_backend_missing_removes_config(fake_env, monkeypatch, tmp_path):
+    monkeypatch.setenv("RONINOS_INSTALL_BACKEND", str(tmp_path / "nothing-here"))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "failed", what="failed step")
+        assert os.listdir(fake_env["runtime"]) == []
+
+
+async def test_no_disk_then_look_again(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(APP_FIXTURES / "probe-empty.json"))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("disk")
+        await wait_for(pilot, lambda: not app.model.probing, what="probe")
+        await pilot.pause()
+        text = screen_text(app)
+        assert "No disk found" in text and "Look again" in text
+        await pilot.press("enter")
+        assert app.model.step == "disk"                     # nothing to go on with
+        monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe.json"))
+        await pilot.click("#look-again")
+        await wait_for(pilot, lambda: app.model.disks, what="disks after looking again")
+        await pilot.pause()
+        assert "Samsung 980 PRO" in screen_text(app)
+
+
+async def test_hibernated_windows_disables_alongside(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-hibernated.json"))
+    app = make_app()
+    m = app.model
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("disk")
+        await wait_for(pilot, lambda: m.disks, what="disks")
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "how", what="how step")
+        await pilot.pause()
+        text = screen_text(app)
+        assert "Windows is not fully shut down. Start Windows, turn off Fast Startup" in text
+        assert m.mode == "whole"
+        await pilot.click("#mode-alongside")
+        await pilot.press("up")
+        assert m.mode == "whole"
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "confirm", what="confirm step")
+        await pilot.pause()
+        assert "including Windows 11 and your files" in screen_text(app)
+
+
+async def test_not_enough_room_offers_only_whole_disk(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-nospace.json"))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("disk")
+        await wait_for(pilot, lambda: app.model.disks, what="disks")
+        await app.go("how")
+        await pilot.pause()
+        assert "There isn't enough free space in Windows to put RoninOS next to it." in screen_text(app)
+        assert app.model.mode == "whole"
+
+
+async def test_quit_refused_while_installing_and_bar_only_goes_up(fake_env, monkeypatch):
+    gate = fake_env["tmp"] / "gate"
+    monkeypatch.setenv("RONINOS_INSTALL_BACKEND", str(HERE / "fakes" / "slow-backend"))
+    monkeypatch.setenv("SLOW_GATE", str(gate))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.percent == 40, what="progress 40")
+        await pilot.pause(0.2)
+        assert app.model.percent == 40                       # the later "30" didn't move it back
+        bar = app.screen.query_one("#progress")
+        assert bar.percent == 40
+        text = screen_text(app)
+        assert "40%" in text and "Copying the system" in text
+        await pilot.press("ctrl+q")
+        await pilot.press("ctrl+c")
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.is_running and app.model.step == "installing"
+        assert "Please wait" in screen_text(app)
+        gate.touch()
+        await wait_for(pilot, lambda: app.model.step == "done", what="done")
+
+
+async def test_account_problems_shown(fake_env):
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        await type_text(pilot, "Root")
+        await pilot.pause()
+        assert "Use lowercase letters, numbers, - and _, and start with a letter." in screen_text(app)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.model.step == "account"
+        text = screen_text(app)
+        assert "Choose a password." in text
+        await pilot.press("backspace", "backspace", "backspace", "backspace")
+        await type_text(pilot, "root")
+        await pilot.pause()
+        assert "This name is already used by the system. Pick another one." in screen_text(app)
+        await app.go("account")
+        await pilot.pause()
+        await pilot.click("#hostname")
+        await pilot.press("end")
+        await type_text(pilot, "-")
+        await pilot.pause()
+        assert app.model.hostname_edited
+
+
+async def test_lists_filter_as_you_type(fake_env):
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("keyboard")
+        await pilot.click("#search")
+        await type_text(pilot, "dvorak")
+        await pilot.pause()
+        options = app.screen.query_one("#choices")
+        assert options.option_count > 1
+        names = [str(options.get_option_at_index(i).prompt).lower() for i in range(options.option_count)]
+        assert all("dvorak" in n for n in names), names
+        assert "dvorak" in app.model.keyboard_name.lower()
+        await type_text(pilot, "zzzzqq")
+        await pilot.pause()
+        assert "Nothing matches your search." in screen_text(app)
+        await app.go("timezone")
+        await pilot.click("#search")
+        await type_text(pilot, "tokyo")
+        await pilot.pause()
+        assert app.model.timezone == "Asia/Tokyo"
+        assert "UTC+9" in screen_text(app)
+
+
+async def test_click_list_item_selects_without_leaving(fake_env):
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("language")
+        options = app.screen.query_one("#choices")
+        before = app.model.locale
+        await pilot.click("#choices", offset=(5, 2))
+        await pilot.pause()
+        assert app.model.step == "language"
+        assert app.model.locale != before or options.highlighted is not None
+
+
+async def test_back_buttons_and_escape(fake_env):
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("timezone")
+        await pilot.press("escape")
+        assert app.model.step == "keyboard"
+        await pilot.click("#back")
+        assert app.model.step == "language"
+        await app.go("summary")
+        await pilot.click("#back")                           # "No, change it"
+        assert app.model.step == "language"
