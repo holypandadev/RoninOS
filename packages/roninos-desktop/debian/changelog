@@ -1,3 +1,11 @@
+roninos-desktop (0.7.5) trixie; urgency=medium
+
+  * OBS's virtual camera loads from its own service: with Secure Boot on and
+    the DKMS key not enrolled, the module is refused and the camera is off,
+    but start-up no longer reports a failed service.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 18:10:00 -0400
+
 roninos-desktop (0.7.4) trixie; urgency=medium
 
   * roninos-snapshots: a snapshot of the system before every update, and
