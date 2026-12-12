@@ -76,13 +76,13 @@ setup() {
     block=$(sed -n "/\"$id\": {/,/}/p" "$s")
     [[ "$block" == *"icon: \"svg:/usr/share/icons/Hatter-kde/apps/scalable/$icon.svg\""* ]] || { echo "$id: $block"; false; }
   done
-  ! grep -q 'icon: "svg+corner:" + dmsLogoPath' "$s"
+  ! grep -q 'icon: "svg+corner:" + dmsLogoPath' "$s" || false
   grep -qx 'Icon=accessories-text-editor' "$x/usr/share/applications/dev.duxlabs.shell.notepad.desktop"
 }
 
 @test "DMS does not tint its own windows' icons red in the bar and dock" {
   q="$x/usr/share/quickshell/dms/Modules"
-  ! grep -n 'layer.enabled: .*isDmsAppId' "$q/DBar/Widgets/RunningApps.qml" "$q/DBar/Widgets/FocusedApp.qml" "$q/Dock/DockAppButton.qml"
+  ! grep -n 'layer.enabled: .*isDmsAppId' "$q/DBar/Widgets/RunningApps.qml" "$q/DBar/Widgets/FocusedApp.qml" "$q/Dock/DockAppButton.qml" || false
 }
 
 @test "a hidden dock comes back when the pointer reaches the bottom edge (6 px strip, not 1)" {
@@ -90,15 +90,15 @@ setup() {
   # could not be brought back.
   b="$x/usr/share/quickshell/dms/Modules/Dock/DockBody.qml"
   [ "$(grep -c 'return dock.reveal ? Theme.px(dockGeometry.motionThickness, _dpr) : 6;' "$b")" -eq 2 ]
-  ! grep -q 'motionThickness, _dpr) : 1;' "$b"
+  ! grep -q 'motionThickness, _dpr) : 1;' "$b" || false
 }
 
 @test "DMS windows (Settings) show KDE-style minimize, maximize and close, like every other window" {
   h="$x/usr/share/quickshell/dms/DCommon/Widgets/DWindowHeader.qml"
   grep -q 'iconName: "expand_more"' "$h"
   grep -q 'iconName: "expand_less"' "$h"
-  ! grep -q 'iconName: "minimize"' "$h"
-  ! sed -n '/objectName: "closeWindow"/,/onClicked/p' "$h" | grep -q 'backgroundColor'
+  ! grep -q 'iconName: "minimize"' "$h" || false
+  ! sed -n '/objectName: "closeWindow"/,/onClicked/p' "$h" | grep -q 'backgroundColor' || false
   # as big as the title bars' icons (owner: too small at 16 px)
   sed -n '/component WindowButton/,/}/p' "$h" | grep -q 'iconSize: Math.round(Style.iconSizeSmall \* 1.5)'
 }
