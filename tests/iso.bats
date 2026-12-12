@@ -189,3 +189,9 @@ teardown() { rm -rf "${W:-}"; }
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   grep -qx 'squashfs-root/usr/bin/Xwayland' "$W/list"
 }
+
+@test "OBS's virtual camera is built for the ISO's kernel" {
+  # 2026-12-11: trixie's v4l2loopback 0.15.0 did not build against kernel 7.3 and broke the ISO
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -l "$W/fs.squashfs" | grep -q '/lib/modules/[^/]*/updates/dkms/v4l2loopback\.ko'
+}

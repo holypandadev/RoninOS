@@ -1,0 +1,3 @@
+Debian's v4l2loopback source package from sid, rebuilt for Debian 13 trixie by tools/build-package.sh.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.v4l2loopback].
+OBS's virtual camera needs it: trixie's 0.15.0 does not build against the RoninOS kernel (7.3).
