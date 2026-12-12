@@ -3,8 +3,8 @@ roninhub (0.1.7) trixie; urgency=medium
   * New "This PC" group in the sidebar: Desktop, Drivers and Settings.
   * Desktop: one-click looks with real screenshots. Each look is a folder
     in /usr/share/roninhub/looks (look.json, screenshot.png and an optional
-    hyprland.lua), so new ones need no code: Ronin (the default), Dock,
-    Focus, Modern and Island, dark or light mode, and switches for Snap Assist, dynamic
+    hyprland.lua), so new ones need no code: Ronin (the default: a centre
+    island on top and a dock), Dock, Focus, Frame (a full bar on top and a dock) and Island, dark or light mode, and switches for Snap Assist, dynamic
     tiling (off unless switched on; while it is on, Snap Assist shows off
     and comes back as it was when tiling goes off), see-through windows in the back and animations. "Advanced settings" opens Dux Shell's own settings; "Back to
     RoninOS default" undoes everything RoninHub changed.
