@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""Downloads a pinned file:  tools/fetch-pinned <url> <out>
+
+Debian's pool deletes a version once a newer one replaces it. For a file of Debian's pool
+(deb.debian.org/debian/pool/...) that is gone, this takes the same file from
+snapshot.debian.org, which keeps every file Debian ever published. The caller still checks
+the file against its pinned sha256 (or the .dsc's sums), so a second source changes nothing
+about what is accepted.
+"""
+import hashlib, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+
+POOL = re.compile(r"^https?://(deb|ftp)\.debian\.org/debian/pool/[^/]+/[^/]+/([^/]+)/([^/]+)$")
+SNAPSHOT = "https://snapshot.debian.org"
+
+
+def get(url, tries=3):
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "roninos-build"}), timeout=120) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410) or n == tries - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if n == tries - 1:
+                raise
+        time.sleep(5 * (n + 1))
+
+
+def save(data, out):
+    d = os.path.dirname(os.path.abspath(out))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".fetch.")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, out)
+
+
+def strip_epoch(v):
+    return v.split(":", 1)[1] if ":" in v else v
+
+
+def from_snapshot(source, name):
+    """The file called <name> of Debian source package <source>, from snapshot.debian.org."""
+    version = name.split("_")[1] if "_" in name else ""
+    if not name.endswith(".deb"):
+        version = re.sub(r"\.orig(-[A-Za-z0-9-]+)?\.tar\.[a-z0-9]+(\.asc)?$", "", version)
+        version = re.sub(r"(\.debian\.tar\.[a-z0-9]+|\.diff\.gz|\.tar\.[a-z0-9]+|\.dsc)$", "", version)
+    versions = [e["version"] for e in json.loads(get(f"{SNAPSHOT}/mr/package/{urllib.parse.quote(source)}/"))["result"]]
+
+    def matches(v):
+        v = strip_epoch(v)
+        if name.endswith(".deb"):     # binary version: the source's, maybe with a binNMU +bN
+            return version == v or re.sub(r"\+b\d+$", "", version) == v
+        if ".orig" in name:           # upstream tarball: the source's version without its Debian revision
+            return v.rsplit("-", 1)[0] == version
+        return v == version
+    for v in [v for v in versions if matches(v)]:
+        files = json.loads(get(f"{SNAPSHOT}/mr/package/{urllib.parse.quote(source)}/{urllib.parse.quote(v)}/allfiles?fileinfo=1"))
+        for digest, seen in files.get("fileinfo", {}).items():
+            if any(s["name"] == name and s["archive_name"] == "debian" for s in seen):
+                return f"{SNAPSHOT}/file/{digest}", get(f"{SNAPSHOT}/file/{digest}")
+    raise FileNotFoundError(f"snapshot.debian.org has no {name} of {source}")
+
+
+def main():
+    url, out = sys.argv[1], sys.argv[2]
+    try:
+        save(get(url), out)
+        return 0
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        first = e
+    m = POOL.match(url)
+    if not m:
+        print(f"cannot download {url}: {first}", file=sys.stderr)
+        return 1
+    source, name = m.group(2), urllib.parse.unquote(m.group(3))
+    try:
+        where, data = from_snapshot(source, name)
+    except (urllib.error.URLError, TimeoutError, ConnectionError, FileNotFoundError, KeyError, ValueError) as e:
+        print(f"cannot download {url} ({first}), nor from snapshot.debian.org: {e}", file=sys.stderr)
+        return 1
+    # snapshot names files by sha1: check it is the one asked for before handing it on
+    if hashlib.sha1(data).hexdigest() != where.rsplit("/", 1)[1]:
+        print(f"snapshot.debian.org sent a damaged {name}", file=sys.stderr)
+        return 1
+    save(data, out)
+    print(f"{name}: no longer in Debian's pool, taken from snapshot.debian.org")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
