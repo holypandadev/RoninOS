@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+D := debian/roninos-installer
+
+%:
+	dh $@
+
+override_dh_auto_build:
+
+# the installer's tests run in tests/ (pytest, needs Textual's test pilot)
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -Dm755 data/roninos-installer $(D)/usr/bin/roninos-installer
+	mkdir -p $(D)/usr/lib/roninos-installer/tui
+	cp -r tui/roninos_installer_tui $(D)/usr/lib/roninos-installer/tui/
+	find $(D)/usr/lib/roninos-installer/tui -name __pycache__ -prune -exec rm -rf {} +
+	install -Dm755 backend/roninos-install $(D)/usr/lib/roninos-installer/roninos-install
+	install -Dm755 backend/roninos-install-probe $(D)/usr/lib/roninos-installer/roninos-install-probe
+	install -Dm755 data/roninos-installer-session $(D)/usr/lib/roninos-installer/roninos-installer-session
+	install -Dm644 data/foot.ini $(D)/usr/share/roninos-installer/foot.ini
+	install -Dm644 data/roninos-logo.png $(D)/usr/share/roninos-installer/roninos-logo.png
+	install -Dm644 data/org.roninos.installer.policy $(D)/usr/share/polkit-1/actions/org.roninos.installer.policy
+	install -Dm644 data/50-roninos-installer.rules $(D)/usr/share/polkit-1/rules.d/50-roninos-installer.rules
+	install -Dm644 data/roninos-installer.desktop $(D)/usr/share/applications/roninos-installer.desktop

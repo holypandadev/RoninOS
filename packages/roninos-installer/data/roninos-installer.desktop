@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install RoninOS
+Comment=Put RoninOS on this computer
+Exec=foot --config=/usr/share/roninos-installer/foot.ini --fullscreen --app-id=roninos-installer roninos-installer
+Icon=roninos-logo
+Terminal=false
+Categories=System;

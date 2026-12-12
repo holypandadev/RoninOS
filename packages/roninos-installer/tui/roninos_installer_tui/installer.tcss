@@ -1,0 +1,393 @@
+/* RoninOS installer: black, white text, one red accent, rounded boxes. */
+
+* {
+    scrollbar-color: #3a3a3a;
+    scrollbar-color-hover: #6b6b6b;
+    scrollbar-color-active: #e6121a;
+    scrollbar-background: #000000;
+    scrollbar-background-hover: #000000;
+    scrollbar-background-active: #000000;
+    scrollbar-corner-color: #000000;
+    scrollbar-size-vertical: 1;
+}
+
+Screen {
+    background: #000000;
+    color: #f5f5f5;
+    align: center top;
+}
+
+#page {
+    width: 100%;
+    max-width: 112;
+    height: 100%;
+    padding: 1 4;
+}
+
+/* Logo centred on top, the step dots centred under it. */
+#header {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#logo-row {
+    height: auto;
+}
+
+#logo {
+    width: auto;
+    height: 1;
+}
+
+#logo.picture {
+    height: 5;
+}
+
+#steps {
+    width: 100%;
+    height: 1;
+    margin-top: 1;
+    text-align: center;
+}
+
+#body {
+    height: 1fr;
+}
+
+.eyebrow {
+    color: #a1a1a1;
+    margin-top: 1;
+}
+
+.title {
+    text-style: bold;
+    color: #ffffff;
+    margin-top: 1;
+}
+
+.subtitle {
+    color: #a1a1a1;
+    margin-bottom: 1;
+}
+
+#footer {
+    height: 3;
+    margin-top: 1;
+}
+
+.spacer {
+    width: 1fr;
+}
+
+/* ---- buttons ---- */
+
+Button {
+    min-width: 16;
+    height: 3;
+    padding: 0 3;
+    background: #000000;
+    color: #d4d4d4;
+    border: round #3a3a3a;
+    text-style: none;
+    background-tint: #000000 0%;
+}
+
+Button:hover {
+    background: #000000;
+    color: #ffffff;
+    border: round #8f8f8f;
+}
+
+Button:focus {
+    background: #000000;
+    color: #ffffff;
+    border: round #f5f5f5;
+    text-style: bold;
+    background-tint: #000000 0%;
+}
+
+Button.-active {
+    background: #171717;
+    border: round #f5f5f5;
+    tint: #000000 0%;
+}
+
+/* The main button: the same thin outline as the others, in RoninOS red. */
+Button.primary {
+    background: #000000;
+    color: #ff4d55;
+    border: round #e6121a;
+    text-style: bold;
+}
+
+Button.primary:hover {
+    background: #000000;
+    color: #ffffff;
+    border: round #ff4d55;
+}
+
+Button.primary:focus {
+    background: #1d0b0c;
+    color: #ffffff;
+    border: round #ff4d55;
+    text-style: bold;
+}
+
+/* ---- text fields ---- */
+
+Input {
+    height: 3;
+    background: #000000;
+    color: #f5f5f5;
+    border: round #3a3a3a;
+    padding: 0 1;
+}
+
+Input:focus {
+    background: #000000;
+    border: round #e6121a;
+    background-tint: #000000 0%;
+}
+
+Input > .input--placeholder {
+    color: #6b6b6b;
+}
+
+Input > .input--cursor {
+    background: #f5f5f5;
+    color: #000000;
+}
+
+Input > .input--selection {
+    background: #5a1a1e;
+}
+
+.label {
+    color: #a1a1a1;
+    height: 1;
+    margin-top: 1;
+}
+
+.note {
+    height: 1;
+    padding-left: 2;
+}
+
+.field {
+    height: auto;
+}
+
+#password-row {
+    height: auto;
+}
+
+#password-row .field {
+    width: 1fr;
+}
+
+#password-row .field.left {
+    margin-right: 3;
+}
+
+/* ---- long lists ---- */
+
+#choices {
+    height: 1fr;
+    background: #000000;
+    border: round #2e2e2e;
+    padding: 0 1;
+}
+
+#choices:focus {
+    border: round #6b6b6b;
+    background-tint: #000000 0%;
+}
+
+#choices > .option-list--option {
+    padding: 0 1;
+}
+
+#choices > .option-list--option-highlighted,
+#choices:focus > .option-list--option-highlighted {
+    background: #3a1214;
+    color: #ffffff;
+    text-style: bold;
+}
+
+#choices > .option-list--option-hover {
+    background: #171717;
+}
+
+#empty {
+    height: 1fr;
+    border: round #2e2e2e;
+    content-align: center middle;
+    color: #6b6b6b;
+}
+
+#clock {
+    height: 1;
+    margin-top: 1;
+    padding-left: 1;
+}
+
+/* ---- boxes and cards ---- */
+
+.box {
+    border: round #2e2e2e;
+    padding: 1 3;
+    height: auto;
+}
+
+#summary {
+    width: auto;
+    min-width: 64;
+    margin-top: 1;
+}
+
+CardList {
+    height: auto;
+}
+
+Card {
+    height: auto;
+    border: round #2e2e2e;
+    padding: 0 2;
+}
+
+Card:hover {
+    border: round #4a4a4a;
+}
+
+Card.chosen {
+    border: round #7a2a2d;
+}
+
+CardList:focus Card.chosen {
+    border: round #e6121a;
+}
+
+Card.off, Card.off:hover {
+    border: round #1f1f1f;
+}
+
+#disk-area {
+    height: auto;
+}
+
+#disk-area.empty {
+    margin-top: 1;
+}
+
+#nodisk {
+    align: center top;
+    padding: 1 3;
+}
+
+#nodisk Static {
+    width: 100%;
+    text-align: center;
+}
+
+#nodisk Center {
+    margin-top: 1;
+}
+
+/* ---- split ---- */
+
+#split {
+    height: 5;
+    margin-top: 1;
+    border: round #3a3a3a;
+}
+
+#split:focus {
+    border: round #f5f5f5;
+}
+
+#split-legend {
+    height: 1;
+    padding: 0 1;
+}
+
+#win-used {
+    width: 1fr;
+}
+
+#ronin-min {
+    width: auto;
+}
+
+#split-hint {
+    margin-top: 2;
+    padding-left: 1;
+}
+
+/* ---- confirm ---- */
+
+#confirm-box {
+    border: round #e6121a;
+    padding: 1 3;
+    margin-top: 1;
+    height: auto;
+}
+
+/* ---- installing, failed, done ---- */
+
+#page.centered #body {
+    align: center middle;
+}
+
+#page.centered .title, #page.centered .subtitle, #page.centered #phase,
+#page.centered #eta, #page.centered #countdown, #page.centered #wait {
+    width: 100%;
+    text-align: center;
+}
+
+#progress {
+    width: 72;
+    height: 1;
+    margin-top: 2;
+}
+
+#phase {
+    margin-top: 1;
+}
+
+#tip {
+    width: 72;
+    margin-top: 3;
+    padding: 1 3;
+}
+
+#wait {
+    margin-top: 2;
+    height: 1;
+}
+
+#failure {
+    margin-top: 1;
+}
+
+#log {
+    height: auto;
+    max-height: 14;
+    padding: 1 2;
+}
+
+#countdown {
+    margin-top: 1;
+    margin-bottom: 2;
+}
+
+Center {
+    height: auto;
+}
+
+/* ---- notifications ---- */
+
+Toast {
+    background: #171717;
+    color: #f5f5f5;
+    border-left: outer #e6121a;
+}

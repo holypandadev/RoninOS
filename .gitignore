@@ -1,2 +1,4 @@
 .superpowers/
 out/
+__pycache__/
+.tmp-debs/

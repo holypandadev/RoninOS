@@ -197,9 +197,9 @@ check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password 
 sh.run("mkdir -p /mnt/t; mount -o ro,subvol=@ LABEL=RoninOS /mnt/t; mount -o ro,subvol=@home LABEL=RoninOS /mnt/t/home")
 check("btrfs" in sh.run("findmnt -no FSTYPE /mnt/t"), "the system is on btrfs (subvolumes @ and @home)")
 check(sh.run(f"ls -d /mnt/t/home/{USER}").endswith(f"/home/{USER}"), "the account's home exists")
-check("not installed" in sh.run("chroot /mnt/t dpkg-query -W -f='${Status}' live-boot live-config roninos-installer 2>&1 || true") or
-      sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer 2>/dev/null | grep -c '^ii' || true").strip() == "0",
-      "no live-only packages and no installer on the installed system")
+check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage foot python3-textual-image "
+             "2>/dev/null | grep -c '^ii' || true").strip() == "0",
+      "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 check('XKBLAYOUT="es"' in sh.run("cat /mnt/t/etc/default/keyboard"), "the keyboard is set")

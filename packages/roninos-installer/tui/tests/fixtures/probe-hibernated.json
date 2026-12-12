@@ -1,0 +1,22 @@
+{
+  "minRoninOS": 42949672960,
+  "disks": [
+    {
+      "path": "/dev/nvme0n1",
+      "model": "Samsung 980 PRO",
+      "size": 1000204886016,
+      "ssd": true,
+      "used": 312000000000,
+      "windows": {
+        "name": "Windows 11",
+        "partition": "/dev/nvme0n1p3",
+        "size": 999000000000,
+        "minSize": 322000000000,
+        "maxSize": 957000000000,
+        "hibernated": true,
+        "usable": true,
+        "freeAfter": 0
+      }
+    }
+  ]
+}

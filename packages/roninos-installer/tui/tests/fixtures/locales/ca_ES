@@ -1,0 +1,8 @@
+LC_IDENTIFICATION
+language   "Catalan"
+territory  "Spain"
+END LC_IDENTIFICATION
+LC_ADDRESS
+country_name "Espanya"
+lang_name    "català"
+END LC_ADDRESS

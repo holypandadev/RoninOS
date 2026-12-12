@@ -22,7 +22,8 @@ T=${RONINOS_TARGET:-/target}
 GiB=$((1024 ** 3)); MiB=$((1024 ** 2))
 MIN_RONINOS=$((40 * GiB))
 ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
-LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup roninos-installer"
+# the installer and what only it uses (its full-screen terminal, kiosk and logo picture) go too
+LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup roninos-installer cage foot python3-textual-image fonts-jetbrains-mono"
 
 exec 3>&1 >>"$LOG" 2>&1          # fd 3: the app; stdout/stderr: the log
 echo "=== roninos-install $(date -Is)"
