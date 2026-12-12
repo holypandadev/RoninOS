@@ -1,0 +1,3 @@
+{"name": "Ronin", "summary": "The RoninOS desktop: a full bar on top and a dock.",
+ "keys": {"barConfigs/default/position": 0, "barConfigs/default/autoHide": false,
+          "dockConfigs/dock/enabled": true, "dockConfigs/dock/autoHide": false}}

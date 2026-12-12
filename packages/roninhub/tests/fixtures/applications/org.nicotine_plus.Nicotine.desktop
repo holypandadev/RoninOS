@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Nicotine+
+Icon=org.nicotine_plus.Nicotine
+Exec=nicotine
+Categories=Network;FileTransfer;

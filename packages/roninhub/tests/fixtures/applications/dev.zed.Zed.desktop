@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Zed
+Icon=dev.zed.Zed
+Exec=zeditor %U
+Categories=Utility;TextEditor;Development;IDE;
+MimeType=text/plain;application/x-zerosize;

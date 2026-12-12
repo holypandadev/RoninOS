@@ -1,4 +1,8 @@
 #include "hub.h"
+#include "timing.h"
+#include <QDir>
+#include <QDateTime>
+#include <QSaveFile>
 
 #include <algorithm>
 #include <QCoreApplication>
@@ -65,6 +69,41 @@ QString debDesktopFile(const QString &package)
     return {};
 }
 
+// Apps installed from downloaded files: the name and icon their file showed, kept for the Library.
+QString fileAppsDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/roninhub/apps-from-files");
+}
+
+void rememberFileApp(const FileInfo &f)
+{
+    if (f.id.isEmpty() || f.id.contains(QLatin1Char('/')))
+        return;
+    const QString dir = fileAppsDir();
+    QDir().mkpath(dir);
+    QFile name(dir + QLatin1Char('/') + f.id + QStringLiteral(".name"));
+    if (name.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        name.write(f.name.toUtf8());
+    if (f.iconPath.isEmpty())
+        return;
+    for (const char *ext : {".png", ".svg"})
+        QFile::remove(dir + QLatin1Char('/') + f.id + QLatin1String(ext));
+    QFile::copy(f.iconPath, dir + QLatin1Char('/') + f.id + QLatin1Char('.') + QFileInfo(f.iconPath).suffix());
+}
+
+QPair<QString, QString> fileApp(const QString &id)
+{
+    const QString dir = fileAppsDir();
+    QFile name(dir + QLatin1Char('/') + id + QStringLiteral(".name"));
+    if (!name.open(QIODevice::ReadOnly))
+        return {};
+    QString icon;
+    for (const char *ext : {".png", ".svg"})
+        if (QFileInfo::exists(dir + QLatin1Char('/') + id + QLatin1String(ext)))
+            icon = dir + QLatin1Char('/') + id + QLatin1String(ext);
+    return {QString::fromUtf8(name.read(4096)).trimmed(), icon};
+}
+
 QString desktopName(const QString &file)
 {
     QFile f(file);
@@ -118,6 +157,8 @@ void Hub::settle(int ms)
 
 Hub::~Hub()
 {
+    if (m_loadWatcher)
+        m_loadWatcher->waitForFinished();
     // The update lists may still be loading on a worker thread that uses the backends.
     if (m_updatesWatcher && m_updatesWatcher->isRunning() && m_files)
         m_files->cancelChecks();
@@ -127,6 +168,8 @@ Hub::~Hub()
         m_fileWatcher->waitForFinished();
     delete m_files;
     delete m_machine;
+    delete m_notifier;
+    delete m_commands;
     delete m_flatpak;
     // The real IDebs is a QObject child of nothing; fakes are plain objects.
     delete m_debs;
@@ -159,15 +202,67 @@ void Hub::clearMessage() { setMessage({}); }
 void Hub::load()
 {
     setState(QStringLiteral("loading"));
-    if (!m_loader(m_catalog)) {
-        qWarning("catalogue: %s", qPrintable(m_catalog.error()));
+    Catalog catalog;
+    const bool ok = m_loader(catalog);
+    useCatalog(std::move(catalog), ok);
+}
+
+void Hub::loadInBackground()
+{
+    timingMark(QStringLiteral("catalogue: load starts"));
+    if (m_loadWatcher && m_loadWatcher->isRunning()) {
+        m_loadAgain = true;
+        return;
+    }
+    // Apps already shown stay while a newer catalogue is read.
+    if (m_state != QLatin1String("ready"))
+        setState(QStringLiteral("loading"));
+    if (!m_loadWatcher) {
+        m_loadWatcher = new QFutureWatcher<Loaded>(this);
+        connect(m_loadWatcher, &QFutureWatcher<Loaded>::finished, this, [this] {
+            Loaded result = m_loadWatcher->result();
+            timingMark(QStringLiteral("catalogue: read"));
+            useCatalog(std::move(result.catalog), result.ok);
+            if (m_loadAgain) {
+                m_loadAgain = false;
+                loadInBackground();
+            } else if (m_retryIfEmpty) {
+                m_retryIfEmpty = false;
+                if (m_state == QLatin1String("empty"))
+                    retry();
+                else if (!hasFlatpakApps())
+                    fetchCatalogue();  // a fresh install: RoninOS's apps stay shown meanwhile
+            }
+        });
+    }
+    const Loader loader = m_loader;
+    m_loadWatcher->setFuture(QtConcurrent::run([loader] {
+        Loaded r;
+        r.ok = loader(r.catalog);
+        return r;
+    }));
+}
+
+namespace {
+QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
+}  // namespace
+
+void Hub::useCatalog(Catalog catalog, bool ok)
+{
+    if (!ok) {
+        qWarning("catalogue: %s", qPrintable(catalog.error()));
         setState(QStringLiteral("error"));
         setMessage(QStringLiteral("Can't load apps right now. Check your internet connection."));
         return;
     }
+    m_catalog = std::move(catalog);
     if (m_machine) {
         m_gpus = parseLspci(m_machine->lspci());
         m_secureBoot = secureBootOn(m_machine->secureBootVariable());
+        m_driverAvailable.clear();
+        for (const Gpu &g : std::as_const(m_gpus))
+            if (!g.flavour.isEmpty() && !m_driverAvailable.contains(driverPackage(g.flavour)))
+                m_driverAvailable.insert(driverPackage(g.flavour), !m_debs->candidate(driverPackage(g.flavour)).isEmpty());
     }
     refreshInstalled();
     if (!m_searchText.isEmpty())
@@ -177,15 +272,26 @@ void Hub::load()
 
 void Hub::start()
 {
-    load();
+    // An empty catalogue, or one without Flathub's apps (a first start), fetches one once the load says so.
+    m_retryIfEmpty = true;
+    loadInBackground();
     refreshUpdateList();
-    if (m_state == QLatin1String("empty"))
-        retry();
+}
+
+bool Hub::hasFlatpakApps() const
+{
+    const auto apps = m_catalog.apps();
+    return std::any_of(apps.begin(), apps.end(), [](const AppEntry &a) { return a.package(AppPackage::Flatpak) != nullptr; });
 }
 
 void Hub::retry()
 {
     setState(QStringLiteral("loading"));
+    fetchCatalogue();
+}
+
+void Hub::fetchCatalogue()
+{
     // Discover never waits longer than this: it shows what there is, or says it can't load apps.
     // A refresh still running goes on, and its apps appear when it ends.
     if (!m_catalogDeadline) {
@@ -193,18 +299,21 @@ void Hub::retry()
         m_catalogDeadline->setSingleShot(true);
         connect(m_catalogDeadline, &QTimer::timeout, this, [this] {
             if (m_state == QLatin1String("loading"))
-                load();
+                loadInBackground();
         });
     }
     m_catalogDeadline->start(m_catalogTimeout);
     if (m_catalogRefreshing)
         return;
     m_catalogRefreshing = true;
+    // Flathub's apps show as soon as its catalogue is in; the system's package lists
+    // (RoninOS's own apps) follow when their refresh ends.
     enqueue({catalogKey, [this] { return m_flatpak->refreshAppstream(); }, [this](bool) {
+        loadInBackground();
         enqueue({catalogKey, [this] { return m_debs->refresh(); }, [this](bool) {
             m_catalogRefreshing = false;
             m_catalogDeadline->stop();
-            load();
+            loadInBackground();
         }});
     }});
 }
@@ -257,6 +366,16 @@ void Hub::rebuildDiscover()
 {
     QList<AppEntry> apps = m_category.isEmpty() ? m_catalog.apps() : m_catalog.inCategory(m_category);
     apps.removeIf([](const AppEntry &e) { return e.isAddon; });
+    // NVIDIA's own apps (its settings panel) are of no use without an NVIDIA card
+    const bool nvidiaCard = std::any_of(m_gpus.begin(), m_gpus.end(), [](const Gpu &g) { return g.vendor == QLatin1String("nvidia"); });
+    if (!nvidiaCard)
+        apps.removeIf([](const AppEntry &e) {
+            if (e.id.contains(QLatin1String("nvidia"), Qt::CaseInsensitive))
+                return true;
+            return std::any_of(e.packages.begin(), e.packages.end(), [](const AppPackage &p) {
+                return p.kind == AppPackage::Deb && p.ref.startsWith(QLatin1String("nvidia"));
+            });
+        });
     std::stable_sort(apps.begin(), apps.end(), [this](const AppEntry &a, const AppEntry &b) {
         const qsizetype ia = m_featured.indexOf(a.id), ib = m_featured.indexOf(b.id);
         if ((ia >= 0) != (ib >= 0))
@@ -273,6 +392,7 @@ void Hub::rebuildDiscover()
         featured = {rows.takeFirst(), rows.takeFirst()};
     m_featuredModel->setRows(featured);
     m_discover->setRows(rows);
+    timingMark(QStringLiteral("discover: %1 apps in the model").arg(rows.size() + featured.size()));
 }
 
 void Hub::rebuildLibrary()
@@ -282,8 +402,10 @@ void Hub::rebuildLibrary()
         const AppEntry *e = m_catalog.find(id);
         AppListModel::Row r = e ? rowFor(*e) : AppListModel::Row{};
         if (!e) {
+            const auto [name, icon] = fileApp(id);
             r.appId = id;
-            r.name = id;
+            r.name = name.isEmpty() ? id : name;
+            r.icon = icon;
         }
         r.kind = kindName(kind);
         r.kinds = {r.kind};
@@ -307,9 +429,11 @@ void Hub::rebuildLibrary()
             continue;
         AppListModel::Row r;
         r.appId = pkg;
-        r.name = desktopName(debDesktopFile(pkg));
+        const auto [name, icon] = fileApp(pkg);
+        r.name = name.isEmpty() ? desktopName(debDesktopFile(pkg)) : name;
         if (r.name.isEmpty())
             r.name = pkg;
+        r.icon = icon;
         r.kind = QStringLiteral("deb");
         r.kinds = {r.kind};
         r.version = m_installedDebs.value(pkg);
@@ -420,14 +544,26 @@ void Hub::install(const QString &id, const QString &kind)
         return;
     const AppPackage p = *e->package(kindFrom(kind));
     const QString name = e->name;
-    enqueue({id, [this, p, name]() -> Job * {
-                 return p.kind == AppPackage::Flatpak ? m_flatpak->install(p.ref, p.remote, name) : m_debs->install(p.ref, name);
-             },
-             [this](bool) { refreshInstalled(); }});
+    Pending job{id, [this, p, name]() -> Job * {
+                    return p.kind == AppPackage::Flatpak ? m_flatpak->install(p.ref, p.remote, name) : m_debs->install(p.ref, name);
+                },
+                [this, p, name](bool ok) {
+                    refreshInstalled();
+                    if (ok && p.kind == AppPackage::Deb)
+                        restartIfRequired(name);
+                }};
+    job.doneTitle = QStringLiteral("%1 is installed").arg(name);
+    job.failTitle = QStringLiteral("Couldn't install %1").arg(name);
+    job.page = QStringLiteral("app");
+    job.app = id;
+    enqueue(job);
 }
 
 void Hub::remove(const QString &id, const QString &kind)
 {
+    // An open app would keep running from deleted files: close it first (the question said so).
+    if (kind == QLatin1String("flatpak") && flatpakRunning(id))
+        m_commands->run(QStringLiteral("flatpak"), {QStringLiteral("kill"), id});
     if (kind == QLatin1String("appimage")) {
         if (m_files)
             enqueue({id, [this, id]() -> Job * { return m_files->removeAppImage(id); }, [this](bool) { refreshInstalled(); }});
@@ -443,7 +579,7 @@ void Hub::remove(const QString &id, const QString &kind)
         for (const auto &f : m_installedFlatpaks)
             if (f.id == id) {
                 const QString ref = f.ref;
-                enqueue({id, [this, ref, id]() -> Job * { return m_flatpak->remove(ref, id); }, [this](bool) { refreshInstalled(); }});
+                enqueue({id, [this, ref, id]() -> Job * { return m_flatpak->remove(ref, id); }, [this](bool ok) { afterFlatpakRemoval(ok); }});
                 return;
             }
     }
@@ -454,7 +590,47 @@ void Hub::remove(const QString &id, const QString &kind)
     enqueue({id, [this, p, name]() -> Job * {
                  return p.kind == AppPackage::Flatpak ? m_flatpak->remove(p.ref, name) : m_debs->remove(p.ref, name);
              },
-             [this](bool) { refreshInstalled(); }});
+             [this, flatpak = p.kind == AppPackage::Flatpak](bool ok) {
+                 if (flatpak)
+                     afterFlatpakRemoval(ok);
+                 else
+                     refreshInstalled();
+             }});
+}
+
+// Runtimes only the removed app used are gigabytes: they go too, as `flatpak uninstall --unused`.
+void Hub::afterFlatpakRemoval(bool ok)
+{
+    refreshInstalled();
+    if (ok)
+        enqueue({QStringLiteral("flatpak-unused"), [this] { return m_flatpak->removeUnused(); }, [this](bool) { refreshInstalled(); }});
+}
+
+QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
+{
+    QString keeps;
+    if (kind == QLatin1String("flatpak"))
+        keeps = QStringLiteral("Its settings and files stay in your home folder, so they come back if you install it again.");
+    else if (kind == QLatin1String("appimage"))
+        keeps = QStringLiteral("The AppImage file in your Applications folder is deleted. Its settings in your home folder stay.");
+    else {
+        keeps = QStringLiteral("Its settings in your home folder stay.");
+        if (m_debs && !m_debs->installedFromFiles().value(id).isEmpty())
+            keeps += QStringLiteral(" The app source it added stays. You can remove it in Library, under App sources.");
+    }
+    return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
+}
+
+// `flatpak ps` lists the apps running right now.
+bool Hub::flatpakRunning(const QString &id) const
+{
+    QString out;
+    if (!m_commands || m_commands->run(QStringLiteral("flatpak"), {QStringLiteral("ps"), QStringLiteral("--columns=application")}, &out) != 0)
+        return false;
+    for (const QString &line : out.split(QLatin1Char('\n')))
+        if (line.trimmed() == id)
+            return true;
+    return false;
 }
 
 bool Hub::open(const QString &id, const QString &kind)
@@ -502,6 +678,11 @@ void Hub::checkUpdates()
 // Asking the helper and the Flatpak remotes can take seconds (or a network timeout); never on the UI thread.
 void Hub::refreshUpdateList()
 {
+    timingMark(QStringLiteral("updates: list starts"));
+    if (!m_listKnown && !m_firstListPending) {
+        m_firstListPending = true;
+        emit updatesChanged();
+    }
     if (m_updatesWatcher && m_updatesWatcher->isRunning()) {
         m_refreshAgain = true;
         return;
@@ -509,11 +690,21 @@ void Hub::refreshUpdateList()
     if (!m_updatesWatcher) {
         m_updatesWatcher = new QFutureWatcher<UpdateLists>(this);
         connect(m_updatesWatcher, &QFutureWatcher<UpdateLists>::finished, this, [this] {
+            m_listKnown = true;
+            m_firstListPending = false;  // before applyUpdates says the list changed
             applyUpdates(m_updatesWatcher->result());
-            if (std::exchange(m_refreshAgain, false))
+            timingMark(QStringLiteral("updates: list in"));
+            m_checkedAt = QDateTime::currentSecsSinceEpoch();
+            writeStatus();
+            if (std::exchange(m_refreshAgain, false)) {
                 refreshUpdateList();
-            else
+            } else {
                 emit updatesRefreshed();
+                if (std::exchange(m_backgroundCheck, false)) {
+                    announceMoreUpdates();
+                    emit checked();
+                }
+            }
         });
     }
     IFlatpak *fp = m_flatpak;
@@ -612,12 +803,16 @@ void Hub::updateAll()
 {
     m_updatesState = QStringLiteral("updating");
     emit updatesChanged();
-    enqueue({updatesKey, [this] { return m_flatpak->updateAll(); }, [this](bool) {
+    enqueue({updatesKey, [this] { return m_flatpak->updateAll(); }, [this](bool appsOk) {
         refreshInstalled();
         const bool system = !m_upgrades.isEmpty() && !m_debs->staged();
-        auto done = [this] {
+        auto done = [this, system, appsOk] {
             m_updatesState = QStringLiteral("done");
             refreshUpdateList();
+            // a system batch says so with its own restart notice
+            if (!system)
+                announce(appsOk ? QStringLiteral("Your apps are updated") : QStringLiteral("Couldn't update all your apps"),
+                         appsOk ? QString() : m_message, QStringLiteral("updates"));
         };
         // AppImages one by one, then the system batch; a failed one doesn't stop the rest.
         const QStringList images = m_files ? m_appImageUpdates : QStringList{};
@@ -631,7 +826,11 @@ void Hub::updateAll()
             }});
         }
         if (system)
-            enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [done](bool) { done(); }});
+            enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [this, done](bool ok) {
+                if (ok && m_debs->staged())
+                    needRestart(QStringLiteral("Restart your PC to finish updating RoninOS"));
+                done();
+            }});
         else if (images.isEmpty())
             done();
     }});
@@ -685,6 +884,8 @@ void Hub::runNext()
             setMessage(message);
         if (p.done)
             p.done(ok);
+        if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())
+            announce(title, ok ? QString() : message, p.page, p.app);
         emit jobFinished(p.key, ok, message);
         runNext();
     };
@@ -716,7 +917,6 @@ void Hub::setMachine(IMachine *machine)
 }
 
 namespace {
-QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
 QString driverJobKey(int index) { return QStringLiteral("driver:%1").arg(index); }
 } // namespace
 
@@ -736,6 +936,9 @@ QVariantList Hub::drivers() const
             if (m_driverPackages.contains(driverPackage(g.flavour))) {
                 state = QStringLiteral("restart");
                 detail = QStringLiteral("Restart your PC to finish installing it");
+            } else if (!m_driverAvailable.value(driverPackage(g.flavour))) {
+                state = QStringLiteral("coming");
+                detail = QStringLiteral("The NVIDIA driver comes in a RoninOS update soon");
             } else if (m_secureBoot) {
                 state = QStringLiteral("secure-boot");
                 detail = QStringLiteral("Turn off Secure Boot in your PC's settings to use it");
@@ -763,7 +966,11 @@ void Hub::installDriver(int index)
     if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
         return;
     const QString flavour = m_gpus[index].flavour;
-    enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this](bool) { refreshInstalled(); }});
+    enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this](bool ok) {
+        refreshInstalled();
+        if (ok)
+            needRestart(QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
+    }});
 }
 
 void Hub::setFiles(IFiles *files)
@@ -867,12 +1074,20 @@ void Hub::installFile()
     default:
         return;
     }
-    enqueue({fileKey(f.path), start, [this, path = f.path](bool ok) {
+    Pending job{fileKey(f.path), start, [this, f, path = f.path, name = f.name, deb = f.kind == FileKind::Deb](bool ok) {
+        if (ok && f.kind != FileKind::AppImage)
+            rememberFileApp(f);
+        if (ok && deb)
+            restartIfRequired(name);
         if (ok && path == m_fileInfo.path)
             m_fileInstalled = true;
         refreshInstalled();
         emit fileChanged();
-    }});
+    }};
+    job.doneTitle = QStringLiteral("%1 is installed").arg(f.name);
+    job.failTitle = QStringLiteral("Couldn't install %1").arg(f.name);
+    job.page = QStringLiteral("library");
+    enqueue(job);
 }
 
 QString Hub::websiteUpdates() { return QStringLiteral("Updates from the developer's website"); }
@@ -919,3 +1134,188 @@ bool Hub::openInstalledFile()
         return false;
     }
 }
+
+void Hub::setNotifier(INotifier *notifier)
+{
+    delete m_notifier;
+    m_notifier = notifier;
+}
+
+void Hub::setCommands(ICommands *commands)
+{
+    delete m_commands;
+    m_commands = commands;
+}
+
+// "<boot id>\n<reason>": a restart is needed until the boot id changes.
+void Hub::setRestartState(const QString &file, const QString &bootId)
+{
+    m_restartFile = file;
+    m_bootId = bootId;
+    QFile f(file);
+    QString reason;
+    if (f.open(QIODevice::ReadOnly)) {
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+        if (lines.size() >= 2 && !bootId.isEmpty() && lines.at(0) == bootId)
+            reason = lines.at(1);
+    }
+    if (reason.isEmpty() && f.exists())
+        QFile::remove(file);
+    if (reason != m_restartReason) {
+        m_restartReason = reason;
+        emit restartChanged();
+    }
+}
+
+void Hub::restartIfRequired(const QString &name)
+{
+    if (QFileInfo::exists(m_rebootRequired))
+        needRestart(QStringLiteral("Restart your PC to finish installing %1").arg(name));
+}
+
+void Hub::needRestart(const QString &reason)
+{
+    m_restartReason = reason;
+    if (!m_restartFile.isEmpty()) {
+        QDir().mkpath(QFileInfo(m_restartFile).absolutePath());
+        QSaveFile f(m_restartFile);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write((m_bootId + QLatin1Char('\n') + reason + QLatin1Char('\n')).toUtf8());
+            f.commit();
+        }
+    }
+    emit restartChanged();
+    writeStatus();
+    emit restartAsked(reason);
+    if (m_notifier) {
+        // short title for the popup; "Restart your PC to finish X" becomes "To finish X." in the text
+        static const QString lead = QStringLiteral("Restart your PC ");
+        QString why = reason.startsWith(lead) ? reason.mid(lead.size()) : reason;
+        if (!why.isEmpty())
+            why = why.at(0).toUpper() + why.mid(1) + QStringLiteral(". ");
+        m_notifier->notify(QStringLiteral("Restart your PC"), why + QStringLiteral("Save your work first."), QStringLiteral("Restart now"),
+                           [this] { restartNow(); });
+    }
+}
+
+void Hub::restartNow()
+{
+    // A downloaded RoninOS update installs during this restart, with no desktop running.
+    if (m_debs && m_debs->staged()) {
+        enqueue({QStringLiteral("restart"), [this] { return m_debs->restartToUpdate(); }, [](bool) {}});
+        return;
+    }
+    if (m_commands)
+        m_commands->run(QStringLiteral("systemctl"), {QStringLiteral("reboot")});
+}
+
+// "ok" / "failed\t<why>" / "skipped\t<why>", then "kept-kernel\t<version>\t<why>" lines.
+void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile)
+{
+    QFile f(resultFile);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QString stamp = QString::number(QFileInfo(f).lastModified().toMSecsSinceEpoch());
+    QFile seen(seenFile);
+    if (seen.open(QIODevice::ReadOnly) && QString::fromUtf8(seen.readAll()).trimmed() == stamp)
+        return;
+    seen.close();
+    QString text;
+    for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList parts = line.split(QLatin1Char('\t'));
+        if (parts.first() == QLatin1String("ok") && text.isEmpty())
+            text = QStringLiteral("RoninOS was updated.");
+        else if ((parts.first() == QLatin1String("failed") || parts.first() == QLatin1String("skipped")) && parts.size() > 1)
+            text = parts.at(1);
+        else if (parts.first() == QLatin1String("kept-kernel") && parts.size() > 2)
+            text = parts.at(2);
+    }
+    QDir().mkpath(QFileInfo(seenFile).absolutePath());
+    QSaveFile out(seenFile);
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(stamp.toUtf8());
+        out.commit();
+    }
+    if (!text.isEmpty())
+        setMessage(text);
+}
+
+// --- the bar's updates icon and notifications ---
+
+void Hub::writeStatus()
+{
+    if (m_statusFile.isEmpty())
+        return;
+    const bool restart = !m_restartReason.isEmpty() || m_systemStaged || (!m_rebootRequired.isEmpty() && QFileInfo::exists(m_rebootRequired));
+    const QJsonObject status{{QStringLiteral("count"), int(m_updates->rows().size())},
+                             {QStringLiteral("restart"), restart},
+                             {QStringLiteral("checked"), m_checkedAt}};
+    QDir().mkpath(QFileInfo(m_statusFile).absolutePath());
+    QSaveFile f(m_statusFile);  // a temporary file, renamed over the old one
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
+        f.commit();
+    }
+}
+
+void Hub::checkInBackground()
+{
+    m_backgroundCheck = true;
+    checkUpdates();
+}
+
+// "Updates available" only when there are more than the last check said, so not on every check.
+void Hub::announceMoreUpdates()
+{
+    if (m_statusFile.isEmpty())
+        return;
+    const QString seenFile = QFileInfo(m_statusFile).absolutePath() + QStringLiteral("/announced");
+    QFile seen(seenFile);
+    const int before = seen.open(QIODevice::ReadOnly) ? seen.readAll().trimmed().toInt() : 0;
+    seen.close();
+    const auto rows = m_updates->rows();
+    if (QSaveFile f(seenFile); f.open(QIODevice::WriteOnly)) {
+        f.write(QByteArray::number(rows.size()));
+        f.commit();
+    }
+    if (rows.size() <= before || !m_notifier)
+        return;
+    QStringList names;
+    for (const auto &r : rows)
+        names << r.name;
+    QString body = names.mid(0, 4).join(QStringLiteral(", "));
+    if (names.size() > 4)
+        body += QStringLiteral(" and %1 more").arg(names.size() - 4);
+    m_notifier->notify(QStringLiteral("Updates available"), body, QStringLiteral("Open Updates"),
+                       [this] { openPage(QStringLiteral("updates"), {}); });
+}
+
+void Hub::announce(const QString &title, const QString &body, const QString &page, const QString &app)
+{
+    if (m_windowActive || !m_notifier)
+        return;
+    m_notifier->notify(title, body, QStringLiteral("Open RoninHub"), [this, page, app] { openPage(page, app); });
+}
+
+QStringList pageLaunchCommand(const QString &page, bool haveSystemdRun)
+{
+    QStringList cmd{QStringLiteral("roninhub"), QStringLiteral("--page"), page};
+    if (haveSystemdRun)
+        cmd = QStringList{QStringLiteral("systemd-run"), QStringLiteral("--user"), QStringLiteral("--scope"), QStringLiteral("--quiet"),
+                          QStringLiteral("--collect")} + cmd;
+    return cmd;
+}
+
+void Hub::openPage(const QString &page, const QString &app)
+{
+    if (m_pageOpener) {
+        m_pageOpener(page, app);
+        return;
+    }
+    // from the background check: RoninHub opens on that page, or the open one shows it
+    QStringList cmd = pageLaunchCommand(page, !QStandardPaths::findExecutable(QStringLiteral("systemd-run")).isEmpty());
+    const QString program = cmd.takeFirst();
+    QProcess::startDetached(program, cmd);
+}
+
+void Hub::mark(const QString &event) const { timingMark(event); }

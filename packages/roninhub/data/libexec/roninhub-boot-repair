@@ -1,0 +1,39 @@
+#!/bin/bash
+# Early in every boot: finish packages a power cut left half installed, before the login screen.
+set -u
+if [ -z "$(dpkg --audit 2>/dev/null)" ]; then
+  exit 0
+fi
+echo "roninhub-boot-repair: packages were left half installed; finishing them"
+dpkg --configure -a
+# Packages dpkg was cut off while unpacking ("reinstall required"). One from a downloaded file
+# can't be fetched again, and apt then refuses everything: reinstall it from the copy apt keeps,
+# or remove just that app. Never a package the system needs: those come from RoninOS's sources.
+dpkg-query -W -f='${db:Status-Eflag} ${Package} ${Version} ${Architecture} ${Essential} ${Priority}\n' 2>/dev/null |
+  while read -r flag pkg ver arch essential priority; do
+    [ "$flag" = reinstreq ] || continue
+    # apt's newest copy of it: an update cut off while unpacking leaves the old version in dpkg's
+    # records and the new one in the cache
+    cached="" best=""
+    for f in /var/cache/apt/archives/"${pkg}"_*.deb; do
+      [ -f "$f" ] && [ "$(dpkg-deb -f "$f" Package 2>/dev/null)" = "$pkg" ] || continue
+      case "$(dpkg-deb -f "$f" Architecture 2>/dev/null)" in "$arch"|all) ;; *) continue ;; esac
+      v=$(dpkg-deb -f "$f" Version 2>/dev/null) && dpkg --compare-versions "$v" ge "$ver" || continue
+      if [ -z "$best" ] || dpkg --compare-versions "$v" gt "$best"; then cached=$f best=$v; fi
+    done
+    if [ -n "$cached" ]; then
+      echo "roninhub-boot-repair: reinstalling $pkg from apt's copy"
+      dpkg --force-confold -i "$cached" && continue
+      # unpacked but its setup waits (say, for a dependency): apt's fix-broken run below finishes
+      # it; only a copy that couldn't even unpack leaves it to be removed
+      [ "$(dpkg-query -W -f='${db:Status-Eflag}' "$pkg" 2>/dev/null)" = reinstreq ] || continue
+    fi
+    case "$essential $priority $pkg" in
+      yes*|*" required "*|*" important "*|*" roninos-"*|*" roninhub"|*" linux-"*|*" dms"|*" hyprland"*|*" systemd"*|*" apt"|*" dpkg") continue ;;
+    esac
+    echo "roninhub-boot-repair: $pkg can't be finished; removing it"
+    dpkg --force-remove-reinstreq --remove "$pkg"
+  done
+# --no-remove: fixing must never take software away; what it can't finish waits for the next run
+apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove -f install
+exit 0

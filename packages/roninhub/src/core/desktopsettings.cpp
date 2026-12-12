@@ -1,0 +1,294 @@
+#include "desktopsettings.h"
+#include "commands.h"
+#include "jsonfile.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QUrl>
+
+
+
+DesktopSettings::DesktopSettings(ICommands *cmd, const QString &looksDir, const QString &home, QObject *parent)
+    : QObject(parent), m_cmd(cmd), m_looksDir(looksDir), m_home(home)
+{
+    refresh();
+}
+
+QString DesktopSettings::settingsPath() const { return m_home + QStringLiteral("/.config/dms/settings.json"); }
+QString DesktopSettings::sessionPath() const { return m_home + QStringLiteral("/.local/state/dms/session.json"); }
+
+// Every folder in the looks dir with a look.json is a look; adding one needs no code.
+QList<DesktopSettings::Look> DesktopSettings::readLooks() const
+{
+    QList<Look> out;
+    const QDir dir(m_looksDir);
+    for (const QString &id : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QJsonObject o = readJsonObject(dir.filePath(id + QStringLiteral("/look.json")));
+        const QJsonObject keys = o.value(QStringLiteral("keys")).toObject();
+        if (keys.isEmpty())
+            continue;
+        out << Look{id, o.value(QStringLiteral("name")).toString(id), o.value(QStringLiteral("summary")).toString(), keys,
+                    id == QLatin1String("ronin") ? -1 : o.value(QStringLiteral("order")).toInt(100)};
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Look &a, const Look &b) { return a.order < b.order; });
+    return out;
+}
+
+QVariantList DesktopSettings::looks() const
+{
+    const QJsonObject settings = readJsonObject(settingsPath());
+    QVariantList out;
+    for (const Look &l : m_looks) {
+        bool current = true;
+        for (auto it = l.keys.begin(); it != l.keys.end() && current; ++it)
+            current = jsonMatches(jsonValueAt(settings, it.key().split(QLatin1Char('/'))), it.value());
+        const QString png = screenshot(m_looksDir + QLatin1Char('/') + l.id);
+        out << QVariantMap{{QStringLiteral("id"), l.id},
+                           {QStringLiteral("name"), l.name},
+                           {QStringLiteral("summary"), l.summary},
+                           {QStringLiteral("image"), QFileInfo::exists(png) ? QUrl::fromLocalFile(png).toString() : QString()},
+                           {QStringLiteral("current"), current}};
+    }
+    return out;
+}
+
+QString DesktopSettings::mode() const { return m_mode; }
+
+// A card's picture: in light mode its screenshot-light.png when there is one.
+QString DesktopSettings::screenshot(const QString &dir) const
+{
+    const QString light = dir + QStringLiteral("/screenshot-light.png");
+    return m_mode == QLatin1String("light") && QFileInfo::exists(light) ? light : dir + QStringLiteral("/screenshot.png");
+}
+QVariantMap DesktopSettings::modeImages() const
+{
+    QVariantMap out;
+    for (const QString &mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        const QString png = m_looksDir + QLatin1Char('/') + mode + QStringLiteral(".png");
+        out.insert(mode, QFileInfo::exists(png) ? QUrl::fromLocalFile(png).toString() : QString());
+    }
+    return out;
+}
+
+void DesktopSettings::applyLook(const QString &id)
+{
+    for (const Look &l : std::as_const(m_looks)) {
+        if (l.id != id)
+            continue;
+        const std::optional<QJsonObject> file = readJsonObjectToChange(settingsPath());
+        if (!file) {
+            emit failed(QStringLiteral("Your desktop settings file can't be read, so it was left as it is."));
+            return;
+        }
+        QJsonValue settings = *file;
+        for (auto it = l.keys.begin(); it != l.keys.end(); ++it)
+            settings = withJsonValue(settings, it.key().split(QLatin1Char('/')), it.value());
+        // Dux Shell watches this file and applies the change at once.
+        writeJsonObject(settingsPath(), settings.toObject());
+        // Hyprland bits of the look, read by the session's hyprland.lua; none for a look without them.
+        const QString lua = m_home + QStringLiteral("/.config/hypr/roninos/look.lua");
+        const QString own = m_looksDir + QLatin1Char('/') + l.id + QStringLiteral("/hyprland.lua");
+        if (QFile::exists(own) || QFile::exists(lua)) {
+            QFile::remove(lua);
+            if (QFile::exists(own)) {
+                QDir().mkpath(QFileInfo(lua).absolutePath());
+                QFile::copy(own, lua);
+                QFile::setPermissions(lua, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+            }
+            m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+        }
+        emit changed();
+        return;
+    }
+}
+
+void DesktopSettings::setMode(const QString &mode)
+{
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark"))
+        return;
+    if (m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), mode}) != 0) {
+        std::optional<QJsonObject> file = readJsonObjectToChange(sessionPath());
+        if (!file) {
+            emit failed(QStringLiteral("Your desktop settings file can't be read, so it was left as it is."));
+            return;
+        }
+        QJsonObject session = *file;
+        session.insert(QStringLiteral("isLightMode"), mode == QLatin1String("light"));
+        writeJsonObject(sessionPath(), session);
+    }
+    m_mode = mode;
+    emit changed();
+}
+
+void DesktopSettings::openAdvanced()
+{
+    m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("settings"),
+                                       QStringLiteral("openWith"), QStringLiteral("personalization")});
+}
+
+void DesktopSettings::refresh()
+{
+    m_looks = readLooks();
+    QString out;
+    if (m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), QStringLiteral("getMode")}, &out) == 0
+        && (out.trimmed() == QLatin1String("light") || out.trimmed() == QLatin1String("dark")))
+        m_mode = out.trimmed();
+    else
+        m_mode = readJsonObject(sessionPath()).value(QStringLiteral("isLightMode")).toBool() ? QStringLiteral("light") : QStringLiteral("dark");
+    emit changed();
+}
+
+namespace {
+const QString kOpaque = QStringLiteral("decoration = { inactive_opacity = 1.0 },");
+const QString kStill = QStringLiteral("animations = { enabled = false },");
+
+QString readText(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+void setFlag(const QString &path, bool present)
+{
+    if (!present) {
+        QFile::remove(path);
+        return;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    f.open(QIODevice::WriteOnly);
+}
+}  // namespace
+
+QString DesktopSettings::flagPath(const QString &name) const { return m_home + QStringLiteral("/.config/roninos/") + name; }
+QString DesktopSettings::userLuaPath() const { return m_home + QStringLiteral("/.config/hypr/roninos/user.lua"); }
+
+bool DesktopSettings::snapAssist() const { return !QFile::exists(flagPath(QStringLiteral("snap-assist.off"))); }
+bool DesktopSettings::seeThrough() const { return !readText(userLuaPath()).contains(kOpaque); }
+bool DesktopSettings::animations() const { return !readText(userLuaPath()).contains(kStill); }
+
+bool DesktopSettings::dynamicTiling() const { return QFile::exists(flagPath(QStringLiteral("tiling.on"))); }
+
+// Hyprland's config reads tiling.on at load: reload so new windows follow it at once.
+void DesktopSettings::setDynamicTiling(bool on)
+{
+    setFlag(flagPath(QStringLiteral("tiling.on")), on);
+    m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+    emit changed();
+}
+
+// roninos-snap reads these flag files at every use.
+void DesktopSettings::setSnapAssist(bool on)
+{
+    setFlag(flagPath(QStringLiteral("snap-assist.off")), !on);
+    emit changed();
+}
+
+void DesktopSettings::setSeeThrough(bool on) { writeUserLua(on, animations()); }
+void DesktopSettings::setAnimations(bool on) { writeUserLua(seeThrough(), on); }
+
+// Hyprland's config loads this file last; it holds only what differs from RoninOS's defaults.
+void DesktopSettings::writeUserLua(bool seeThrough, bool animations)
+{
+    if (seeThrough && animations) {
+        QFile::remove(userLuaPath());
+    } else {
+        QString lua = QStringLiteral("-- RoninHub's Desktop switches. RoninHub rewrites this file: change them there.\nhl.config({\n");
+        if (!seeThrough)
+            lua += QStringLiteral("\t") + kOpaque + QLatin1Char('\n');
+        if (!animations)
+            lua += QStringLiteral("\t") + kStill + QLatin1Char('\n');
+        lua += QStringLiteral("})\n");
+        QDir().mkpath(QFileInfo(userLuaPath()).absolutePath());
+        QSaveFile f(userLuaPath());
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(lua.toUtf8());
+            f.commit();
+        }
+    }
+    m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+    emit changed();
+}
+
+void DesktopSettings::resetToDefault()
+{
+    // DMS saves its settings when the theme changes; the look goes last so that save can't undo it.
+    setMode(QStringLiteral("dark"));
+    setSnapAssist(true);
+    if (dynamicTiling())
+        setDynamicTiling(false);
+    if (QFile::exists(userLuaPath()))
+        writeUserLua(true, true);
+    applyTheme(QStringLiteral("roninos"));
+    applyLook(QStringLiteral("ronin"));
+}
+
+// Every folder in the themes dir with a theme.json is a colour theme: its colors.json, or the
+// file theme.json names (RoninOS's own colours ship with the desktop).
+QList<DesktopSettings::Theme> DesktopSettings::readThemes() const
+{
+    QList<Theme> out;
+    if (m_themesDir.isEmpty())
+        return out;
+    const QDir dir(m_themesDir);
+    for (const QString &id : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QString meta = dir.filePath(id + QStringLiteral("/theme.json"));
+        if (!QFile::exists(meta))
+            continue;
+        const QJsonObject o = readJsonObject(meta);
+        const QString file = o.value(QStringLiteral("file")).toString(dir.filePath(id + QStringLiteral("/colors.json")));
+        out << Theme{id, o.value(QStringLiteral("name")).toString(id), o.value(QStringLiteral("summary")).toString(),
+                     o.value(QStringLiteral("summaryLight")).toString(), file,
+                     o.value(QStringLiteral("order")).toInt(100)};
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Theme &a, const Theme &b) { return a.order < b.order; });
+    return out;
+}
+
+QVariantList DesktopSettings::themes() const
+{
+    const QJsonObject settings = readJsonObject(settingsPath());
+    const bool custom = settings.value(QStringLiteral("currentThemeName")).toString() == QLatin1String("custom");
+    const QString inUse = settings.value(QStringLiteral("customThemeFile")).toString();
+    QVariantList out;
+    for (const Theme &t : m_themes) {
+        const QString png = screenshot(m_themesDir + QLatin1Char('/') + t.id);
+        out << QVariantMap{{QStringLiteral("id"), t.id},
+                           {QStringLiteral("name"), t.name},
+                           {QStringLiteral("summary"), m_mode == QLatin1String("light") && !t.summaryLight.isEmpty() ? t.summaryLight : t.summary},
+                           {QStringLiteral("image"), QFileInfo::exists(png) ? QUrl::fromLocalFile(png).toString() : QString()},
+                           {QStringLiteral("current"), custom && inUse == t.file}};
+    }
+    return out;
+}
+
+void DesktopSettings::setThemesDir(const QString &dir)
+{
+    m_themesDir = dir;
+    m_themes = readThemes();
+    emit changed();
+}
+
+// A theme only names the colours Dux Shell uses: the look, the wallpaper and the mode stay.
+void DesktopSettings::applyTheme(const QString &id)
+{
+    for (const Theme &t : std::as_const(m_themes)) {
+        if (t.id != id)
+            continue;
+        const std::optional<QJsonObject> file = readJsonObjectToChange(settingsPath());
+        if (!file) {
+            emit failed(QStringLiteral("Your desktop settings file can't be read, so it was left as it is."));
+            return;
+        }
+        QJsonObject settings = *file;
+        settings.insert(QStringLiteral("currentThemeName"), QStringLiteral("custom"));
+        settings.insert(QStringLiteral("customThemeFile"), t.file);
+        writeJsonObject(settingsPath(), settings);  // Dux Shell watches this file
+        emit changed();
+        return;
+    }
+}

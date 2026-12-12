@@ -1,10 +1,17 @@
 #include <QElapsedTimer>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QTemporaryDir>
 #include <QSignalSpy>
+#include <QThread>
+#include <atomic>
 #include <QtTest>
 
 #include "applistmodel.h"
 #include "backends.h"
 #include "hub.h"
+#include "notifier.h"
 #include "fakes.h"
 
 static void finish(Job *j, bool ok = true, const QString &msg = {})
@@ -22,6 +29,20 @@ class TstHub : public QObject
     FakeFiles *files = nullptr;
     Hub *hub = nullptr;
 
+    FakeNotifier *notifier = nullptr;
+    FakeCommands *commands = nullptr;
+    QTemporaryDir stateDir;
+    QString restartFile() const { return stateDir.path() + "/restart"; }
+    QString rebootRequired() const { return stateDir.path() + "/reboot-required"; }
+    void wireRestart(const QString &bootId = "boot-1")
+    {
+        notifier = new FakeNotifier;
+        commands = new FakeCommands;
+        hub->setNotifier(notifier);
+        hub->setCommands(commands);
+        hub->setRebootRequiredPath(rebootRequired());
+        hub->setRestartState(restartFile(), bootId);
+    }
     void make(bool emptyCatalogue = false)
     {
         delete hub;
@@ -152,8 +173,49 @@ private slots:
         t.start();
         hub->start();
         QVERIFY2(t.elapsed() < 500, qPrintable(QString::number(t.elapsed()) + " ms"));
-        QCOMPARE(hub->state(), QStringLiteral("ready"));
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
         QTRY_COMPARE_WITH_TIMEOUT(hub->updateCount(), 1, 5000);
+    }
+    // Reading the catalogue takes seconds on a slow PC: the window keeps drawing meanwhile.
+    void start_does_not_wait_for_the_catalogue()
+    {
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [](Catalog &c) {
+            QThread::msleep(1500);
+            return c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos"});
+        });
+        QElapsedTimer t;
+        t.start();
+        hub->start();
+        QVERIFY2(t.elapsed() < 500, qPrintable(QString::number(t.elapsed()) + " ms"));
+        QCOMPARE(hub->state(), QStringLiteral("loading"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->state(), QStringLiteral("ready"), 5000);
+        QCOMPARE(hub->discover()->rowCount(), 3);
+    }
+    // First start (a live USB): the Flathub apps show as soon as Flathub's catalogue is in,
+    // without waiting for the system's package lists to refresh too.
+    void flathub_apps_show_before_the_system_refresh_ends()
+    {
+        delete hub;
+        std::atomic<bool> haveApps = false;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [&haveApps](Catalog &c) {
+            return haveApps ? c.load({FIXTURES "/catalog/flatpak"}, {}) : c.load({}, {});
+        });
+        hub->start();
+        QTRY_COMPARE(fp->calls.count("refresh"), 1);
+        haveApps = true;
+        finish(fp->jobs.last());
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
+        QCOMPARE(debs->calls.count("refresh"), 1);  // still running
+        QCOMPARE(hub->discover()->rowCount(), 2);
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
+        delete hub;
+        hub = nullptr;
     }
     void library_actions_work_for_apps_missing_from_the_catalogue()
     {
@@ -162,6 +224,68 @@ private slots:
         QCOMPARE(hub->library()->rowCount(), 1);
         hub->remove("org.example.Gone", "flatpak");
         QCOMPARE(fp->calls, QStringList{"remove app/org.example.Gone/x86_64/stable"});
+        finish(fp->jobs.last());
+        QTRY_COMPARE(fp->calls.last(), QStringLiteral("remove-unused"));  // its runtimes, if nothing else uses them
+    }
+    // Before removing: what stays, and whether the app is open (RoninHub closes it first).
+    void removing_an_open_flatpak_says_so_and_closes_it_first()
+    {
+        auto *commands = new FakeCommands;
+        commands->outputs.insert("flatpak ps --columns=application", "org.example.Gone\n");
+        hub->setCommands(commands);
+        fp->installedList << InstalledFlatpak{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        hub->load();
+        const QVariantMap info = hub->removeInfo("org.example.Gone", "flatpak");
+        QVERIFY(info.value("open").toBool());
+        QCOMPARE(info.value("keeps").toString(),
+                 QStringLiteral("Its settings and files stay in your home folder, so they come back if you install it again."));
+        hub->remove("org.example.Gone", "flatpak");
+        QCOMPARE(commands->calls.last(), QStringLiteral("flatpak kill org.example.Gone"));
+        QCOMPARE(fp->calls, QStringList{"remove app/org.example.Gone/x86_64/stable"});
+    }
+    void removing_a_closed_app_closes_nothing()
+    {
+        auto *commands = new FakeCommands;
+        hub->setCommands(commands);
+        fp->installedList << InstalledFlatpak{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        hub->load();
+        QVERIFY(!hub->removeInfo("org.example.Gone", "flatpak").value("open").toBool());
+        hub->remove("org.example.Gone", "flatpak");
+        QVERIFY(!commands->calls.join('\n').contains("kill"));
+        QCOMPARE(hub->removeInfo("thirdparty-app", "deb").value("keeps").toString(), QStringLiteral("Its settings in your home folder stay."));
+        QCOMPARE(hub->removeInfo("Cool-App", "appimage").value("keeps").toString(),
+                 QStringLiteral("The AppImage file in your Applications folder is deleted. Its settings in your home folder stay."));
+    }
+    // A fresh install has RoninOS's own apps but no Flathub catalogue yet: the start fetches it,
+    // keeping RoninOS's apps on screen meanwhile, and Flathub's apps appear when it is in.
+    void a_start_without_flathubs_catalogue_fetches_it()
+    {
+        delete hub;
+        bool haveFlathub = false;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [&haveFlathub](Catalog &c) {
+            return c.load(haveFlathub ? QStringList{FIXTURES "/catalog/flatpak"} : QStringList{}, {FIXTURES "/catalog/roninos"});
+        });
+        hub->start();
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
+        QTRY_COMPARE(fp->calls.count("refresh"), 1);
+        QCOMPARE(hub->state(), QStringLiteral("ready"));
+        haveFlathub = true;
+        QVERIFY(pkg(hub->app("org.kde.krita"), "flatpak").isEmpty());
+        finish(fp->jobs.last());
+        QTRY_VERIFY(!pkg(hub->app("org.kde.krita"), "flatpak").isEmpty());
+        delete hub;
+        hub = nullptr;
+    }
+    // With Flathub's catalogue already there, a start fetches nothing.
+    void a_start_with_flathubs_catalogue_fetches_nothing()
+    {
+        make();
+        hub->start();
+        QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
+        QTest::qWait(200);
+        QCOMPARE(fp->calls.count("refresh"), 0);
     }
     void empty_catalogue_sets_state_empty()
     {
@@ -322,6 +446,178 @@ private slots:
         QVERIFY(debs->calls.isEmpty() && fp->calls.isEmpty() && files->calls.isEmpty());
     }
 
+    // An app installed from a downloaded file keeps the file's name and icon in the Library,
+    // also after RoninHub restarts and after the file and the download cache are gone.
+    void library_keeps_the_name_and_icon_of_an_app_installed_from_a_file()
+    {
+        QTemporaryDir home;
+        qputenv("XDG_DATA_HOME", home.filePath("data").toUtf8());
+        const QString icon = home.filePath("cached.png");
+        QFile f(icon);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("\x89PNG\r\n\x1a\n-icon");
+        f.close();
+        const QList<QPair<QString, FileKind>> cases{{"/d/orc.flatpak", FileKind::FlatpakBundle}, {"/d/web.deb", FileKind::Deb}};
+        for (const auto &c : cases) {
+            make();
+            FileInfo i;
+            i.kind = c.second;
+            i.path = c.first;
+            i.id = c.second == FileKind::Deb ? "vendor-web" : "io.example.Orc";
+            i.name = c.second == FileKind::Deb ? "Vendor Web" : "Decode Orc";
+            i.iconPath = icon;
+            files->infos[c.first] = i;
+            hub->load();
+            hub->openFile(c.first);
+            QTRY_COMPARE(hub->file().value("state").toString(), QStringLiteral("ready"));
+            hub->installFile();
+            if (c.second == FileKind::Deb) {
+                QVERIFY(!debs->jobs.isEmpty());
+                finish(debs->jobs.last());
+            } else {
+                QVERIFY(!fp->jobs.isEmpty());
+                finish(fp->jobs.last());
+            }
+        }
+        QFile::remove(icon);
+        make();
+        fp->installedList = {{"io.example.Orc", "app/io.example.Orc/x86_64/stable", "", "2.12", true, false}};
+        debs->installedList.insert("vendor-web", "1.0");
+        debs->fileList = {{"vendor-web", {}}};
+        hub->load();
+        const auto rows = rowsOf(hub->library());
+        QCOMPARE(rows.value("io.example.Orc").name, QStringLiteral("Decode Orc"));
+        QCOMPARE(rows.value("vendor-web").name, QStringLiteral("Vendor Web"));
+        for (const QString id : {"io.example.Orc", "vendor-web"}) {
+            QFile kept(rows.value(id).icon);
+            QVERIFY2(kept.open(QIODevice::ReadOnly), qPrintable(id + ": " + rows.value(id).icon));
+            QCOMPARE(kept.readAll(), QByteArray("\x89PNG\r\n\x1a\n-icon"));
+        }
+        qunsetenv("XDG_DATA_HOME");
+    }
+
+    // --- the bar's updates icon and RoninHub's own notifications ---
+    QJsonObject readStatus(const QString &file)
+    {
+        QFile f(file);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    }
+    InstalledFlatpak blenderUpdate() { return {"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.2"}; }
+
+    // Opened from "Updates available": while the first list is read, the page says it is checking,
+    // never "Everything is up to date".
+    void updates_say_checking_until_the_first_list_is_in()
+    {
+        fp->updatesDelayMs = 400;
+        fp->updateList = {blenderUpdate()};
+        hub->load();
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QCOMPARE(hub->updatesState(), QStringLiteral("checking"));
+        QVERIFY(done.wait(5000));
+        QCOMPARE(hub->updatesState(), QString());
+        QCOMPARE(hub->updateCount(), 1);
+        hub->refreshUpdateList();  // later refreshes keep the list on screen
+        QCOMPARE(hub->updatesState(), QString());
+        QVERIFY(done.wait(5000));
+    }
+
+    void the_status_file_counts_update_rows_and_says_when_a_restart_waits()
+    {
+        wireRestart();
+        const QString status = stateDir.path() + "/state/updates.json";
+        hub->setStatusFile(status);
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}, {"libfoo1", "1", "2", 5}};
+        fp->updateList = {blenderUpdate()};
+        hub->load();
+        refreshUpdates();
+        QJsonObject j = readStatus(status);
+        QCOMPARE(j.value("count").toInt(), 2);  // the system batch is one row, Blender the other
+        QCOMPARE(j.value("restart").toBool(), false);
+        QVERIFY(qAbs(j.value("checked").toInteger() - QDateTime::currentSecsSinceEpoch()) < 60);
+        QFile reboot(rebootRequired());
+        QVERIFY(reboot.open(QIODevice::WriteOnly));
+        reboot.close();
+        debs->upgradeList.clear();
+        refreshUpdates();
+        j = readStatus(status);
+        QCOMPARE(j.value("count").toInt(), 1);
+        QCOMPARE(j.value("restart").toBool(), true);
+        QFile::remove(rebootRequired());
+        debs->stagedFlag = true;
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
+        refreshUpdates();
+        QCOMPARE(readStatus(status).value("restart").toBool(), true);
+    }
+
+    void the_background_check_says_updates_are_available_only_when_there_are_more()
+    {
+        const QString status = stateDir.path() + "/check/updates.json";
+        QStringList opened;
+        auto check = [&](const QList<InstalledFlatpak> &apps) {
+            make();
+            wireRestart();
+            hub->setStatusFile(status);
+            hub->setPageOpener([&](const QString &page, const QString &) { opened << page; });
+            fp->updateList = apps;
+            hub->load();
+            QSignalSpy checked(hub, &Hub::checked);
+            hub->checkInBackground();
+            QTRY_VERIFY(!debs->jobs.isEmpty());
+            finish(debs->jobs.last());
+            QVERIFY(checked.wait(5000));
+            // it only looks: nothing is downloaded or installed
+            QVERIFY2(fp->calls.isEmpty(), qPrintable(fp->calls.join(", ")));
+            QCOMPARE(debs->calls, QStringList{"refresh"});
+        };
+        check({blenderUpdate()});
+        QCOMPARE(notifier->titles, QStringList{"Updates available"});
+        QCOMPARE(notifier->bodies.last(), QStringLiteral("Blender"));
+        QCOMPARE(notifier->labels.last(), QStringLiteral("Open Updates"));
+        notifier->action();
+        QCOMPARE(opened, QStringList{"updates"});
+        QCOMPARE(readStatus(status).value("count").toInt(), 1);
+        check({blenderUpdate()});  // the same update the next time: no new notice
+        QVERIFY(notifier->titles.isEmpty());
+        check({});
+        QVERIFY(notifier->titles.isEmpty());
+        QCOMPARE(readStatus(status).value("count").toInt(), 0);
+        debs->upgradeList = {};
+        check({blenderUpdate()});  // more than last time again
+        QCOMPARE(notifier->titles, QStringList{"Updates available"});
+    }
+
+    void finished_work_is_announced_only_while_the_window_is_behind()
+    {
+        wireRestart();
+        QList<QPair<QString, QString>> opened;
+        hub->setPageOpener([&](const QString &page, const QString &app) { opened << qMakePair(page, app); });
+        hub->load();
+        hub->setWindowActive(true);
+        hub->install("org.blender.Blender", "flatpak");
+        finish(fp->jobs.last());
+        QVERIFY(notifier->titles.isEmpty());
+        hub->setWindowActive(false);
+        hub->install("org.blender.Blender", "flatpak");
+        finish(fp->jobs.last());
+        QCOMPARE(notifier->titles.last(), QStringLiteral("Blender is installed"));
+        QCOMPARE(notifier->labels.last(), QStringLiteral("Open RoninHub"));
+        notifier->action();
+        QCOMPARE(opened.last(), qMakePair(QStringLiteral("app"), QStringLiteral("org.blender.Blender")));
+        hub->install("org.blender.Blender", "flatpak");
+        finish(fp->jobs.last(), false, "Couldn't download Blender. Check your internet connection.");
+        QCOMPARE(notifier->titles.last(), QStringLiteral("Couldn't install Blender"));
+        QCOMPARE(notifier->bodies.last(), QStringLiteral("Couldn't download Blender. Check your internet connection."));
+        fp->updateList = {blenderUpdate()};
+        refreshUpdates();
+        hub->updateAll();
+        QTRY_VERIFY(fp->calls.contains("update-all"));
+        finish(fp->jobs.last());
+        QTRY_COMPARE(notifier->titles.last(), QStringLiteral("Your apps are updated"));
+        notifier->action();
+        QCOMPARE(opened.last().first, QStringLiteral("updates"));
+    }
+
     void library_lists_appimages_and_file_debs()
     {
         files->images = {{"Cool-App", "Cool App", "/home/ronin/Applications/Cool-App.AppImage", "/i/cool.png", "2.1", true}};
@@ -415,6 +711,36 @@ private slots:
     }
     QVariantMap driverRow(int i = 0) { return hub->drivers().value(i).toMap(); }
 
+    QStringList discoverIds()
+    {
+        QStringList ids;
+        for (auto *m : {hub->featured(), hub->discover()})
+            for (const auto &r : m->rows())
+                ids << r.appId;
+        return ids;
+    }
+    void withNvidiaApp()
+    {
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [](Catalog &c) {
+            return c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos", FIXTURES "/catalog/nvidia"});
+        });
+    }
+    // NVIDIA's own apps are of no use without an NVIDIA card: Discover leaves them out then.
+    void nvidia_apps_show_only_with_an_nvidia_card()
+    {
+        withNvidiaApp();
+        machine("00:02.0 VGA compatible controller [0300]: Intel Corporation UHD Graphics 630 [8086:3e92]\n\tKernel driver in use: i915\n");
+        hub->load();
+        QVERIFY(discoverIds().contains("org.blender.Blender"));
+        QVERIFY(!discoverIds().contains("nvidia-settings"));
+        withNvidiaApp();
+        machine(rtx3080("nvidia"));
+        hub->load();
+        QVERIFY(discoverIds().contains("nvidia-settings"));
+    }
     void drivers_recommend_the_nvidia_driver()
     {
         machine(rtx3080("nouveau"));
@@ -445,6 +771,218 @@ private slots:
         finish(debs->jobs.last());
         QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish installing it"));
+    }
+    // The restart notice (spec 2026-12-11-roninhub-desktop-settings).
+    void staged_system_update_asks_for_a_restart()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        debs->upgradeList << UpgradeInfo{"base-files", "13.8", "13.9", 70000};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updateCount(), 1);
+        hub->updateAll();
+        finish(fp->jobs.last());
+        QCOMPARE(debs->calls.last(), QStringLiteral("download"));
+        debs->stagedFlag = true;
+        finish(debs->jobs.last());
+        QTRY_COMPARE(notifier->titles.size(), 1);
+        QVERIFY(notifier->titles.first().startsWith("Restart your PC"));
+        QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish updating RoninOS"));
+    }
+    // Every restart notice also asks in the app, with Restart now and Later.
+    void restart_notice_asks_in_the_app()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        QSignalSpy asked(hub, SIGNAL(restartAsked(QString)));
+        debs->upgradeList << UpgradeInfo{"base-files", "13.8", "13.9", 70000};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updateCount(), 1);
+        hub->updateAll();
+        finish(fp->jobs.last());
+        debs->stagedFlag = true;
+        finish(debs->jobs.last());
+        QTRY_COMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toString(), QStringLiteral("Restart your PC to finish updating RoninOS"));
+    }
+    // The notice keeps its title short enough for the popup: why goes in the text.
+    void the_restart_notice_says_why_in_its_text()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        debs->upgradeList << UpgradeInfo{"base-files", "13.8", "13.9", 70000};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updateCount(), 1);
+        hub->updateAll();
+        finish(fp->jobs.last());
+        debs->stagedFlag = true;
+        finish(debs->jobs.last());
+        QTRY_VERIFY(notifier->titles.contains(QStringLiteral("Restart your PC")));
+        QCOMPARE(notifier->titles.last(), QStringLiteral("Restart your PC"));
+        QCOMPARE(notifier->bodies.last(), QStringLiteral("To finish updating RoninOS. Save your work first."));
+        QCOMPARE(notifier->labels.last(), QStringLiteral("Restart now"));
+    }
+    // The update check stays while its notice can still be clicked: a notice just sent counts,
+    // before the notification server has answered.
+    // The background check runs as a systemd service that kills what it leaves behind when it
+    // ends: the RoninHub a click opens must go in a scope of its own.
+    void a_page_opened_from_the_check_outlives_it()
+    {
+        QCOMPARE(pageLaunchCommand(QStringLiteral("updates"), true),
+                 (QStringList{"systemd-run", "--user", "--scope", "--quiet", "--collect", "roninhub", "--page", "updates"}));
+        QCOMPARE(pageLaunchCommand(QStringLiteral("library"), false), (QStringList{"roninhub", "--page", "library"}));
+    }
+
+    void a_notice_just_sent_keeps_the_check_waiting()
+    {
+        DesktopNotifier n;
+        QSignalSpy settled(&n, &DesktopNotifier::settled);
+        n.notify(QStringLiteral("Updates available"), QStringLiteral("Blender"), QStringLiteral("Open Updates"), [] {});
+        QVERIFY(n.waiting());
+        // no notification server in the tests: the call fails, and then nothing is waiting
+        QVERIFY(settled.wait(10000));
+        QVERIFY(!n.waiting());
+    }
+    void notification_has_restart_now_and_later()
+    {
+        QCOMPARE(DesktopNotifier::actions(QStringLiteral("Restart now")),
+                 (QStringList{"restart", "Restart now", "later", "Later"}));
+    }
+    void driver_install_asks_for_a_restart()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
+        QCOMPARE(notifier->titles.size(), 1);
+    }
+    void deb_install_asks_only_when_reboot_required_exists()
+    {
+        QFile::remove(restartFile());
+        QFile::remove(rebootRequired());
+        wireRestart();
+        hub->load();
+        hub->install("org.blender.Blender", "deb");
+        finish(debs->jobs.last());
+        QVERIFY(notifier->titles.isEmpty());
+        QCOMPARE(hub->restartReason(), QString());
+        QFile f(rebootRequired());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        hub->install("org.blender.Blender", "deb");
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing Blender"));
+    }
+    void failed_job_never_asks_for_a_restart()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last(), false, "No network");
+        QFile f(rebootRequired());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        hub->install("org.blender.Blender", "deb");
+        finish(debs->jobs.last(), false, "No network");
+        QVERIFY(notifier->titles.isEmpty());
+        QCOMPARE(hub->restartReason(), QString());
+        QFile::remove(rebootRequired());
+    }
+    void restart_needed_survives_closing_roninhub()
+    {
+        QFile::remove(restartFile());
+        wireRestart("boot-7");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last());
+        QTRY_VERIFY(!hub->restartReason().isEmpty());
+        make();
+        wireRestart("boot-7");
+        QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
+    }
+    void restart_needed_clears_after_a_reboot()
+    {
+        QFile::remove(restartFile());
+        wireRestart("boot-7");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last());
+        QTRY_VERIFY(!hub->restartReason().isEmpty());
+        make();
+        wireRestart("boot-8");
+        QCOMPARE(hub->restartReason(), QString());
+    }
+    void restart_action_reboots()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last());
+        QTRY_VERIFY(bool(notifier->action));
+        notifier->action();
+        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+    }
+    // With a downloaded RoninOS update, Restart restarts into installing it (the helper reboots).
+    void restart_with_a_staged_update_installs_it()
+    {
+        wireRestart();
+        hub->load();
+        debs->stagedFlag = true;
+        hub->restartNow();
+        QTRY_VERIFY(debs->calls.contains("restart-to-update"));
+        QVERIFY(commands->calls.isEmpty());
+    }
+    // After that restart RoninHub says once how it went, from the update's result file.
+    void offline_update_result_is_said_once()
+    {
+        const QString result = stateDir.path() + "/offline-result", seen = stateDir.path() + "/offline-seen";
+        QFile::remove(seen);
+        auto write = [&](const QByteArray &text) {
+            QFile f(result);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(text);
+        };
+        write("ok\n");
+        hub->setOfflineResult(result, seen);
+        QCOMPARE(hub->message(), QStringLiteral("RoninOS was updated."));
+        make();
+        hub->setOfflineResult(result, seen);
+        QCOMPARE(hub->message(), QString());
+        QTest::qWait(1100);  // a newer result
+        write("ok\nkept-kernel\t6.1.0-1\tYour graphics driver isn't ready for the new system version yet; RoninOS kept the previous one.\n");
+        make();
+        hub->setOfflineResult(result, seen);
+        QCOMPARE(hub->message(), QStringLiteral("Your graphics driver isn't ready for the new system version yet; RoninOS kept the previous one."));
+        QTest::qWait(1100);
+        write("skipped\tThe battery was low. Plug in your PC and restart to install the update.\n");
+        make();
+        hub->setOfflineResult(result, seen);
+        QCOMPARE(hub->message(), QStringLiteral("The battery was low. Plug in your PC and restart to install the update."));
+    }
+    void driver_without_a_package_is_coming()
+    {
+        debs->candidates.remove("roninos-nvidia");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("coming"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("The NVIDIA driver comes in a RoninOS update soon"));
+        hub->installDriver(0);
+        QVERIFY(!debs->calls.contains("driver nvidia"));
     }
     void older_nvidia_cards_get_the_older_driver()
     {
@@ -558,6 +1096,16 @@ private slots:
         QCOMPARE(hub->skippedSources(),
                  (QStringList{"Skipped updates from steam-launcher (repo.steampowered.com): its signature isn't valid.",
                               "Skipped updates from dead (127.0.0.1): its source couldn't be reached."}));
+    }
+
+    // Removing an app doesn't remove the app source it added: the dialog says so, and where.
+    void removing_a_deb_says_its_app_source_stays()
+    {
+        debs->fileList = {{"google-chrome-stable", {"/etc/apt/sources.list.d/google-chrome.sources"}}, {"bat", {}}};
+        hub->load();
+        QVERIFY2(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString().contains("The app source it added stays. You can remove it in Library, under App sources."),
+                 qPrintable(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString()));
+        QVERIFY(!hub->removeInfo("bat", "deb").value("keeps").toString().contains("app source"));
     }
 
     void app_sources_are_listed_and_removed()

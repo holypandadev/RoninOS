@@ -13,7 +13,10 @@ Rectangle {
     border.color: Theme.line2
     clip: true
     Rectangle {
-        width: parent.width * Math.max(0.04, root.percent / 100)
+        objectName: "progressFill"
+        // nothing yet (waiting behind another job): no fill at all
+        width: root.percent > 0 ? parent.width * Math.max(0.04, root.percent / 100) : 0
+        visible: root.percent > 0
         height: parent.height
         radius: parent.radius
         color: Theme.accent

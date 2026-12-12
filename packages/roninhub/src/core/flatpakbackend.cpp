@@ -1,4 +1,10 @@
 #include "flatpakbackend.h"
+#include "localfile.h"
+#include <QEventLoop>
+#include <QNetworkReply>
+#include <QNetworkAccessManager>
+#include <QPointer>
+#include <memory>
 
 #include <QDir>
 #include <QFile>
@@ -349,6 +355,35 @@ Job *FlatpakBackend::remove(const QString &ref, const QString &name)
     }, [name](const GError *) { return QStringLiteral("Couldn't remove %1. Try again later.").arg(name); });
 }
 
+// What `flatpak uninstall --unused` removes, in the system's installation then the user's own.
+Job *FlatpakBackend::removeUnused()
+{
+    auto addUnused = [](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_unused_refs(inst, nullptr, nullptr, error);
+        if (!refs)
+            return FALSE;
+        for (guint i = 0; i < refs->len; ++i) {
+            g_autofree char *ref = flatpak_ref_format_ref(FLATPAK_REF(g_ptr_array_index(refs, i)));
+            if (!flatpak_transaction_add_uninstall(tx, ref, error))
+                return FALSE;
+        }
+        return TRUE;
+    };
+    auto describe = [](const GError *) { return QStringLiteral("Couldn't free the space the removed app used. Try again later."); };
+    auto *all = new Job(this);
+    Job *system = runTransaction(this, Where{d->path}, addUnused, describe);
+    const Where user{d->userPath, true, d->path};
+    connect(system, &Job::finished, this, [this, all, system, user, addUnused, describe](bool ok, const QString &message) {
+        system->deleteLater();
+        Job *mine = runTransaction(this, user, addUnused, describe);
+        connect(mine, &Job::finished, all, [all, mine, ok, message](bool ok2, const QString &message2) {
+            mine->deleteLater();
+            all->finish(ok && ok2, ok ? message2 : message);
+        });
+    });
+    return all;
+}
+
 Job *FlatpakBackend::updateAll()
 {
     // The system's apps, then the user's own; one job for both.
@@ -440,13 +475,84 @@ QByteArray readFile(const QString &path, qint64 limit)
 
 } // namespace
 
+// The runtime a bundle's app needs, as "runtime/<id>/<arch>/<branch>", or empty.
+static QByteArray bundleRuntime(const QByteArray &path)
+{
+    g_autoptr(GFile) file = g_file_new_for_path(path.constData());
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(FlatpakBundleRef) bundle = flatpak_bundle_ref_new(file, &error);
+    if (!bundle)
+        return {};
+    g_autoptr(GBytes) metadata = flatpak_bundle_ref_get_metadata(bundle);
+    g_autoptr(GKeyFile) keys = g_key_file_new();
+    gsize size = 0;
+    const char *data = metadata ? static_cast<const char *>(g_bytes_get_data(metadata, &size)) : nullptr;
+    if (!data || !g_key_file_load_from_data(keys, data, size, G_KEY_FILE_NONE, nullptr))
+        return {};
+    g_autofree char *runtime = g_key_file_get_string(keys, "Application", "runtime", nullptr);
+    return runtime ? QByteArray("runtime/") + runtime : QByteArray();
+}
+
+// A bundle often doesn't say where its runtime comes from, and the user's own installation has
+// no source to get it from. When neither installation has it, it comes from the system's
+// sources (Flathub), as for a store app; then the app installs for the user.
 Job *FlatpakBackend::installBundle(const QString &path, const QString &name)
 {
     const QByteArray p = QFile::encodeName(path);
-    return runTransaction(this, Where{d->userPath, true, d->path}, [p](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
-        g_autoptr(GFile) file = g_file_new_for_path(p.constData());
-        return flatpak_transaction_add_install_bundle(tx, file, nullptr, error);
-    }, [name](const GError *e) { return downloadMessage(e, name); }, true);
+    const QByteArray runtime = bundleRuntime(p);
+    const QString userPath = d->userPath;
+    auto describe = [name](const GError *e) { return downloadMessage(e, name); };
+    Job *needs = runTransaction(this, Where{d->path}, [runtime, userPath](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+        g_autoptr(FlatpakRef) ref = runtime.isEmpty() ? nullptr : flatpak_ref_parse(runtime.constData(), nullptr);
+        if (!ref)
+            return TRUE;
+        const auto kind = flatpak_ref_get_kind(ref);
+        const char *id = flatpak_ref_get_name(ref), *arch = flatpak_ref_get_arch(ref), *branch = flatpak_ref_get_branch(ref);
+        g_autoptr(FlatpakInstalledRef) inSystem = flatpak_installation_get_installed_ref(inst, kind, id, arch, branch, nullptr, nullptr);
+        if (inSystem)
+            return TRUE;
+        auto user = openUserInstallation(userPath, nullptr);
+        g_autoptr(FlatpakInstalledRef) inUser = user ? flatpak_installation_get_installed_ref(user.get(), kind, id, arch, branch, nullptr, nullptr) : nullptr;
+        if (inUser)
+            return TRUE;
+        g_autoptr(GPtrArray) remotes = flatpak_installation_list_remotes(inst, nullptr, error);
+        if (!remotes)
+            return FALSE;
+        for (guint i = 0; i < remotes->len; ++i) {
+            auto *rem = FLATPAK_REMOTE(g_ptr_array_index(remotes, i));
+            if (flatpak_remote_get_disabled(rem))
+                continue;
+            g_autoptr(FlatpakRemoteRef) found = flatpak_installation_fetch_remote_ref_sync(inst, flatpak_remote_get_name(rem), kind, id, arch, branch, nullptr, nullptr);
+            if (found) {
+                flatpak_transaction_set_disable_auto_pin(tx, TRUE);  // only for this app: it goes when the app goes
+                return flatpak_transaction_add_install(tx, flatpak_remote_get_name(rem), runtime.constData(), nullptr, error);
+            }
+        }
+        return TRUE;  // nowhere to get it: the bundle's own install says so
+    }, describe);
+    auto *all = new Job(this);
+    auto current = std::make_shared<QPointer<Job>>(needs);
+    all->setCancelHandler([current] { if (*current) (*current)->cancel(); });
+    connect(needs, &Job::progress, all, &Job::reportProgress);
+    const Where user{d->userPath, true, d->path};
+    connect(needs, &Job::finished, this, [this, all, needs, current, user, p, describe](bool ok, const QString &message) {
+        needs->deleteLater();
+        if (!ok) {
+            all->finish(false, message);
+            return;
+        }
+        Job *app = runTransaction(this, user, [p](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+            g_autoptr(GFile) file = g_file_new_for_path(p.constData());
+            return flatpak_transaction_add_install_bundle(tx, file, nullptr, error);
+        }, describe, true);
+        *current = app;
+        connect(app, &Job::progress, all, &Job::reportProgress);
+        connect(app, &Job::finished, all, [all, app](bool ok2, const QString &message2) {
+            app->deleteLater();
+            all->finish(ok2, message2);
+        });
+    });
+    return all;
 }
 
 Job *FlatpakBackend::installRef(const QString &path, const QString &name)
@@ -541,15 +647,38 @@ QString cachedIcon(const QString &id, GBytes *png)
 {
     if (!png)
         return {};
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/files");
-    QDir().mkpath(dir);
-    const QString file = dir + QLatin1Char('/') + id + QStringLiteral(".png");
-    QFile f(file);
     gsize len = 0;
     const auto *data = static_cast<const char *>(g_bytes_get_data(png, &len));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(data, qint64(len)) != qint64(len))
+    return keepIcon(QByteArray(data, qsizetype(len)), id);
+}
+
+// A .flatpakref's Icon= picture: https only, at most 512 KiB, 10 s.
+QByteArray fetchRefIcon(const QString &url)
+{
+    if (!refIconUrlAllowed(url))
         return {};
-    return file;
+    QNetworkAccessManager nam;
+    QNetworkRequest request{QUrl(url)};
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(10000);
+    QNetworkReply *reply = nam.get(request);
+    QByteArray data;
+    bool tooBig = false;
+    QEventLoop loop;
+    QObject::connect(reply, &QNetworkReply::readyRead, &loop, [&] {
+        data += reply->readAll();
+        if (data.size() > 512 * 1024) {
+            tooBig = true;
+            reply->abort();
+        }
+    });
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    if (!reply->isFinished())
+        loop.exec();
+    data += reply->readAll();
+    const bool ok = reply->error() == QNetworkReply::NoError && !tooBig && reply->url().scheme() == QLatin1String("https");
+    delete reply;
+    return ok ? data : QByteArray();
 }
 
 } // namespace
@@ -582,8 +711,9 @@ FileInfo inspectFlatpakBundle(const QString &path, const QStringList &knownRemot
         const auto *m = static_cast<const char *>(g_bytes_get_data(metadata, &len));
         info.permissions = plainPermissions(QByteArray(m, qsizetype(len)));
     }
-    g_autoptr(GBytes) icon = flatpak_bundle_ref_get_icon(bundle, 64);
-    info.iconPath = cachedIcon(info.id, icon);
+    g_autoptr(GBytes) icon128 = flatpak_bundle_ref_get_icon(bundle, 128);
+    g_autoptr(GBytes) icon64 = icon128 ? nullptr : flatpak_bundle_ref_get_icon(bundle, 64);
+    info.iconPath = cachedIcon(info.id, icon128 ? icon128 : icon64);
     // A bundle that names where it comes from gets that source for its updates.
     g_autofree char *origin = flatpak_bundle_ref_get_origin(bundle);
     info.addsSource = origin && *origin && !knownUrl(str(origin), knownRemoteUrls);
@@ -639,6 +769,7 @@ FileInfo inspectFlatpakRef(const QString &path, const QStringList &knownRemoteUr
         return info;
     }
     info.size = qint64(flatpak_remote_ref_get_installed_size(remoteRef));
+    info.iconPath = keepIcon(fetchRefIcon(key("Icon")), info.id);
     GBytes *metadata = flatpak_remote_ref_get_metadata(remoteRef);
     if (metadata) {
         gsize len = 0;

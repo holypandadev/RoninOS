@@ -18,6 +18,7 @@ struct IFlatpak {
     virtual Job *install(const QString &ref, const QString &remote, const QString &name) = 0;
     virtual Job *remove(const QString &ref, const QString &name) = 0;
     virtual Job *updateAll() = 0;
+    virtual Job *removeUnused() = 0;  // runtimes no installed app uses any more
     virtual Job *refreshAppstream() = 0;
     // Downloaded files, into the user's own installation (no password; a new remote is the user's only).
     virtual Job *installBundle(const QString &path, const QString &name) = 0;
@@ -41,6 +42,12 @@ struct IDebs {
     virtual Job *removeSource(const QString &file) = 0;       // asks for the password
     // A RoninOS graphics driver: "nvidia" (Turing and newer) or "nvidia-legacy" (Maxwell to Volta).
     virtual Job *installDriver(const QString &flavour) = 0;
+    // greetd starts the caller's desktop at boot without asking for the password (or stops doing so).
+    virtual Job *setAutologin(bool on) = 0;
+    // Restarts the PC into installing the staged batch (systemd offline update); asks first.
+    virtual Job *restartToUpdate() = 0;
+    // The version apt would install; empty when no source has the package.
+    virtual QString candidate(const QString &package) const = 0;
 };
 
 // The PC itself: its graphics cards and whether Secure Boot is on.

@@ -1,0 +1,11 @@
+{
+  "name": "Focus",
+  "summary": "The bar and the dock hide until you need them.",
+  "order": 40,
+  "keys": {
+    "barConfigs/default/position": 0,
+    "barConfigs/default/autoHide": true,
+    "dockConfigs/dock/enabled": true,
+    "dockConfigs/dock/autoHide": true
+  }
+}

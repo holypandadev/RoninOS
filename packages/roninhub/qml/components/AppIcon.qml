@@ -1,5 +1,6 @@
 import QtQuick
 import RoninHub
+import RoninHub.Core
 
 // The app's icon, or a coloured tile with its first letter.
 Item {
@@ -33,5 +34,6 @@ Item {
         asynchronous: true
         fillMode: Image.PreserveAspectFit
         smooth: true
+        onStatusChanged: if (status === Image.Ready) Hub.mark("icon: drawn")
     }
 }

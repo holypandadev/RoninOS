@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Spotify
+Icon=com.spotify.Client
+Exec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=spotify --file-forwarding com.spotify.Client @@u %U @@
+Categories=Audio;Music;Player;AudioVideo;
+MimeType=x-scheme-handler/spotify;

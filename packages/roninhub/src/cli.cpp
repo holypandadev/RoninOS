@@ -7,6 +7,8 @@
 #include <cstdio>
 
 #include "defaultloader.h"
+#include "notifier.h"
+#include <QTimer>
 
 namespace {
 
@@ -70,6 +72,13 @@ QVariantMap readFile(Hub *hub, const QString &path)
 }
 
 } // namespace
+
+int lingerSeconds()
+{
+    bool ok = false;
+    const int s = qEnvironmentVariableIntValue("RONINHUB_CHECK_LINGER", &ok);
+    return ok && s >= 0 ? s : 3600;
+}
 
 int runCli(int argc, char *argv[])
 {
@@ -137,6 +146,23 @@ int runCli(int argc, char *argv[])
             out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.version + QLatin1Char('\t') + r.summary);
         return 0;
     }
+    // The timer's check: fetch the lists, write updates.json, say "Updates available" when there
+    // are more; stays (up to an hour) so a click on that notice can open RoninHub.
+    if (cmd == QLatin1String("check")) {
+        hub->load();
+        QEventLoop loop;
+        QObject::connect(hub, &Hub::checked, &loop, &QEventLoop::quit);
+        hub->checkInBackground();
+        loop.exec();
+        out(QString::number(hub->updates()->rows().size()));
+        auto *notifier = dynamic_cast<DesktopNotifier *>(hub->notifier());
+        if (notifier && notifier->waiting()) {
+            QObject::connect(notifier, &DesktopNotifier::settled, &loop, &QEventLoop::quit);
+            QTimer::singleShot(lingerSeconds() * 1000, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return 0;
+    }
     if (cmd == QLatin1String("updates")) {
         loadUpdates(hub);
         for (const auto &r : hub->updates()->rows())
@@ -162,8 +188,9 @@ int runCli(int argc, char *argv[])
         hub->updateAll();
         return waitIdle(hub);
     }
-    if (cmd == QLatin1String("remove") && (args.value(2) == QLatin1String("appimage") || (args.value(2) == QLatin1String("deb") && !cat.find(arg)))) {
-        // an AppImage, or a .deb installed from a downloaded file
+    if (cmd == QLatin1String("remove")
+        && (args.value(2) == QLatin1String("appimage") || ((args.value(2) == QLatin1String("deb") || args.value(2) == QLatin1String("flatpak")) && !cat.find(arg)))) {
+        // an AppImage, or a .deb or Flatpak app installed from a downloaded file or another source
         bool known = false;
         for (const auto &r : hub->library()->rows())
             known = known || (r.appId == arg && r.kind == args.value(2));

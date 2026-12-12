@@ -6,6 +6,10 @@
 
 #include "fakes.h"
 #include "hub.h"
+#include "imagenetwork.h"
+#include <QNetworkAccessManager>
+#include <QNetworkDiskCache>
+#include <QNetworkReply>
 #include "register.h"
 
 Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
@@ -34,6 +38,36 @@ class TstPerf : public QObject
     Q_OBJECT
     QTemporaryDir tmp;
 private slots:
+    // Discover's screenshots come from the network once, then from the disk: the next launch
+    // shows them with the cards, and offline too.
+    void a_screenshot_seen_once_shows_without_the_network()
+    {
+        const QString dir = tmp.path() + "/images";
+        QNetworkAccessManager *nam = makeImageNetwork(this, dir);
+        auto *cache = qobject_cast<QNetworkDiskCache *>(nam->cache());
+        QVERIFY(cache);
+        QCOMPARE(cache->cacheDirectory(), dir + "/");
+        QVERIFY(cache->maximumCacheSize() >= 100 * 1024 * 1024);
+
+        const QUrl url("https://screenshots.invalid/blender.png");
+        QNetworkCacheMetaData meta;
+        meta.setUrl(url);
+        meta.setSaveToDisk(true);
+        meta.setLastModified(QDateTime::currentDateTimeUtc().addDays(-30));
+        meta.setRawHeaders({{"Content-Type", "image/png"}});
+        QIODevice *out = cache->prepare(meta);
+        QVERIFY(out);
+        out->write("PNG-BYTES");
+        cache->insert(out);
+
+        QNetworkReply *reply = nam->get(QNetworkRequest(url));
+        QSignalSpy done(reply, &QNetworkReply::finished);
+        QVERIFY(done.wait(10000));
+        QCOMPARE(reply->error(), QNetworkReply::NoError);
+        QCOMPARE(reply->readAll(), QByteArray("PNG-BYTES"));
+        QVERIFY(reply->attribute(QNetworkRequest::SourceIsFromCacheAttribute).toBool());
+    }
+
     void big_catalogue_stays_light_and_idle_is_quiet()
     {
         QDir().mkpath(tmp.path() + "/xml");
