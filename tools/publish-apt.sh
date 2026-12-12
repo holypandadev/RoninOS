@@ -26,7 +26,13 @@ gnupg=$(mktemp -d "$tmpbase/roninos-gnupg.XXXXXX"); chmod 700 "$gnupg"
 trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" "$gnupg"' EXIT
 
 repo="$work/$tag"; mkdir "$repo"
-cp "$debs"/*.deb "$repo"/
+# Each file under the name GitHub keeps for a release asset (it turns ~ into .); the index is
+# written from these names, so apt asks for what GitHub serves. Versions inside stay as they are.
+for deb in "$debs"/*.deb; do
+  n=$(basename "$deb"); n=${n//\~/.}
+  [[ $n =~ ^[A-Za-z0-9._+-]+$ ]] || die "file name GitHub would change: $n"
+  cp "$deb" "$repo/$n"
+done
 
 # App catalogue for RoninHub: one AppStream XML catalogue (with each component's <pkgname>)
 # and one tarball of 64x64 icons, built from the packages that ship metainfo.
