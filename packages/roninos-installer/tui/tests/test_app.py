@@ -376,3 +376,15 @@ async def test_back_buttons_and_escape(fake_env):
         await app.go("summary")
         await pilot.click("#back")                           # "No, change it"
         assert app.model.step == "language"
+
+
+async def test_progress_news_while_the_next_screen_is_still_opening(fake_env):
+    """The install's last line can arrive between switching to a screen and that screen being built."""
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        for step in ("done", "summary", "installing"):
+            app.go(step)              # not awaited: the screen is not built yet
+            app.sync_screen()         # must not fail
+            await pilot.pause()
+        assert app.is_running
