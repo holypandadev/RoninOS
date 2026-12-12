@@ -465,6 +465,23 @@ private slots:
         QVERIFY(shownTexts().contains("Update right away, no restart"));
     }
 
+    // After Update all, Check now works again without restarting RoninHub.
+    void check_now_works_after_update_all()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->updateAll();
+        QTRY_VERIFY(!fp->jobs.isEmpty());          // the apps' update: fake jobs finish when told
+        fp->jobs.last()->finish(true, {});
+        QTRY_COMPARE(hub->property("updatesState").toString(), QStringLiteral("done"));
+        QCoreApplication::processEvents();
+        QQuickItem *check = find("checkButton");
+        QVERIFY(check);
+        QVERIFY(check->property("enabled").toBool());
+    }
+
     // The Drivers card sits between RoninOS and Apps and shows even with no updates; Install on a
     // recommended driver installs it.
     void drivers_page_shows_the_cards()

@@ -9,6 +9,13 @@ MODULES=${RONINHUB_MODULES_DIR:-/lib/modules}
 GRUB_CFG=${RONINHUB_GRUB_CFG:-/boot/grub/grub.cfg}
 DRIVER_MSG="Your graphics driver isn't ready for the new system version yet; RoninOS kept the previous one."
 
+# /system-update can be another program's (fwupd's firmware update links to its own folder):
+# that one is left to its owner; ours waits for the next restart.
+if [ -L "$LINK" ] && [ "$(readlink -f "$LINK")" != "$(readlink -f "$STATE")" ]; then
+  echo "roninhub-offline-update: /system-update belongs to another program; nothing to do"
+  exit 0
+fi
+
 # First: a crash or a power cut from here on must never bring this run back at every boot.
 rm -f "$LINK"
 
@@ -53,16 +60,16 @@ mapfile -t opts < <(grep -v '^$' "$STATE/staged-options" 2>/dev/null)
 log "finishing any package left half done"
 dpkg --configure -a
 log "installing $(wc -l < "$STATE/staged") updates"
-if ! apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold -y --no-download --no-remove full-upgrade; then
+if apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold -y --no-download --no-remove full-upgrade; then
+  lines=(ok)
+else
+  # Some packages may already be new: say so, and still make sure the PC starts (driver check below).
   log "the update failed"
   dpkg --configure -a
-  rm -f "$STATE/staged" "$STATE/staged-size"
-  result "failed	The update couldn't be installed. Your PC kept working as before; RoninHub will offer it again."
-  finish
+  lines=("failed	Part of the update couldn't be installed. RoninHub will offer the rest again.")
 fi
 rm -f "$STATE/staged" "$STATE/staged-size"
 rm -rf "$STATE/staged-lists"
-lines=(ok)
 
 # The NVIDIA driver must be built for every new kernel; never boot into a black screen.
 has_module() { compgen -G "$MODULES/$1/updates/dkms/nvidia.ko*" > /dev/null; }

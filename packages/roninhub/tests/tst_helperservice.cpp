@@ -238,6 +238,34 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // A check apt could not finish is an error, never "no updates", and it is not kept: the next
+    // question asks apt again.
+    void a_failed_check_is_an_error_and_is_not_kept()
+    {
+        const QString apt = fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        QFile broken(apt);
+        QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        broken.write("#!/bin/sh\necho 'E: Could not get lock /var/lib/dpkg/lock-frontend'\nexit 100\n");
+        broken.close();
+        QTest::qWait(20);              // a new file in the lists, as apt's refresh adds: a new stamp,
+        QFile list(state.path() + "/lists/deb.roninos.org_dists_trixie-backports_InRelease");
+        QVERIFY(list.open(QIODevice::WriteOnly));   // so nothing is answered from an earlier cache
+        list.write("x");
+        list.close();
+        // the helper runs in this process: ask without blocking, so it can answer
+        QDBusPendingCallWatcher failed(QDBusConnection::sessionBus().asyncCall(callHelper("ListUpgrades"), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(failed.isFinished(), 20000);
+        QVERIFY(failed.isError());
+        QCOMPARE(failed.error().name(), QStringLiteral("org.roninos.Hub1.Error.CheckFailed"));
+        fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");   // same lists (same stamp), apt works again
+        QDBusPendingCallWatcher ok(QDBusConnection::sessionBus().asyncCall(callHelper("ListUpgrades"), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(ok.isFinished(), 20000);
+        QVERIFY2(!ok.isError(), qPrintable(ok.error().message()));
+        QVERIFY2(text(state.path() + "/apt.log").contains("-s"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // An update that would remove a program is never staged: the restart installs only upgrades.
     void download_refuses_a_batch_that_removes_packages()
     {
@@ -310,6 +338,18 @@ private slots:
         QVERIFY(staged.open(QIODevice::WriteOnly));
         staged.write("bash 5.3\n");
         staged.close();
+        // A firmware update (fwupd) already waits on /system-update: left alone, no restart.
+        QVERIFY(QDir().mkpath(state.path() + "/fwupd"));
+        QVERIFY(QFile::link(state.path() + "/fwupd", link));
+        QDBusPendingCallWatcher theirs(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 20000));
+        QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.update 1"});
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(theirs.isFinished());
+        QCOMPARE(theirs.error().name(), QStringLiteral("org.roninos.Hub1.Error.Busy"));
+        QCOMPARE(QFileInfo(link).symLinkTarget(), QFileInfo(state.path() + "/fwupd").canonicalFilePath());
+        QVERIFY(!QFile::exists(state.path() + "/systemctl.log"));
+        QFile::remove(link);
+        polkit.asked.clear();
         QDBusPendingCallWatcher go(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 20000));
         QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.update 1"});
         polkit.answerWaiting(true);

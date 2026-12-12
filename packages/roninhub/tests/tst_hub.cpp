@@ -973,6 +973,11 @@ private slots:
         make();
         hub->setOfflineResult(result, seen);
         QCOMPARE(hub->message(), QStringLiteral("The battery was low. Plug in your PC and restart to install the update."));
+        QTest::qWait(1100);  // part of an update failed and a kernel was kept: both are said
+        write("failed\tPart of the update couldn't be installed.\nkept-kernel\t6.1.0-1\tRoninOS kept the previous one.\n");
+        make();
+        hub->setOfflineResult(result, seen);
+        QCOMPARE(hub->message(), QStringLiteral("Part of the update couldn't be installed. RoninOS kept the previous one."));
     }
     void driver_without_a_package_is_coming()
     {

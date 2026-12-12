@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
@@ -62,6 +63,7 @@ FileInfo inspectDeb(const QString &path)
     }
     // Its files and its install scripts: a new apt source shows up in either.
     QStringList paths;
+    QHash<QString, qint64> sizes;   // each file's size: an oversized launcher or icon is never read
     int contentsRc = 0;
     const QString contents = run(QStringLiteral("dpkg-deb"), {QStringLiteral("--contents"), QFileInfo(path).absoluteFilePath()}, &contentsRc);
     if (contentsRc != 0) {  // a download cut short: its header still reads, its files don't
@@ -72,13 +74,15 @@ FileInfo inspectDeb(const QString &path)
         QString p = line.section(QLatin1Char(' '), 5, -1, QString::SectionSkipEmpty);
         if (p.contains(QLatin1String(" -> ")))
             p = p.section(QStringLiteral(" -> "), 0, 0);
-        if (!p.isEmpty())
+        if (!p.isEmpty()) {
             paths << p;
+            sizes.insert(p, line.section(QLatin1Char(' '), 2, 2, QString::SectionSkipEmpty).toLongLong());
+        }
     }
     // the name and icon on its launcher, when it has one ("Steam" rather than "steam-launcher")
     QString iconName;
     for (const QString &p : paths)
-        if (p.startsWith(QLatin1String("./usr/share/applications/")) && p.endsWith(QLatin1String(".desktop"))) {
+        if (p.startsWith(QLatin1String("./usr/share/applications/")) && p.endsWith(QLatin1String(".desktop")) && sizes.value(p) <= (1 << 20)) {
             QProcess deb, tar;
             deb.setStandardOutputProcess(&tar);
             deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
@@ -92,7 +96,7 @@ FileInfo inspectDeb(const QString &path)
                     iconName = line.mid(5).trimmed();
             break;
         }
-    if (const QString member = debIconMember(paths, iconName, info.id); !member.isEmpty()) {
+    if (const QString member = debIconMember(paths, iconName, info.id); !member.isEmpty() && sizes.value(member) <= 512 * 1024) {
         QProcess deb, tar;
         deb.setStandardOutputProcess(&tar);
         deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});

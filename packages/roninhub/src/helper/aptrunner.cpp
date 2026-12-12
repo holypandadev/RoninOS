@@ -61,8 +61,12 @@ QString AptRunner::simulate(const QStringList &args, int *exitCode)
     p.setProcessEnvironment(aptEnv());
     p.setProcessChannelMode(QProcess::MergedChannels);  // apt's "E:" lines say why a simulation failed
     p.start(aptGet(), QStringList{QStringLiteral("-s"), QStringLiteral("-q")} + args);
-    p.waitForFinished(120000);
+    const bool done = p.waitForFinished(120000);
+    if (!done) {   // a simulation that hangs is a failure, never "nothing to do"
+        p.kill();
+        p.waitForFinished(2000);
+    }
     if (exitCode)
-        *exitCode = p.exitCode();
+        *exitCode = done && p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
     return QString::fromUtf8(p.readAllStandardOutput());
 }

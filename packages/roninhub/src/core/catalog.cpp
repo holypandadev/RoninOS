@@ -190,7 +190,7 @@ bool anyNearly(const QStringList &list, const QString &w)
     return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return nearly(w, x); });
 }
 
-constexpr quint32 cacheMagic = 0x52484331;  // "RHC1"
+constexpr quint32 cacheMagic = 0x52484332;  // "RHC2": descriptions cleaned (safeDescription)
 constexpr qint32 cacheVersion = 1;
 
 } // namespace
@@ -309,6 +309,25 @@ void Catalog::writeCache(const QString &file, const QByteArray &stamp) const
         f.commit();
 }
 
+QString safeDescription(const QString &html)
+{
+    static const QRegularExpression tag(QStringLiteral("<(/?)([A-Za-z][A-Za-z0-9]*)[^>]*>"));
+    static const QStringList allowed{QStringLiteral("p"), QStringLiteral("ul"), QStringLiteral("ol"), QStringLiteral("li"),
+                                     QStringLiteral("em"), QStringLiteral("code")};
+    QString out;
+    qsizetype at = 0;
+    for (auto it = tag.globalMatch(html); it.hasNext();) {
+        const auto m = it.next();
+        out += html.mid(at, m.capturedStart() - at);
+        const QString name = m.captured(2).toLower();
+        if (allowed.contains(name))
+            out += QLatin1Char('<') + m.captured(1) + name + QLatin1Char('>');
+        at = m.capturedEnd();
+    }
+    out += html.mid(at);
+    return out;
+}
+
 bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDirs)
 {
     m_apps.clear();
@@ -323,7 +342,7 @@ bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDi
         e.id = key;
         e.name = c.name();
         e.summary = c.summary();
-        e.description = c.description();
+        e.description = safeDescription(c.description());
         e.developer = c.developer().name();
         e.license = c.projectLicense();
         e.iconPath = localIcon(c);

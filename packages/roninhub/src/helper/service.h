@@ -51,6 +51,7 @@ signals:
     void Finished(const QString &job, bool ok, const QString &message);
 
 private:
+    QList<UpgradeInfo> upgrades(bool *ok);
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool reject(const QString &error, const QString &message);
     void runDriverStep(const QString &id, const QStringList &packages, int step);
@@ -70,6 +71,7 @@ private:
     QString m_upgradesStamp;
     QList<UpgradeInfo> m_upgrades;
     QTimer m_idle;
+    int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {
         QDBusConnection bus;

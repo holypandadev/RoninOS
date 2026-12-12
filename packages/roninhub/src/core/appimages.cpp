@@ -35,6 +35,20 @@ struct Extracted {
 
 bool unsquash(const QString &appImage, qint64 offset, const QString &root, const QStringList &patterns)
 {
+    // Only launchers and icons are taken out, and only small ones: a huge one never fills /tmp.
+    {
+        QProcess list;
+        list.start(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-o"), QString::number(offset), QStringLiteral("-lls"), appImage} + patterns);
+        if (!list.waitForFinished(60000)) {
+            list.kill();
+            return false;
+        }
+        for (const QByteArray &line : list.readAllStandardOutput().split('\n')) {
+            const QList<QByteArray> f = line.simplified().split(' ');
+            if (f.size() > 5 && f.at(0).startsWith('-') && f.at(2).toLongLong() > 8 * 1024 * 1024)
+                return false;
+        }
+    }
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
     p.start(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-no-xattrs"), QStringLiteral("-n"), QStringLiteral("-f"),
