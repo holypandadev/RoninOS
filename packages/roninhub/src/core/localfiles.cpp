@@ -82,7 +82,7 @@ FileInfo inspectDeb(const QString &path)
             QProcess deb, tar;
             deb.setStandardOutputProcess(&tar);
             deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
-            tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), p});
+            tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), p});
             deb.waitForFinished(60000);
             tar.waitForFinished(60000);
             for (const QString &line : QString::fromUtf8(tar.readAllStandardOutput().left(1 << 20)).split(QLatin1Char('\n')))
@@ -96,7 +96,7 @@ FileInfo inspectDeb(const QString &path)
         QProcess deb, tar;
         deb.setStandardOutputProcess(&tar);
         deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
-        tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), member});
+        tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), member});
         deb.waitForFinished(60000);
         tar.waitForFinished(60000);
         if (tar.exitCode() == 0)

@@ -346,7 +346,10 @@ static int iconScore(const QString &path)
 
 QString debIconMember(const QStringList &paths, const QString &iconName, const QString &package)
 {
-    auto isImage = [](const QString &p) { return p.endsWith(QLatin1String(".png")) || p.endsWith(QLatin1String(".svg")); };
+    // Only "./" paths, as dpkg-deb lists them: a name from a hostile .deb could otherwise reach tar as an option.
+    auto isImage = [](const QString &p) {
+        return p.startsWith(QLatin1String("./")) && (p.endsWith(QLatin1String(".png")) || p.endsWith(QLatin1String(".svg")));
+    };
     // a path in the launcher: that file
     if (iconName.startsWith(QLatin1Char('/'))) {
         const QString member = QLatin1Char('.') + iconName;
