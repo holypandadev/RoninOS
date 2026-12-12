@@ -381,6 +381,7 @@ if MODE == "whole":
     n = pre[-1] if pre else "0"
     grubcfg = sh.run("cat /boot/grub/grub.cfg")
     check("Earlier versions of RoninOS" in grubcfg and f"roninos.snapshot={n} " in grubcfg, "the boot menu lists the earlier version")
+    check("menuentry 'Before installing software (" in grubcfg, "the boot menu says software was installed after that version")
     # The broken start: the login screen never comes, so the start is not marked good.
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
     sh.run("systemctl reboot", 5)

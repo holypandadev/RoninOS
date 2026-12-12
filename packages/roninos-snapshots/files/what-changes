@@ -1,0 +1,16 @@
+#!/bin/sh
+# roninos-snapshots: what is apt about to do? (DPkg::Pre-Install-Pkgs, version 3: one line per
+# package: name oldver oldarch oldmulti direction newver newarch newmulti action). Writes one word
+# for the snapshot taken before it: update (a package changes version), remove, or install.
+# Never stops apt: whatever happens here, it exits 0.
+run=${RONINOS_SNAPSHOTS_RUN:-/run/roninos-snapshots}
+mkdir -p "$run" 2>/dev/null || { cat >/dev/null; exit 0; }
+awk 'body && NF >= 9 {
+       if ($9 == "**REMOVE**" || $9 == "**PURGE**") remove = 1
+       else if ($2 == "-") install = 1
+       else if ($9 != "**CONFIGURE**") update = 1
+     }
+     /^$/ { body = 1 }
+     END { print (update ? "update" : remove ? "remove" : install ? "install" : "update") }' > "$run/change.new" 2>/dev/null \
+  && mv -f "$run/change.new" "$run/change" 2>/dev/null
+exit 0
