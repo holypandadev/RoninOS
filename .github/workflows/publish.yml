@@ -40,7 +40,7 @@ jobs:
           name: batch-debs
           path: debs
       - name: Install apt tooling
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils appstream appstream-compose >/dev/null
       - name: Sign and publish the batch
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
