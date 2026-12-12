@@ -1,0 +1,6 @@
+python3-textual-image (0.14.4+roninos1) trixie; urgency=medium
+
+  * New package: textual-image 0.14.4, so the text installer shows the real
+    RoninOS logo as a picture in terminals that can draw one (foot, kitty).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 12:36:49 -0400
