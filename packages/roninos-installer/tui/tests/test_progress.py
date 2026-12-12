@@ -1,3 +1,4 @@
+import pytest
 from roninos_installer_tui.progress import Eta, ProgressParser
 
 
@@ -48,3 +49,13 @@ def test_eta_from_rate():
     assert eta.text(95, now=290) == "Less than a minute left"
     eta.update(50, now=10)
     assert eta.text(100, now=300) == "Almost done"
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (0, "It took 0 seconds."), (1, "It took 1 second."), (45, "It took 45 seconds."),
+    (60, "It took 1 minute."), (61, "It took 1 minute and 1 second."),
+    (452, "It took 7 minutes and 32 seconds."), (3600, "It took 60 minutes."),
+])
+def test_how_long_it_took_reads_well(seconds, text):
+    from roninos_installer_tui.progress import took_text
+    assert took_text(seconds) == text

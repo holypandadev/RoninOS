@@ -18,7 +18,6 @@ def note(app, field):
 
 
 def make_app(**kw):
-    kw.setdefault("countdown", 1)
     return InstallerApp(Paths.from_environment(), **kw)
 
 
@@ -72,6 +71,12 @@ async def finish_install(app, pilot, seen, env):
     await wait_for(pilot, lambda: m.step == "done", what="done step")
     seen.append(screen_text(app))
     assert "RoninOS is installed." in seen[-1] and "Remove the USB stick." in seen[-1]
+    assert "Restarting in" not in seen[-1]              # no countdown: the person restarts
+    assert "It took " in seen[-1] and app.model.install_seconds is not None   # how long the install took
+    await pilot.pause(1.5)
+    assert "reboot" not in env["calls"].read_text()
+    assert app.focused.id == "restart"
+    await pilot.press("enter")
     await wait_for(pilot, lambda: "reboot now" in env["calls"].read_text(), what="restart")
     saved = env["saved"].read_text()
     assert (env["saved"].parent / "saved.conf.mode").read_text().strip() == "600"

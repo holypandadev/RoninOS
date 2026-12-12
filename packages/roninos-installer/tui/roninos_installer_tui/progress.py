@@ -89,3 +89,18 @@ class Eta:
             return "Less than a minute left"
         minutes = int(round(left / 60))
         return "About 1 minute left" if minutes == 1 else f"About {minutes} minutes left"
+
+
+def took_text(seconds: float) -> str:
+    """How long the install took, for the done screen: "It took 7 minutes and 32 seconds." """
+    seconds = int(round(seconds))
+    minutes, rest = divmod(seconds, 60)
+
+    def part(n, unit):
+        return f"{n} {unit}" if n == 1 else f"{n} {unit}s"
+
+    if not minutes:
+        return f"It took {part(rest, 'second')}."
+    if not rest:
+        return f"It took {part(minutes, 'minute')}."
+    return f"It took {part(minutes, 'minute')} and {part(rest, 'second')}."
