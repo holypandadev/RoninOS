@@ -1,4 +1,5 @@
 #include "defaultloader.h"
+#include "timing.h"
 
 #include <QDir>
 #include <QFile>
@@ -49,10 +50,14 @@ Hub::Loader defaultLoader(IFlatpak *flatpak)
     return [flatpak](Catalog &catalog) {
         const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/catalog");
         QDir().mkpath(cache);
+        timingMark(QStringLiteral("catalogue: preparing"));
         const CatalogDirs dirs = prepareCatalog(cache, env("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists")),
                                                 env("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")) + QStringLiteral("/icons"),
                                                 flatpak->installationPath(), flatpakArch());
-        return catalog.load(dirs.flatpak, dirs.roninos);
+        timingMark(QStringLiteral("catalogue: prepared"));
+        const bool ok = catalog.load(dirs.flatpak, dirs.roninos, cache + QStringLiteral("/apps.cache"));
+        timingMark(catalog.loadedFromCache() ? QStringLiteral("catalogue: loaded from cache") : QStringLiteral("catalogue: parsed"));
+        return ok;
     };
 }
 
@@ -62,5 +67,13 @@ Hub *makeHub(QObject *parent)
     auto *hub = new Hub(flatpak, new HelperClient, defaultLoader(flatpak), parent);
     hub->setFiles(new LocalFiles);
     hub->setMachine(new LocalMachine);
+    hub->setNotifier(new DesktopNotifier);
+    hub->setCommands(new ProcessCommands);
+    QFile boot(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    const QString bootId = boot.open(QIODevice::ReadOnly) ? QString::fromLatin1(boot.readAll()).trimmed() : QString();
+    hub->setRestartState(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/restart"), bootId);
+    hub->setStatusFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/updates.json"));
+    hub->setOfflineResult(QStringLiteral("/var/lib/roninhub/offline-result"),
+                          QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/offline-seen"));
     return hub;
 }

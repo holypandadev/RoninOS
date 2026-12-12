@@ -1,5 +1,7 @@
 #include "rules.h"
 
+#include <cerrno>
+
 #include <QDateTime>
 #include <QFileInfo>
 #include <QRandomGenerator>
@@ -107,11 +109,43 @@ QString checkCallerFile(const CallerFile &file, uint callerUid)
     return {};
 }
 
-QString driverPackageFor(const QString &driver)
+QStringList driverPackagesFor(const QString &driver)
 {
     if (driver == QLatin1String("nvidia"))
-        return QStringLiteral("roninos-nvidia");
+        return {QStringLiteral("roninos-nvidia")};
+    // apt picks the older branch only once the pin package is installed: two runs, pin first.
     if (driver == QLatin1String("nvidia-legacy"))
-        return QStringLiteral("roninos-nvidia-legacy");
+        return {QStringLiteral("roninos-nvidia-legacy-pin"), QStringLiteral("roninos-nvidia-legacy")};
     return {};
+}
+
+QString greetdWithAutologin(const QString &config, const QString &user, bool on)
+{
+    static const QRegularExpression loginName(QStringLiteral("^[a-z_][a-z0-9_-]{0,31}$"));
+    if (on && !loginName.match(user).hasMatch())
+        return QString();
+    QStringList kept;
+    bool inInitial = false;
+    for (const QString &line : config.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QLatin1Char('[')))
+            inInitial = t == QLatin1String("[initial_session]");
+        if (!inInitial)
+            kept << line;
+    }
+    while (!kept.isEmpty() && kept.last().trimmed().isEmpty())
+        kept.removeLast();
+    QString out = kept.join(QLatin1Char('\n'));
+    if (!out.isEmpty())
+        out += QLatin1Char('\n');
+    if (on)
+        out += QStringLiteral("\n[initial_session]\ncommand = \"/usr/bin/roninos-session\"\nuser = \"%1\"\n").arg(user);
+    return out;
+}
+
+QString copyFailureMessage(int error)
+{
+    if (error == ENOSPC || error == EDQUOT)
+        return QStringLiteral("There isn't enough free space to install this app.");
+    return QStringLiteral("RoninHub couldn't read this file.");
 }

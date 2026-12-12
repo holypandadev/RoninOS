@@ -1,0 +1,199 @@
+{
+  "name": "Ronin",
+  "summary": "A full bar on top and a dock.",
+  "order": 0,
+  "keys": {
+    "barConfigs/default": {
+      "attachToScreenEdge": false,
+      "autoHide": false,
+      "autoHideDelay": 250,
+      "autoHideStrict": false,
+      "barInsetPadding": -1,
+      "barLengthMode": "full",
+      "barLengthPadding": 0,
+      "barLengthPercent": 80,
+      "batteryColorMode": "theme",
+      "borderColor": "surfaceText",
+      "borderEnabled": false,
+      "borderOpacity": 1,
+      "borderThickness": 1,
+      "bottomGap": 0,
+      "centerWidgets": [
+        "clock",
+        {
+          "enabled": true,
+          "id": "music"
+        }
+      ],
+      "clickActionFollowMouse": false,
+      "clickThrough": false,
+      "enabled": true,
+      "followInterfaceStyle": true,
+      "fontScale": 1,
+      "gothCornerRadiusOverride": false,
+      "gothCornerRadiusValue": 12,
+      "gothCornersEnabled": false,
+      "hideOnFullscreen": false,
+      "hoverPopoutDelay": 150,
+      "hoverPopouts": false,
+      "iconScale": 1,
+      "id": "default",
+      "innerPadding": 2,
+      "leftWidgets": [
+        {
+          "enabled": true,
+          "id": "launcherButton",
+          "launcherLogoMode": "os"
+        },
+        "workspaceSwitcher",
+        "focusedWindow"
+      ],
+      "maximizeDetection": true,
+      "maximizeWidgetIcons": false,
+      "maximizeWidgetText": false,
+      "middleClickAction": "none",
+      "name": "Main Bar",
+      "noBackground": false,
+      "openOnOverview": false,
+      "popupGapsAuto": true,
+      "popupGapsManual": 4,
+      "position": 0,
+      "rightClickAction": "none",
+      "rightWidgets": [
+        {
+          "enabled": true,
+          "id": "runningApps"
+        },
+        "systemTray",
+        "clipboard",
+        "notificationButton",
+        {
+          "enabled": true,
+          "id": "systemUpdate"
+        },
+        {
+          "enabled": true,
+          "id": "battery"
+        },
+        {
+          "enabled": true,
+          "id": "controlCenterButton"
+        },
+        {
+          "enabled": true,
+          "id": "idleInhibitor"
+        },
+        "powerMenuButton"
+      ],
+      "screenPreferences": [
+        "all"
+      ],
+      "scrollEnabled": true,
+      "scrollXBehavior": "focusWindow",
+      "scrollYBehavior": "workspace",
+      "shadowColorMode": "default",
+      "shadowCustomColor": "#000000",
+      "shadowDirection": "top",
+      "shadowDirectionMode": "inherit",
+      "shadowIntensity": 0,
+      "shadowOpacity": 60,
+      "showOnLastDisplay": true,
+      "showOnWindowsOpen": false,
+      "spacing": 4,
+      "squareCorners": false,
+      "surfaceColor": "default",
+      "surfaceCustomColor": "#6750A4",
+      "transparency": 1,
+      "useOverlayLayer": false,
+      "visible": true,
+      "widgetFollowInterfaceStyle": true,
+      "widgetOutlineColor": "primary",
+      "widgetOutlineEnabled": false,
+      "widgetOutlineOpacity": 1,
+      "widgetOutlineThickness": 1,
+      "widgetPadding": 8,
+      "widgetStyle": "pills",
+      "widgetTransparency": 1
+    },
+    "blurBorderEnabled": null,
+    "dashCards": null,
+    "dashTabPosition": null,
+    "dashTabs": null,
+    "dockConfigs/dock": {
+      "autoHide": false,
+      "borderColor": "surfaceText",
+      "borderEnabled": false,
+      "borderOpacity": 1,
+      "borderThickness": 1,
+      "bottomGap": 0,
+      "editOnRightClick": false,
+      "enabled": true,
+      "followInterfaceStyle": true,
+      "groupByApp": false,
+      "iconSize": 42,
+      "id": "dock",
+      "indicatorStyle": "circle",
+      "isolateDisplays": false,
+      "itemSpacing": 8,
+      "launcherEnabled": true,
+      "launcherLogoBrightness": 0.5,
+      "launcherLogoColorOverride": "",
+      "launcherLogoContrast": 1,
+      "launcherLogoCustomPath": "",
+      "launcherLogoMode": "apps",
+      "launcherLogoSizeOffset": 0,
+      "magnification": false,
+      "magnificationExpand": false,
+      "magnificationProfile": "parabolic",
+      "magnificationScale": 130,
+      "margin": 2,
+      "maxVisibleApps": 0,
+      "maxVisibleRunningApps": 0,
+      "middleClickAction": "close",
+      "mode": "compact",
+      "name": "Dock",
+      "openOnOverview": true,
+      "order": [],
+      "position": 1,
+      "restoreSpecialWorkspaceOnClick": false,
+      "screenPreferences": [
+        "all"
+      ],
+      "separatePinnedAndRunningApps": false,
+      "showOnFullscreen": false,
+      "showOnLastDisplay": true,
+      "showOverflowBadge": true,
+      "showTrash": true,
+      "smartAutoHide": true,
+      "spacing": 8,
+      "taskbarAlign": "center",
+      "transparency": 1,
+      "trashCustomCommand": "",
+      "trashFileManager": "default",
+      "useOverlayLayer": false,
+      "widgetExpansion": "popout",
+      "widgets": [
+        {
+          "enabled": true,
+          "id": "dock_launcher",
+          "widgetId": "dockLauncher"
+        },
+        {
+          "enabled": true,
+          "id": "dock_apps",
+          "widgetId": "appsDock"
+        },
+        {
+          "enabled": true,
+          "id": "dock_trash",
+          "widgetId": "dockTrash"
+        }
+      ]
+    },
+    "focusRingWidth": null,
+    "frameEnabled": true,
+    "interfaceStyle": null,
+    "popupTransparency": null,
+    "widgetColorMode": null
+  }
+}

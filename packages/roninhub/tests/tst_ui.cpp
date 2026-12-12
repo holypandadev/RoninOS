@@ -8,6 +8,9 @@
 #include "fakes.h"
 #include "hub.h"
 #include "register.h"
+#include "desktopsettings.h"
+#include "pcsettings.h"
+#include <QTemporaryDir>
 
 Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
 
@@ -21,6 +24,10 @@ class TstUi : public QObject
     FakeFlatpak *fp = nullptr;
     QQmlApplicationEngine *engine = nullptr;
     QQuickWindow *window = nullptr;
+    FakeCommands *cmd = nullptr;
+    DesktopSettings *desktop = nullptr;
+    PcSettings *pc = nullptr;
+    QTemporaryDir *home = nullptr;
 
     void open(bool emptyCatalogue, const QString &lspci = {})
     {
@@ -36,7 +43,19 @@ class TstUi : public QObject
             machine->lspciText = lspci;
             hub->setMachine(machine);
         }
-        registerHub(hub);
+        // An earlier open() in the same test leaves its engine bound to the old objects: keep them.
+        home = new QTemporaryDir;
+        QDir().mkpath(home->path() + "/.config/dms");
+        QFile::copy(FIXTURES "/dms/settings.json", home->path() + "/.config/dms/settings.json");
+        QFile(home->path() + "/.config/dms/settings.json").setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        cmd = new FakeCommands;
+        desktop = new DesktopSettings(cmd, FIXTURES "/looks", home->path());
+        desktop->setThemesDir(SHIPPED_THEMES);
+        pc = new PcSettings(cmd, home->path(), {QStringLiteral(FIXTURES)});
+        pc->setSystemConfigDirs({});
+        pc->setDebs(debs);
+        pc->addStartupApp("com.discordapp.Discord");
+        registerHub(hub, desktop, pc);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
         QVERIFY(!engine->rootObjects().isEmpty());
@@ -137,6 +156,14 @@ private slots:
         delete hub;
         engine = nullptr;
         hub = nullptr;
+        delete desktop;
+        delete pc;
+        delete cmd;
+        delete home;
+        desktop = nullptr;
+        pc = nullptr;
+        cmd = nullptr;
+        home = nullptr;
     }
 
     void discover_shows_an_empty_state_when_the_catalogue_is_empty()
@@ -312,7 +339,7 @@ private slots:
     void no_flathub_text_anywhere()
     {
         open(false);
-        for (const char *page : {"discover", "library", "updates"}) {
+        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
             window->setProperty("page", QString::fromLatin1(page));
             QCoreApplication::processEvents();
             for (const QString &t : visibleTexts())
@@ -352,6 +379,26 @@ private slots:
         QVERIFY(shown(find("fileInstallButton")));
         QCOMPARE(find("fileInstallButton")->property("text").toString(), QStringLiteral("Install"));
         QVERIFY(!shown(find("fileError")));
+    }
+
+    // A job waiting behind another one: "Waiting..." on an empty pill, not a sliver of progress.
+    void a_waiting_install_shows_no_progress()
+    {
+        open(false);
+        hub->install("org.blender.Blender", "flatpak");  // runs first
+        FileInfo steam;
+        steam.kind = FileKind::Deb;
+        steam.id = "steam-launcher";
+        steam.name = "Steam";
+        showFile("/d/steam.deb", steam);
+        hub->installFile();
+        QCoreApplication::processEvents();
+        QQuickItem *pill = find("fileProgress");
+        QVERIFY(shown(pill));
+        QCOMPARE(pill->property("text").toString(), QStringLiteral("Waiting..."));
+        QQuickItem *fill = findIn(pill, "progressFill");
+        QVERIFY(fill);
+        QVERIFY2(!shown(fill) || fill->width() < 1, qPrintable(QString::number(fill->width())));
     }
 
     void file_page_shows_permissions()
@@ -420,20 +467,18 @@ private slots:
 
     // The Drivers card sits between RoninOS and Apps and shows even with no updates; Install on a
     // recommended driver installs it.
-    void updates_page_shows_the_drivers_card()
+    void drivers_page_shows_the_cards()
     {
         open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
                     "\tKernel driver in use: nouveau\n");
-        window->setProperty("page", QStringLiteral("updates"));
+        window->setProperty("page", QStringLiteral("drivers"));
         QCoreApplication::processEvents();
-        QQuickItem *card = find("updates-drivers");
+        QQuickItem *card = find("drivers-card");
         QVERIFY(card && shown(card));
         const QStringList texts = shownTexts();
         for (const char *t : {"Drivers", "For this PC's graphics card", "NVIDIA driver", "Recommended",
-                              "For your GeForce RTX 3080 · better games and video", "No updates right now."})
+                              "For your GeForce RTX 3080 · better games and video"})
             QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
-        QVERIFY(find("updates-system")->mapToScene({}).y() < card->mapToScene({}).y() || !shown(find("updates-system")));
-        QVERIFY(find("updatesEmpty")->mapToScene({}).y() + find("updatesEmpty")->height() <= card->mapToScene({}).y());
         QQuickItem *install = find("driverInstall0");
         QVERIFY(install && shown(install));
         QCOMPARE(install->property("text").toString(), QStringLiteral("Install"));
@@ -443,10 +488,349 @@ private slots:
     void no_graphics_card_no_drivers_card()
     {
         open(false);
+        window->setProperty("page", QStringLiteral("drivers"));
+        QCoreApplication::processEvents();
+        QQuickItem *card = find("drivers-card");
+        QVERIFY(!card || !shown(card));
+        QVERIFY(shown(find("driversEmpty")));
+    }
+    void updates_page_has_no_drivers_card()
+    {
+        open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                    "\tKernel driver in use: nouveau\n");
         window->setProperty("page", QStringLiteral("updates"));
         QCoreApplication::processEvents();
-        QQuickItem *card = find("updates-drivers");
-        QVERIFY(!card || !shown(card));
+        QVERIFY(!find("updates-drivers"));
+        QVERIFY(!shownTexts().contains("NVIDIA driver"));
+    }
+
+    // The This PC pages (spec 2026-12-11-roninhub-desktop-settings).
+    void sidebar_has_store_and_this_pc_groups()
+    {
+        open(false);
+        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-settings"})
+            QVERIFY2(shown(find(n)), n);
+        QVERIFY(shownTexts().contains("This PC"));
+        QVERIFY(QMetaObject::invokeMethod(find("nav-settings"), "clicked"));
+        QCOMPARE(window->property("page").toString(), QStringLiteral("settings"));
+    }
+    // The looks sit in one horizontal row (the owner's choice), every card whole; only a very
+    // narrow window makes the row slide.
+    void looks_are_one_horizontal_row()
+    {
+        open(false);
+        window->resize(1280, 800);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        QTest::qWait(100);
+        QList<qreal> ys;
+        for (QQuickItem *i : items())
+            if (i->objectName() == "lookCard" && shown(i)) {
+                ys << i->mapToScene(QPointF(0, 0)).y();
+                QVERIFY2(i->width() >= 140, qPrintable(QString::number(i->width())));
+            }
+        QCOMPARE(ys.size(), 6);
+        for (qreal y : ys)
+            QCOMPARE(y, ys.first());
+        QQuickItem *row = find("lookRow");
+        QVERIFY(row && shown(row));
+        // all of them whole in the width: none cut at the edge
+        QVERIFY2(row->property("contentWidth").toReal() <= row->width() + 0.5,
+                 qPrintable(QString("%1 > %2").arg(row->property("contentWidth").toReal()).arg(row->width())));
+        // only a very narrow window makes the row slide
+        window->resize(720, 800);
+        QTest::qWait(100);
+        QVERIFY(row->property("contentWidth").toReal() > row->width());
+    }
+
+    void desktop_page_shows_every_look_folder_and_the_switches()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        int cards = 0;
+        for (QQuickItem *i : items())
+            if (i->objectName() == "lookCard" && shown(i))
+                ++cards;
+        QCOMPARE(cards, 6);
+        for (const char *n : {"switch-snapAssist", "switch-seeThrough", "switch-animations", "mode-dark",
+                              "mode-light", "advancedSettings", "resetDesktop"})
+            QVERIFY2(shown(find(n)), n);
+        QVERIFY(find("switch-snapAssist")->property("checked").toBool());
+        QVERIFY(shown(find("switch-dynamicTiling")));
+        QVERIFY(!find("switch-dynamicTiling")->property("checked").toBool());
+        const QStringList texts = shownTexts();
+        for (const char *t : {"Look", "Mode", "Windows", "Snap Assist", "Dynamic tiling", "See-through windows in the back",
+                              "Animations", "Advanced settings", "Back to RoninOS default"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        QVERIFY(!find("switch-overview"));  // the Windows key always opens the app launcher
+        for (const QString &t : texts)
+            QVERIFY2(!t.contains("Overview"), qPrintable(t));
+    }
+    void clicking_a_look_applies_it()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        QQuickItem *islands = nullptr;
+        for (QQuickItem *i : items())
+            if (i->objectName() == "lookCard" && i->property("lookId").toString() == "islands")
+                islands = i;
+        QVERIFY(islands);
+        QVERIFY(QMetaObject::invokeMethod(islands, "clicked"));
+        QCoreApplication::processEvents();
+        islands = nullptr;  // the cards are rebuilt from the new state
+        for (QQuickItem *i : items())
+            if (i->objectName() == "lookCard" && i->property("lookId").toString() == "islands")
+                islands = i;
+        QVERIFY(islands && islands->property("current").toBool());
+        QVERIFY(QMetaObject::invokeMethod(find("switch-snapAssist"), "clicked"));
+        QVERIFY(!desktop->snapAssist());
+        QVERIFY(QMetaObject::invokeMethod(find("advancedSettings"), "clicked"));
+        QVERIFY(cmd->calls.contains("dms ipc call settings openWith personalization"));
+    }
+    // Under the looks, one row of colour themes; a click applies one and the
+    // look stays as it was.
+    void clicking_a_colour_theme_applies_it()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        auto card = [this](const QString &id) -> QQuickItem * {
+            for (QQuickItem *i : items())
+                if (i->objectName() == "themeCard" && i->property("lookId").toString() == id)
+                    return i;
+            return nullptr;
+        };
+        QList<QQuickItem *> cards;  // left to right, as shown
+        for (QQuickItem *i : items())
+            if (i->objectName() == "themeCard")
+                cards << i;
+        std::sort(cards.begin(), cards.end(), [](QQuickItem *a, QQuickItem *b) { return a->x() < b->x(); });
+        QStringList ids;
+        for (QQuickItem *i : cards)
+            ids << i->property("lookId").toString();
+        QCOMPARE(ids, QStringList({"roninos", "void", "adwaita", "neon-dream", "sky"}));
+        QVERIFY(shownTexts().contains("Colours"));
+        for (const QString &t : shownTexts())
+            QVERIFY2(!t.startsWith("Colours from"), qPrintable(t));
+        QVERIFY(find("themeRow")->y() > find("lookRow")->y());
+        QVERIFY(card("roninos")->property("current").toBool());
+        QVERIFY(QMetaObject::invokeMethod(card("void"), "clicked"));
+        QCoreApplication::processEvents();
+        QVERIFY(card("void")->property("current").toBool());
+        QVERIFY(!card("roninos")->property("current").toBool());
+        QVERIFY(desktop->looks().first().toMap().value("current").toBool());  // Ronin look still on
+    }
+    // While dynamic tiling is on, Snap Assist is off and can't be switched; the user's own choice
+    // (snap-assist.off) stays and shows again once tiling goes off.
+    void snap_assist_is_off_while_tiling_is_on()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        QQuickItem *snap = find("switch-snapAssist");
+        QVERIFY(snap->property("checked").toBool() && snap->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(find("switch-dynamicTiling"), "clicked"));
+        QTRY_VERIFY(desktop->dynamicTiling());
+        QTRY_VERIFY(!snap->property("checked").toBool());
+        QVERIFY(!snap->property("enabled").toBool());
+        QVERIFY(shownTexts().contains("Off while dynamic tiling is on"));
+        QVERIFY(desktop->snapAssist());  // the user's choice is untouched
+        QVERIFY(QMetaObject::invokeMethod(find("switch-dynamicTiling"), "clicked"));
+        QTRY_VERIFY(!desktop->dynamicTiling());
+        QTRY_VERIFY(snap->property("checked").toBool() && snap->property("enabled").toBool());
+        QVERIFY(!shownTexts().contains("Off while dynamic tiling is on"));
+    }
+    void settings_page_shows_startup_default_apps_and_login()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("settings"));
+        QCoreApplication::processEvents();
+        for (const char *c : {"browser", "files", "terminal", "text", "documents", "archives", "videos", "images", "music"})
+            QVERIFY2(shown(find(QStringLiteral("defaultApp-") + c)), c);
+        for (const char *n : {"startup-com.discordapp.Discord", "addStartupApp", "switch-notifyUpdates", "switch-autologin", "lockTime",
+                              "systemSettings"})
+            QVERIFY2(shown(find(n)), n);
+        const QStringList texts = shownTexts();
+        for (const char *t : {"Open when the PC starts", "Discord", "Starts hidden in the tray", "Default apps", "Web browser",
+                              "Notify me about updates", "Log in without a password", "Lock the screen after"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        QVERIFY(QMetaObject::invokeMethod(find("switch-autologin"), "clicked"));
+        QCOMPARE(debs->calls, QStringList{"autologin on"});
+        QVERIFY(QMetaObject::invokeMethod(find("systemSettings"), "clicked"));
+        QVERIFY(cmd->calls.contains("dms ipc call settings open"));
+    }
+    void sidebar_is_a_rail_below_960()
+    {
+        open(false);
+        window->resize(900, 700);
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(find("sidebar")->width(), 72.0);
+        QVERIFY(!shown(find("navLabel-discover")));
+        QVERIFY(shown(find("nav-desktop")));
+        window->resize(1280, 800);
+        QTRY_COMPARE(find("sidebar")->width(), 248.0);
+        QVERIFY(shown(find("navLabel-discover")));
+    }
+    // No text runs into another or out of the window, on any page, from 720 px to wide.
+    // No text is drawn under a button, a switch or a drop-down that is not its own.
+    void no_text_under_a_control_from_720_to_1600()
+    {
+        open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                    "\tKernel driver in use: nouveau\n");
+        QStringList problems;
+        for (int w : {720, 900, 1100, 1200, 1300, 1600}) {
+            window->resize(w, 800);
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
+                window->setProperty("page", QString::fromLatin1(page));
+                QCoreApplication::processEvents();
+                QTest::qWait(150);
+                auto onScreen = [](QQuickItem *i, QRectF r) {
+                    r = i->mapRectToScene(r);
+                    for (QQuickItem *a = i->parentItem(); a; a = a->parentItem())
+                        if (a->clip())
+                            r = r.intersected(a->mapRectToScene(QRectF(0, 0, a->width(), a->height())));
+                    return r;
+                };
+                QList<QQuickItem *> controls;
+                for (QQuickItem *i : items())
+                    if (shown(i) && (i->inherits("QQuickAbstractButton") || i->inherits("QQuickComboBox")) && i->width() < w * 0.45)
+                        controls << i;
+                for (QQuickItem *t : items()) {
+                    if (!shown(t) || !t->inherits("QQuickText") || t->property("text").toString().isEmpty())
+                        continue;
+                    // where the letters are: the painted width from the item's left edge
+                    const qreal painted = t->property("elide").toInt() == Qt::ElideNone ? t->property("contentWidth").toReal()
+                                                                                         : qMin(t->width(), t->property("contentWidth").toReal());
+                    const QRectF r = onScreen(t, QRectF(0, 0, painted, t->height()));
+                    if (t->property("text").toString().startsWith("A note") && w == 1200)
+                        qWarning() << "DBG text" << r << painted << t->width() << t->property("contentWidth") << t->property("elide") << controls.size();
+                    if (r.isEmpty())
+                        continue;
+                    for (QQuickItem *c : std::as_const(controls)) {
+                        if (c->objectName() == "switch-notifyUpdates" && w == 1200)
+                            qWarning() << "DBG ctl" << onScreen(c, QRectF(0, 0, c->width(), c->height()));
+                        bool own = false;
+                        for (QQuickItem *a = t; a; a = a->parentItem())
+                            own = own || a == c;
+                        if (own)
+                            continue;
+                        const QRectF cr = onScreen(c, QRectF(0, 0, c->width(), c->height()));
+                        if (r.adjusted(1, 1, -1, -1).intersects(cr.adjusted(1, 1, -1, -1)))
+                            problems << QStringLiteral("%1 @%2: \"%3\" under %4").arg(page).arg(w)
+                                            .arg(t->property("text").toString(), c->objectName().isEmpty() ? QString::fromLatin1(c->metaObject()->className()) : c->objectName());
+                    }
+                }
+            }
+        }
+        problems.removeDuplicates();
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n")));
+    }
+
+    void nothing_overlaps_from_720_to_1600()
+    {
+        open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                    "\tKernel driver in use: nouveau\n");
+        QCOMPARE(window->minimumWidth(), 720);
+        for (int w : {720, 1100, 1200, 1300, 1600}) {
+            window->resize(w, 800);
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
+                window->setProperty("page", QString::fromLatin1(page));
+                QCoreApplication::processEvents();
+                QTest::qWait(150);  // layouts and animations settle
+                QList<QPair<QRectF, QString>> texts;
+                for (QQuickItem *i : items()) {
+                    if (!shown(i) || i->width() <= 0 || i->property("text").toString().isEmpty() || !i->inherits("QQuickText"))
+                        continue;
+                    // The part on screen: cut by every clipping view around it (scrolled-away text is not drawn).
+                    QRectF r = i->mapRectToScene(QRectF(0, 0, i->width(), i->height()));
+                    for (QQuickItem *a = i->parentItem(); a; a = a->parentItem())
+                        if (a->clip())
+                            r = r.intersected(a->mapRectToScene(QRectF(0, 0, a->width(), a->height())));
+                    if (r.isEmpty())
+                        continue;
+                    const QString where = QStringLiteral("%1 @%2: %3").arg(page).arg(w).arg(i->property("text").toString());
+                    QVERIFY2(r.right() <= w + 0.5, qPrintable(where));
+                    if (i->property("elide").toInt() == Qt::ElideNone && i->property("wrapMode").toInt() == 0)
+                        QVERIFY2(i->property("implicitWidth").toReal() <= i->width() + 1, qPrintable(where + " (cut)"));
+                    for (const auto &other : std::as_const(texts))
+                        QVERIFY2(!r.adjusted(1, 1, -1, -1).intersects(other.first.adjusted(1, 1, -1, -1)),
+                                 qPrintable(where + " overlaps " + other.second));
+                    texts << qMakePair(r, where);
+                }
+                QVERIFY2(texts.size() >= 3, qPrintable(QStringLiteral("%1 @%2: only %3 texts checked").arg(page).arg(w).arg(texts.size())));
+            }
+        }
+    }
+    void restart_card_shows_the_reason()
+    {
+        open(false);
+        QTemporaryDir state;
+        QFile f(state.path() + "/restart");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("b1\nRestart your PC to finish installing the NVIDIA driver\n");
+        f.close();
+        auto *commands = new FakeCommands;
+        hub->setCommands(commands);
+        hub->setRestartState(state.path() + "/restart", "b1");
+        QCoreApplication::processEvents();
+        QVERIFY(shownTexts().contains("Restart needed"));
+        QQuickItem *button = find("restartButton");
+        QVERIFY(button && shown(button));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        // one click asks first: apps are closed without saving
+        QVERIFY(commands->calls.isEmpty());
+        QVERIFY(shownTexts().contains("Save your work first. Open apps will close."));
+        QVERIFY(!shownTexts().contains("RoninOS installs its update during this restart. Keep the PC plugged in."));
+        QQuickItem *yes = find("restartConfirm");
+        QVERIFY(yes && shown(yes));
+        QVERIFY(QMetaObject::invokeMethod(yes, "clicked"));
+        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+    }
+
+    // An update that needs a restart asks at once, in the app: the reason, Restart now and Later.
+    void restart_notice_pops_up_with_restart_now_and_later()
+    {
+        open(false);
+        auto *commands = new FakeCommands;
+        hub->setCommands(commands);
+        QVERIFY(QMetaObject::invokeMethod(hub, "restartAsked", Q_ARG(QString, QStringLiteral("Restart your PC to finish installing the NVIDIA driver"))));
+        QCoreApplication::processEvents();
+        QVERIFY(shownTexts().contains("Restart your PC to finish installing the NVIDIA driver"));
+        QVERIFY(shownTexts().contains("Save your work first. Open apps will close."));
+        QQuickItem *later = find("restartCancel");
+        QVERIFY(later && shown(later));
+        QCOMPARE(later->property("text").toString(), QStringLiteral("Later"));
+        QQuickItem *now = find("restartConfirm");
+        QCOMPARE(now->property("text").toString(), QStringLiteral("Restart now"));
+        QVERIFY(QMetaObject::invokeMethod(later, "clicked"));
+        QCoreApplication::processEvents();
+        QVERIFY(!shown(find("restartConfirm")));
+        QVERIFY(commands->calls.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(hub, "restartAsked", Q_ARG(QString, QStringLiteral("Restart your PC to finish installing the NVIDIA driver"))));
+        QCoreApplication::processEvents();
+        QVERIFY(QMetaObject::invokeMethod(find("restartConfirm"), "clicked"));
+        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+    }
+
+    // With a downloaded RoninOS update the restart question says it installs then.
+    void restart_question_says_the_update_installs()
+    {
+        open(false);
+        QTemporaryDir state;
+        QFile f(state.path() + "/restart");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("b1\nRestart your PC to finish updating RoninOS\n");
+        f.close();
+        hub->setCommands(new FakeCommands);
+        hub->setRestartState(state.path() + "/restart", "b1");
+        debs->stagedFlag = true;
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        hub->refreshUpdateList();
+        QCoreApplication::processEvents();
+        QVERIFY(QMetaObject::invokeMethod(find("restartButton"), "clicked"));
+        QTRY_VERIFY(shownTexts().contains("RoninOS installs its update during this restart. Keep the PC plugged in."));
     }
 
     void updates_page_says_which_sources_were_skipped()
@@ -479,6 +863,26 @@ private slots:
         QVERIFY(shown(remove));
         QMetaObject::invokeMethod(remove, "clicked");
         QCOMPARE(debs->calls, QStringList{"remove-source /etc/apt/sources.list.d/vscode.sources"});
+    }
+
+    // Remove asks first and says what stays; nothing is removed until the person confirms.
+    void library_remove_asks_first()
+    {
+        open(false);
+        fp->installedList << InstalledFlatpak{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QCoreApplication::processEvents();
+        QQuickItem *rm = find("libraryRemove");
+        QVERIFY(rm && shown(rm));
+        QVERIFY(QMetaObject::invokeMethod(rm, "clicked"));
+        QCoreApplication::processEvents();
+        QVERIFY(fp->calls.filter("remove").isEmpty());
+        QTRY_VERIFY(shownTexts().contains("Its settings and files stay in your home folder, so they come back if you install it again."));
+        QQuickItem *yes = find("removeConfirm");
+        QVERIFY(yes && shown(yes));
+        QVERIFY(QMetaObject::invokeMethod(yes, "clicked"));
+        QCOMPARE(fp->calls.filter("remove"), QStringList{"remove app/org.example.Gone/x86_64/stable"});
     }
 
     void no_sources_filter_without_sources()

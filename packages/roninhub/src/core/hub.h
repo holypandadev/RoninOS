@@ -6,8 +6,13 @@
 
 #include "applistmodel.h"
 #include "backends.h"
+#include "commands.h"
+#include "notifier.h"
 #include "gpu.h"
 #include "catalog.h"
+
+// The command that opens RoninHub on a page; in a scope of its own when systemd-run is there.
+QStringList pageLaunchCommand(const QString &page, bool haveSystemdRun);
 
 class QTimer;
 
@@ -40,6 +45,7 @@ class Hub : public QObject
     Q_PROPERTY(QVariantList sources READ sources NOTIFY installedChanged)
     // The Drivers card: one map per graphics card (title, detail, state, recommended, status, percent).
     Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
+    Q_PROPERTY(QString restartReason READ restartReason NOTIFY restartChanged)
 public:
     using Loader = std::function<bool(Catalog &)>;
     // Takes ownership of the backends.
@@ -60,7 +66,8 @@ public:
     qint64 updateSize() const;
     bool restartNeeded() const { return m_systemUpgrades > 0; }
     bool systemStaged() const { return m_systemStaged; }
-    QString updatesState() const { return m_updatesState; }
+    // "checking" also while the first list is read: nothing is known yet, so not "up to date"
+    QString updatesState() const { return m_updatesState.isEmpty() && m_firstListPending ? QStringLiteral("checking") : m_updatesState; }
     QString state() const { return m_state; }
     QString message() const { return m_message; }
     QString category() const { return m_category; }
@@ -70,6 +77,32 @@ public:
     const Catalog &catalog() const { return m_catalog; }
     void setFiles(IFiles *files);  // takes ownership
     void setMachine(IMachine *machine);  // takes ownership
+    // The restart notice: notifications, the command that restarts, /run/reboot-required and
+    // where "a restart is needed" is kept for this boot (boot id: /proc/sys/kernel/random/boot_id).
+    void setNotifier(INotifier *notifier);  // takes ownership
+    INotifier *notifier() const { return m_notifier; }
+    void setCommands(ICommands *commands);  // takes ownership
+    void setRebootRequiredPath(const QString &path) { m_rebootRequired = path; }
+    void setRestartState(const QString &file, const QString &bootId);
+    // The offline update's result (root's file) and where this user keeps which one was said.
+    void setOfflineResult(const QString &resultFile, const QString &seenFile);
+    QString restartReason() const { return m_restartReason; }
+    IDebs *debs() const { return m_debs; }
+    Q_INVOKABLE void restartNow();
+    Q_INVOKABLE void mark(const QString &event) const;  // RONINHUB_TIMING marks from the pages
+    // updates.json for the bar's updates icon: {"count", "restart", "checked"}.
+    void setStatusFile(const QString &file) { m_statusFile = file; }
+    // Opens a page: in the app, that page; from the background check, `roninhub --page`.
+    void setPageOpener(std::function<void(const QString &page, const QString &app)> opener) { m_pageOpener = std::move(opener); }
+    Q_INVOKABLE void setWindowActive(bool active) { m_windowActive = active; }
+    // The timer's check: fetch the lists, write the status file, say "Updates available" when there are more.
+    void checkInBackground();
+
+private:
+    void needRestart(const QString &reason);
+    void restartIfRequired(const QString &name);  // after a .deb job: /run/reboot-required asks for one
+
+public:
     QVariantList drivers() const;
     Q_INVOKABLE void installDriver(int index);
 
@@ -93,6 +126,10 @@ public:
     Q_INVOKABLE QVariantMap app(const QString &id) const;
     Q_INVOKABLE void install(const QString &id, const QString &kind);
     Q_INVOKABLE void remove(const QString &id, const QString &kind);
+    // What the remove question says: {"keeps": what stays, "open": the app is running}.
+    Q_INVOKABLE QVariantMap removeInfo(const QString &id, const QString &kind) const;
+    bool flatpakRunning(const QString &id) const;
+    void afterFlatpakRemoval(bool ok);
     Q_INVOKABLE bool open(const QString &id, const QString &kind);
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void updateAll();
@@ -107,8 +144,11 @@ public:
     Q_INVOKABLE void clearMessage();
 
 signals:
+    void restartChanged();
+    void restartAsked(const QString &reason);  // ask in the app: Restart now or Later
     void jobChanged(const QString &id, int percent, const QString &phase, const QString &status);
     void jobFinished(const QString &id, bool ok, const QString &message);
+    void checked();
     void updatesChanged();
     void stateChanged();
     void messageChanged();
@@ -124,7 +164,22 @@ private:
         QString key;
         std::function<Job *()> start;
         std::function<void(bool ok)> done;
+        // the notification when it ends while the window is behind (empty: none), and the page it opens
+        QString doneTitle, failTitle, page, app;
     };
+    void announce(const QString &title, const QString &body, const QString &page, const QString &app = {});
+    void openPage(const QString &page, const QString &app);
+    bool hasFlatpakApps() const;
+    void fetchCatalogue();
+    void writeStatus();
+    void announceMoreUpdates();
+    QString m_statusFile;
+    std::function<void(const QString &, const QString &)> m_pageOpener;
+    bool m_windowActive = true;
+    bool m_backgroundCheck = false;
+    bool m_firstListPending = false;
+    bool m_listKnown = false;
+    qint64 m_checkedAt = 0;
     void enqueue(const Pending &p);
     void runNext();
     void setJob(const QString &key, const QString &status, int percent, const QString &phase = {});
@@ -142,6 +197,16 @@ private:
     void applyUpdates(const UpdateLists &lists);
     QFutureWatcher<UpdateLists> *m_updatesWatcher = nullptr;
     bool m_refreshAgain = false;
+    // The catalogue is read on a worker thread: Flathub's data takes seconds to parse.
+    struct Loaded {
+        Catalog catalog;
+        bool ok = false;
+    };
+    void loadInBackground();
+    void useCatalog(Catalog catalog, bool ok);
+    QFutureWatcher<Loaded> *m_loadWatcher = nullptr;
+    bool m_loadAgain = false;
+    bool m_retryIfEmpty = false;
     AppListModel::Row rowFor(const AppEntry &e) const;
 
     bool launchDesktopFile(const QString &file) const;
@@ -172,6 +237,11 @@ private:
     QHash<QString, QString> m_installedDebs;  // store apps only
     QList<UpgradeInfo> m_upgrades;
     int m_systemUpgrades = 0;
+    INotifier *m_notifier = nullptr;
+    ICommands *m_commands = nullptr;
+    QString m_rebootRequired = QStringLiteral("/run/reboot-required");
+    QString m_restartFile, m_bootId, m_restartReason;
+    QHash<QString, bool> m_driverAvailable;  // driver package -> some apt source has it
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"
     QString m_state = QStringLiteral("loading");

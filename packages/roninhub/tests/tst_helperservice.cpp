@@ -5,6 +5,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QSignalSpy>
 
 #include "polkitsubject.h"
 #include "service.h"
@@ -123,6 +124,202 @@ private slots:
         polkit.answerWaiting(false);
         QTRY_VERIFY(asked.isFinished());
         QCOMPARE(asked.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+    }
+
+    // Log in without a password: the admin's permission for settings, then greetd's config.
+    void set_autologin_needs_the_settings_action()
+    {
+        const QString config = state.path() + "/greetd.toml";
+        QFile f(config);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[default_session]\ncommand = \"greeter\"\nuser = \"_greetd\"\n");
+        f.close();
+        qputenv("RONINHUB_GREETD_CONFIG", QFile::encodeName(config));
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("SetAutologin");
+        call << true;
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.settings 1"});
+        polkit.answerWaiting(false);
+        QTRY_VERIFY(refused.isFinished());
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(!f.readAll().contains("initial_session"));
+        f.close();
+        QDBusPendingCallWatcher allowed(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 2);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(allowed.isFinished());
+        QVERIFY2(!allowed.isError(), qPrintable(allowed.error().message()));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("[initial_session]"));
+    }
+
+    // The legacy NVIDIA driver installs in two apt runs (its pin first, so apt picks the older
+    // branch), and the job ends only after the second one.
+    void legacy_driver_installs_its_pin_first_in_one_job()
+    {
+        const QString log = state.path() + "/apt.log", apt = state.path() + "/apt-get";
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\n").arg(log).toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("InstallDriver");
+        call << QStringLiteral("nvidia-legacy");
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(finished.first().at(1).toBool());
+        QFile f(log);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList runs = QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(runs.size(), 2);
+        QVERIFY2(runs[0].endsWith("roninos-nvidia-legacy-pin"), qPrintable(runs[0]));
+        QVERIFY2(runs[1].endsWith("roninos-nvidia-legacy"), qPrintable(runs[1]));
+        // apt open in a terminal, or a check running: wait for the lock instead of failing
+        QVERIFY2(runs[0].contains("DPkg::Lock::Timeout=120"), qPrintable(runs[0]));
+        qunsetenv("RONINHUB_APT_GET");
+    }
+
+    // A fake apt-get: simulations print `sim`, --print-uris prints one file, every call is logged.
+    QString fakeApt(const QString &sim)
+    {
+        const QString apt = state.path() + "/apt-get";
+        QFile script(apt);
+        script.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1/apt.log\n"
+                                    "case \"$*\" in -s*) printf '%2\\n';; *--print-uris*) echo \"'http://x/bash_5.3_amd64.deb' bash_5.3_amd64.deb 1234 SHA256:0\";; esac\n")
+                         .arg(state.path(), sim).toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QFile::remove(state.path() + "/apt.log");
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        QDir().mkpath(state.path() + "/lists");
+        QFile list(state.path() + "/lists/deb.roninos.org_dists_trixie_InRelease");
+        list.open(QIODevice::WriteOnly);
+        list.write("x");
+        qputenv("RONINHUB_APT_LISTS", QFile::encodeName(state.path() + "/lists"));
+        return apt;
+    }
+    static QString text(const QString &path)
+    {
+        QFile f(path);
+        f.open(QIODevice::ReadOnly);
+        return QString::fromUtf8(f.readAll());
+    }
+
+    // The download stages what the restart installs: the batch, its size, the apt options and
+    // the package lists as they were, so a refresh in between can't change the batch.
+    void download_stages_the_batch_for_the_restart()
+    {
+        fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(finished.first().at(1).toBool());
+        QCOMPARE(text(state.path() + "/staged"), QStringLiteral("bash 5.3\n"));
+        QCOMPARE(text(state.path() + "/staged-size").trimmed(), QStringLiteral("1234"));
+        QVERIFY(text(state.path() + "/staged-options").split('\n').contains("Dir::State::Lists=" + state.path() + "/staged-lists"));
+        QVERIFY(QFile::exists(state.path() + "/staged-lists/deb.roninos.org_dists_trixie_InRelease"));
+        QVERIFY2(text(state.path() + "/apt.log").contains("--no-remove"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // An update that would remove a program is never staged: the restart installs only upgrades.
+    void download_refuses_a_batch_that_removes_packages()
+    {
+        fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])\\nRemv firefox [140]");
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QCOMPARE(started.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // Restart to update: /system-update points at the staged batch, then the PC restarts.
+    // Started after a power cut or a kill mid-install, the helper first finishes what dpkg left
+    // half done; until then a job is told plainly to wait, not sent into a broken apt.
+    void a_cut_off_install_is_repaired_before_any_job()
+    {
+        const QString done = state.path() + "/repaired", repair = state.path() + "/repair";
+        QFile script(repair);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write(QStringLiteral("#!/bin/sh\nsleep 2\ntouch %1\n").arg(done).toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_REPAIR", QFile::encodeName(repair));
+        // a clean dpkg: nothing to repair, and the call that started the helper isn't refused
+        const QString dpkg = state.path() + "/dpkg";
+        QFile fake(dpkg);
+        QVERIFY(fake.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        fake.write("#!/bin/sh\n[ -e \"$0.half\" ] && echo 'The following packages are only half configured'\nexit 0\n");
+        fake.close();
+        fake.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_DPKG", QFile::encodeName(dpkg));
+        service->startRepair();
+        QVERIFY(!service->repairing());
+        // dpkg was cut off: the repair runs first
+        QFile(dpkg + ".half").open(QIODevice::WriteOnly);
+        service->startRepair();
+        QVERIFY(service->repairing());
+        QDBusMessage call = callHelper("InstallDriver");
+        call << QStringLiteral("nvidia-legacy");
+        QDBusPendingCallWatcher reply(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_VERIFY(reply.isFinished());
+        QVERIFY(reply.isError());
+        QCOMPARE(reply.error().message(), QStringLiteral("RoninHub is finishing an install that was cut off. Try again in a minute."));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(done), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!service->repairing(), 5000);
+        qunsetenv("RONINHUB_REPAIR");
+        qunsetenv("RONINHUB_DPKG");
+    }
+
+    void restart_to_update_links_system_update_and_reboots()
+    {
+        const QString link = state.path() + "/system-update", ctl = state.path() + "/systemctl";
+        qputenv("RONINHUB_SYSTEM_UPDATE", QFile::encodeName(link));
+        QFile script(ctl);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1/systemctl.log\n").arg(state.path()).toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_SYSTEMCTL", QFile::encodeName(ctl));
+        QFile::remove(state.path() + "/staged");
+        polkit.asked.clear();
+        QDBusPendingCallWatcher none(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 5000));
+        QTRY_VERIFY(none.isFinished());
+        QCOMPARE(none.error().name(), QStringLiteral("org.roninos.Hub1.Error.NothingStaged"));
+        QVERIFY(!QFileInfo(link).isSymLink());
+        QFile staged(state.path() + "/staged");
+        QVERIFY(staged.open(QIODevice::WriteOnly));
+        staged.write("bash 5.3\n");
+        staged.close();
+        QDBusPendingCallWatcher go(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 20000));
+        QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.update 1"});
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(go.isFinished());
+        QVERIFY2(!go.isError(), qPrintable(go.error().message()));
+        QCOMPARE(QFileInfo(link).symLinkTarget(), QFileInfo(state.path()).canonicalFilePath());
+        QCOMPARE(text(state.path() + "/systemctl.log"), QStringLiteral("reboot\n"));
+        QFile::remove(link);
+        qunsetenv("RONINHUB_SYSTEM_UPDATE");
+        qunsetenv("RONINHUB_SYSTEMCTL");
     }
 };
 

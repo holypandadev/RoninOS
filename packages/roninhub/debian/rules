@@ -5,3 +5,9 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
 override_dh_auto_test:
 	QT_QPA_PLATFORM=offscreen dh_auto_test
+
+# Enabled, never started on install: the boot repair would run dpkg inside this very dpkg run.
+# Never stopped or restarted on upgrade either: when roninhub updates itself, the offline update or
+# the boot repair (or the helper) is the service running dpkg, and stopping it kills the update.
+override_dh_installsystemd:
+	dh_installsystemd --no-start --no-stop-on-upgrade --no-restart-after-upgrade

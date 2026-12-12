@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Videos
+Icon=org.gnome.Showtime
+Exec=showtime %U
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;

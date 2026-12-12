@@ -1,0 +1,2 @@
+{"name": "Whole", "summary": "Replaces the whole bar and drops a key.", "order": 6,
+ "keys": {"barConfigs/default": {"id": "default", "position": 0, "spacing": 2}, "popupTransparency": null}}

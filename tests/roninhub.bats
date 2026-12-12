@@ -14,6 +14,10 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   run roninhub --version
   [ "$status" -eq 0 ]; [[ "$output" == "roninhub "* ]]
   ! dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q python || false
+  # its UI is drawn in Inter: without the font every text falls back to a wider one and runs
+  # under the buttons next to it
+  dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q 'fonts-inter'
+  [ -f /usr/share/fonts/opentype/inter/Inter-Regular.otf ] || [ -f /usr/share/fonts/opentype/inter/Inter.ttc ] || ls /usr/share/fonts/*/inter/ | grep -qi '^inter'
   apt-get install -y -qq desktop-file-utils appstream python3 >/dev/null
   desktop-file-validate /usr/share/applications/org.roninos.Hub.desktop
   appstreamcli validate --no-net --pedantic /usr/share/metainfo/org.roninos.Hub.metainfo.xml
@@ -30,6 +34,33 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   done
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q libfuse2t64
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
+}
+
+# A downloaded bundle often names no source for its runtime: RoninHub gets the runtime from the
+# system's sources (Flathub; here the "test" remote) as for a store app, then installs the app
+# for the user. Cleaning up unused runtimes afterwards must not take it away.
+@test "a downloaded Flatpak bundle installs with its runtime from the system's remotes" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  apt-get install -y -qq flatpak ostree busybox-static >/dev/null
+  R=$(mktemp -d); tests/fixtures/make-flatpak-repo.sh "$R" 1.0
+  export FLATPAK_SYSTEM_DIR=$(mktemp -d) FLATPAK_USER_DIR=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
+  export RONINHUB_FLATPAK_INSTALLATION=$FLATPAK_SYSTEM_DIR RONINHUB_FLATPAK_USER_INSTALLATION=$FLATPAK_USER_DIR
+  export RONINHUB_APT_LISTS=$(mktemp -d) RONINHUB_DPKG_STATUS=/nonexistent
+  flatpak --system remote-add --no-gpg-verify test "file://$R/repo"
+  B=$(mktemp -d)/TestApp.flatpak
+  flatpak build-bundle "$R/repo" "$B" org.roninos.TestApp master
+  run roninhub --cli install-file "$B"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  flatpak --user list --app --columns=application | grep -q org.roninos.TestApp
+  flatpak --system list --runtime --columns=application | grep -q org.roninos.TestPlatform
+  flatpak --system uninstall -y --noninteractive --unused >/dev/null 2>&1 || true
+  flatpak --system list --runtime --columns=application | grep -q org.roninos.TestPlatform
+  # fetched only for the app: not pinned, so it goes when the app goes
+  ! flatpak --system pin | grep -q TestPlatform || false
+  run roninhub --cli remove org.roninos.TestApp flatpak
+  [ "$status" -eq 0 ]
+  ! flatpak --system list --runtime --columns=application | grep -q org.roninos.TestPlatform || false
 }
 
 # A user Flatpak installation in a temporary directory with a local test remote.
@@ -59,6 +90,32 @@ flatpak_setup() {
   run roninhub --cli remove org.roninos.TestApp
   [ "$status" -eq 0 ]
   ! roninhub --cli installed | grep -q TestApp || false
+}
+
+# Removing an app also removes the runtimes nothing uses any more: they are gigabytes.
+@test "removing the last app that uses a runtime removes the runtime too" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  flatpak_setup
+  roninhub --cli install org.roninos.TestApp
+  flatpak --user list --runtime --columns=application | grep -q org.roninos.TestPlatform
+  run roninhub --cli remove org.roninos.TestApp
+  [ "$status" -eq 0 ]
+  run flatpak --user list --runtime --columns=application
+  [[ "$output" != *org.roninos.TestPlatform* ]]
+}
+
+# An app installed from a file or another source isn't in the catalogue; it still removes.
+@test "a Flatpak app the catalogue doesn't know removes from the command line" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  apt-get install -y -qq flatpak ostree busybox-static >/dev/null
+  R=$(mktemp -d); tests/fixtures/make-flatpak-repo.sh "$R" 1.0
+  export FLATPAK_USER_DIR=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
+  export RONINHUB_FLATPAK_INSTALLATION=$FLATPAK_USER_DIR RONINHUB_APT_LISTS=$(mktemp -d) RONINHUB_DPKG_STATUS=/nonexistent
+  flatpak --user remote-add --no-gpg-verify test "file://$R/repo"
+  flatpak --user install -y --noninteractive test org.roninos.TestApp >/dev/null 2>&1
+  run roninhub --cli remove org.roninos.TestApp flatpak
+  [ "$status" -eq 0 ]
+  ! flatpak --user list --app --columns=application | grep -q TestApp || false
 }
 
 @test "installing while the internet is unreachable fails with a plain message" {
@@ -94,7 +151,7 @@ user_flatpak() {
 }
 in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user "$@"; }
 
-@test "roninhub --page updates opens Updates, in the window already open when there is one" {
+@test "roninhub --page opens a page, in the window already open when there is one" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
   flatpak_setup
   dbus-run-session -- bash -c '
@@ -103,6 +160,7 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     count() { pgrep -xc roninhub || true; }
     page() { busctl --user get-property org.roninos.Hub /org/roninos/Hub org.roninos.Hub Page; }
     /usr/bin/roninhub --page updates & first=$!
+    trap "kill $first 2>/dev/null || true" EXIT  # a failed check must not leave the window running
     for _ in $(seq 100); do page >/dev/null 2>&1 && break; sleep 0.1; done
     [ "$(page)" = "s \"updates\"" ]
     busctl --user set-property org.roninos.Hub /org/roninos/Hub org.roninos.Hub Page s library
@@ -114,6 +172,11 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     # pages that do not exist are ignored
     timeout 20 /usr/bin/roninhub --page nowhere
     [ "$(page)" = "s \"updates\"" ]
+    # the This PC pages open too
+    for p in desktop drivers settings; do
+      timeout 20 /usr/bin/roninhub --page $p
+      [ "$(page)" = "s \"$p\"" ]
+    done
     kill $first; wait $first || true
   '
 }
@@ -492,6 +555,146 @@ file_debs() { tests/fixtures/make-file-debs.sh "$WORK/files"; chmod 755 "$WORK/f
   ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed' || false
 }
 
+# A .deb from a downloaded file cut off mid-unpack (power cut, helper killed) is left "reinstall
+# required": apt can't fetch it again from anywhere, so the repair must not leave dpkg stuck.
+halfway_deb() {  # [control line]: a downloaded app with no dependencies: $WORK/halfway-app_1.0_all.deb
+  WORK=$(mktemp -d); local d=$WORK/pkg; mkdir -p "$d/DEBIAN" "$d/usr/bin"
+  printf 'Package: halfway-app\nVersion: 1.0\nArchitecture: all\nMaintainer: Example <e@example.org>\n%bDescription: test\n test\n' "${1:+$1\n}" > "$d/DEBIAN/control"
+  printf '#!/bin/sh\n' > "$d/usr/bin/halfway-app"; chmod 755 "$d/usr/bin/halfway-app"
+  dpkg-deb --build --root-owner-group "$d" "$WORK/halfway-app_1.0_all.deb" >/dev/null
+  dpkg -i "$WORK/halfway-app_1.0_all.deb" >/dev/null
+}
+half_installed() {  # <package>: the state dpkg leaves when killed while unpacking it
+  sed -i "/^Package: $1\$/,/^\$/ s/^Status: .*/Status: install reinstreq half-installed/" /var/lib/dpkg/status
+  dpkg --audit | grep -q "$1"
+}
+
+@test "the repair reinstalls a half-installed downloaded .deb from apt's cache" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  halfway_deb; cp "$WORK/halfway-app_1.0_all.deb" /var/cache/apt/archives/
+  half_installed halfway-app
+  run /usr/libexec/roninhub-boot-repair
+  echo "$output"
+  [ -z "$(dpkg --audit)" ]
+  dpkg -s halfway-app | grep -qx 'Status: install ok installed'
+  apt-get check >/dev/null
+}
+
+# A power cut while an update unpacks: dpkg still records the old version, apt's cache holds the new one.
+@test "the repair finishes a cut-off upgrade from the newer copy in apt's cache" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  halfway_deb; rm -f /var/cache/apt/archives/halfway-app_*.deb
+  local d=$WORK/pkg2; cp -a "$WORK/pkg" "$d"
+  sed -i 's/^Version: 1.0$/Version: 1.0+upd1/' "$d/DEBIAN/control"
+  dpkg-deb --build --root-owner-group "$d" /var/cache/apt/archives/halfway-app_1.0+upd1_all.deb >/dev/null
+  half_installed halfway-app
+  run /usr/libexec/roninhub-boot-repair
+  echo "$output"
+  [ -z "$(dpkg --audit)" ]
+  dpkg -s halfway-app | grep -qx 'Status: install ok installed'
+  dpkg -s halfway-app | grep -qx 'Version: 1.0+upd1'
+}
+
+# The cached copy unpacks, but its setup waits for a dependency apt can't fetch offline: the app
+# stays, never removed by the repair or by apt's fix-broken run.
+@test "the repair keeps an app whose cached copy unpacked but waits for a dependency" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  halfway_deb; rm -f /var/cache/apt/archives/halfway-app_*.deb
+  local d=$WORK/pkg2; cp -a "$WORK/pkg" "$d"
+  sed -i 's/^Version: 1.0$/Version: 1.0+upd1\nDepends: halfway-missing (>= 2)/' "$d/DEBIAN/control"
+  dpkg-deb --build --root-owner-group "$d" /var/cache/apt/archives/halfway-app_1.0+upd1_all.deb >/dev/null
+  half_installed halfway-app
+  run /usr/libexec/roninhub-boot-repair
+  echo "$output"
+  dpkg -s halfway-app | grep -E '^Status: install ok (unpacked|half-configured|installed)$'
+  dpkg -s halfway-app | grep -qx 'Version: 1.0+upd1'
+  dpkg --force-all --purge halfway-app >/dev/null 2>&1; rm -f /var/cache/apt/archives/halfway-app_*.deb
+}
+
+@test "the repair removes a half-installed downloaded .deb it has no copy of" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  halfway_deb; rm -f /var/cache/apt/archives/halfway-app_*.deb
+  half_installed halfway-app
+  run /usr/libexec/roninhub-boot-repair
+  echo "$output"
+  [ -z "$(dpkg --audit)" ]
+  ! dpkg -s halfway-app 2>/dev/null | grep -q 'Status: install ok installed' || false
+  apt-get check >/dev/null
+}
+
+@test "the repair keeps a half-installed package marked required" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  halfway_deb "Priority: required"; rm -f /var/cache/apt/archives/halfway-app_*.deb
+  half_installed halfway-app
+  run /usr/libexec/roninhub-boot-repair
+  dpkg -s halfway-app | grep -q '^Status: install reinstreq'    # left for RoninOS's sources, not removed
+  dpkg --force-remove-reinstreq --purge halfway-app >/dev/null 2>&1
+}
+
+@test "the repair never removes a package the system needs" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  rm -f /var/cache/apt/archives/bash_*.deb
+  half_installed bash
+  run /usr/libexec/roninhub-boot-repair
+  dpkg -s bash | grep -q '^Status:'
+  ! grep -q "^Package: bash$" <(dpkg --get-selections | awk '$2=="deinstall"{print "Package: "$1}') || false
+  sed -i "/^Package: bash\$/,/^\$/ s/^Status: .*/Status: install ok installed/" /var/lib/dpkg/status
+}
+
+# The bar's updates icon reads updates.json; a user timer checks while RoninHub is closed.
+@test "the update check writes updates.json and runs for every user from a timer" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  [ -f /usr/lib/systemd/user/roninhub-check.timer ] || [ -f /lib/systemd/user/roninhub-check.timer ]
+  [ -L /etc/systemd/user/timers.target.wants/roninhub-check.timer ]
+  S=$(mktemp -d)
+  run env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check
+  echo "$output"
+  [ "$status" -eq 0 ]
+  cat "$S/roninhub/updates.json"
+  python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); assert isinstance(d["count"], int) and isinstance(d["restart"], bool) and abs(d["checked"]-time.time()) < 300, d' "$S/roninhub/updates.json"
+}
+
+# Upgrading roninhub must not stop its own services: the offline update and the boot repair are
+# the very services running dpkg when the new roninhub unpacks, and the helper may be too.
+@test "upgrading roninhub never stops the update, the repair or the helper" {
+  W=$(mktemp -d)
+  dpkg-deb -e "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" "$W"
+  for s in preinst prerm postinst postrm; do
+    [ -f "$W/$s" ] || continue
+    run grep -nE "deb-systemd-invoke (stop|restart|try-restart)" "$W/$s"
+    echo "$s: $output"
+    [ "$status" -ne 0 ]
+  done
+}
+
+# A downloaded .deb's page shows the icon its launcher names (here from /opt, as Google Chrome does).
+@test "a downloaded .deb's page shows its launcher's icon" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  W=$(mktemp -d); d=$W/pkg; mkdir -p "$d/DEBIAN" "$d/opt/vendor/web" "$d/usr/share/applications"
+  printf 'Package: vendor-web-stable\nVersion: 1.0\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: web\n web\n' > "$d/DEBIAN/control"
+  printf '[Desktop Entry]\nType=Application\nName=Vendor Web\nIcon=vendor-web\nExec=web\n' > "$d/usr/share/applications/vendor-web.desktop"
+  cp packages/roninhub/data/looks/dark.png "$d/opt/vendor/web/product_logo_256.png"
+  printf 'x' > "$d/opt/vendor/web/product_logo_16.png"
+  dpkg-deb --build --root-owner-group "$d" "$W/vendor-web.deb" >/dev/null
+  run roninhub --cli file-info "$W/vendor-web.deb"
+  echo "$output"
+  [[ "$output" == *"name: Vendor Web"* ]]
+  icon=$(sed -n 's/^icon: //p' <<<"$output")
+  [ -n "$icon" ] && cmp -s "$icon" packages/roninhub/data/looks/dark.png
+}
+
+# A download cut short still has a readable header: the page and the helper read the whole file.
+@test "a damaged .deb says so on its page and is refused" {
+  helper_setup; file_debs
+  f="$WORK/files/thirdparty-app_1.0_all.deb"; d="$WORK/files/damaged_1.0_all.deb"
+  head -c $(( $(stat -c %s "$f") - 40 )) "$f" > "$d"; chmod 644 "$d"
+  dpkg-deb --field "$d" Package | grep -qx thirdparty-app    # the header still reads
+  run roninhub --cli file-info "$d"
+  [[ "$output" == *"This file is damaged or incomplete. Download it again."* ]]
+  run hub InstallFile s "$d"
+  [ "$status" -ne 0 ]; [[ "$output" == *"This file is damaged or incomplete. Download it again."* ]]
+}
+
 @test "files that are not packages, links and other architectures are refused" {
   helper_setup; file_debs
   run hub InstallFile s "$WORK/files/notes.deb"
@@ -687,4 +890,20 @@ roninos_publish_dummy_11() {
   [ ! -e /etc/apt/sources.list.d/ext-app.list ]; [ -f /usr/share/keyrings/ext-app.pgp ]
   ! roninhub --cli sources | grep -q ext-app || false
   roninhub --cli library | grep -qP "^ext-app\t.*\tUpdates from the developer's website$"
+}
+
+@test "the offline update and the boot repair are installed and enabled" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  [ -x /usr/libexec/roninhub-offline-update ]
+  [ -x /usr/libexec/roninhub-boot-repair ]
+  u=/usr/lib/systemd/system/roninhub-offline-update.service
+  grep -qx 'ExecStart=/usr/libexec/roninhub-offline-update' "$u"
+  grep -qx 'WantedBy=system-update.target' "$u"
+  grep -qx 'DefaultDependencies=no' "$u"
+  grep -qx 'ConditionPathExists=/system-update' "$u"
+  b=/usr/lib/systemd/system/roninhub-boot-repair.service
+  grep -qx 'ExecStart=/usr/libexec/roninhub-boot-repair' "$b"
+  grep -q '^Before=.*greetd.service' "$b"
+  [ -L /etc/systemd/system/system-update.target.wants/roninhub-offline-update.service ]
+  [ -L /etc/systemd/system/multi-user.target.wants/roninhub-boot-repair.service ]
 }

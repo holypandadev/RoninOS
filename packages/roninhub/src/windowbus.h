@@ -24,7 +24,7 @@ private:
     QWindow *m_window;
 };
 
-// The pages `--page` takes: discover, library, updates.
+// The pages `--page` takes: discover, library, updates, desktop, drivers, settings.
 bool isLaunchPage(const QString &page);
 // The value after --page, or empty.
 QString pageArgument(const QStringList &args);

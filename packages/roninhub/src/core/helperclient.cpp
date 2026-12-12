@@ -1,5 +1,7 @@
 #include "helperclient.h"
 
+#include <QProcess>
+
 #include <QDBusReply>
 #include <QDBusServiceWatcher>
 #include <utility>
@@ -96,6 +98,23 @@ bool HelperClient::staged() const
 
 Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}); }
 Job *HelperClient::installDriver(const QString &flavour) { return call(QStringLiteral("InstallDriver"), {flavour}); }
+QString HelperClient::candidate(const QString &package) const
+{
+    QProcess p;
+    p.start(QStringLiteral("apt-cache"), {QStringLiteral("policy"), QStringLiteral("--"), package});
+    if (!p.waitForFinished(5000))
+        return {};
+    for (const QString &line : QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QLatin1String("Candidate:"))) {
+            const QString v = t.mid(10).trimmed();
+            return v == QLatin1String("(none)") ? QString() : v;
+        }
+    }
+    return {};
+}
+Job *HelperClient::setAutologin(bool on) { return call(QStringLiteral("SetAutologin"), {on}); }
+Job *HelperClient::restartToUpdate() { return call(QStringLiteral("RestartToUpdate"), {}); }
 
 // Written by the helper: one file per package installed from a downloaded .deb, listing the apt
 // source files it added.

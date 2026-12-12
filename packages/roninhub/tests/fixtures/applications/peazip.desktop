@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeaZip
+Icon=peazip
+Exec=peazip %F
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-7z-compressed;application/vnd.rar;application/x-tar;

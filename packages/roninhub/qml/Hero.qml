@@ -62,6 +62,7 @@ Rectangle {
             verticalAlignment: Image.AlignTop
             asynchronous: true
             mipmap: true
+            onStatusChanged: if (status === Image.Ready) Hub.mark("hero: screenshot drawn")
         }
     }
     AppIcon {

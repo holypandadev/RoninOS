@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Ghostty
+Icon=com.mitchellh.ghostty
+Exec=ghostty
+Categories=System;TerminalEmulator;

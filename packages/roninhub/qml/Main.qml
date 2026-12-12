@@ -8,8 +8,8 @@ ApplicationWindow {
     objectName: "mainWindow"
     width: 1280
     height: 800
-    minimumWidth: 960
-    minimumHeight: 640
+    minimumWidth: 720
+    minimumHeight: 560
     visible: true
     title: "RoninHub"
     // RoninHub draws its own title bar (like Discord); RoninOS gives it no hyprbars bar.
@@ -27,18 +27,37 @@ ApplicationWindow {
         currentApp = id
         page = "app"
     }
+    // Removing always asks first, saying what stays and whether the app is open.
+    function askRemove(id, kind, name) {
+        const info = Hub.removeInfo(id, kind)
+        removeAsk.appId = id
+        removeAsk.kind = kind
+        removeAsk.name = name
+        removeAsk.keeps = info.keeps || ""
+        removeAsk.isOpen = info.open === true
+        removeAsk.open()
+    }
+    // A short "done" note for settings that apply at once; `ok` false shows it as a problem.
+    function confirm(text, ok) {
+        confirmText.text = text
+        confirmBar.ok = ok !== false
+        confirmBar.visible = true
+        confirmTimer.restart()
+    }
     function navigate(p) {
         page = p
         if (p === "updates" && Hub.updatesState === "")
             Hub.checkUpdates()
     }
 
-    Shortcut { sequence: "Ctrl+K"; onActivated: { sidebar.searchField.forceActiveFocus(); sidebar.searchField.selectAll() } }
+    Shortcut { sequence: "Ctrl+K"; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Esc"; enabled: window.page === "app"; onActivated: window.page = window.returnPage }
 
     Sidebar {
         id: sidebar
         height: parent.height
+        z: 5
+        compact: window.width < 960
         page: window.page
         onNavigate: (p) => window.navigate(p)
         onSearchChanged: (text) => {
@@ -54,7 +73,7 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 32
+        anchors.leftMargin: sidebar.compact ? 24 : 32
         anchors.rightMargin: 18
         anchors.topMargin: 40
         anchors.bottomMargin: 24
@@ -84,6 +103,20 @@ ApplicationWindow {
             anchors.fill: parent
             visible: window.page === "file"
         }
+        DesktopPage {
+            anchors.fill: parent
+            visible: window.page === "desktop"
+            onConfirmed: (text) => window.confirm(text)
+        }
+        DriversPage {
+            anchors.fill: parent
+            visible: window.page === "drivers"
+        }
+        SettingsPage {
+            anchors.fill: parent
+            visible: window.page === "settings"
+            onConfirmed: (text) => window.confirm(text)
+        }
     }
 
     TitleBar { window: window; z: 10 }
@@ -110,5 +143,84 @@ ApplicationWindow {
         }
         MouseArea { anchors.fill: parent; onClicked: Hub.clearMessage() }
         Timer { running: parent.visible; interval: 8000; onTriggered: Hub.clearMessage() }
+    }
+
+    Connections {
+        target: PcSettings
+        function onFailed(message) { window.confirm(message, false) }
+    }
+    Connections {
+        target: DesktopSettings
+        function onFailed(message) { window.confirm(message, false) }
+    }
+    Popup {
+        id: removeAsk
+        objectName: "removeAsk"
+        property string appId: ""
+        property string kind: ""
+        property string name: ""
+        property string keeps: ""
+        property bool isOpen: false
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 400
+        padding: 22
+        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        contentItem: Column {
+            spacing: 8
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap
+                text: "Remove " + removeAsk.name + "?"
+                color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
+            }
+            Text {
+                visible: removeAsk.isOpen
+                width: parent.width; wrapMode: Text.WordWrap
+                text: removeAsk.name + " is open. RoninHub closes it first."
+                color: Theme.warn; font.family: Theme.font; font.pixelSize: 13
+            }
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap
+                text: removeAsk.keeps
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
+            Item { width: 1; height: 10 }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+                PillButton { objectName: "removeCancel"; small: true; text: "Cancel"; onClicked: removeAsk.close() }
+                PillButton {
+                    objectName: "removeConfirm"
+                    small: true
+                    kind: "primary"
+                    text: "Remove"
+                    onClicked: { removeAsk.close(); Hub.remove(removeAsk.appId, removeAsk.kind) }
+                }
+            }
+        }
+    }
+    Rectangle {
+        id: confirmBar
+        objectName: "confirmBar"
+        property bool ok: true
+        visible: false
+        anchors.horizontalCenter: content.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: Math.min(content.width, confirmText.implicitWidth + 74)
+        height: 44
+        radius: 22
+        color: Theme.inner
+        border.color: Theme.line2
+        z: 15
+        Row {
+            x: 18
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+            Icon { name: confirmBar.ok ? "check" : "info"; size: 16; color: confirmBar.ok ? Theme.ok : Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
+            Text { id: confirmText; width: Math.min(implicitWidth, confirmBar.width - 64); elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+        }
+        Timer { id: confirmTimer; interval: 2500; onTriggered: confirmBar.visible = false }
     }
 }

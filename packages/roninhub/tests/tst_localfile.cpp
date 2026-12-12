@@ -36,6 +36,58 @@ class TstLocalFile : public QObject
     }
 
 private slots:
+    // An icon taken from a downloaded file or from the address in a .flatpakref is kept only if it is
+    // a small PNG or a plain SVG; anything else falls back to the app's initial.
+    void only_small_png_and_plain_svg_icons_are_kept()
+    {
+        auto png = [](quint32 w, quint32 h) {
+            QByteArray d("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR", 16);
+            for (quint32 v : {w, h})
+                for (int s = 24; s >= 0; s -= 8)
+                    d.append(char((v >> s) & 0xff));
+            return d + QByteArray(40, '\0');
+        };
+        QCOMPARE(sanitizedIconSuffix(png(256, 256)), QStringLiteral("png"));
+        QCOMPARE(sanitizedIconSuffix(png(4096, 4096)), QString());   // too big to draw at 80 px
+        QCOMPARE(sanitizedIconSuffix(png(0, 16)), QString());
+        QCOMPARE(sanitizedIconSuffix(png(64, 64) + QByteArray(600 * 1024, 'x')), QString());   // over 512 KiB
+        QCOMPARE(sanitizedIconSuffix("<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>"), QStringLiteral("svg"));
+        QCOMPARE(sanitizedIconSuffix("<svg><script>alert(1)</script></svg>"), QString());
+        QCOMPARE(sanitizedIconSuffix("<svg><image href=\"https://tracker.example/x.png\"/></svg>"), QString());
+        QCOMPARE(sanitizedIconSuffix("<svg><foreignObject/></svg>"), QString());
+        QCOMPARE(sanitizedIconSuffix("GIF89a......"), QString());
+        QCOMPARE(sanitizedIconSuffix("<html><body>not found</body></html>"), QString());
+        QCOMPARE(sanitizedIconSuffix(QByteArray()), QString());
+    }
+    // Only an https address in a .flatpakref is fetched for its icon.
+    void flatpakref_icons_come_only_over_https()
+    {
+        QVERIFY(refIconUrlAllowed(QStringLiteral("https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/org.gnome.TextEditor.png")));
+        QVERIFY(!refIconUrlAllowed(QStringLiteral("http://example.org/icon.png")));
+        QVERIFY(!refIconUrlAllowed(QStringLiteral("file:///etc/shadow")));
+        QVERIFY(!refIconUrlAllowed(QStringLiteral("https://")));
+        QVERIFY(!refIconUrlAllowed(QString()));
+    }
+
+    // The icon on a downloaded .deb's page: the one its launcher names, the biggest there is.
+    void deb_icon_is_the_launchers_biggest()
+    {
+        const QStringList hicolor = {"./usr/bin/app", "./usr/share/icons/hicolor/48x48/apps/myapp.png",
+                                     "./usr/share/icons/hicolor/256x256/apps/myapp.png", "./usr/share/icons/hicolor/128x128/apps/myapp.png",
+                                     "./usr/share/icons/hicolor/512x512/apps/other.png"};
+        QCOMPARE(debIconMember(hicolor, "myapp", "myapp"), QStringLiteral("./usr/share/icons/hicolor/256x256/apps/myapp.png"));
+        QCOMPARE(debIconMember(hicolor + QStringList{"./usr/share/icons/hicolor/scalable/apps/myapp.svg"}, "myapp", "myapp"),
+                 QStringLiteral("./usr/share/icons/hicolor/scalable/apps/myapp.svg"));
+        QCOMPARE(debIconMember({"./usr/share/pixmaps/tool.xpm", "./usr/share/pixmaps/tool.png"}, "tool", "tool"), QStringLiteral("./usr/share/pixmaps/tool.png"));
+        QCOMPARE(debIconMember({"./opt/vendor/app.png"}, "/opt/vendor/app.png", "app"), QStringLiteral("./opt/vendor/app.png"));
+        // Google Chrome: its postinst installs the logos from /opt; the launcher says Icon=google-chrome
+        const QStringList chrome = {"./opt/google/chrome/chrome", "./opt/google/chrome/product_logo_16.png", "./opt/google/chrome/product_logo_256.png",
+                                    "./opt/google/chrome/product_logo_64.png", "./opt/google/chrome/default_apps/docs.png"};
+        QCOMPARE(debIconMember(chrome, "google-chrome", "google-chrome-stable"), QStringLiteral("./opt/google/chrome/product_logo_256.png"));
+        // a command-line tool has none: its page shows its initial
+        QCOMPARE(debIconMember({"./usr/bin/bat", "./usr/share/doc/bat/README.md"}, "", "bat"), QString());
+    }
+
     void detects_each_kind()
     {
         QTemporaryDir dir;
@@ -59,6 +111,9 @@ private slots:
         QVERIFY(addsAptSource({"./etc/apt/sources.list.d/vendor.sources"}, {}));
         QVERIFY(addsAptSource({"./usr/bin/x"}, {{"postinst", "echo 'deb http://x/ stable main' > /etc/apt/sources.list.d/x.list\n"}}));
         QVERIFY(addsAptSource({}, {{"postinst", "cat >> /etc/apt/sources.list <<EOF\n"}}));
+        // Google Chrome: the directory comes from apt-config, the file is written later
+        QVERIFY(addsAptSource({}, {{"postinst", "eval $(apt-config shell APT_SOURCESDIR 'Dir::Etc::sourceparts/d')\n"
+                                                "SOURCES_FILE=\"$APT_SOURCESDIR/google-chrome.sources\"\n"}}));
         QVERIFY(!addsAptSource({"./usr/bin/steam", "./usr/share/keyrings/steam.gpg"}, {{"postinst", "update-desktop-database\n"}}));
     }
 
@@ -73,6 +128,25 @@ private slots:
             "Conf steam-launcher (1:1.0.0.81 local-deb [all])\n");
         QCOMPARE(simulatedInstalls(sim, "steam-launcher"), QStringList{"app-dummy"});
         QVERIFY(missingFromSimulation(sim).isEmpty());
+    }
+
+    // An older .deb than the one installed: apt would downgrade it, and the page says why it
+    // can't be installed instead of failing at the end.
+    void older_deb_than_the_installed_one_is_found()
+    {
+        const QString sim = QStringLiteral(
+            "Reading package lists...\n"
+            "The following packages will be DOWNGRADED:\n"
+            "  bat\n"
+            "0 upgraded, 0 newly installed, 1 downgraded, 0 to remove and 4 not upgraded.\n"
+            "Inst bat [0.24.0] (0.23.0 /home/ronin/t/bat_0.23.0_amd64.deb)\n"
+            "Conf bat (0.23.0 /home/ronin/t/bat_0.23.0_amd64.deb)\n");
+        QCOMPARE(downgradedFrom(sim, "bat"), QStringLiteral("0.24.0"));
+        QCOMPARE(downgradedFrom(sim, "batcat"), QString());
+        const QString upgrade = QStringLiteral(
+            "The following packages will be upgraded:\n  bat\n"
+            "Inst bat [0.23.0] (0.24.0 /home/ronin/t/bat_0.24.0_amd64.deb)\n");
+        QCOMPARE(downgradedFrom(upgrade, "bat"), QString());
     }
 
     void missing_dependency_is_named()

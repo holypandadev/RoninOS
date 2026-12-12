@@ -18,8 +18,11 @@ public:
     QList<UpgradeInfo> upgrades() override;
     Job *downloadUpgrades() override;
     bool staged() const override;
+    Job *restartToUpdate() override;
     Job *installFile(const QString &path, const QString &name) override;
     Job *installDriver(const QString &flavour) override;
+    Job *setAutologin(bool on) override;
+    QString candidate(const QString &package) const override;
     QHash<QString, QStringList> installedFromFiles() const override;
     QList<SkippedSource> skippedSources() const override;
     QList<AptSource> externalSources() const override;

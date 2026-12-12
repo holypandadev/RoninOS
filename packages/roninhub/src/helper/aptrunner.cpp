@@ -28,7 +28,9 @@ void AptRunner::start(const QStringList &args, AptMode mode)
     m_proc = new QProcess(this);
     m_proc->setProcessEnvironment(aptEnv());
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
+    // DPkg::Lock::Timeout: apt open in a terminal holds the lock for a while; wait, don't fail.
     QStringList full = {QStringLiteral("-q"), QStringLiteral("-o"), QStringLiteral("APT::Status-Fd=1"),
+                        QStringLiteral("-o"), QStringLiteral("DPkg::Lock::Timeout=120"),
                         QStringLiteral("-o"), QStringLiteral("Dpkg::Options::=--force-confdef"),
                         QStringLiteral("-o"), QStringLiteral("Dpkg::Options::=--force-confold")};
     full += args;

@@ -90,7 +90,7 @@ Flickable {
                         visible: !info.status && root.installedChosen
                         spacing: 8
                         PillButton { objectName: "openButton"; kind: "primary"; text: "Open"; onClicked: Hub.open(root.appId, root.kind) }
-                        PillButton { objectName: "removeButton"; kind: "ghost"; text: "Remove"; onClicked: Hub.remove(root.appId, root.kind) }
+                        PillButton { objectName: "removeButton"; kind: "ghost"; text: "Remove"; onClicked: window.askRemove(root.appId, root.kind, root.info.name || root.appId) }
                     }
                 }
             }

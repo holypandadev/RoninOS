@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Document Viewer
+Icon=org.gnome.Papers
+Exec=papers %U
+Categories=GNOME;GTK;Office;Viewer;
+MimeType=application/pdf;application/epub+zip;image/vnd.djvu;
