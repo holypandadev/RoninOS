@@ -51,6 +51,31 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   setup_home   # runs on every login
 }
 
+@test "a default the user never changed follows RoninOS's updates; one they changed stays theirs" {
+  # audit 2026-12-12: defaults were copied once, so a fix (the keyboard in hyprland.lua) never reached
+  # existing accounts
+  d=$(mktemp -d); cp -a "$x/usr/share/roninos/session/." "$d/"
+  run_setup() { HOME="$home" RONINOS_SESSION_DIR="$d" "$x/usr/bin/roninos-session-setup"; }
+  run_setup
+  echo '-- my keys' >> "$home/.config/hypr/roninos/keys.lua"            # the user edits one file
+  echo '-- RoninOS fix' >> "$d/home/.config/hypr/roninos/windows.lua"    # an update changes two defaults
+  echo '-- RoninOS fix' >> "$d/home/.config/hypr/roninos/keys.lua"
+  run_setup
+  [ "$(tail -n 1 "$home/.config/hypr/roninos/windows.lua")" = '-- RoninOS fix' ]   # untouched: updated
+  [ "$(tail -n 1 "$home/.config/hypr/roninos/keys.lua")" = '-- my keys' ]          # changed: kept
+  # a file from before setup kept records, equal to the old default: left alone until it is known
+  echo '-- RoninOS fix 2' >> "$d/home/.config/hypr/roninos/snap.lua"
+  rm -f "$home/.local/state/roninos/session-defaults"
+  run_setup
+  [ "$(tail -n 1 "$home/.config/hypr/roninos/snap.lua")" != '-- RoninOS fix 2' ]
+  # paths in the home (qt6ct) are filled in, and that copy still counts as unchanged
+  sed -i '1i # RoninOS fix' "$d/home/.config/qt6ct/qt6ct.conf"
+  rm -f "$home/.config/qt6ct/qt6ct.conf"; run_setup
+  echo '# RoninOS fix 3' >> "$d/home/.config/qt6ct/qt6ct.conf"; run_setup
+  tail -n 1 "$home/.config/qt6ct/qt6ct.conf" | grep -qx '# RoninOS fix 3'
+  ! grep -q '@HOME@' "$home/.config/qt6ct/qt6ct.conf"
+}
+
 @test "Hyprland starts the session target that starts DMS, with Hatter icons and the Bibata cursor" {
   setup_home
   h="$home/.config/hypr/hyprland.lua"

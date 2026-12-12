@@ -5,6 +5,8 @@ roninos-session (0.1.7) trixie; urgency=medium
     Hyprland's kb_layout takes it (empty, it built a US keymap).
   * The desktop runs in the language chosen when installing: the session
     reads /etc/default/locale, which greetd's PAM does not.
+  * Defaults the user never changed follow RoninOS's updates; a file they
+    changed stays theirs (the setup records what it copied).
   * New accounts start with the Ronin look: a centre island on top and a
     dock (the full bar on top is now the Frame look in RoninHub).
 
