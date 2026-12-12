@@ -8,5 +8,13 @@ for f in "${RONINOS_SESSION_ENV_DIR:-/usr/lib/roninos/session-env.d}"/*.sh; do
     [ -r "$f" ] || continue
     set -a; . "$f"; set +a
 done
+# The keyboard chosen when installing (/etc/default/keyboard); a layout set some other way wins.
+kbfile=${RONINOS_KEYBOARD_FILE:-/etc/default/keyboard}
+if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r "$kbfile" ]; then
+    l=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$kbfile")
+    v=$(sed -n 's/^XKBVARIANT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$kbfile")
+    [ -n "$l" ] && export XKB_DEFAULT_LAYOUT="$l"
+    [ -n "$v" ] && export XKB_DEFAULT_VARIANT="$v"
+fi
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"
