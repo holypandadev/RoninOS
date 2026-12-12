@@ -29,3 +29,19 @@ flathub() { # the GL extensions the fake Flathub has
   run env PATH="$b:$PATH" tools/watch/nvidia-newest.sh 13 nvidia-driver
   [ "$status" -ne 0 ]
 }
+
+@test "the build containers' Debian image is pinned by digest, and the daily check moves the pin" {
+  grep -qE '^debian:trixie@sha256:[0-9a-f]{64}$' tools/base-image
+  for f in tools/build/Dockerfile tools/dev/Dockerfile; do grep -qx 'FROM ${BASE}' "$f"; done
+  for f in tools/build/run.sh tools/dev/run.sh; do grep -q -- '--build-arg BASE="$base"' "$f"; done
+  ! grep -n 'debian:trixie' .github/workflows/*.yml || false     # the workflows read tools/base-image
+  d=$(mktemp -d); echo "debian:trixie@sha256:$(printf a%.0s {1..64})" > "$d/base-image"
+  new=$(printf b%.0s {1..64})
+  run python3 -I -c "import sys; sys.path.insert(0, 'tools/watch'); import upstream; print(upstream.move_base_image('$d/base-image', lambda: 'sha256:$new'))"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$d/base-image")" = "debian:trixie@sha256:$new" ]
+  [[ "$output" == *"Debian base image (debian:trixie)"* ]]
+  # unchanged: nothing moved, nothing said
+  run python3 -I -c "import sys; sys.path.insert(0, 'tools/watch'); import upstream; print(upstream.move_base_image('$d/base-image', lambda: 'sha256:$new'))"
+  [ "$output" = None ]
+}
