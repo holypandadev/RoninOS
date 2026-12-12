@@ -1,0 +1,14 @@
+#!/bin/sh
+# roninos-snapshots: after apt, write what it did on the snapshot snapper took before it
+# ("apt" becomes "apt:install", "apt:remove" or "apt:update"), so the boot menu can say it.
+run=${RONINOS_SNAPSHOTS_RUN:-/run/roninos-snapshots}
+S=${RONINOS_SNAPSHOTS_DIR:-/.snapshots}
+[ -f "$run/change" ] || exit 0
+what=$(cat "$run/change"); rm -f "$run/change"
+case "$what" in update|install|remove) ;; *) exit 0 ;; esac
+for n in $(ls "$S" 2>/dev/null | grep -E '^[0-9]+$' | sort -rn); do
+    info="$S/$n/info.xml"
+    grep -q '<type>pre</type>' "$info" 2>/dev/null || continue
+    grep -q '<description>apt</description>' "$info" || exit 0      # newest pre is labelled already
+    exec snapper -c root modify -d "apt:$what" "$n"
+done
