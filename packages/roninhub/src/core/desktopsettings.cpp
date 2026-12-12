@@ -74,6 +74,9 @@ QVariantMap DesktopSettings::modeImages() const
     return out;
 }
 
+// Said when a change could not be written: the confirmation shown first is replaced by it.
+static const QString kNotSaved = QStringLiteral("That change couldn't be saved, so your settings are as they were.");
+
 void DesktopSettings::applyLook(const QString &id)
 {
     for (const Look &l : std::as_const(m_looks)) {
@@ -88,7 +91,10 @@ void DesktopSettings::applyLook(const QString &id)
         for (auto it = l.keys.begin(); it != l.keys.end(); ++it)
             settings = withJsonValue(settings, it.key().split(QLatin1Char('/')), it.value());
         // Dux Shell watches this file and applies the change at once.
-        writeJsonObject(settingsPath(), settings.toObject());
+        if (!writeJsonObject(settingsPath(), settings.toObject())) {
+            emit failed(kNotSaved);
+            return;
+        }
         // Hyprland bits of the look, read by the session's hyprland.lua; none for a look without them.
         const QString lua = m_home + QStringLiteral("/.config/hypr/roninos/look.lua");
         const QString own = m_looksDir + QLatin1Char('/') + l.id + QStringLiteral("/hyprland.lua");
@@ -96,8 +102,11 @@ void DesktopSettings::applyLook(const QString &id)
             QFile::remove(lua);
             if (QFile::exists(own)) {
                 QDir().mkpath(QFileInfo(lua).absolutePath());
-                QFile::copy(own, lua);
+                if (!QFile::copy(own, lua))
+                    emit failed(kNotSaved);
                 QFile::setPermissions(lua, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+            } else if (QFile::exists(lua)) {
+                emit failed(kNotSaved);
             }
             m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
         }
@@ -118,7 +127,10 @@ void DesktopSettings::setMode(const QString &mode)
         }
         QJsonObject session = *file;
         session.insert(QStringLiteral("isLightMode"), mode == QLatin1String("light"));
-        writeJsonObject(sessionPath(), session);
+        if (!writeJsonObject(sessionPath(), session)) {
+            emit failed(kNotSaved);
+            return;
+        }
     }
     m_mode = mode;
     emit changed();
@@ -152,15 +164,13 @@ QString readText(const QString &path)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-void setFlag(const QString &path, bool present)
+bool setFlag(const QString &path, bool present)
 {
-    if (!present) {
-        QFile::remove(path);
-        return;
-    }
+    if (!present)
+        return QFile::remove(path) || !QFile::exists(path);
     QDir().mkpath(QFileInfo(path).absolutePath());
     QFile f(path);
-    f.open(QIODevice::WriteOnly);
+    return f.open(QIODevice::WriteOnly);
 }
 }  // namespace
 
@@ -176,7 +186,10 @@ bool DesktopSettings::dynamicTiling() const { return QFile::exists(flagPath(QStr
 // Hyprland's config reads tiling.on at load: reload so new windows follow it at once.
 void DesktopSettings::setDynamicTiling(bool on)
 {
-    setFlag(flagPath(QStringLiteral("tiling.on")), on);
+    if (!setFlag(flagPath(QStringLiteral("tiling.on")), on)) {
+        emit failed(kNotSaved);
+        return;
+    }
     m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
     emit changed();
 }
@@ -184,7 +197,10 @@ void DesktopSettings::setDynamicTiling(bool on)
 // roninos-snap reads these flag files at every use.
 void DesktopSettings::setSnapAssist(bool on)
 {
-    setFlag(flagPath(QStringLiteral("snap-assist.off")), !on);
+    if (!setFlag(flagPath(QStringLiteral("snap-assist.off")), !on)) {
+        emit failed(kNotSaved);
+        return;
+    }
     emit changed();
 }
 
@@ -194,8 +210,9 @@ void DesktopSettings::setAnimations(bool on) { writeUserLua(seeThrough(), on); }
 // Hyprland's config loads this file last; it holds only what differs from RoninOS's defaults.
 void DesktopSettings::writeUserLua(bool seeThrough, bool animations)
 {
+    bool saved = true;
     if (seeThrough && animations) {
-        QFile::remove(userLuaPath());
+        saved = QFile::remove(userLuaPath()) || !QFile::exists(userLuaPath());
     } else {
         QString lua = QStringLiteral("-- RoninHub's Desktop switches. RoninHub rewrites this file: change them there.\nhl.config({\n");
         if (!seeThrough)
@@ -205,10 +222,11 @@ void DesktopSettings::writeUserLua(bool seeThrough, bool animations)
         lua += QStringLiteral("})\n");
         QDir().mkpath(QFileInfo(userLuaPath()).absolutePath());
         QSaveFile f(userLuaPath());
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(lua.toUtf8());
-            f.commit();
-        }
+        saved = f.open(QIODevice::WriteOnly) && f.write(lua.toUtf8()) == lua.toUtf8().size() && f.commit();
+    }
+    if (!saved) {
+        emit failed(kNotSaved);
+        return;
     }
     m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
     emit changed();
@@ -287,7 +305,10 @@ void DesktopSettings::applyTheme(const QString &id)
         QJsonObject settings = *file;
         settings.insert(QStringLiteral("currentThemeName"), QStringLiteral("custom"));
         settings.insert(QStringLiteral("customThemeFile"), t.file);
-        writeJsonObject(settingsPath(), settings);  // Dux Shell watches this file
+        if (!writeJsonObject(settingsPath(), settings)) {  // Dux Shell watches this file
+            emit failed(kNotSaved);
+            return;
+        }
         emit changed();
         return;
     }

@@ -54,7 +54,7 @@ private:
     QList<UpgradeInfo> upgrades(bool *ok);
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool reject(const QString &error, const QString &message);
-    void runDriverStep(const QString &id, const QStringList &packages, int step);
+    void runDriverStep(const QString &id, const QList<QStringList> &steps, int step);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
     uint callerUid();

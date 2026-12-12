@@ -94,11 +94,19 @@ private slots:
     // The graphics drivers RoninHub may install, by fixed name only.
     void driver_names_map_to_roninos_packages()
     {
-        QCOMPARE(driverPackagesFor("nvidia"), QStringList{"roninos-nvidia"});
-        // apt picks the older branch only once the pin is installed: two runs, pin first
-        QCOMPARE(driverPackagesFor("nvidia-legacy"), (QStringList{"roninos-nvidia-legacy-pin", "roninos-nvidia-legacy"}));
-        QCOMPARE(driverPackagesFor("roninos-nvidia"), QStringList());
-        QCOMPARE(driverPackagesFor(""), QStringList());
+        // The other branch's meta packages (and the 580 pin) go first, in a run of their own: installs
+        // never remove packages, and the pin must be gone before apt can pick 620 (audit 2026-12-12:
+        // a PC could not move between branches). apt picks 580 only once its pin is in: pin first.
+        using Steps = QList<QStringList>;
+        QCOMPARE(driverSteps("nvidia"), (Steps{
+            {"-y", "remove", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin"},
+            {"-y", "install", "--no-remove", "--", "roninos-nvidia"}}));
+        QCOMPARE(driverSteps("nvidia-legacy"), (Steps{
+            {"-y", "remove", "--", "roninos-nvidia"},
+            {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
+            {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
+        QCOMPARE(driverSteps("roninos-nvidia"), Steps());
+        QCOMPARE(driverSteps(""), Steps());
     }
     void important_packages_come_from_dpkg_status()
     {

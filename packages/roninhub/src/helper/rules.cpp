@@ -109,13 +109,22 @@ QString checkCallerFile(const CallerFile &file, uint callerUid)
     return {};
 }
 
-QStringList driverPackagesFor(const QString &driver)
+QList<QStringList> driverSteps(const QString &driver)
 {
+    // Installs never remove packages, so the other branch's meta packages (and the 580 pin, which
+    // would keep apt off 620) go first, in a run of their own; the driver's own packages stay until
+    // the new branch replaces them.
+    const QStringList remove{QStringLiteral("-y"), QStringLiteral("remove"), QStringLiteral("--")};
     if (driver == QLatin1String("nvidia"))
-        return {QStringLiteral("roninos-nvidia")};
-    // apt picks the older branch only once the pin package is installed: two runs, pin first.
+        return {remove + QStringList{QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy-pin")},
+                aptInstallArgs(QStringLiteral("roninos-nvidia"))};
+    // apt picks the older branch only once the pin package is installed: pin first; from 620 that
+    // is a downgrade.
     if (driver == QLatin1String("nvidia-legacy"))
-        return {QStringLiteral("roninos-nvidia-legacy-pin"), QStringLiteral("roninos-nvidia-legacy")};
+        return {remove + QStringList{QStringLiteral("roninos-nvidia")},
+                aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
+                {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
+                 QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")}};
     return {};
 }
 

@@ -14,6 +14,11 @@ roninhub (0.1.8) trixie; urgency=medium
     Nvidia kernel guard still runs; a firmware update waiting for a restart
     is left alone; a check apt could not finish says so instead of "no
     updates"; Check now works after Update all.
+  * A task that stops responding (a stalled download) is stopped after 15
+    minutes without progress, so the ones after it still run.
+  * Settings say so when a change couldn't be saved, instead of "applied".
+  * A PC can move between the two Nvidia driver branches: the other
+    branch's packages and pin are removed first.
   * The licence is in /usr/share/doc/roninhub/copyright.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 17:00:00 -0400
