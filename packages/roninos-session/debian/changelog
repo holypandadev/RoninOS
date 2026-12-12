@@ -1,7 +1,10 @@
 roninos-session (0.1.7) trixie; urgency=medium
 
   * The desktop types in the keyboard chosen when installing (read from
-    /etc/default/keyboard), unless a layout was set some other way.
+    /etc/default/keyboard), unless a layout was set some other way;
+    Hyprland's kb_layout takes it (empty, it built a US keymap).
+  * The desktop runs in the language chosen when installing: the session
+    reads /etc/default/locale, which greetd's PAM does not.
   * New accounts start with the Ronin look: a centre island on top and a
     dock (the full bar on top is now the Frame look in RoninHub).
 

@@ -23,6 +23,9 @@ setmetatable(_G, { __index = function(_, k) error("undefined global '" .. tostri
 dofile(arg[1])
 local g, d, b = cfg.general or {}, cfg.decoration or {}, (cfg.plugin or {}).hyprbars or {}
 print("border_size=" .. tostring(g.border_size))
+local i = cfg.input or {}
+print("kb_layout=" .. tostring(i.kb_layout))
+print("kb_variant=" .. tostring(i.kb_variant))
 print("active_opacity=" .. tostring(d.active_opacity))
 print("inactive_opacity=" .. tostring(d.inactive_opacity))
 print("bar_text_align=" .. tostring(b.bar_text_align))
