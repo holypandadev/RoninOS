@@ -1,0 +1,8 @@
+#!/bin/sh
+# Create the greeter's system user and cache folder now, not only at the next boot.
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf || true
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/dms-greeter.conf || true
+fi
+#DEBHELPER#
