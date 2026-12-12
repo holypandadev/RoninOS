@@ -3,7 +3,10 @@ name: ISO
 on:
   push:
     branches: [main]
-    paths: ["live/**", "packages/**", "versions.toml", "tests/vm/**", "tests/iso.bats", "tests/vm.bats", ".github/workflows/iso.yml"]
+    # what goes into the packages too: a passing run here is what publishes them (publish.yml)
+    paths: ["live/**", "packages/**", "versions.toml", "mirror/**", "tools/build-package.sh", "tools/build-all.sh", "tools/mirror.sh",
+            "tools/fetch-pinned", "tools/publish-apt.sh", "tests/vm/**", "tests/iso.bats", "tests/vm.bats", ".github/workflows/iso.yml",
+            ".github/workflows/publish.yml"]
   pull_request:
     paths: ["live/**", "tests/vm/**", "tests/iso.bats", "tests/vm.bats", ".github/workflows/iso.yml"]
   workflow_dispatch:
