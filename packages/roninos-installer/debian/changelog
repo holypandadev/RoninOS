@@ -2,5 +2,7 @@ roninos-installer (0.1.0) trixie; urgency=medium
 
   * New package: the RoninOS installer (whole disk or next to Windows, offline),
     a full-screen text installer the USB stick opens first, in foot.
+  * Kernel modules built by DKMS are signed with a key made for each PC
+    (the ISO no longer carries one).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 07:13:43 -0400
