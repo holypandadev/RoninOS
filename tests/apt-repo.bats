@@ -71,3 +71,11 @@ teardown_file() {
   zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<components'
   ! zcat "$SITE/latest/Components-amd64.xml.gz" | grep -q '<component ' || false
 }
+
+@test "the publish job installs every tool publish-apt.sh runs, AppStream compose included" {
+  # 2026-12-11: the runner lacked appstreamcli's compose add-on and the first batch was not published
+  step=$(sed -n '/name: Install apt tooling/,/^ *- name:/p' .github/workflows/publish.yml)
+  grep -q 'appstreamcli compose' tools/publish-apt.sh
+  grep -qw appstream-compose <<<"$step"
+  grep -qw appstream <<<"$step"
+}
