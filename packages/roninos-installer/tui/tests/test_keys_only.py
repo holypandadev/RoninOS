@@ -12,7 +12,7 @@ pytestmark = pytest.mark.asyncio
 KEYS = ["text:spanish spain", "enter",                 # language
         "enter",                                       # keyboard: the one picked for Spanish
         "text:madrid", "enter",                        # time zone
-        "text:tester", "tab", f"text:{PASSWORD}", "tab", f"text:{PASSWORD}", "enter",   # account
+        "text:tester", "tab", "tab", f"text:{PASSWORD}", "tab", f"text:{PASSWORD}", "enter",   # account (Tab passes the computer name)
         "enter",                                       # summary: yes, it looks right
         "wait:disks", "enter",                         # disk: the first one
         "tab", "enter"]                                # confirm: Go back has the focus; Tab to Erase and install

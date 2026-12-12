@@ -61,3 +61,41 @@ async def test_the_summary_title_is_centred(fake_env):
         line = "".join(s.text for s in title.render_lines(title.region.reset_offset)[0])
         left, right = len(line) - len(line.lstrip()), len(line) - len(line.rstrip())
         assert "Does everything look right?" in line and abs(left - right) <= 1, repr(line)
+
+
+async def test_the_keyboard_list_has_room_without_a_test_box(fake_env):
+    app = InstallerApp(Paths.from_environment(), countdown=1)
+    async with app.run_test(size=(128, 36)) as pilot:       # about a 1280x720 screen in foot
+        await app.go("keyboard")
+        await pilot.pause()
+        assert not app.screen.query("#kbtest")
+        assert app.screen.query_one("#choices").region.height >= 10
+
+
+async def test_computer_name_sits_beside_the_user_name(fake_env):
+    app = InstallerApp(Paths.from_environment(), countdown=1)
+    async with app.run_test(size=(128, 36)) as pilot:
+        await app.go("account")
+        await pilot.pause()
+        user, host = (app.screen.query_one(i).region for i in ("#username", "#hostname"))
+        pw, confirm = (app.screen.query_one(i).region for i in ("#password", "#confirm"))
+        assert host.y == user.y and host.x > user.x
+        assert (user.x, host.x) == (pw.x, confirm.x)            # same columns as the passwords
+        assert host.y + host.height <= 36                        # on the screen
+
+
+async def test_every_button_is_the_same_size(fake_env, monkeypatch):
+    monkeypatch.setenv("RONINOS_INSTALLER_FIRST", "1")
+    app = InstallerApp(Paths.from_environment(), countdown=1)
+    widths = set()
+    async with app.run_test(size=(128, 36)) as pilot:
+        m = app.model
+        m.set_username("maria"); m.password = m.confirm = "correct horse battery"
+        await app.go("disk"); app.probe_disks()
+        await wait_for(pilot, lambda: m.disks, what="disks")
+        m.choose_disk(1)
+        for step in ("language", "keyboard", "account", "summary", "disk", "confirm", "failed", "done"):
+            await app.go(step)
+            await pilot.pause()
+            widths |= {(step, b.region.width) for b in app.screen.query("Button") if b.display and b.region.width}
+    assert len({w for _, w in widths}) == 1, sorted(widths)
