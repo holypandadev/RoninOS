@@ -1,0 +1,134 @@
+#!/usr/bin/env bats
+# roninos-snapshots: a snapshot before every update, earlier versions in the boot menu, the menu
+# after a failed start, "Keep this version". Needs DEBS=<dir with built .debs> (installs them).
+# The whole path (update, broken start, earlier version, restore) runs in tests/vm/install-test.py.
+
+bats_require_minimum_version 1.5.0
+setup_file() { [ -z "${DEBS:-}" ] || { apt-get update -qq; apt-get install -y -qq "$(readlink -f "$DEBS"/roninos-snapshots_*_all.deb)" >/dev/null; }; }
+setup() {
+  [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
+  W=$(mktemp -d)
+}
+teardown() { rm -rf "${W:-/nonexistent}"; }
+
+snapshot() {  # snapshot N TYPE DESCRIPTION UTC-DATE [KERNEL]
+  mkdir -p "$W/s/$1/snapshot/boot"
+  cat > "$W/s/$1/info.xml" <<XML
+<?xml version="1.0"?>
+<snapshot>
+  <type>$2</type>
+  <num>$1</num>
+  <date>$4</date>
+  <description>$3</description>
+  <cleanup>number</cleanup>
+</snapshot>
+XML
+  if [ -n "${5:-}" ]; then touch "$W/s/$1/snapshot/boot/vmlinuz-$5" "$W/s/$1/snapshot/boot/initrd.img-$5"; fi
+}
+menu() {
+  touch "$W/root.conf"
+  env RONINOS_SNAPSHOTS_DIR="$W/s" RONINOS_SNAPPER_CONFIG="$W/root.conf" RONINOS_ROOT_DEVICE=/dev/null \
+      RONINOS_ROOT_UUID=1111-aaaa GRUB_CMDLINE_LINUX_DEFAULT="quiet splash" pkgdatadir=/usr/share/grub \
+      TZ=Europe/Madrid "$@" /etc/grub.d/15_roninos_snapshots 2>/dev/null
+}
+
+@test "the package holds the menu scripts, start-up overlay, restore tool and services" {
+  for f in /etc/grub.d/05_roninos_bootcheck /etc/grub.d/15_roninos_snapshots /usr/sbin/roninos-restore \
+           /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot /usr/share/initramfs-tools/hooks/roninos-snapshot \
+           /usr/lib/roninos-snapshots/setup /usr/lib/roninos-snapshots/refresh-boot-menu /usr/lib/roninos-snapshots/boot-ok; do
+    [ -x "$f" ] || { echo "missing $f"; false; }
+  done
+  [ -f /usr/lib/systemd/system/roninos-boot-ok.service ]
+  [ -f /usr/lib/systemd/system/roninos-after-restore.service ]
+  [ -L /usr/lib/systemd/user/graphical-session.target.wants/roninos-snapshot-notice.service ]
+  [ -f /etc/apt/apt.conf.d/80snapper ]                 # snapper's own hook takes the snapshots
+  [ /etc/apt/apt.conf.d/81roninos-snapshots \> /etc/apt/apt.conf.d/80snapper ]   # ours runs after it
+  systemctl is-enabled roninos-boot-ok.service
+  grep -q 'TIMELINE_CREATE="no"' /usr/share/roninos-snapshots/snapper-root.conf
+  grep -q 'NUMBER_LIMIT="10"' /usr/share/roninos-snapshots/snapper-root.conf
+}
+
+@test "the boot menu lists the last five updates, newest first, each with its own kernel and a readable date" {
+  for i in 1 2 3 4 5 6 7; do snapshot $((i * 2)) pre apt "2026-12-0$i 14:40:00" 6.17.0-1-amd64; snapshot $((i * 2 + 1)) post apt "2026-12-0$i 14:41:00" 6.17.0-1-amd64; done
+  run menu
+  [ "$status" -eq 0 ]; echo "$output"
+  grep -q "^submenu 'Earlier versions of RoninOS'" <<<"$output"
+  [ "$(grep -c "menuentry 'Before the update of" <<<"$output")" -eq 5 ]
+  # newest first; snapper's UTC shown in local time (Madrid is UTC+1 in December)
+  grep "menuentry" <<<"$output" | head -n 1 | grep -q "Before the update of 7 Dec 2026, 3:40 PM"
+  ! grep -q "of 2 Dec 2026" <<<"$output" || false
+  grep -q "linux /@snapshots/14/snapshot/boot/vmlinuz-6.17.0-1-amd64 root=UUID=1111-aaaa ro rootflags=subvol=@snapshots/14/snapshot .*quiet splash roninos.snapshot=14 roninos.when=2026-12-07T14:40Z" <<<"$output"
+  grep -q "initrd /@snapshots/14/snapshot/boot/initrd.img-6.17.0-1-amd64" <<<"$output"
+  ! grep -q "snapshots/15/" <<<"$output" || false    # "post" snapshots are not listed
+}
+
+@test "the boot menu takes the newest kernel of a snapshot and skips snapshots it cannot start" {
+  snapshot 3 pre apt "2026-12-10 09:00:00" 6.12.0-1-amd64
+  touch "$W/s/3/snapshot/boot/vmlinuz-6.17.0-2-amd64" "$W/s/3/snapshot/boot/initrd.img-6.17.0-2-amd64"
+  snapshot 5 pre apt "2026-12-11 09:00:00"                  # no kernel in it
+  snapshot 7 pre "boot" "2026-12-11 10:00:00" 6.17.0-2-amd64   # not an update
+  run menu
+  echo "$output"
+  [ "$(grep -c menuentry <<<"$output")" -eq 1 ]
+  grep -q "vmlinuz-6.17.0-2-amd64 " <<<"$output"
+}
+
+@test "no snapshots, no snapper config or started from an earlier version: no submenu" {
+  run menu; [ -z "$output" ]
+  snapshot 2 pre apt "2026-12-10 09:00:00" 6.17.0-2-amd64
+  run env RONINOS_SNAPPER_CONFIG=/nonexistent RONINOS_SNAPSHOTS_DIR="$W/s" /etc/grub.d/15_roninos_snapshots
+  [ -z "$output" ]
+}
+
+@test "the start check shows the menu for 15 seconds when the last start did not reach the login screen" {
+  # The GRUB code itself: load the mark, show the menu if "started", then mark this start.
+  grep -q 'load_env -f (\\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot' /etc/grub.d/05_roninos_bootcheck
+  grep -q 'if \[ "\\${roninos_boot}" = "started" \]' /etc/grub.d/05_roninos_bootcheck
+  grep -q 'set timeout=15' /etc/grub.d/05_roninos_bootcheck
+  grep -q 'save_env -f' /etc/grub.d/05_roninos_bootcheck
+  # 05 comes after 00_header, which sets the hidden menu: GRUB uses the last value.
+  [ "05_roninos_bootcheck" \> "00_header" ]
+}
+
+@test "an earlier version starts on a RAM overlay whose fstab no longer mounts / as @" {
+  printf '%s\n' '# RoninOS' \
+    'UUID=1111-aaaa /         btrfs subvol=@,compress=zstd:1,noatime     0 0' \
+    'UUID=1111-aaaa /home     btrfs subvol=@home,compress=zstd:1,noatime 0 0' \
+    'UUID=1111-aaaa /.snapshots btrfs subvol=@snapshots,compress=zstd:1,noatime 0 0' \
+    'UUID=22-33  /boot/efi vfat  umask=0077         0 1' > "$W/fstab"
+  sed -E "$(sed -n "s/^sed -i -E '\(.*\)' \"\$rootmnt\/etc\/fstab\"$/\1/p" /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot)" "$W/fstab" > "$W/out"
+  cat "$W/out"
+  grep -q '^# roninos-snapshot: UUID=1111-aaaa /  ' "$W/out"
+  grep -q '^UUID=1111-aaaa /home ' "$W/out"
+  grep -q '^UUID=1111-aaaa /.snapshots ' "$W/out"
+  grep -q '^UUID=22-33  /boot/efi ' "$W/out"
+  # the initramfs gets the overlay module and sed
+  grep -q 'manual_add_modules overlay' /usr/share/initramfs-tools/hooks/roninos-snapshot
+  grep -q 'copy_exec /usr/bin/sed' /usr/share/initramfs-tools/hooks/roninos-snapshot
+}
+
+@test "Keep this version refuses unless RoninOS was started from that earlier version" {
+  echo "BOOT_IMAGE=/@/boot/vmlinuz root=UUID=x ro quiet" > "$W/cmdline"
+  run env RONINOS_CMDLINE="$W/cmdline" /usr/sbin/roninos-restore 4 --no-reboot
+  [ "$status" -eq 1 ]; [[ "$output" == *"not started from earlier version 4"* ]]
+  echo "root=UUID=x ro roninos.snapshot=6 roninos.when=2026-12-07T13:40Z" > "$W/cmdline"
+  run env RONINOS_CMDLINE="$W/cmdline" /usr/sbin/roninos-restore 4 --no-reboot
+  [ "$status" -eq 1 ]
+  run /usr/sbin/roninos-restore abc
+  [ "$status" -eq 2 ]
+}
+
+@test "the notice only runs after starting an earlier version, and keeping asks for the password" {
+  grep -qx 'ConditionKernelCommandLine=roninos.snapshot' /usr/lib/systemd/user/roninos-snapshot-notice.service
+  grep -q 'exec pkexec /usr/sbin/roninos-restore' /usr/lib/roninos-snapshots/notice
+  grep -q '<allow_active>auth_admin</allow_active>' /usr/share/polkit-1/actions/org.roninos.snapshots.policy
+  grep -q 'exec.path">/usr/sbin/roninos-restore<' /usr/share/polkit-1/actions/org.roninos.snapshots.policy
+}
+
+@test "the installer turns snapshots on: @snapshots at /.snapshots, snapper config, start mark" {
+  b=packages/roninos-installer/backend/roninos-install
+  grep -q 'btrfs subvolume create "$T/@snapshots"' $b
+  grep -q '/.snapshots btrfs subvol=@snapshots,' $b
+  grep -q 'inroot /usr/lib/roninos-snapshots/setup' $b
+  grep -q 'roninos-snapshots' packages/roninos-desktop/debian/control
+}

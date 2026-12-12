@@ -1,0 +1,8 @@
+#!/bin/sh
+# roninos-snapshots: what starting an earlier version needs in the initramfs.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+manual_add_modules overlay
+copy_exec /usr/bin/sed /bin/sed

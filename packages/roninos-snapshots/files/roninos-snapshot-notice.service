@@ -1,0 +1,9 @@
+[Unit]
+Description=Offer to keep the earlier version of RoninOS that was started
+PartOf=graphical-session.target
+After=graphical-session.target dms.service
+ConditionKernelCommandLine=roninos.snapshot
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/roninos-snapshots/notice

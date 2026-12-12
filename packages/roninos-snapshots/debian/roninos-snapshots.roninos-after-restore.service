@@ -1,0 +1,12 @@
+[Unit]
+Description=RoninOS: tidy up after keeping an earlier version
+Requires=roninos-boot-ok.service
+After=roninos-boot-ok.service
+ConditionPathExists=/var/lib/roninos-snapshots/restored
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos-snapshots/after-restore
+
+[Install]
+WantedBy=graphical.target

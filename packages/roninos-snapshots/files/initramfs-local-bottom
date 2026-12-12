@@ -1,0 +1,27 @@
+#!/bin/sh
+# roninos-snapshots: starting an earlier version (roninos.snapshot=N on the kernel line). The
+# snapshot is read-only, so a RAM overlay goes on top: the system runs normally and anything it
+# writes is gone at shutdown. Its fstab loses the "/" line (/ is this overlay, not subvolume @).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+n=""
+for a in $(cat /proc/cmdline); do
+    case "$a" in roninos.snapshot=*) n=${a#roninos.snapshot=} ;; esac
+done
+[ -n "$n" ] || exit 0
+
+o=/run/roninos-snapshot
+modprobe overlay 2>/dev/null || true
+mkdir -p "$o"
+mount -t tmpfs -o mode=0755 roninos-snapshot "$o"
+mkdir -p "$o/lower" "$o/upper" "$o/work"
+mount --move "$rootmnt" "$o/lower"
+if ! mount -t overlay -o "lowerdir=$o/lower,upperdir=$o/upper,workdir=$o/work" overlay "$rootmnt"; then
+    echo "roninos-snapshot: no overlay; starting the earlier version read-only" >&2
+    mount --move "$o/lower" "$rootmnt"
+    exit 0
+fi
+sed -i -E 's|^([^#[:space:]][^[:space:]]*[[:space:]]+/[[:space:]])|# roninos-snapshot: \1|' "$rootmnt/etc/fstab"
+echo "$n" > "$o/number"
