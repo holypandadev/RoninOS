@@ -36,6 +36,7 @@ Flickable {
                             width: parent.width
                             elide: Text.ElideRight
                             text: info.state === "checking" ? "Reading the file..." : (info.name || "")
+                            textFormat: Text.PlainText   // from the file: never HTML
                             color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.DemiBold
                         }
                         Text {
@@ -43,6 +44,7 @@ Flickable {
                             elide: Text.ElideRight
                             visible: text !== ""
                             text: info.summary || ""
+                            textFormat: Text.PlainText   // from the file: never HTML
                             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
                         }
                         Row {
@@ -96,7 +98,7 @@ Flickable {
                 width: parent.width
                 spacing: 10
                 Icon { name: "info"; size: 16; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-                Text { width: parent.width - 26; text: info.error || ""; wrapMode: Text.WordWrap; color: Theme.text; font.family: Theme.font; font.pixelSize: 14 }
+                Text { width: parent.width - 26; text: info.error || ""; wrapMode: Text.WordWrap; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; textFormat: Text.PlainText }
             }
         }
         Card {
@@ -113,13 +115,14 @@ Flickable {
                         width: parent.width
                         spacing: 10
                         Icon { name: "info"; size: 16; color: Theme.warn }
-                        Text { width: parent.width - 26; text: modelData; wrapMode: Text.WordWrap; color: Theme.text; font.family: Theme.font; font.pixelSize: 14 }
+                        Text { width: parent.width - 26; text: modelData; wrapMode: Text.WordWrap; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; textFormat: Text.PlainText }
                     }
                 }
                 Text {
                     visible: (info.note || "") !== ""
                     leftPadding: 26
                     text: info.note || ""
+                    textFormat: Text.PlainText   // from the file: never HTML
                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
                 }
             }
@@ -139,7 +142,7 @@ Flickable {
                         required property string modelData
                         spacing: 10
                         Icon { name: "check"; size: 14; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: modelData; color: Theme.text; font.family: Theme.font; font.pixelSize: 14 }
+                        Text { text: modelData; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; textFormat: Text.PlainText }
                     }
                 }
                 Text {
@@ -161,6 +164,7 @@ Flickable {
                 Text {
                     width: parent.width
                     text: (info.pullsIn || []).length ? info.pullsIn.join(", ") : "Nothing else"
+                    textFormat: Text.PlainText   // from the file: never HTML
                     wrapMode: Text.WordWrap
                     color: (info.pullsIn || []).length ? Theme.text : Theme.muted
                     font.family: Theme.font; font.pixelSize: 14
@@ -182,8 +186,8 @@ Flickable {
                         required property var modelData
                         width: parent.width / 3
                         spacing: 4
-                        Text { text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
-                        Text { width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium }
+                        Text { text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12; textFormat: Text.PlainText }
+                        Text { width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium; textFormat: Text.PlainText }
                     }
                 }
             }

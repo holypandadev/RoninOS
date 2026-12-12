@@ -21,7 +21,7 @@ Item {
                 objectName: "checkButton"
                 iconName: "restart"
                 text: "Check now"
-                enabled: Hub.updatesState === ""
+                enabled: Hub.updatesState === "" || Hub.updatesState === "done"
                 onClicked: Hub.checkUpdates()
             }
             PillButton {

@@ -1228,7 +1228,7 @@ void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile)
         else if ((parts.first() == QLatin1String("failed") || parts.first() == QLatin1String("skipped")) && parts.size() > 1)
             text = parts.at(1);
         else if (parts.first() == QLatin1String("kept-kernel") && parts.size() > 2)
-            text = parts.at(2);
+            text = text.isEmpty() || text == QLatin1String("RoninOS was updated.") ? parts.at(2) : text + QLatin1Char(' ') + parts.at(2);
     }
     QDir().mkpath(QFileInfo(seenFile).absolutePath());
     QSaveFile out(seenFile);

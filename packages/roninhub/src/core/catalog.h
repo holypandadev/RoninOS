@@ -4,6 +4,9 @@
 
 #include "appentry.h"
 
+// AppStream description markup only (p, ul, ol, li, em, code), without attributes: it is shown as styled text.
+QString safeDescription(const QString &html);
+
 class Catalog
 {
 public:

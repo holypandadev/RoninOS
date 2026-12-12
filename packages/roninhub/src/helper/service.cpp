@@ -152,9 +152,13 @@ QString run(const QString &program, const QStringList &args, int *exitCode = nul
 {
     QProcess p;
     p.start(program, args);
-    p.waitForFinished(60000);
+    const bool done = p.waitForFinished(60000);
+    if (!done) {   // a program that hangs is a failure, never a success
+        p.kill();
+        p.waitForFinished(2000);
+    }
     if (exitCode)
-        *exitCode = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+        *exitCode = done && p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
     return QString::fromUtf8(p.readAllStandardOutput());
 }
 
@@ -243,8 +247,10 @@ HubService::HubService(QObject *parent) : QObject(parent)
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (!m_apt.isRunning() && !repairing())
+        if (!m_apt.isRunning() && !repairing() && m_asking == 0)
             QCoreApplication::quit();
+        else
+            m_idle.start();   // still busy: look again in a minute
     });
     m_idle.start();
     connect(&m_apt, &AptRunner::progress, this, [this](int percent, const QString &phase) {
@@ -286,8 +292,10 @@ QString HubService::authorize(const QString &action, bool interactive, const std
     check << QVariant::fromValue(PolkitSubject{QStringLiteral("system-bus-name"), {{QStringLiteral("name"), sender}}}) << action
           << QVariant::fromValue(QMap<QString, QString>{}) << uint(interactive ? 1 : 0) << QString();
     auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(check, interactive ? 10 * 60 * 1000 : 25000), this);
+    ++m_asking;   // the password can take longer than the idle minute
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, bus, call, next](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        --m_asking;
         touch();
         bool allowed = false;
         const QDBusMessage reply = w->reply();
@@ -576,6 +584,17 @@ QString HubService::Refresh()
 QList<UpgradeInfo> HubService::ListUpgrades()
 {
     touch();
+    bool ok = false;
+    const QList<UpgradeInfo> out = upgrades(&ok);
+    if (!ok)
+        reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment."));
+    return out;
+}
+
+// The upgrades apt offers now; *ok is false when apt could not answer (lock, broken lists, a hang).
+QList<UpgradeInfo> HubService::upgrades(bool *ok)
+{
+    *ok = true;
     // Anyone may ask; answer from cache until apt's lists or dpkg's status change.
     const QString stamp = upgradesStamp(listsDir(), statusFile());
     if (stamp == m_upgradesStamp)
@@ -583,7 +602,13 @@ QList<UpgradeInfo> HubService::ListUpgrades()
     QList<UpgradeInfo> out;
     // "Inst name [old] (new suite [arch])"
     static const QRegularExpression inst(QStringLiteral("^Inst (\\S+) \\[([^\\]]+)\\] \\((\\S+)"));
-    const QString sim = AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")});
+    int simExit = 0;
+    const QString sim = AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}, &simExit);
+    if (simExit != 0) {   // apt could not answer: keep nothing, so the next question asks again
+        m_upgradesStamp.clear();
+        *ok = false;
+        return {};
+    }
     for (const auto &line : sim.split(QLatin1Char('\n'))) {
         const auto m = inst.match(line);
         if (m.hasMatch())
@@ -649,7 +674,10 @@ QString HubService::DownloadUpgrades()
     static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
     if (remv.match(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")})).hasMatch())
         return reject(QStringLiteral("WouldRemove"), QStringLiteral("This update would remove programs, so RoninHub won't install it on its own.")), QString();
-    const QList<UpgradeInfo> batch = ListUpgrades();
+    bool checked = false;
+    const QList<UpgradeInfo> batch = upgrades(&checked);
+    if (!checked)
+        return reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment.")), QString();
     const QStringList options = batchOptions();
     return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + QStringList{QStringLiteral("full-upgrade")}, AptMode::DownloadOnly,
                     QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options] {
@@ -698,6 +726,10 @@ QString HubService::RestartToUpdate()
     // systemd boots into system-update.target when /system-update exists; the update service
     // removes it before anything else.
     const QString link = qEnvironmentVariable("RONINHUB_SYSTEM_UPDATE", QStringLiteral("/system-update"));
+    // Another program's offline update (a firmware update) is never thrown away.
+    if (const QString theirs = QFileInfo(QFileInfo(link).symLinkTarget()).canonicalFilePath();
+        QFileInfo(link).isSymLink() && !theirs.isEmpty() && theirs != QFileInfo(stateDir()).canonicalFilePath())
+        return reject(QStringLiteral("Busy"), QStringLiteral("Another update, such as a firmware update, is waiting for a restart. Restart once, then update.")), QString();
     QFile::remove(link);
     if (!QFile::link(stateDir(), link))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready for the restart.")), QString();
