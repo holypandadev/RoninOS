@@ -1,0 +1,23 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Darkly
+Source: https://github.com/Bali10050/Darkly
+Comment: Built from upstream's source unchanged. Most files are under the GPL,
+ version 2 or later, as their headers say; a few carry MIT-style terms in
+ their own headers. Upstream's COPYING is in the source.
+
+Files: *
+Copyright: Bali10050, the Lightly and Breeze authors, and the Darkly contributors
+License: GPL-2+
+
+Files: debian/*
+Copyright: 2026 holypanda.dev
+License: GPL-2+
+
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation; either version 2 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 2
+ is in /usr/share/common-licenses/GPL-2.
