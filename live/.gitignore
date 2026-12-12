@@ -33,3 +33,5 @@
 !/config/hooks/normal/0410-no-vim.hook.chroot
 !/config/hooks/normal/9100-roninos-boot-ready.hook.chroot
 /.lock
+!/config/hooks/normal/0500-installer-offline-debs.hook.chroot
+!/config/hooks/normal/9000-installer-initramfs.hook.chroot

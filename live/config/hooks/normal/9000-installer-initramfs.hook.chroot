@@ -1,0 +1,19 @@
+#!/bin/sh
+# The installed system's initramfs, made now so installing only copies it (making it at install
+# time took ~25 s). It is the live one without live-boot: the live system's parts are set aside
+# while mkinitramfs runs, then put back.
+set -e
+out=/usr/share/roninos-installer/initramfs
+mkdir -p "$out" /tmp/live-initramfs-aside
+files=$(dpkg -L live-boot-initramfs-tools 2>/dev/null | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+for f in $files; do mkdir -p "/tmp/live-initramfs-aside${f%/*}"; mv "$f" "/tmp/live-initramfs-aside$f"; done
+for k in /boot/vmlinuz-*; do
+  v=${k#/boot/vmlinuz-}
+  mkinitramfs -o "$out/initrd.img-$v" "$v"
+done
+for f in $files; do mv "/tmp/live-initramfs-aside$f" "$f"; done
+rm -rf /tmp/live-initramfs-aside
+# never the live system's boot code in the installed one
+for i in "$out"/initrd.img-*; do
+  if lsinitramfs "$i" | grep -q 'scripts/live$'; then echo "live-boot is in $i" >&2; exit 1; fi
+done
