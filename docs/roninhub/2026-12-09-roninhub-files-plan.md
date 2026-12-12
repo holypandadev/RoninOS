@@ -1,6 +1,5 @@
 # RoninHub: install downloaded files — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Double-clicking a downloaded `.deb`, `.flatpak`, `.flatpakref` or AppImage opens RoninHub on a page for that file, where the user installs it (or adds it to their apps), then opens it and later removes it from Library.
 
