@@ -3,187 +3,245 @@
   "customThemeFile": "/usr/share/roninos/dms/roninos-theme.json",
   "barConfigs": [
     {
-      "id": "default",
-      "name": "Main Bar",
-      "enabled": true,
-      "position": 0,
-      "screenPreferences": [
-        "all"
+      "attachToScreenEdge": false,
+      "autoHide": false,
+      "autoHideDelay": 250,
+      "autoHideStrict": false,
+      "barInsetPadding": -1,
+      "barLengthMode": "full",
+      "barLengthPadding": 0,
+      "barLengthPercent": 80,
+      "batteryColorMode": "theme",
+      "borderColor": "surfaceText",
+      "borderEnabled": false,
+      "borderOpacity": 1,
+      "borderThickness": 1,
+      "bottomGap": 0,
+      "centerWidgets": [
+        "clock",
+        {
+          "enabled": true,
+          "id": "music"
+        }
       ],
-      "showOnLastDisplay": true,
+      "clickActionFollowMouse": false,
+      "clickThrough": false,
+      "dot": false,
+      "enabled": true,
+      "followInterfaceStyle": true,
+      "fontScale": 1,
+      "gothCornerRadiusOverride": false,
+      "gothCornerRadiusValue": 12,
+      "gothCornersEnabled": false,
+      "hideOnFullscreen": false,
+      "hoverPopoutDelay": 150,
+      "hoverPopouts": false,
+      "iconScale": 1,
+      "id": "default",
+      "innerPadding": 2,
+      "island": true,
+      "islandAlongOffset": 0,
+      "islandFloating": false,
+      "islandHomeLayout": [
+        {
+          "enabled": false,
+          "id": "workspaces"
+        },
+        {
+          "enabled": false,
+          "id": "media"
+        },
+        {
+          "enabled": true,
+          "id": "clock"
+        },
+        {
+          "enabled": false,
+          "id": "weather"
+        },
+        {
+          "enabled": false,
+          "id": "status"
+        },
+        {
+          "enabled": false,
+          "id": "volume"
+        },
+        {
+          "enabled": false,
+          "id": "brightness"
+        },
+        {
+          "enabled": false,
+          "id": "notifications"
+        },
+        {
+          "enabled": false,
+          "id": "privacy"
+        },
+        {
+          "enabled": false,
+          "id": "keyboardLayout"
+        },
+        {
+          "enabled": false,
+          "id": "tray"
+        }
+      ],
+      "islandNotch": true,
+      "islandOuterGap": 4,
+      "islandPalette": "dim",
+      "islandPlacement": "edge",
+      "islandRouteLauncher": "follow",
+      "islandRouteMedia": "island",
+      "islandSatelliteBackground": true,
       "leftWidgets": [
         {
-          "id": "launcherButton",
           "enabled": true,
+          "id": "launcherButton",
           "launcherLogoMode": "os"
         },
         "workspaceSwitcher",
         "focusedWindow"
       ],
-      "centerWidgets": [
-        "clock",
-        {
-          "id": "music",
-          "enabled": true
-        }
-      ],
+      "maximizeDetection": true,
+      "maximizeWidgetIcons": false,
+      "maximizeWidgetText": false,
+      "middleClickAction": "none",
+      "name": "Main Bar",
+      "noBackground": false,
+      "openOnOverview": false,
+      "popupGapsAuto": true,
+      "popupGapsManual": 4,
+      "position": 0,
+      "rightClickAction": "none",
       "rightWidgets": [
         {
-          "id": "runningApps",
-          "enabled": true
+          "enabled": true,
+          "id": "runningApps"
         },
         "systemTray",
         "clipboard",
         "notificationButton",
         {
-          "id": "systemUpdate",
-          "enabled": true
+          "enabled": true,
+          "id": "systemUpdate"
         },
         {
-          "id": "battery",
-          "enabled": true
+          "enabled": true,
+          "id": "battery"
         },
         {
-          "id": "controlCenterButton",
-          "enabled": true
+          "enabled": true,
+          "id": "controlCenterButton"
         },
         {
-          "id": "idleInhibitor",
-          "enabled": true
+          "enabled": true,
+          "id": "idleInhibitor"
         },
         "powerMenuButton"
       ],
-      "spacing": 4,
-      "innerPadding": 2,
-      "barInsetPadding": -1,
-      "barLengthPadding": 0,
-      "barLengthMode": "full",
-      "barLengthPercent": 80,
-      "bottomGap": 0,
-      "attachToScreenEdge": false,
-      "followInterfaceStyle": true,
-      "transparency": 1,
-      "surfaceColor": "default",
-      "surfaceCustomColor": "#6750A4",
-      "widgetFollowInterfaceStyle": true,
-      "widgetTransparency": 1,
-      "squareCorners": false,
-      "noBackground": false,
-      "widgetStyle": "pills",
-      "maximizeWidgetIcons": false,
-      "maximizeWidgetText": false,
-      "widgetPadding": 8,
-      "batteryColorMode": "theme",
-      "gothCornersEnabled": false,
-      "gothCornerRadiusOverride": false,
-      "gothCornerRadiusValue": 12,
-      "borderEnabled": false,
-      "borderColor": "surfaceText",
-      "borderOpacity": 1,
-      "borderThickness": 1,
-      "widgetOutlineEnabled": false,
-      "widgetOutlineColor": "primary",
-      "widgetOutlineOpacity": 1,
-      "widgetOutlineThickness": 1,
-      "fontScale": 1,
-      "iconScale": 1,
-      "autoHide": false,
-      "autoHideStrict": false,
-      "autoHideDelay": 250,
-      "showOnWindowsOpen": false,
-      "openOnOverview": false,
-      "visible": true,
-      "popupGapsAuto": true,
-      "popupGapsManual": 4,
-      "maximizeDetection": true,
-      "useOverlayLayer": false,
-      "hideOnFullscreen": false,
+      "screenPreferences": [
+        "all"
+      ],
       "scrollEnabled": true,
       "scrollXBehavior": "focusWindow",
       "scrollYBehavior": "workspace",
-      "middleClickAction": "none",
-      "rightClickAction": "none",
-      "clickActionFollowMouse": false,
-      "shadowIntensity": 0,
-      "shadowOpacity": 60,
       "shadowColorMode": "default",
       "shadowCustomColor": "#000000",
-      "shadowDirectionMode": "inherit",
       "shadowDirection": "top",
-      "clickThrough": false,
-      "hoverPopouts": false,
-      "hoverPopoutDelay": 150
+      "shadowDirectionMode": "inherit",
+      "shadowIntensity": 0,
+      "shadowOpacity": 60,
+      "showOnLastDisplay": true,
+      "showOnWindowsOpen": false,
+      "spacing": 0,
+      "squareCorners": true,
+      "surfaceColor": "default",
+      "surfaceCustomColor": "#6750A4",
+      "transparency": 1,
+      "useOverlayLayer": false,
+      "visible": true,
+      "widgetFollowInterfaceStyle": true,
+      "widgetOutlineColor": "primary",
+      "widgetOutlineEnabled": false,
+      "widgetOutlineOpacity": 1,
+      "widgetOutlineThickness": 1,
+      "widgetPadding": 8,
+      "widgetStyle": "pills",
+      "widgetTransparency": 1
     }
   ],
   "dockConfigs": [
     {
-      "id": "dock",
-      "name": "Dock",
+      "autoHide": false,
+      "borderColor": "surfaceText",
+      "borderEnabled": false,
+      "borderOpacity": 1,
+      "borderThickness": 1,
+      "bottomGap": 0,
+      "editOnRightClick": false,
       "enabled": true,
+      "followInterfaceStyle": true,
+      "groupByApp": false,
+      "iconSize": 42,
+      "id": "dock",
+      "indicatorStyle": "circle",
+      "isolateDisplays": false,
+      "itemSpacing": 8,
+      "launcherEnabled": true,
+      "launcherLogoBrightness": 0.5,
+      "launcherLogoColorOverride": "",
+      "launcherLogoContrast": 1,
+      "launcherLogoCustomPath": "",
+      "launcherLogoMode": "apps",
+      "launcherLogoSizeOffset": 0,
+      "magnification": false,
+      "magnificationExpand": false,
+      "magnificationProfile": "parabolic",
+      "magnificationScale": 130,
+      "margin": 8,
+      "maxVisibleApps": 0,
+      "maxVisibleRunningApps": 0,
+      "middleClickAction": "close",
+      "mode": "compact",
+      "name": "Dock",
+      "openOnOverview": false,
+      "order": [],
+      "position": 1,
+      "restoreSpecialWorkspaceOnClick": false,
       "screenPreferences": [
         "all"
       ],
-      "showOnLastDisplay": true,
-      "position": 1,
-      "mode": "compact",
-      "middleClickAction": "close",
-      "taskbarAlign": "center",
-      "widgetExpansion": "popout",
-      "iconSize": 42,
-      "spacing": 8,
-      "itemSpacing": 8,
-      "margin": 2,
-      "bottomGap": 0,
-      "transparency": 1,
-      "followInterfaceStyle": true,
-      "autoHide": false,
-      "smartAutoHide": true,
-      "useOverlayLayer": false,
-      "editOnRightClick": false,
-      "showOnFullscreen": false,
-      "openOnOverview": false,
-      "groupByApp": false,
       "separatePinnedAndRunningApps": false,
-      "restoreSpecialWorkspaceOnClick": false,
-      "isolateDisplays": false,
-      "indicatorStyle": "circle",
-      "borderEnabled": false,
-      "borderColor": "surfaceText",
-      "borderOpacity": 1,
-      "borderThickness": 1,
-      "launcherEnabled": true,
-      "launcherLogoMode": "apps",
-      "launcherLogoCustomPath": "",
-      "launcherLogoColorOverride": "",
-      "launcherLogoSizeOffset": 0,
-      "launcherLogoBrightness": 0.5,
-      "launcherLogoContrast": 1,
-      "maxVisibleApps": 0,
-      "maxVisibleRunningApps": 0,
+      "showOnFullscreen": false,
+      "showOnLastDisplay": true,
       "showOverflowBadge": true,
       "showTrash": true,
-      "trashFileManager": "default",
+      "smartAutoHide": true,
+      "spacing": 8,
+      "taskbarAlign": "center",
+      "transparency": 1,
       "trashCustomCommand": "",
-      "magnification": false,
-      "magnificationScale": 130,
-      "magnificationProfile": "parabolic",
-      "magnificationExpand": false,
-      "order": [],
+      "trashFileManager": "default",
+      "useOverlayLayer": false,
+      "widgetExpansion": "popout",
       "widgets": [
         {
+          "enabled": true,
           "id": "dock_launcher",
-          "widgetId": "dockLauncher",
-          "enabled": true
+          "widgetId": "dockLauncher"
         },
         {
-          "id": "dock_apps",
-          "widgetId": "appsDock",
-          "enabled": true
-        },
-        {
+          "enabled": true,
           "id": "dock_trash",
-          "widgetId": "dockTrash",
-          "enabled": true
+          "widgetId": "dockTrash"
+        },
+        {
+          "enabled": true,
+          "id": "dock_1797008709083",
+          "runningAppsCurrentWorkspace": false,
+          "widgetId": "appsDock"
         }
       ]
     }
@@ -201,7 +259,7 @@
       "borderEnabled": false
     }
   },
-  "frameEnabled": true,
+  "frameEnabled": false,
   "density": "comfortable",
   "builtInPluginSettings": {
     "dms_qr_generator": {
@@ -220,5 +278,10 @@
   "dankLauncherV2Size": "compact",
   "lockScreenWallpaperFillMode": "",
   "lockScreenPowerOffMonitorsOnLock": false,
-  "hyprlandLayoutBorderSize": 0
+  "hyprlandLayoutBorderSize": 0,
+  "blurBorderEnabled": false,
+  "focusRingWidth": 1.5,
+  "interfaceStyle": "classic",
+  "popupTransparency": 1,
+  "widgetColorMode": "default"
 }

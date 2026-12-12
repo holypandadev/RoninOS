@@ -300,7 +300,7 @@
       "middleClickAction": "close",
       "mode": "compact",
       "name": "Dock",
-      "openOnOverview": true,
+      "openOnOverview": false,
       "order": [
         "dock_launcher",
         "dock_1797010550200",

@@ -235,7 +235,7 @@
       "middleClickAction": "close",
       "mode": "compact",
       "name": "Dock",
-      "openOnOverview": true,
+      "openOnOverview": false,
       "order": [],
       "position": 1,
       "restoreSpecialWorkspaceOnClick": false,

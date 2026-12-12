@@ -2,6 +2,8 @@ roninos-session (0.1.7) trixie; urgency=medium
 
   * The desktop types in the keyboard chosen when installing (read from
     /etc/default/keyboard), unless a layout was set some other way.
+  * New accounts start with the Ronin look: a centre island on top and a
+    dock (the full bar on top is now the Frame look in RoninHub).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 12:56:10 -0400
 

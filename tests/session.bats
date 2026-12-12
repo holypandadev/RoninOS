@@ -20,12 +20,13 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -q 'start-hyprland\|Hyprland' "$x/usr/bin/roninos-session"
 }
 
-@test "a new user gets the owner's DMS look: Umbrella colours, Frame bar, compact dock, Katana" {
+@test "a new user gets the owner's DMS look: Umbrella colours, the Ronin look (centre island and dock), compact dock, Katana" {
   setup_home
   s="$home/.config/dms/settings.json"
   [ "$(jq -r .customThemeFile "$s")" = /usr/share/roninos/dms/roninos-theme.json ]
   [ "$(jq -r .currentThemeName "$s")" = custom ]
-  [ "$(jq -r .frameEnabled "$s")" = true ]
+  [ "$(jq -r .frameEnabled "$s")" = false ]   # owner 2026-12-12: the Ronin look (old Modern) is the default
+  [ "$(jq -r '.barConfigs[] | select(.id == "default") | .island' "$s")" = true ]
   [ "$(jq -r '.dockConfigs[0].mode' "$s")" = compact ]
   [ "$(jq -r '.dockConfigs[0].smartAutoHide' "$s")" = true ]   # owner 2026-12-10: keep auto-hide; the edge brings it back
   [ "$(jq -r '.barConfigs[0].leftWidgets[0].launcherLogoMode' "$s")" = os ]
@@ -171,13 +172,14 @@ hyprdump() {
   grep -qx 'background_color=rgb(000000)' <<<"$out"
 }
 
-@test "the dock sits close to the bottom edge, joined to the frame, and hides when a window covers it" {
-  # owner 2026-12-10: keep smart auto-hide and the frame look; the bottom edge brings it back (dms.bats)
+@test "the dock sits close to the bottom edge and hides when a window covers it" {
+  # owner 2026-12-10: keep smart auto-hide; the bottom edge brings it back (dms.bats).
+  # owner 2026-12-12: the Ronin look floats the dock 8 px above the edge (no frame to join).
   setup_home
   c=$(jq -c '.dockConfigs // {} | .. | objects | select(has("smartAutoHide"))' "$home/.config/dms/settings.json" | head -1)
   [ -n "$c" ]
   [ "$(jq .smartAutoHide <<<"$c")" = true ]
-  [ "$(jq .margin <<<"$c")" -le 3 ]
+  [ "$(jq .margin <<<"$c")" -le 8 ]
   [ "$(jq .useOverlayLayer <<<"$c")" = false ]
 }
 
