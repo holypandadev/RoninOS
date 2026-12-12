@@ -410,8 +410,8 @@ QString HubService::InstallDeb(const QString &name)
 QString HubService::InstallDriver(const QString &driver)
 {
     touch();
-    const QStringList packages = driverPackagesFor(driver);
-    if (packages.isEmpty())
+    const QList<QStringList> steps = driverSteps(driver);
+    if (steps.isEmpty())
         return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
     if (m_apt.isRunning())
@@ -420,19 +420,19 @@ QString HubService::InstallDriver(const QString &driver)
     m_jobs.insert(id, HelperJob{});
     m_current = id;
     m_idle.stop();
-    runDriverStep(id, packages, 0);
+    runDriverStep(id, steps, 0);
     return id;
     });
 }
 
-// One apt run per package; the job finishes after the last one, or at the first that fails.
-void HubService::runDriverStep(const QString &id, const QStringList &packages, int step)
+// One apt run per step; the job finishes after the last one, or at the first that fails.
+void HubService::runDriverStep(const QString &id, const QList<QStringList> &steps, int step)
 {
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
-    connect(&m_apt, &AptRunner::finished, this, [this, id, packages, step](bool ok, const QString &output) {
-        if (ok && step + 1 < packages.size()) {
+    connect(&m_apt, &AptRunner::finished, this, [this, id, steps, step](bool ok, const QString &output) {
+        if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
-            QTimer::singleShot(0, this, [this, id, packages, step] { runDriverStep(id, packages, step + 1); });
+            QTimer::singleShot(0, this, [this, id, steps, step] { runDriverStep(id, steps, step + 1); });
             return;
         }
         if (!ok)
@@ -445,7 +445,7 @@ void HubService::runDriverStep(const QString &id, const QStringList &packages, i
         emit Finished(id, ok, j.message);
         touch();
     });
-    m_apt.start(aptInstallArgs(packages.at(step)), AptMode::Install);
+    m_apt.start(steps.at(step), AptMode::Install);
 }
 
 QString HubService::RemoveDeb(const QString &name)

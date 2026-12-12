@@ -146,6 +146,21 @@ private slots:
         QCOMPARE(terminals, QStringList({"com.mitchellh.ghostty", "org.gnome.Terminal"}));
     }
 
+    // Audit 2026-12-12: a change that could not be written still said it was set.
+    void a_change_that_cannot_be_saved_says_so()
+    {
+        PcSettings s(&cmd, QStringLiteral("/proc/roninhub-no-home"), dataDirs());  // not writable, not even by root
+        QSignalSpy failed(&s, &PcSettings::failed);
+        s.setDefaultApp("videos", "org.gnome.Showtime");
+        QCOMPARE(failed.count(), 1);
+        s.setDefaultApp("terminal", "com.mitchellh.ghostty");
+        QCOMPARE(failed.count(), 2);
+        s.addStartupApp("com.discordapp.Discord");
+        QCOMPARE(failed.count(), 3);
+        s.setLockMinutes(10);
+        QCOMPARE(failed.count(), 4);
+        QVERIFY(failed.first().first().toString().contains("couldn't be saved"));
+    }
     void setting_videos_writes_every_video_type()
     {
         PcSettings s(&cmd, home.path(), dataDirs());

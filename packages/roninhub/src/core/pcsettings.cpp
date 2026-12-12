@@ -45,6 +45,9 @@ QString readText(const QString &path)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
+// Said when a change could not be written: the confirmation shown first is replaced by it.
+const QString kNotSaved = QStringLiteral("That change couldn't be saved, so your settings are as they were.");
+
 bool writeText(const QString &path, const QString &text)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -145,7 +148,10 @@ void PcSettings::addStartupApp(const QString &id)
         if (!e.icon.isEmpty())
             text += QStringLiteral("Icon=") + e.icon + QLatin1Char('\n');
         text += QStringLiteral("Exec=") + exec + QStringLiteral("\nX-RoninHub=true\n");
-        writeText(autostartDir() + QLatin1Char('/') + id + QStringLiteral(".desktop"), text);
+        if (!writeText(autostartDir() + QLatin1Char('/') + id + QStringLiteral(".desktop"), text)) {
+            emit failed(kNotSaved);
+            return;
+        }
         emit changed();
         return;
     }
@@ -156,7 +162,10 @@ void PcSettings::setStartupEnabled(const QString &id, bool on)
     const QString path = autostartDir() + QLatin1Char('/') + id + QStringLiteral(".desktop");
     if (!QFile::exists(path))
         return;
-    writeText(path, withKey(readText(path), QStringLiteral("Hidden"), on ? QString() : QStringLiteral("true")));
+    if (!writeText(path, withKey(readText(path), QStringLiteral("Hidden"), on ? QString() : QStringLiteral("true")))) {
+        emit failed(kNotSaved);
+        return;
+    }
     emit changed();
 }
 
@@ -324,10 +333,16 @@ void PcSettings::setDefaultApp(const QString &category, const QString &id)
             for (const QString &line : readText(path).split(QLatin1Char('\n')))
                 if (!line.trimmed().isEmpty() && stripDesktop(line.trimmed()) != id)
                     lines << line;
-            writeText(path, lines.join(QLatin1Char('\n')) + QLatin1Char('\n'));
+            if (!writeText(path, lines.join(QLatin1Char('\n')) + QLatin1Char('\n'))) {
+                emit failed(kNotSaved);
+                return;
+            }
         } else {
             const QString path = userConfig(QStringLiteral("mimeapps.list"));
-            writeText(path, withDefaults(readText(path), k.types, id));
+            if (!writeText(path, withDefaults(readText(path), k.types, id))) {
+                emit failed(kNotSaved);
+                return;
+            }
         }
         emit changed();
         return;
@@ -358,7 +373,10 @@ void PcSettings::setNotifyUpdates(bool on)
     const QJsonObject settings = *file;
     if (jsonValueAt(settings, kUpdateWidget.split(QLatin1Char('/'))).isUndefined() && on)
         return;  // no widget to show; nothing to change
-    writeJsonObject(dmsSettings(), withJsonValue(settings, kUpdateWidget.split(QLatin1Char('/')), on).toObject());
+    if (!writeJsonObject(dmsSettings(), withJsonValue(settings, kUpdateWidget.split(QLatin1Char('/')), on).toObject())) {
+        emit failed(kNotSaved);
+        return;
+    }
     emit changed();
 }
 
@@ -379,7 +397,10 @@ void PcSettings::setLockMinutes(int minutes)
     QJsonObject settings = *file;
     settings.insert(QStringLiteral("acLockTimeout"), minutes * 60);
     settings.insert(QStringLiteral("batteryLockTimeout"), minutes * 60);
-    writeJsonObject(dmsSettings(), settings);
+    if (!writeJsonObject(dmsSettings(), settings)) {
+        emit failed(kNotSaved);
+        return;
+    }
     emit changed();
 }
 

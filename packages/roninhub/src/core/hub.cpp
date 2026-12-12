@@ -9,6 +9,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QTimer>
+#include <memory>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -873,11 +874,27 @@ void Hub::runNext()
     m_running = p.key;
     setJob(p.key, QStringLiteral("running"), 0);
     Job *job = p.start();
-    connect(job, &Job::progress, this, [this, key = p.key](int percent, const QString &phase) {
+    // A job that hangs (a stalled download) must not hold up every later one: with no progress for
+    // m_stallMs it is cancelled and counted as failed.
+    auto ended = std::make_shared<bool>(false);
+    auto *watchdog = new QTimer(this);
+    watchdog->setSingleShot(true);
+    watchdog->setInterval(m_stallMs);
+    connect(job, &Job::progress, this, [this, key = p.key, watchdog, ended](int percent, const QString &phase) {
+        if (*ended)
+            return;
+        watchdog->start();
         setJob(key, QStringLiteral("running"), percent, phase);
     });
-    auto finish = [this, p, job](bool ok, const QString &message) {
-        job->deleteLater();
+    auto end = [this, p, job, watchdog, ended](bool ok, const QString &message, bool stalled) {
+        if (*ended)
+            return;
+        *ended = true;
+        watchdog->deleteLater();
+        if (stalled && !job->isFinished())
+            connect(job, &Job::finished, job, &QObject::deleteLater);  // its work may still report to it
+        else
+            job->deleteLater();
         m_running.clear();
         setJob(p.key, QString(), 0);
         if (!ok && !message.isEmpty())
@@ -889,10 +906,16 @@ void Hub::runNext()
         emit jobFinished(p.key, ok, message);
         runNext();
     };
-    if (job->isFinished())
-        finish(job->ok(), job->message());
-    else
-        connect(job, &Job::finished, this, finish);
+    if (job->isFinished()) {
+        end(job->ok(), job->message(), false);
+        return;
+    }
+    connect(job, &Job::finished, this, [end](bool ok, const QString &message) { end(ok, message, false); });
+    connect(watchdog, &QTimer::timeout, this, [job, end] {
+        job->cancel();
+        end(false, QStringLiteral("This stopped responding, so RoninHub stopped it. Try again."), true);
+    });
+    watchdog->start();
 }
 
 void Hub::bump()
