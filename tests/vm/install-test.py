@@ -76,7 +76,10 @@ class Shell:
 
     def up(self, tries=150):
         for _ in range(tries):
-            if "UP" in self.run("echo U''P", 4): return True
+            if "UP" in self.run("echo U''P", 4):
+                # No echo of the typed command, no wrapping at 80 columns: only the output comes back.
+                self.run("stty -echo cols 4000", 4)
+                return True
             time.sleep(2)
         return False
 
@@ -188,13 +191,13 @@ if UI:
         time.sleep(2)
     check(up, "the USB stick opens the installer first (before the desktop)")
     time.sleep(10); qmp.shot("ui-1-welcome")
-    check("roninos-session" not in sh.run("pgrep -af roninos-session | grep -v pgrep; echo -"), "the desktop is not started yet")
+    check(sh.run("pgrep -f 'roninos-[s]ession' >/dev/null && echo DESK''TOP || echo NO''NE").endswith("NONE"), "the desktop is not started yet")
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
     QCODE = {" ": "spc", "\n": "ret"}
     # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step.
     steps = [("spanish spain", "ret"), ("", "ret"), ("madrid", "ret"),
-             (USER, "tab"), (PASSWORD, "tab"), (PASSWORD, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
-    names = ["language", "keyboard", "timezone", "username", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
+             (USER, "tab"), ("", "tab"), (PASSWORD, "tab"), (PASSWORD, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
+    names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
     for (text, key), name in zip(steps, names):
         for ch in text:
             qmp.key(QCODE.get(ch, ch)); time.sleep(0.12)
@@ -382,7 +385,8 @@ if MODE == "whole":
             time.sleep(4)
             try:
                 b = sh.run("cat /proc/sys/kernel/random/boot_id", 4)
-                if b and b != old and re.fullmatch(r"[0-9a-f-]{36}", b): return b
+                if b and b != old and re.fullmatch(r"[0-9a-f-]{36}", b):
+                    sh.up(); return b
             except OSError: pass
         return ""
     boot_id = next_boot(boot_id)
