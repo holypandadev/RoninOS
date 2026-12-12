@@ -8,6 +8,8 @@ L := $(D)/usr/lib/roninos-snapshots
 override_dh_auto_install:
 	install -Dm755 files/setup $(L)/setup
 	install -Dm755 files/refresh-boot-menu $(L)/refresh-boot-menu
+	install -Dm755 files/what-changes $(L)/what-changes
+	install -Dm755 files/label-snapshot $(L)/label-snapshot
 	install -Dm755 files/boot-ok $(L)/boot-ok
 	install -Dm755 files/after-restore $(L)/after-restore
 	install -Dm755 files/notice $(L)/notice

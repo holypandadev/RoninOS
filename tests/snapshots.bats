@@ -62,6 +62,39 @@ menu() {
   ! grep -q "snapshots/15/" <<<"$output" || false    # "post" snapshots are not listed
 }
 
+@test "each earlier version says what came after it: an update, installing software or removing software" {
+  snapshot 2 pre apt "2026-12-07 14:40:00" 6.17.0-1-amd64
+  snapshot 4 pre apt:update "2026-12-08 14:40:00" 6.17.0-1-amd64
+  snapshot 6 pre apt:install "2026-12-09 14:40:00" 6.17.0-1-amd64
+  snapshot 8 pre apt:remove "2026-12-10 14:40:00" 6.17.0-1-amd64
+  run menu
+  echo "$output"
+  grep -q "menuentry 'Before the update of 7 Dec 2026, 3:40 PM'" <<<"$output"
+  grep -q "menuentry 'Before the update of 8 Dec 2026, 3:40 PM'" <<<"$output"
+  grep -q "menuentry 'Before installing software (9 Dec 2026, 3:40 PM)'" <<<"$output"
+  grep -q "menuentry 'Before removing software (10 Dec 2026, 3:40 PM)'" <<<"$output"
+}
+
+@test "what apt is about to do is told apart, and written on the snapshot taken before it" {
+  run=$W/run; mkdir -p "$run"
+  feed() { printf 'VERSION 3\nAPT::Architecture=amd64\n\n%b' "$1" | RONINOS_SNAPSHOTS_RUN=$run /usr/lib/roninos-snapshots/what-changes; cat "$run/change"; }
+  [ "$(feed 'chrome - - none < 1.0 amd64 same /var/cache/apt/archives/chrome_1.0_amd64.deb\nlibx - - none < 2 amd64 same /x.deb\n')" = install ]
+  [ "$(feed 'chrome 1.0 amd64 same < 1.1 amd64 same /x.deb\nnew - - none < 2 amd64 same /y.deb\n')" = update ]
+  [ "$(feed 'chrome 1.0 amd64 same > - - none **REMOVE**\n')" = remove ]
+  # after apt: the newest "apt" snapshot gets the label (snapper is told; here a stand-in records it)
+  snapshot 3 pre apt "2026-12-10 09:00:00"; snapshot 4 post apt "2026-12-10 09:01:00"
+  snapshot 5 pre apt "2026-12-11 09:00:00"; snapshot 6 post apt "2026-12-11 09:01:00"
+  mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$*" >> %s/snapper.log\n' "$W" > "$W/bin/snapper"; chmod 755 "$W/bin/snapper"
+  echo install > "$run/change"
+  PATH=$W/bin:$PATH RONINOS_SNAPSHOTS_RUN=$run RONINOS_SNAPSHOTS_DIR=$W/s /usr/lib/roninos-snapshots/label-snapshot
+  [ "$(cat "$W/snapper.log")" = "-c root modify -d apt:install 5" ]
+  [ ! -e "$run/change" ]
+  grep -q 'Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes"; }' /etc/apt/apt.conf.d/81roninos-snapshots
+  # whatever happens to it, it never stops apt
+  printf 'garbage' | RONINOS_SNAPSHOTS_RUN=/proc/nope /usr/lib/roninos-snapshots/what-changes
+  grep -q 'what-changes::Version "3"' /etc/apt/apt.conf.d/81roninos-snapshots
+}
+
 @test "the boot menu takes the newest kernel of a snapshot and skips snapshots it cannot start" {
   snapshot 3 pre apt "2026-12-10 09:00:00" 6.12.0-1-amd64
   touch "$W/s/3/snapshot/boot/vmlinuz-6.17.0-2-amd64" "$W/s/3/snapshot/boot/initrd.img-6.17.0-2-amd64"

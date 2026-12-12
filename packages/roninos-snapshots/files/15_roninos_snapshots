@@ -30,19 +30,25 @@ for n in $(ls "$S" 2>/dev/null | grep -E '^[0-9]+$' | sort -rn); do
     info="$S/$n/info.xml"; snap="$S/$n/snapshot"
     [ -f "$info" ] && [ -d "$snap/boot" ] || continue
     [ "$(tag type "$info")" = pre ] || continue
-    [ "$(tag description "$info")" = apt ] || continue
+    desc=$(tag description "$info")                           # apt, or apt:<what came after> (label-snapshot)
+    case "$desc" in apt|apt:*) ;; *) continue ;; esac
     kernel=$(ls "$snap"/boot/vmlinuz-* 2>/dev/null | sed 's:.*/vmlinuz-::' | sort -V | tail -n 1)
     [ -n "$kernel" ] && [ -f "$snap/boot/initrd.img-$kernel" ] || continue
     utc=$(tag date "$info")                                   # snapper writes UTC
     when=$(date -d "$utc UTC" '+%-d %b %Y, %-I:%M %p' 2>/dev/null || echo "$utc")
     iso=$(date -u -d "$utc UTC" '+%Y-%m-%dT%H:%MZ' 2>/dev/null || echo unknown)
+    case "$desc" in
+        apt:install) title="Before installing software ($when)" ;;
+        apt:remove) title="Before removing software ($when)" ;;
+        *) title="Before the update of $when" ;;
+    esac
     entries="$entries
-	menuentry 'Before the update of $when' --class roninos --class gnu-linux --class os {
+	menuentry '$title' --class roninos --class gnu-linux --class os {
 		load_video
 		insmod gzio
 		set gfxpayload=keep
 $access
-		echo 'Starting RoninOS as it was before the update of $when...'
+		echo 'Starting RoninOS as it was: $title...'
 		linux /@snapshots/$n/snapshot/boot/vmlinuz-$kernel root=UUID=$uuid ro rootflags=subvol=@snapshots/$n/snapshot ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT} roninos.snapshot=$n roninos.when=$iso
 		initrd /@snapshots/$n/snapshot/boot/initrd.img-$kernel
 	}"
