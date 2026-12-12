@@ -139,6 +139,8 @@ public:
     // At most `ms`, then the network checks are told to stop.
     void settle(int ms = 120000);
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
+    // A running job that reports nothing for this long is stopped, so the queue goes on (tests shorten it).
+    void setStallTimeout(int ms) { m_stallMs = ms; }
     Q_INVOKABLE QString jobStatus(const QString &id) const;
     Q_INVOKABLE int jobPercent(const QString &id) const;
     Q_INVOKABLE void clearMessage();
@@ -252,5 +254,6 @@ private:
     QStringList m_featured;
     QList<Pending> m_queue;
     QString m_running;
+    int m_stallMs = 15 * 60 * 1000;
     QHash<QString, QPair<QString, int>> m_jobs;  // key -> (status, percent)
 };

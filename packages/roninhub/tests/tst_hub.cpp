@@ -136,6 +136,28 @@ private slots:
         QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
         QVERIFY(hub->app("org.blender.Blender").value("installedKind") == QStringLiteral("flatpak"));
     }
+    // Audit 2026-12-12: a job that hangs (a stalled download) blocked every later one for good.
+    void a_job_that_stops_responding_is_stopped_and_the_queue_goes_on()
+    {
+        hub->load();
+        hub->setStallTimeout(300);
+        hub->install("org.blender.Blender", "flatpak");
+        hub->install("org.kde.krita", "flatpak");
+        bool cancelled = false;
+        fp->jobs.first()->setCancelHandler([&cancelled] { cancelled = true; });
+        QTest::qWait(200);
+        fp->jobs.first()->reportProgress(10, QStringLiteral("Downloading"));  // progress keeps it going
+        QTest::qWait(200);
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->jobStatus("org.kde.krita"), QStringLiteral("running"), 3000);
+        QVERIFY(cancelled);
+        QVERIFY2(hub->message().contains("stopped responding"), qPrintable(hub->message()));
+        QCOMPARE(hub->jobStatus("org.blender.Blender"), QString());
+        // the stopped job ending late changes nothing
+        finish(fp->jobs.first());
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
+        QCOMPARE(fp->calls.size(), 2);
+    }
     void failed_job_reports_plain_message_and_others_continue()
     {
         hub->load();

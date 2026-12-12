@@ -33,7 +33,8 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 
 // The RoninOS packages for a graphics driver RoninHub offers ("nvidia", "nvidia-legacy"), one apt
 // run each, in order; empty for anything else.
-QStringList driverPackagesFor(const QString &driver);
+// The apt runs (their arguments) that put a driver on the PC, in order; empty for an unknown driver.
+QList<QStringList> driverSteps(const QString &driver);
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);

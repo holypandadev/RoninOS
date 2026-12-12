@@ -158,6 +158,25 @@ private slots:
         QVERIFY(!theme(d, "void").value("current").toBool());
     }
 
+    // Audit 2026-12-12: a change that could not be written still said "applied".
+    void a_change_that_cannot_be_saved_says_so()
+    {
+        const QString nowhere = QStringLiteral("/proc/roninhub-no-home");  // not writable, not even by root
+        DesktopSettings d(&cmd, looks(), nowhere);
+        d.setThemesDir(themes());
+        QSignalSpy failed(&d, &DesktopSettings::failed);
+        d.applyLook("classic");
+        QCOMPARE(failed.count(), 1);
+        d.applyTheme("sky");
+        QCOMPARE(failed.count(), 2);
+        d.setSeeThrough(false);
+        QCOMPARE(failed.count(), 3);
+        d.setDynamicTiling(true);
+        QCOMPARE(failed.count(), 4);
+        d.setSnapAssist(false);
+        QCOMPARE(failed.count(), 5);
+        QVERIFY(failed.first().first().toString().contains("couldn't be saved"));
+    }
     // A theme only points Dux Shell at its colours: the look and everything else stay.
     void a_theme_points_dms_at_its_colours_and_keeps_the_look()
     {
