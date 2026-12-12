@@ -9,6 +9,7 @@ Security fixes in these reach people only when their pin moves, so every day:
     passes. Apps and tools, and the sid rebuilds that are libraries.
   - REPORT: a newer version is only listed (out/upstream-report.md), for a person to try:
     the desktop itself (Hyprland, Quickshell, DMS), where a new version changes what people see.
+Also moves tools/base-image, the build containers' Debian image pinned by digest.
 Appends what moved to out/watch.md. Network errors skip an entry, never fail the check.
 """
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
@@ -106,6 +107,32 @@ def bump_changelog(name, version, text):
     open(f, "w").write(entry + old)
 
 
+def registry_digest(image="library/debian", tag="trixie"):
+    """The digest Docker Hub serves for image:tag now (the multi-platform index)."""
+    token = json.loads(get(f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:{image}:pull"))["token"]
+    req = urllib.request.Request(f"https://registry-1.docker.io/v2/{image}/manifests/{tag}", method="HEAD", headers={
+        "Authorization": "Bearer " + token, "User-Agent": "roninos-watch",
+        "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        digest = r.headers["Docker-Content-Digest"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest or ""):
+        raise ValueError(f"unexpected digest {digest!r}")
+    return digest
+
+
+def move_base_image(path="tools/base-image", current=registry_digest):
+    """tools/base-image: the build containers' Debian, pinned by digest; moves to what Docker Hub
+    serves now (Debian's point releases and security fixes in the image). The ISO's own packages
+    come from apt, not from this image. Returns the line for out/watch.md, or None."""
+    have = open(path).read().strip()
+    name, old = have.split("@", 1)
+    new = current()
+    if new == old:
+        return None
+    open(path, "w").write(f"{name}@{new}\n")
+    return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "versions.toml"
     import tomllib
@@ -147,6 +174,14 @@ def main():
         if is_newer:
             (moved if header in MOVE else report).append(line)
     open(path, "w").write(text)
+    base = os.path.join(os.path.dirname(os.path.abspath(path)), "tools", "base-image")
+    if os.path.exists(base):
+        try:
+            line = move_base_image(base)
+            if line:
+                moved.append(line)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError) as err:
+            print(f"base image: skipped ({err})", file=sys.stderr)
     os.makedirs("out", exist_ok=True)
     if moved:
         with open("out/watch.md", "a") as f:
