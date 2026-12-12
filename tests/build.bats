@@ -46,6 +46,19 @@ teardown() { rm -rf "$OUT"; }
   grep -q '^Debian' /etc/issue.net
 }
 
+@test "while roninos-branding is unpacked but not yet set up, the system still has an os-release" {
+  # 2026-12-12, upgrade test: in one big install (Debian to RoninOS) DKMS ran in that window and
+  # failed with "System is missing os-release file", taking the kernel and the desktop with it
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  dpkg --unpack "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  [ -e /etc/os-release ]
+  ( . /etc/os-release; [ -n "$ID" ] )
+  dpkg --configure roninos-branding >/dev/null
+  ( . /etc/os-release; [ "$ID" = roninos ] )
+  dpkg --purge roninos-branding >/dev/null
+  ( . /etc/os-release; [ "$ID" = debian ] )
+}
+
 @test "roninos-branding makes the RoninOS splash the boot screen, and purging gives Debian's back" {
   tools/build-package.sh packages/roninos-branding --out "$OUT"
   apt-get install -y -qq plymouth >/dev/null
