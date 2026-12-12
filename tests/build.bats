@@ -143,6 +143,19 @@ make_dsc() {
   [[ "$output" == *"checksum mismatch for deb-dummy"* ]]
 }
 
+@test "[deb.*] refuses source files that do not match the sums in the pinned .dsc" {
+  src=$(mktemp -d); sd=$(make_dsc "$src")
+  # Someone swaps the tarball on the server; the .dsc (pinned) is untouched.
+  # (a real source tree, changed: what a swapped tarball would look like)
+  t=$(ls "$src"/deb-dummy_2.0.tar.*); sed -i 's/^Description: test$/Description: swapped/' "$src/deb-dummy-2.0/debian/control"
+  tar -cJf "$t" -C "$src" deb-dummy-2.0
+  printf '[deb.deb-dummy]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$sd" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot unpack"* ]]
+  [ ! -e "$OUT/deb-dummy_2.0~roninos13+1_all.deb" ]
+}
+
 @test "roninos-archive-keyring ships the archive key and the RoninOS apt source" {
   run tools/build-package.sh packages/roninos-archive-keyring --out "$OUT"
   [ "$status" -eq 0 ]
@@ -398,4 +411,29 @@ make_dsc() {
   grep -qx 'v4l2loopback' "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf"
   grep -q '^options v4l2loopback .*exclusive_caps=1' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
   grep -q 'card_label="OBS Virtual Camera"' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
+}
+
+@test "a pinned Debian file the pool no longer has comes from snapshot.debian.org (package, source, upstream tarball)" {
+  [ -z "${OFFLINE:-}" ] || skip "needs the network"
+  for f in hello_2.10-4_amd64.deb hello_2.9-2.dsc hello_2.9.orig.tar.gz; do
+    run curl -fsS -o /dev/null "http://deb.debian.org/debian/pool/main/h/hello/$f"
+    [ "$status" -ne 0 ]                     # really gone from the pool
+    run tools/fetch-pinned "http://deb.debian.org/debian/pool/main/h/hello/$f" "$OUT/$f"
+    [ "$status" -eq 0 ]; [[ "$output" == *"snapshot.debian.org"* ]]
+  done
+  dpkg-deb -f "$OUT/hello_2.10-4_amd64.deb" Version | grep -qx 2.10-4
+  grep -qx 'Version: 2.9-2' "$OUT/hello_2.9-2.dsc"
+  # the tarball is the one the .dsc names
+  sum=$(sha256sum "$OUT/hello_2.9.orig.tar.gz" | cut -d' ' -f1)
+  grep -q "$sum .* hello_2.9.orig.tar.gz" "$OUT/hello_2.9-2.dsc" || grep -q "$(md5sum "$OUT/hello_2.9.orig.tar.gz" | cut -d' ' -f1) .* hello_2.9.orig.tar.gz" "$OUT/hello_2.9-2.dsc"
+}
+
+@test "fetch-pinned takes a file that is still there straight from its address, and fails cleanly on a name nobody has" {
+  [ -z "${OFFLINE:-}" ] || skip "needs the network"
+  run tools/fetch-pinned "http://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3.dsc" "$OUT/a.dsc"
+  [ "$status" -eq 0 ]; [[ "$output" != *snapshot* ]]
+  run tools/fetch-pinned "http://deb.debian.org/debian/pool/main/h/hello/hello_9.99-1.dsc" "$OUT/b.dsc"
+  [ "$status" -ne 0 ]; [ ! -e "$OUT/b.dsc" ]
+  run tools/fetch-pinned "https://example.invalid/x.deb" "$OUT/c.deb"     # not Debian's pool: no second place to look
+  [ "$status" -ne 0 ]
 }
