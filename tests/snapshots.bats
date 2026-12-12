@@ -89,7 +89,7 @@ menu() {
   PATH=$W/bin:$PATH RONINOS_SNAPSHOTS_RUN=$run RONINOS_SNAPSHOTS_DIR=$W/s /usr/lib/roninos-snapshots/label-snapshot
   [ "$(cat "$W/snapper.log")" = "-c root modify -d apt:install 5" ]
   [ ! -e "$run/change" ]
-  grep -q 'Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes"; }' /etc/apt/apt.conf.d/81roninos-snapshots
+  grep -q 'Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes 2>/dev/null || cat >/dev/null"; }' /etc/apt/apt.conf.d/81roninos-snapshots
   # whatever happens to it, it never stops apt
   printf 'garbage' | RONINOS_SNAPSHOTS_RUN=/proc/nope /usr/lib/roninos-snapshots/what-changes
   grep -q 'what-changes::Version "3"' /etc/apt/apt.conf.d/81roninos-snapshots
@@ -110,6 +110,11 @@ menu() {
   run menu; [ -z "$output" ]
   snapshot 2 pre apt "2026-12-10 09:00:00" 6.17.0-2-amd64
   run env RONINOS_SNAPPER_CONFIG=/nonexistent RONINOS_SNAPSHOTS_DIR="$W/s" /etc/grub.d/15_roninos_snapshots
+  [ -z "$output" ]  # the package was removed (this script stays until purge): the snapshots could not start any more
+  run menu; [ -n "$output" ]
+  mv /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot "$W/overlay"
+  run menu
+  mv "$W/overlay" /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot
   [ -z "$output" ]
 }
 
