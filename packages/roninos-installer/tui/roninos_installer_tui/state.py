@@ -57,6 +57,7 @@ class Model:
         self.windows_size = 0
 
         self.percent = 0
+        self.install_seconds = None   # how long the last install took
         self.phase = ""
         self.failure = ""
         self.log_tail = ""

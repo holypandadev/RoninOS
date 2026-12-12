@@ -20,7 +20,7 @@ from . import regional
 from . import state as st
 from .config import ConfigError, remove_config, write_config
 from .paths import Paths
-from .progress import Eta, ProgressParser
+from .progress import Eta, ProgressParser, took_text
 from .widgets import (AMBER, GREEN, GREY, GREY_DIM, RED, RED_SOFT, WHITE, Card, CardList, ChoiceList,
                       ProgressLine, SplitBar, image_method, logo_widget, step_dots)
 
@@ -71,15 +71,20 @@ class StepScreen(Screen):
                 yield from self.content()
             if self.show_footer:
                 with Horizontal(id="footer"):
-                    back = Button(self.back_label, id="back", classes="ghost")
-                    if not self.show_back:
-                        back.visible = False    # keeps its room, so a middle button stays centred
-                    yield back
-                    yield Static(classes="spacer")
-                    if self.extra_buttons:    # centred between Back and Next
+                    if not self.show_back and self.extra_buttons:    # the extra button takes Back's place
                         for button_id, label in self.extra_buttons:
                             yield Button(label, id=button_id, classes="ghost extra")
                         yield Static(classes="spacer")
+                    else:
+                        back = Button(self.back_label, id="back", classes="ghost")
+                        if not self.show_back:
+                            back.visible = False    # keeps its room
+                        yield back
+                        yield Static(classes="spacer")
+                        if self.extra_buttons:    # centred between Back and Next
+                            for button_id, label in self.extra_buttons:
+                                yield Button(label, id=button_id, classes="ghost extra")
+                            yield Static(classes="spacer")
                     yield Button(self.next_label, id="next", classes="primary")
 
     def content(self) -> ComposeResult:
@@ -639,35 +644,26 @@ class DoneScreen(StepScreen):
     BINDINGS = [Binding("escape", "nothing", show=False)]
 
     def content(self):
-        yield Static(id="countdown")
+        yield Static(id="took")
         with Center():
             yield Button("Restart now", id="restart", classes="primary")
 
     def on_mount(self):
-        self.left = self.app.countdown
         self.sync()
         self.query_one("#restart", Button).focus()
-        self._timer = self.set_interval(1, self._tick)
-
-    def _tick(self):
-        self.left = max(0, self.left - 1)
-        self.sync()
-        if self.left == 0:
-            self._timer.stop()
-            self.app.restart_now()
 
     def sync(self):
         if self.app.rebooting:
             text = Text("Restarting…", style=GREY)
+        elif self.model.install_seconds is not None:
+            text = Text(took_text(self.model.install_seconds), style=GREY)
         else:
-            unit = "second" if self.left == 1 else "seconds"
-            text = Text.assemble(("Restarting in ", GREY), (str(self.left), f"bold {WHITE}"), (f" {unit}", GREY))
-        self.query_one("#countdown", Static).update(text)
+            text = Text("")
+        self.query_one("#took", Static).update(text)
 
     @on(Button.Pressed, "#restart")
     def _restart(self, event):
         event.stop()
-        self._timer.stop()
         self.app.restart_now()
         self.sync()
 
@@ -692,13 +688,12 @@ class InstallerApp(App):
         Binding("ctrl+c", "quit", show=False, priority=True),
     ]
 
-    def __init__(self, paths: Paths = None, countdown: int = 10, tip_seconds: float = 8, start_jobs: bool = True,
+    def __init__(self, paths: Paths = None, tip_seconds: float = 8, start_jobs: bool = True,
                  logo_method: str = ""):
         super().__init__()
         self.paths = paths or Paths.from_environment()
         self.logo_method = logo_method   # "sixel", "tgp" or "": see widgets.image_method
         self.model = st.Model(self.paths)
-        self.countdown = countdown
         self.tip_seconds = tip_seconds
         self.start_jobs = start_jobs
         self.eta = Eta()
@@ -821,7 +816,9 @@ class InstallerApp(App):
                 outcome = ("failed", str(e))
                 return
             await self.go(st.INSTALLING)
-            self.eta.update(0, time.monotonic())
+            started = time.monotonic()
+            m.install_seconds = None
+            self.eta.update(0, started)
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *self.paths.install_command(path), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -842,6 +839,7 @@ class InstallerApp(App):
                             self.sync_screen()
                     elif e.kind == "done":
                         m.percent = 100
+                        m.install_seconds = time.monotonic() - started
                         outcome = ("done",)
                     elif e.kind == "failed":
                         outcome = ("failed", e.text)

@@ -36,7 +36,7 @@ def test_the_package_ships_the_logo_picture_and_installer_finds_it():
 async def test_every_screen_starts_with_the_logo(fake_env, monkeypatch, method, kind):
     from roninos_installer_tui.app import InstallerApp
     monkeypatch.setenv("RONINOS_INSTALLER_LOGO", str(LOGO))
-    app = InstallerApp(Paths.from_environment(), countdown=1, logo_method=method)
+    app = InstallerApp(Paths.from_environment(), logo_method=method)
     async with app.run_test(size=(120, 36)) as pilot:
         await pilot.pause()
         assert isinstance(app.screen.query_one("#logo"), kind)

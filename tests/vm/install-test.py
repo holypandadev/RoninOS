@@ -223,7 +223,10 @@ if UI:
         time.sleep(5)
     check(seen_backend, "the installer started the install after Erase and install")
     check(done, "the install finished")
-    # The done screen restarts the PC by itself; the live system comes back (same kernel line).
+    # The done screen waits for Restart now (it has the focus); the live system comes back (same kernel line).
+    time.sleep(5)
+    check(sh.run("cat /proc/sys/kernel/random/boot_id") == boot_id, "the done screen waits instead of restarting by itself")
+    qmp.key("ret")
     rebooted = False
     for _ in range(60):
         time.sleep(5)
@@ -232,7 +235,7 @@ if UI:
                 rebooted = True; break
         except OSError:
             pass
-    check(rebooted, "the installer restarts the PC when it is done")
+    check(rebooted, "Restart now restarts the PC")
     if failures:
         log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
 else:

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_a_focused_red_button_has_no_block_behind_it(fake_env):
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         await app.go("summary")
         await pilot.pause()
@@ -24,7 +24,7 @@ async def test_a_focused_red_button_has_no_block_behind_it(fake_env):
 async def test_the_tip_text_is_centred(fake_env, monkeypatch):
     monkeypatch.setenv("RONINOS_INSTALL_BACKEND", str(FIXTURES.parent / "fakes" / "slow-backend"))
     monkeypatch.setenv("SLOW_GATE", "/nonexistent")
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         m = app.model
         m.set_username("maria"); m.password = m.confirm = "correct horse battery"
@@ -44,7 +44,7 @@ async def test_the_tip_text_is_centred(fake_env, monkeypatch):
 
 
 async def test_the_summary_box_is_centred(fake_env):
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         await app.go("summary")
         await pilot.pause()
@@ -53,7 +53,7 @@ async def test_the_summary_box_is_centred(fake_env):
 
 
 async def test_the_summary_title_is_centred(fake_env):
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         await app.go("summary")
         await pilot.pause()
@@ -64,7 +64,7 @@ async def test_the_summary_title_is_centred(fake_env):
 
 
 async def test_the_keyboard_list_has_room_without_a_test_box(fake_env):
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(128, 36)) as pilot:       # about a 1280x720 screen in foot
         await app.go("keyboard")
         await pilot.pause()
@@ -73,7 +73,7 @@ async def test_the_keyboard_list_has_room_without_a_test_box(fake_env):
 
 
 async def test_computer_name_sits_beside_the_user_name(fake_env):
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(128, 36)) as pilot:
         await app.go("account")
         await pilot.pause()
@@ -86,7 +86,7 @@ async def test_computer_name_sits_beside_the_user_name(fake_env):
 
 async def test_every_button_is_the_same_size(fake_env, monkeypatch):
     monkeypatch.setenv("RONINOS_INSTALLER_FIRST", "1")
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     widths = set()
     async with app.run_test(size=(128, 36)) as pilot:
         m = app.model
@@ -99,3 +99,4 @@ async def test_every_button_is_the_same_size(fake_env, monkeypatch):
             await pilot.pause()
             widths |= {(step, b.region.width) for b in app.screen.query("Button") if b.display and b.region.width}
     assert len({w for _, w in widths}) == 1, sorted(widths)
+
