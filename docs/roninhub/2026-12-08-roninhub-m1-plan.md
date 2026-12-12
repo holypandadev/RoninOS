@@ -1,6 +1,5 @@
 # RoninHub milestone 1 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A RoninHub that runs and is tested: one store over the RoninOS repo and Flatpak apps (Discover, search, app page with the Package type choice), Library (Open/Remove), Updates (check, Update all: Flatpak live, the RoninOS batch downloaded and staged), and a small root helper whose fixed actions need no password.
 
