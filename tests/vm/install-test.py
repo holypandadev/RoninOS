@@ -362,6 +362,8 @@ if MODE == "whole":
     check("roninos_boot=ok" in sh.run(f"grub-editenv {env_file} list"), "a good start is marked on the EFI partition")
     check(sh.run("snapper -c root list --columns number 2>&1 | tail -n +3 | wc -l") == "1", "snapper is set up (only its own snapshot 0)")
     sh.run(f"echo 'mine' > /home/{USER}/keep.txt; chown {USER}: /home/{USER}/keep.txt")
+    for at in ("/var/lib/flatpak", "/var/log"):
+        check(sh.run(f"findmnt -no SOURCE {at}").endswith(f"[/@{at.rsplit('/', 1)[1]}]"), f"{at} is its own subvolume, out of the snapshots")
     # An "update" that stops the login screen: a package whose install masks greetd.
     sh.run("rm -rf /tmp/brk; mkdir -p /tmp/brk/DEBIAN; printf 'Package: roninos-test-break\\nVersion: 1\\nArchitecture: all\\n"
            "Maintainer: test <t@t>\\nDescription: stops the login screen\\n' > /tmp/brk/DEBIAN/control; "
@@ -369,6 +371,8 @@ if MODE == "whole":
            "chmod 755 /tmp/brk/DEBIAN/postinst; dpkg-deb -b /tmp/brk /tmp/brk.deb >/dev/null")
     t0 = time.time()
     out = sh.run("apt-get install -y /tmp/brk.deb 2>&1 | tail -n 5", 600)
+    # after the snapshot: an app installed from Flathub, a log line (both must still be there after going back)
+    sh.run("mkdir -p /var/lib/flatpak/app/org.roninos.TestApp; echo app > /var/lib/flatpak/app/org.roninos.TestApp/mark; echo seen > /var/log/roninos-test.log")
     log(f"the update with its snapshot took {time.time() - t0:.0f} s")
     snaps = sh.run("snapper -c root list --columns number,type,description 2>&1 | tail -n +3")
     log("snapshots:\n" + snaps)
@@ -420,6 +424,8 @@ if MODE == "whole":
     check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the earlier version has the login screen again")
     check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the earlier version does not have the update")
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are as they were left")
+    check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
+    check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
@@ -435,6 +441,7 @@ if MODE == "whole":
     check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the login screen runs")
     check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the kept system is the one from before the update")
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are still there")
+    check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot stay after keeping the earlier version")
     for _ in range(12):
         if sh.run("test -e /var/lib/roninos-snapshots/restored && echo WA''IT || echo DO''NE") == "DONE": break
         time.sleep(5)

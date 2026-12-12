@@ -135,14 +135,20 @@ mount "$root" "$T"
 btrfs subvolume create "$T/@"
 btrfs subvolume create "$T/@home"
 btrfs subvolume create "$T/@snapshots"   # earlier versions of the system (roninos-snapshots)
+# Kept out of those snapshots: apps from Flathub (going back never removes them, and their updates
+# never fill the disk with old copies) and the logs (they show what went wrong).
+btrfs subvolume create "$T/@flatpak"
+btrfs subvolume create "$T/@log"
 umount "$T"
 opts=compress=zstd:1,noatime
 mount -o "subvol=@,$opts" "$root" "$T"
-mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots"
+mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots" "$T/var/lib/flatpak" "$T/var/log"
 mount -o "subvol=@home,$opts" "$root" "$T/home"
+mount -o "subvol=@flatpak,$opts" "$root" "$T/var/lib/flatpak"
+mount -o "subvol=@log,$opts" "$root" "$T/var/log"
 mount "$esp" "$T/boot/efi"
 cleanup() {
-  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi home; do umount -q "$T/$m" 2>/dev/null || true; done
+  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
   umount -q "$T" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -162,9 +168,12 @@ inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 
 uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
-# RoninOS: btrfs root, home and snapshots (subvolumes @, @home, @snapshots), EFI system partition.
+# RoninOS: btrfs root, home, snapshots, Flathub apps and logs (subvolumes @, @home, @snapshots,
+# @flatpak, @log), EFI system partition.
 UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
 UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
+UUID=$(uuid "$root") /var/lib/flatpak btrfs subvol=@flatpak,$opts 0 0
+UUID=$(uuid "$root") /var/log  btrfs subvol=@log,$opts  0 0
 UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
 EOF
