@@ -1,0 +1,26 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Go
+Source: https://go.dev/dl/
+Comment: RoninOS repackages the official Go release unchanged, in /usr/lib/go-official.
+ Its licence and those of the code it vendors are next to that code
+ (/usr/lib/go-official/LICENSE and the LICENSE files under src/).
+
+Files: *
+Copyright: 2009 The Go Authors
+License: BSD-3-clause
+
+Files: debian/*
+Copyright: 2026 holypanda.dev
+License: GPL-3+
+
+License: BSD-3-clause
+ The full text is in /usr/lib/go-official/LICENSE.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation, either version 3 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 3
+ is in /usr/share/common-licenses/GPL-3.

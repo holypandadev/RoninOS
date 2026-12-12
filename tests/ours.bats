@@ -84,6 +84,23 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [ "$status" -eq 0 ]
 }
 
+@test "the first-use node keeps the default Node someone chose" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/fnm_*_amd64.deb "$x"
+  b=$(mktemp -d)
+  # a stand-in fnm: lists $LIST, logs every call
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in list) printf "$LIST";; esac\nexit 0\n' "$b" > "$b/fnm"; chmod 755 "$b/fnm"
+  # Node 22 chosen as default, 24 also installed: nothing changes the default
+  : > "$b/log"; LIST='* v22.1.0 default\n* v24.0.0\n' PATH="$b:$PATH" "$x/usr/lib/fnm/first-use/node" -v
+  ! grep -q '^default' "$b/log" || false
+  grep -qx 'exec --using=default node -v' "$b/log"
+  # Node installed but no default yet: the newest becomes the default
+  : > "$b/log"; LIST='* v22.1.0\n* v24.0.0\n' PATH="$b:$PATH" "$x/usr/lib/fnm/first-use/node" -v
+  grep -qx 'default v24.0.0' "$b/log"
+  # nothing installed: install the LTS, make it the default
+  : > "$b/log"; LIST='' PATH="$b:$PATH" "$x/usr/lib/fnm/first-use/npm" -v 2>/dev/null
+  grep -qx 'install --lts' "$b/log"
+}
+
 @test "Go installs at its newest release, and fetches newer toolchains a project asks for" {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/roninos-go_*_amd64.deb)" >/dev/null
   run go version; [ "$status" -eq 0 ]; [[ "$output" == "go version go1.27.5 linux/amd64" ]]
@@ -91,4 +108,17 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   d=$(mktemp -d); printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("hi") }\n' > "$d/m.go"
   [ "$(cd "$d" && GOCACHE=$d/c go run m.go)" = hi ]
   [ -z "$(gofmt -l "$d/m.go")" ]
+}
+
+@test "every package RoninOS builds says its licence, in /usr/share/doc/<package>/" {
+  missing=""
+  for p in $(sed -n 's/^Package: *//p' "$BATS_TEST_DIRNAME"/../packages/*/debian/control); do
+    for f in "$DEBS/${p}"_*.deb; do
+      [ -e "$f" ] || continue
+      dpkg-deb -c "$f" > "$BATS_TEST_TMPDIR/list"
+      grep -qiE "\./usr/share/doc/$p/(copyright|licen[cs]es?(\.md)?)" "$BATS_TEST_TMPDIR/list" || missing="$missing $p"
+    done
+  done
+  echo "no licence:$missing"
+  [ -z "$missing" ]
 }
