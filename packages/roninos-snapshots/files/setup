@@ -1,0 +1,16 @@
+#!/bin/sh
+# RoninOS installer, in the new system: turn the snapshots on. Needs the @snapshots subvolume
+# at /.snapshots (fstab) and GRUB already installed on the EFI partition.
+set -e
+install -d -m 750 /.snapshots
+install -Dm640 /usr/share/roninos-snapshots/snapper-root.conf /etc/snapper/configs/root
+if grep -q '^SNAPPER_CONFIGS=' /etc/default/snapper 2>/dev/null; then
+    sed -i 's/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS="root"/' /etc/default/snapper
+else
+    echo 'SNAPPER_CONFIGS="root"' >> /etc/default/snapper
+fi
+# GRUB cannot write to btrfs, so the "did the last start work" mark lives on the EFI partition.
+env=/boot/efi/EFI/RoninOS/roninos.env
+mkdir -p "${env%/*}"
+grub-editenv "$env" create
+grub-editenv "$env" set roninos_boot=ok

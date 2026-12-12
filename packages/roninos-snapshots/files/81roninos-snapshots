@@ -1,0 +1,3 @@
+// roninos-snapshots: after snapper's snapshots around an apt run (80snapper), the boot menu
+// lists the new earlier version.
+DPkg::Post-Invoke { "if [ -x /usr/lib/roninos-snapshots/refresh-boot-menu ]; then /usr/lib/roninos-snapshots/refresh-boot-menu || true; fi"; };

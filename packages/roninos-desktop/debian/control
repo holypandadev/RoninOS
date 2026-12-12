@@ -9,7 +9,7 @@ Homepage: https://github.com/holypandadev/RoninOS
 Package: roninos-desktop
 Architecture: all
 Depends: ${misc:Depends},
- roninos-branding, roninos-archive-keyring, roninos-tuning,
+ roninos-branding, roninos-archive-keyring, roninos-tuning, roninos-snapshots,
  roninos-session, roninhub, helium-bin, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
  zed, roninos-snap, ca-certificates, xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-utils, zenity, hyprland-guiutils,
  gnome-keyring, upower, wl-clipboard, brightnessctl, xwayland, os-prober,

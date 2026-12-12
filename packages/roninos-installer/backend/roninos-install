@@ -134,10 +134,11 @@ mkdir -p "$T"
 mount "$root" "$T"
 btrfs subvolume create "$T/@"
 btrfs subvolume create "$T/@home"
+btrfs subvolume create "$T/@snapshots"   # earlier versions of the system (roninos-snapshots)
 umount "$T"
 opts=compress=zstd:1,noatime
 mount -o "subvol=@,$opts" "$root" "$T"
-mkdir -p "$T/home" "$T/boot/efi"
+mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots"
 mount -o "subvol=@home,$opts" "$root" "$T/home"
 mount "$esp" "$T/boot/efi"
 cleanup() {
@@ -161,9 +162,10 @@ inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 
 uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
-# RoninOS: btrfs root and home (subvolumes @ and @home), EFI system partition.
+# RoninOS: btrfs root, home and snapshots (subvolumes @, @home, @snapshots), EFI system partition.
 UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
 UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
+UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
 EOF
 
@@ -250,6 +252,8 @@ fi
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 [ "$mode" = whole ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+# A snapshot of the system before every update; earlier versions in the boot menu.
+[ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
 progress 94 "Finishing"
 sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"

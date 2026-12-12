@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+D := debian/roninos-snapshots
+L := $(D)/usr/lib/roninos-snapshots
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 files/setup $(L)/setup
+	install -Dm755 files/refresh-boot-menu $(L)/refresh-boot-menu
+	install -Dm755 files/boot-ok $(L)/boot-ok
+	install -Dm755 files/after-restore $(L)/after-restore
+	install -Dm755 files/notice $(L)/notice
+	install -Dm644 files/snapper-root.conf $(D)/usr/share/roninos-snapshots/snapper-root.conf
+	install -Dm755 files/roninos-restore $(D)/usr/sbin/roninos-restore
+	install -Dm755 files/05_roninos_bootcheck $(D)/etc/grub.d/05_roninos_bootcheck
+	install -Dm755 files/15_roninos_snapshots $(D)/etc/grub.d/15_roninos_snapshots
+	install -Dm644 files/81roninos-snapshots $(D)/etc/apt/apt.conf.d/81roninos-snapshots
+	install -Dm755 files/initramfs-hook $(D)/usr/share/initramfs-tools/hooks/roninos-snapshot
+	install -Dm755 files/initramfs-local-bottom $(D)/usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot
+	install -Dm644 files/snapper-cleanup.conf $(D)/usr/lib/systemd/system/snapper-cleanup.service.d/roninos.conf
+	install -Dm644 files/org.roninos.snapshots.policy $(D)/usr/share/polkit-1/actions/org.roninos.snapshots.policy
+	install -Dm644 files/roninos-snapshot-notice.service $(D)/usr/lib/systemd/user/roninos-snapshot-notice.service
+	mkdir -p $(D)/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../roninos-snapshot-notice.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-snapshot-notice.service
+
+override_dh_installsystemd:
+	dh_installsystemd --name=roninos-boot-ok
+	dh_installsystemd --name=roninos-after-restore

@@ -55,4 +55,4 @@ jobs:
       - name: Test RoninHub (store, Flatpak, root helper)
         run: tools/build/run.sh env DEBS=out/debs bats tests/roninhub.bats
       - name: Test the text installer
-        run: tools/build/run.sh env DEBS=out/debs bats tests/installer.bats
+        run: tools/build/run.sh env DEBS=out/debs bats tests/installer.bats tests/snapshots.bats

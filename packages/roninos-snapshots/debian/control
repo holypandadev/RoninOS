@@ -1,0 +1,18 @@
+Source: roninos-snapshots
+Section: admin
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+Rules-Requires-Root: no
+
+Package: roninos-snapshots
+Architecture: all
+Depends: ${misc:Depends}, snapper, btrfs-progs, grub-common, initramfs-tools, libnotify-bin, pkexec, sed
+Description: Go back to RoninOS as it was before an update
+ Before every package update the system takes a btrfs snapshot of itself
+ (personal files in /home are never part of it). The boot menu lists the
+ last updates as "Earlier versions of RoninOS", and shows itself when the
+ last start did not reach the login screen. Starting an earlier version
+ offers to keep it, which makes it the normal system again.

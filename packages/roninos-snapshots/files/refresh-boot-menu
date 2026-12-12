@@ -1,0 +1,12 @@
+#!/bin/sh
+# roninos-snapshots: make the boot menu again when the snapshots it lists changed (after apt
+# runs and snapper's clean-up). --force makes it anyway.
+set -e
+[ -e /etc/snapper/configs/root ] || exit 0
+case " $(cat /proc/cmdline) " in *" roninos.snapshot="*) exit 0 ;; esac   # an earlier version
+stamp=/var/lib/roninos-snapshots/menu
+now=$(ls /.snapshots 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tr '\n' ' ')
+if [ "${1:-}" != --force ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$now" ]; then exit 0; fi
+mkdir -p "${stamp%/*}"
+update-grub >/dev/null 2>&1
+echo "$now" > "$stamp"

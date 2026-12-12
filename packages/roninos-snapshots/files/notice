@@ -1,0 +1,19 @@
+#!/bin/sh
+# roninos-snapshots: after starting an earlier version of RoninOS from the boot menu, ask once
+# whether to keep it. Keeping it asks for the password and restarts into it.
+n="" when=""
+for a in $(cat /proc/cmdline); do
+    case "$a" in
+        roninos.snapshot=*) n=${a#roninos.snapshot=} ;;
+        roninos.when=*) when=${a#roninos.when=} ;;
+    esac
+done
+[ -n "$n" ] || exit 0
+nice=$(date -d "$when" '+%-d %b %Y, %-I:%M %p' 2>/dev/null || true)
+body="This is RoninOS as it was before the update${nice:+ of $nice}. Your files are as you left them. Keep this version? RoninOS will restart into it."
+sleep 3
+answer=$(notify-send -u critical -a RoninOS -i system-software-update -w \
+    -A keep="Keep this version" -A later="Not now" \
+    "You started an earlier version of RoninOS" "$body")
+[ "$answer" = keep ] || exit 0
+exec pkexec /usr/sbin/roninos-restore "$n"
