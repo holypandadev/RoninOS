@@ -10,6 +10,8 @@ S=${RONINOS_SNAPSHOTS_DIR:-/.snapshots}
 MAX=${RONINOS_SNAPSHOTS_MAX:-5}
 [ -e "${RONINOS_SNAPPER_CONFIG:-/etc/snapper/configs/root}" ] || exit 0
 [ -d "$S" ] || exit 0
+# the package was removed (this script stays until purge): without the start-up overlay, no entry starts
+[ -e /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot ] || exit 0
 case " $(cat /proc/cmdline 2>/dev/null) " in *" roninos.snapshot="*) exit 0 ;; esac   # started from one
 
 device=${RONINOS_ROOT_DEVICE:-$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')}

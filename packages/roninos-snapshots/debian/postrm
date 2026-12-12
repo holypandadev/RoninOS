@@ -1,7 +1,0 @@
-#!/bin/sh
-set -e
-# dpkg keeps conffiles after "remove"; this one makes apt call a program of this package, so it goes too.
-if [ "$1" = remove ] || [ "$1" = purge ]; then
-    rm -f /etc/apt/apt.conf.d/81roninos-snapshots
-fi
-#DEBHELPER#

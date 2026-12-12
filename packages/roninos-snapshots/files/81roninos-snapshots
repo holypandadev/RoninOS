@@ -1,6 +1,7 @@
 // roninos-snapshots: after snapper's snapshots around an apt run (80snapper), the boot menu
 // lists the new earlier version, saying what came after it (an update, installing or removing).
-// (The package's postrm deletes this file on removal: apt must never call a program that is gone.)
-DPkg::Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes"; };
+// After the package is removed this file stays until purge, and does nothing: the || reads apt's
+// list when the program is gone, so apt never fails on it.
+DPkg::Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes 2>/dev/null || cat >/dev/null"; };
 DPkg::Tools::Options::/usr/lib/roninos-snapshots/what-changes::Version "3";
 DPkg::Post-Invoke { "if [ -x /usr/lib/roninos-snapshots/refresh-boot-menu ]; then /usr/lib/roninos-snapshots/label-snapshot || true; /usr/lib/roninos-snapshots/refresh-boot-menu || true; fi"; };
