@@ -322,3 +322,28 @@ PY
   run env PATH="$bin:$PATH" RONINOS_KEYBOARD_FILE="$kb" XKB_DEFAULT_LAYOUT=fr sh "$bin/session"
   [ "$output" = "layout=fr variant=deadtilde" ] || [ "$output" = "layout=fr variant=" ]
 }
+
+@test "Hyprland takes the keyboard the session found: an empty kb_layout gave US (2026-12-12, VM round)" {
+  setup_home
+  out=$(XKB_DEFAULT_LAYOUT=es XKB_DEFAULT_VARIANT=deadtilde hyprdump)
+  grep -qx 'kb_layout=es' <<<"$out"
+  grep -qx 'kb_variant=deadtilde' <<<"$out"
+  unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT
+  out=$(hyprdump)
+  grep -qx 'kb_layout=us' <<<"$out"
+}
+
+@test "the desktop runs in the language chosen when installing: greetd's PAM does not read /etc/default/locale" {
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\necho "lang=$LANG"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/roninos-session-setup"
+  chmod +x "$bin"/*
+  loc=$(mktemp); printf '# set by the installer\nLANG=es_ES.UTF-8\n' > "$loc"
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  run env -u LANG PATH="$bin:$PATH" RONINOS_LOCALE_FILE="$loc" RONINOS_KEYBOARD_FILE=/nonexistent sh "$bin/session"
+  [ "$output" = "lang=es_ES.UTF-8" ]
+  # a language set some other way wins
+  run env LANG=fr_FR.UTF-8 PATH="$bin:$PATH" RONINOS_LOCALE_FILE="$loc" RONINOS_KEYBOARD_FILE=/nonexistent sh "$bin/session"
+  [ "$output" = "lang=fr_FR.UTF-8" ]
+}
