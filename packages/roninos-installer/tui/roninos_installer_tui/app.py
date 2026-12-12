@@ -382,7 +382,7 @@ class SummaryScreen(StepScreen):
                              ("Time zone", f"{m.zone_label()} ({offset})"), ("User name", m.username),
                              ("Password", "••••••••"), ("Computer name", m.hostname)):
             grid.add_row(label, value)
-        yield Static(grid, id="summary", classes="box")
+        yield Center(Static(grid, id="summary", classes="box"), id="summary-row")
 
     def on_mount(self):
         self.query_one("#next", Button).focus()
@@ -586,11 +586,8 @@ class InstallingScreen(StepScreen):
         self.set_interval(5, self.sync)
 
     def _show_tip(self):
-        grid = Table.grid(padding=(0, 2))
-        grid.add_column(no_wrap=True)
-        grid.add_column(ratio=1)
-        grid.add_row(Text("Tip", style=f"bold {RED_SOFT}"), TIPS[self.tip])
-        self.query_one("#tip", Static).update(grid)
+        tip = Text.assemble(("Tip", f"bold {RED_SOFT}"), "  ", TIPS[self.tip], justify="center")
+        self.query_one("#tip", Static).update(tip)
 
     def _next_tip(self):
         self.tip = (self.tip + 1) % len(TIPS)
