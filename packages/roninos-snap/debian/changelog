@@ -1,5 +1,6 @@
 roninos-snap (0.2.0) trixie; urgency=medium
 
+  * The overlay ships only as a user service, not also as a system unit.
   * Snap Assist is off while dynamic tiling is on (~/.config/roninos/tiling.on).
   * RoninHub's switch: ~/.config/roninos/snap-assist.off turns Snap Assist
     off, read at every use.
