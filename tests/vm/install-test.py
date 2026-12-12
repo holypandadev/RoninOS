@@ -304,7 +304,7 @@ else:
 sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/efi 2>/dev/null || mount /dev/vda1 /mnt/t/boot/efi; "
        "for m in dev proc sys; do mount --bind /$m /mnt/t/$m; done; "
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
-       "echo 'GRUB_TERMINAL=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
+       "echo 'GRUB_TERMINAL_INPUT=console; GRUB_TERMINAL_OUTPUT=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
 stop(q, sh)
 
@@ -389,7 +389,16 @@ if MODE == "whole":
     # The broken start: the login screen never comes, so the start is not marked good.
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
     sh.run("systemctl reboot", 5)
+    serial = f"{OUT}/serial-installed.log"
     def next_boot(old):
+        # Type nothing into the shell's serial port before the new kernel is up: while the firmware
+        # and GRUB are on screen the typed bytes reach GRUB's menu as keys (2026-12-12: "e", "c").
+        seen = os.path.getsize(serial)
+        for _ in range(240):
+            with open(serial, "rb") as f:
+                f.seek(seen)
+                if b"Linux version" in f.read(): break
+            time.sleep(0.5)
         for _ in range(90):
             time.sleep(4)
             try:
@@ -406,7 +415,6 @@ if MODE == "whole":
     qmp.shot("14-broken-start")
     # The next start shows the menu by itself; down twice (past "Advanced options"), into the
     # earlier versions, the newest.
-    serial = f"{OUT}/serial-installed.log"
     seen = os.path.getsize(serial)
     sh.run("systemctl reboot", 5)
     shown = False
