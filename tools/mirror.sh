@@ -34,7 +34,7 @@ for name, e in data.get("mirrorset", {}).items():
 EOF
 while IFS=$'\t' read -r name url sum; do
   f="$tmp/${url##*/}"
-  curl -fsSL "$url" -o "$f" || die "cannot download $url"
+  "$root/tools/fetch-pinned" "$url" "$f" || die "cannot download $url"
   echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
   mv "$f" "$out/"
   echo "${url##*/}"

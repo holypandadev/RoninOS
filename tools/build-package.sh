@@ -75,7 +75,7 @@ IFS=$'\t' read -r kind a b c <<<"$(head -n1 <<<"$entry")"
 
 case $kind in
   pkg)
-    curl -fsSL "$b" -o "$work/orig" || die "cannot download $b"
+    "$root/tools/fetch-pinned" "$b" "$work/orig" || die "cannot download $b"
     echo "$c  $work/orig" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($b)"
     mkdir "$work/unpack" "$src"
     # a .zip (some upstreams ship only that) or any tarball
@@ -100,14 +100,16 @@ case $kind in
     ;;
   deb)
     mkdir "$work/dsc"; dsc="$work/dsc/$(basename "$a")"
-    curl -fsSL "$a" -o "$dsc" || die "cannot download $a"
+    "$root/tools/fetch-pinned" "$a" "$dsc" || die "cannot download $a"
     echo "$b  $dsc" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($a)"
     # The .dsc lists its files with their sha256; dpkg-source checks them while unpacking.
     awk '/^Checksums-Sha256:/{f=1; next} /^[^ ]/{f=0} f && NF==3 {print $3}' "$dsc" | while read -r f; do
       [[ $f != */* ]] || die "bad file name '$f' in $a"
-      curl -fsSL "${a%/*}/$f" -o "$work/dsc/$f" || die "cannot download ${a%/*}/$f"
+      "$root/tools/fetch-pinned" "${a%/*}/$f" "$work/dsc/$f" || die "cannot download ${a%/*}/$f"
     done
-    dpkg-source --no-check -x "$dsc" "$src" >/dev/null || die "cannot unpack $a"
+    # No --no-check: that would skip the sums. The .dsc's own signature is not needed, its sha256 is pinned.
+    dpkg-source --require-strong-checksums -x "$dsc" "$src" >/dev/null 2>"$work/dpkg-source.err" \
+      || { cat "$work/dpkg-source.err" >&2; die "cannot unpack $a"; }
     v=$(dpkg-parsechangelog -l "$src/debian/changelog" -S Version)
     (cd "$src" && DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com \
       dch -b -v "${v}~roninos13+1" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
@@ -119,7 +121,7 @@ case $kind in
     while IFS=$'\t' read -r url sum dest; do
       n=$((n + 1)); f="$work/fetch.$n"
       [[ $dest != /* && $dest != *..* ]] || die "bad dest '$dest' for $name"
-      curl -fsSL "$url" -o "$f" || die "cannot download $url"
+      "$root/tools/fetch-pinned" "$url" "$f" || die "cannot download $url"
       echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
       if [[ $dest == */ ]]; then
         # unpack; a tarball holding one top directory has it stripped, like [pkg.*]
