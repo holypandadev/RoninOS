@@ -1,3 +1,11 @@
+roninos-branding (0.6.8) trixie; urgency=medium
+
+  * While roninos-branding is unpacked but not yet set up, Debian's
+    os-release stays readable: in one big install DKMS ran in that window
+    and failed, taking the kernel and the desktop with it.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 22:30:00 -0400
+
 roninos-branding (0.6.7) trixie; urgency=medium
 
   * Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check.

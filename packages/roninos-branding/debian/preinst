@@ -2,6 +2,9 @@
 set -e
 if [ "$1" = install ] || [ "$1" = upgrade ]; then
   dpkg-divert --package roninos-branding --rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
+  # until postinst points it at RoninOS's, Debian's stays readable: in one big install, DKMS and
+  # others run before roninos-branding is set up and fail without an os-release
+  [ -e /usr/lib/os-release ] || [ -L /usr/lib/os-release ] || ln -s os-release.debian /usr/lib/os-release
   for f in /etc/issue /etc/issue.net; do
     dpkg-divert --package roninos-branding --rename --divert "$f.debian" --add "$f"
   done
