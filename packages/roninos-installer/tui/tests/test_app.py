@@ -2,6 +2,7 @@ import os
 import stat
 
 import pytest
+from textual.widgets import Static
 
 from conftest import APP_FIXTURES, FIXTURES, HERE
 from helpers import PASSWORD, screen_text, type_text, wait_for
@@ -10,6 +11,10 @@ from roninos_installer_tui.paths import Paths
 
 pytestmark = pytest.mark.asyncio
 SIZE = (120, 36)
+
+
+def note(app, field):
+    return str(app.screen.query_one(f"#{field}-note", Static).render()).strip()
 
 
 def make_app(**kw):
@@ -30,9 +35,7 @@ async def walk_to_summary(app, pilot, seen):
     await wait_for(pilot, lambda: m.step == "keyboard", what="keyboard step")
     assert (m.layout, m.variant) == ("es", "")
     seen.append(screen_text(app))
-    assert "Type here to test it" in seen[-1] and app.model.dot == 2
-    await pilot.click("#kbtest")
-    await type_text(pilot, "ñ")
+    assert "Your keyboard" in seen[-1] and app.model.dot == 2
     await pilot.press("enter")
     await wait_for(pilot, lambda: m.step == "timezone", what="time zone step")
     await wait_for(pilot, lambda: m.timezone == "Atlantic/Canary", what="time zone guess")
@@ -43,6 +46,8 @@ async def walk_to_summary(app, pilot, seen):
     await wait_for(pilot, lambda: m.step == "account", what="account step")
     await type_text(pilot, "maria")
     assert m.hostname == "maria-pc"
+    await pilot.press("tab")                  # the computer name, filled in from the user name
+    assert app.focused.id == "hostname"
     await pilot.press("tab")
     await type_text(pilot, PASSWORD)
     await pilot.press("tab")
@@ -300,7 +305,8 @@ async def test_account_problems_shown(fake_env):
         await app.go("account")
         await type_text(pilot, "Root")
         await pilot.pause()
-        assert "Use lowercase letters, numbers, - and _, and start with a letter." in screen_text(app)
+        assert note(app, "username") == "Use lowercase letters, numbers, - and _, and start with a letter."
+        assert app.screen.query_one("#username-note").region.height == 2     # wraps, not cut
         await pilot.press("enter")
         await pilot.pause()
         assert app.model.step == "account"
@@ -309,7 +315,7 @@ async def test_account_problems_shown(fake_env):
         await pilot.press("backspace", "backspace", "backspace", "backspace")
         await type_text(pilot, "root")
         await pilot.pause()
-        assert "This name is already used by the system. Pick another one." in screen_text(app)
+        assert note(app, "username") == "This name is already used by the system. Pick another one."
         await app.go("account")
         await pilot.pause()
         await pilot.click("#hostname")
