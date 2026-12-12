@@ -249,6 +249,11 @@ Input > .input--selection {
     height: auto;
 }
 
+SummaryScreen #title {
+    width: 100%;
+    text-align: center;
+}
+
 CardList {
     height: auto;
 }

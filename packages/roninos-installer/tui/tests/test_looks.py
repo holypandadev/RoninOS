@@ -50,3 +50,14 @@ async def test_the_summary_box_is_centred(fake_env):
         await pilot.pause()
         box, page = app.screen.query_one("#summary").region, app.screen.query_one("#footer").region
         assert abs((box.x + box.width / 2) - (page.x + page.width / 2)) <= 1
+
+
+async def test_the_summary_title_is_centred(fake_env):
+    app = InstallerApp(Paths.from_environment(), countdown=1)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await app.go("summary")
+        await pilot.pause()
+        title = app.screen.query_one("#title")
+        line = "".join(s.text for s in title.render_lines(title.region.reset_offset)[0])
+        left, right = len(line) - len(line.lstrip()), len(line) - len(line.rstrip())
+        assert "Does everything look right?" in line and abs(left - right) <= 1, repr(line)
