@@ -1,0 +1,10 @@
+[Unit]
+Description=OBS's virtual camera (v4l2loopback)
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/virtual-camera
+
+[Install]
+WantedBy=multi-user.target

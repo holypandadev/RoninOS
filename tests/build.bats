@@ -407,8 +407,19 @@ make_dsc() {
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-desktop_*_all.deb)" "$x"
   # JACK programs (Ardour, Bitwig, Reaper...) load PipeWire's libjack
   grep -qx '/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/' "$x/etc/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf"
-  # OBS's virtual camera: the loopback device exists from boot (a Flatpak OBS cannot load the module)
-  grep -qx 'v4l2loopback' "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf"
+  # OBS's virtual camera: the loopback device exists from boot (a Flatpak OBS cannot load the module),
+  # loaded by its own service: with Secure Boot on and the DKMS key not enrolled the kernel refuses the
+  # module, and that must not fail systemd-modules-load (2026-12-12, VM round)
+  [ ! -e "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf" ]
+  grep -q '^ExecStart=/usr/lib/roninos/virtual-camera$' "$x/usr/lib/systemd/system/roninos-virtual-camera.service"
+  [ -L "$x/etc/systemd/system/multi-user.target.wants/roninos-virtual-camera.service" ] || dpkg-deb -I "$(ls "$OUT"/roninos-desktop_*_all.deb)" postinst | grep -q 'roninos-virtual-camera.service'
+  b=$(mktemp -d); printf '#!/bin/sh\necho "modprobe: ERROR: could not insert v4l2loopback: Key was rejected by service" >&2; exit 1\n' > "$b/modprobe"; chmod +x "$b/modprobe"
+  run env PATH="$b:$PATH" sh "$x/usr/lib/roninos/virtual-camera"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Secure Boot"* ]]
+  printf '#!/bin/sh\necho "$*" > %s/args\n' "$b" > "$b/modprobe"
+  run env PATH="$b:$PATH" sh "$x/usr/lib/roninos/virtual-camera"
+  [ "$status" -eq 0 ]; [ "$(cat "$b/args")" = "v4l2loopback" ]
   grep -q '^options v4l2loopback .*exclusive_caps=1' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
   grep -q 'card_label="OBS Virtual Camera"' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
 }
