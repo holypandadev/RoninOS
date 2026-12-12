@@ -31,6 +31,11 @@ fetch = [
   { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-amd64.tar.gz", sha256 = "27aa7dd5f9b6c84d4a21fc96be1ffafad56137ad0e7c6da3130bb88771cbd318", dest = "fetched/bin.tar.gz" },
   { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.1.2.tar.gz", sha256 = "29bf015285a63d41df32995d5e4661c3fbb46796a3954dd8427bcf1e1675d5f4", dest = "fetched/src/" },
 ]
+[pkg.python3-textual-image]
+# Pictures in terminal apps (lnqs, LGPL-3.0): the text installer's logo.
+version = "0.14.4"
+url = "https://github.com/lnqs/textual-image/archive/refs/tags/v0.14.4.tar.gz"
+sha256 = "9bb4a08867e67828e54938a9f79232921cc1d89241f4144c334bf519998130cd"
 [pkg.adw-gtk3]
 version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"

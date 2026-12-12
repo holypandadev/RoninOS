@@ -1,0 +1,16 @@
+Source: python3-textual-image
+Section: python
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/lnqs/textual-image
+
+Package: python3-textual-image
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.12), python3-pil, python3-rich, python3-textual
+Description: Pictures in the terminal for Textual and Rich apps
+ Shows images in terminals with Sixel or the Kitty graphics protocol, with a
+ text fallback elsewhere. Used by the RoninOS installer for its logo.
+ Upstream: https://github.com/lnqs/textual-image (LGPL-3.0), checksum-pinned in
+ versions.toml.
