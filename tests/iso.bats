@@ -219,5 +219,6 @@ teardown() { rm -rf "${W:-}"; }
   grep -A2 '^\[initial_session\]' "$W/fs/etc/greetd/config.toml" | grep -q 'command = "/usr/lib/roninos-installer/roninos-installer-session"'
   grep -A2 '^\[default_session\]' "$W/fs/etc/greetd/config.toml" | grep -q 'command = "/usr/bin/roninos-session"'
   grep -q 'RONINOS_INSTALLER_FIRST=1' "$W/fs/usr/lib/roninos-installer/roninos-installer-session"
-  tail -n1 "$W/fs/usr/lib/roninos-installer/roninos-installer-session" | grep -qx 'exec /usr/bin/roninos-session'
+  grep -q 'session=${RONINOS_SESSION:-/usr/bin/roninos-session}' "$W/fs/usr/lib/roninos-installer/roninos-installer-session"
+  tail -n1 "$W/fs/usr/lib/roninos-installer/roninos-installer-session" | grep -qx 'exec "$session"'
 }

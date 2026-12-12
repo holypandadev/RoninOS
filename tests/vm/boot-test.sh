@@ -49,7 +49,7 @@ if [ -n "$brk" ]; then
   append=$(printf '%s\n' "$append" | sed 's/[[:space:]]*findiso=[^[:space:]]*//g')
   xorriso -osirrox on -indev "$iso" -extract "$kernel" "$work/vmlinuz" -extract "$initrd" "$work/initrd.img" >/dev/null 2>&1 \
     || die "cannot extract $kernel and $initrd from $iso"
-  boot+=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$append console=ttyS0 roninos.selftest.break=$brk")
+  boot+=(-kernel "$work/vmlinuz" -initrd "$work/initrd.img" -append "$append console=ttyS0 roninos.desktop roninos.selftest.break=$brk")
 fi
 
 accel=(); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
