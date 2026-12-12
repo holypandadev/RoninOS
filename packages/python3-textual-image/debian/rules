@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+D := debian/python3-textual-image
+
+%:
+	dh $@
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	mkdir -p $(D)/usr/lib/python3/dist-packages
+	cp -r textual_image $(D)/usr/lib/python3/dist-packages/
+	# its demo and sample pictures are not needed
+	rm -rf $(D)/usr/lib/python3/dist-packages/textual_image/demo $(D)/usr/lib/python3/dist-packages/textual_image/__main__.py \
+	       $(D)/usr/lib/python3/dist-packages/textual_image/gracehopper.jpg
+	install -Dm644 LICENSE.txt $(D)/usr/share/doc/python3-textual-image/LICENSE
