@@ -2,7 +2,7 @@ name: Publish packages
 on:
   push:
     branches: [main]
-    paths: ["packages/**", "versions.toml", "tools/build-package.sh", "tools/publish-apt.sh"]
+    paths: ["packages/**", "versions.toml", "tools/build-package.sh", "tools/publish-apt.sh", ".github/workflows/publish.yml"]
   workflow_dispatch:
 permissions:
   contents: read
