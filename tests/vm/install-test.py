@@ -222,7 +222,11 @@ if UI:
             check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
             check(sh.run("grep -rl PASSWORD= /run/user /tmp 2>/dev/null; echo -").strip() == "-",
                   "the installer's answers (with the password) are deleted")
-            done = True; break
+            # finished means the installer said so; a stopped installer may have failed
+            done = sh.run("grep -c '^=== done' /var/log/roninos-install.log").strip() == "1"
+            if not done:
+                log("the installer stopped without finishing:\n" + sh.run("grep -a 'FAILED' /var/log/roninos-install.log | tail -n 3"))
+            break
         time.sleep(5)
     check(seen_backend, "the installer started the install after Erase and install")
     check(done, "the install finished")

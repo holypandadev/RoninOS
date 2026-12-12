@@ -95,6 +95,31 @@ menu() {
   grep -q 'what-changes::Version "3"' /etc/apt/apt.conf.d/81roninos-snapshots
 }
 
+@test "the menu finds the disk the way grub-mkconfig does, also inside the installer's chroot" {
+  # owner's VM round 2026-12-12: in the installer's chroot findmnt does not see /.snapshots, and
+  # the script stopped update-grub. grub-mkconfig exports the root file system (the same btrfs).
+  snapshot 2 pre apt "2026-12-10 09:00:00" 6.17.0-2-amd64
+  touch "$W/root.conf"
+  run env RONINOS_SNAPSHOTS_DIR="$W/s" RONINOS_SNAPPER_CONFIG="$W/root.conf" GRUB_DEVICE=/dev/null \
+      GRUB_DEVICE_UUID=2222-bbbb pkgdatadir=/usr/share/grub /etc/grub.d/15_roninos_snapshots
+  [ "$status" -eq 0 ]
+  grep -q "root=UUID=2222-bbbb" <<<"$output"
+  # nothing known about the disk: no entries, and update-grub goes on
+  run env RONINOS_SNAPSHOTS_DIR="$W/s" RONINOS_SNAPPER_CONFIG="$W/root.conf" pkgdatadir=/usr/share/grub \
+      /etc/grub.d/15_roninos_snapshots
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "the start check finds the EFI partition inside the installer's chroot too" {
+  # findmnt does not see /boot/efi there; grub-probe (what grub-mkconfig uses) does
+  mkdir -p /boot/efi/EFI/RoninOS; echo "# GRUB Environment Block" > /boot/efi/EFI/RoninOS/roninos.env
+  mkdir -p "$W/bin"; printf '#!/bin/sh\n[ "$*" = "--target=fs_uuid /boot/efi" ] && echo ABCD-1234\n' > "$W/bin/grub-probe"; chmod 755 "$W/bin/grub-probe"
+  run env PATH="$W/bin:$PATH" /etc/grub.d/05_roninos_bootcheck
+  rm -rf /boot/efi/EFI/RoninOS
+  [ "$status" -eq 0 ]
+  grep -q -- "--set=roninos_esp ABCD-1234" <<<"$output"
+}
+
 @test "the boot menu takes the newest kernel of a snapshot and skips snapshots it cannot start" {
   snapshot 3 pre apt "2026-12-10 09:00:00" 6.12.0-1-amd64
   touch "$W/s/3/snapshot/boot/vmlinuz-6.17.0-2-amd64" "$W/s/3/snapshot/boot/initrd.img-6.17.0-2-amd64"

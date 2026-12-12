@@ -3,8 +3,9 @@
 # update, newest first: the system as it was before that update, with its own kernel. Personal
 # files (/home) are today's. Entries start read-only snapshots; the initramfs puts a RAM overlay
 # on top (scripts/local-bottom/roninos-snapshot).
-set -e
-. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib"
+# No set -e: a failure here must never stop update-grub (and with it kernel updates); each step
+# that matters checks its own result.
+. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib" || exit 0
 
 S=${RONINOS_SNAPSHOTS_DIR:-/.snapshots}
 MAX=${RONINOS_SNAPSHOTS_MAX:-5}
@@ -14,9 +15,11 @@ MAX=${RONINOS_SNAPSHOTS_MAX:-5}
 [ -e /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot ] || exit 0
 case " $(cat /proc/cmdline 2>/dev/null) " in *" roninos.snapshot="*) exit 0 ;; esac   # started from one
 
-device=${RONINOS_ROOT_DEVICE:-$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')}
-uuid=${RONINOS_ROOT_UUID:-$(findmnt -no UUID /.snapshots)}
-[ -n "$uuid" ] || exit 0
+# The disk: @snapshots is on the root file system's btrfs, which grub-mkconfig exports (findmnt
+# alone fails inside an installer's chroot, where /.snapshots is not seen as a mount point).
+device=${RONINOS_ROOT_DEVICE:-${GRUB_DEVICE:-$(findmnt -no SOURCE /.snapshots 2>/dev/null | sed 's/\[.*//' || true)}}
+uuid=${RONINOS_ROOT_UUID:-${GRUB_DEVICE_UUID:-$(findmnt -no UUID /.snapshots 2>/dev/null || true)}}
+[ -n "$uuid" ] && [ -n "$device" ] || exit 0
 
 tag() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" "$2" | head -n 1; }
 
