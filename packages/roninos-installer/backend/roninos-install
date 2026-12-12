@@ -1,0 +1,252 @@
+#!/bin/bash
+# Install RoninOS from the running live system onto a disk (see INTERFACE.md).
+#
+#   roninos-install --config FILE
+#
+# FILE (KEY=value lines, written by the installer app with mode 0600) is read and deleted at once.
+# Prints "PROGRESS <n> <words>" lines, then "DONE", or "FAILED <words>" and exits non-zero.
+# Everything else goes to /var/log/roninos-install.log.
+#
+# The live system is copied as it is (offline, a couple of minutes), then made an installed
+# system: its own disk layout, boot loader, account, language, keyboard and time zone, and no
+# live-only packages.
+set -Eeuo pipefail
+umask 022
+
+LOG=${RONINOS_INSTALL_LOG:-/var/log/roninos-install.log}
+SQUASHFS=${RONINOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}
+LIVE_MEDIUM=${RONINOS_LIVE_MEDIUM:-/run/live/medium}
+OFFLINE_DEBS=${RONINOS_OFFLINE_DEBS:-/usr/share/roninos-installer/debs}
+T=${RONINOS_TARGET:-/target}
+GiB=$((1024 ** 3)); MiB=$((1024 ** 2))
+MIN_RONINOS=$((40 * GiB))
+ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup roninos-installer"
+
+exec 3>&1 >>"$LOG" 2>&1          # fd 3: the app; stdout/stderr: the log
+echo "=== roninos-install $(date -Is)"
+progress() { echo "PROGRESS $1 $2" >&3; echo "--- $1% $2"; }
+fail() { echo "FAILED $*" >&3; echo "FAILED: $*"; exit 1; }
+trap 'fail "Something went wrong while installing (line $LINENO). Nothing was changed outside the chosen disk."' ERR
+
+[ -d "$LIVE_MEDIUM" ] || fail "The installer runs only from the RoninOS USB stick."
+
+# ---- read the answers ------------------------------------------------------------------------
+[ "${1:-}" = --config ] && [ -n "${2:-}" ] || fail "The installer was started the wrong way."
+cfg=$2
+[ -f "$cfg" ] && [ ! -L "$cfg" ] || fail "The installer's answers were not found."
+declare -A A=()
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  key=${line%%=*}; val=${line#*=}
+  case $key in
+    DISK|MODE|WINDOWS_SIZE|USERNAME|PASSWORD|HOSTNAME|LOCALE|KEYBOARD_LAYOUT|KEYBOARD_VARIANT|TIMEZONE) A[$key]=$val ;;
+    *) rm -f -- "$cfg"; fail "The installer's answers could not be read." ;;
+  esac
+done < "$cfg"
+rm -f -- "$cfg"
+
+disk=${A[DISK]:-}; mode=${A[MODE]:-}; user=${A[USERNAME]:-}; host=${A[HOSTNAME]:-}
+locale=${A[LOCALE]:-en_US.UTF-8}; kb=${A[KEYBOARD_LAYOUT]:-us}; kbv=${A[KEYBOARD_VARIANT]:-}
+tz=${A[TIMEZONE]:-UTC}
+[ -n "${A[PASSWORD]:-}" ] || fail "The password is empty."
+[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$user" != root ] || fail "That user name can't be used."
+[[ $host =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || fail "That computer name can't be used."
+[[ $kb =~ ^[a-z0-9_()-]+$ && $kbv =~ ^[a-zA-Z0-9_()-]*$ ]] || fail "That keyboard can't be used."
+[[ $tz =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$tz" ] || fail "That time zone can't be used."
+grep -qx "$locale UTF-8" /usr/share/i18n/SUPPORTED || fail "That language can't be used."
+
+# ---- the disk: a whole disk, not the one the live system runs from ---------------------------
+[[ $disk =~ ^/dev/[a-z0-9]+$ ]] && [ -b "$disk" ] || fail "The chosen disk was not found."
+[ "$(lsblk -dno TYPE "$disk")" = disk ] || fail "The chosen device is not a whole disk."
+live_src=$(findmnt -no SOURCE "$LIVE_MEDIUM" 2>/dev/null || true)
+if [ -n "$live_src" ]; then
+  live_disk=/dev/$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -n 1)
+  [ "$live_disk" = /dev/ ] && live_disk=$live_src
+  [ "$disk" != "$live_disk" ] || fail "That is the USB stick RoninOS is running from."
+fi
+[ "$(lsblk -bdno SIZE "$disk")" -ge "$MIN_RONINOS" ] || fail "The disk is too small for RoninOS (it needs 40 GB)."
+[ -f "$SQUASHFS" ] || fail "The RoninOS system to copy was not found on the USB stick."
+part() { lsblk -lnpo NAME,TYPE "$disk" | awk -v n="$1" '$2 == "part" {i++; if (i == n) print $1}'; }   # n-th partition
+partnum() { cat "/sys/class/block/$(basename "$1")/partition"; }
+
+# Unmount anything of this disk the live desktop may have mounted (never the live medium).
+for m in $(lsblk -lnpo NAME "$disk" | tail -n +2); do umount -q "$m" 2>/dev/null || true; done
+swapoff -a 2>/dev/null || true
+
+progress 2 "Preparing the disk"
+case $mode in
+  whole)
+    wipefs -a "$disk"
+    sgdisk --zap-all "$disk"
+    sgdisk -n1:0:+1G -t1:ef00 -c1:"EFI system" -n2:0:0 -t2:8304 -c2:RoninOS "$disk"
+    partprobe "$disk" || true; udevadm settle
+    esp=$(lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}')
+    root=$(lsblk -lnpo NAME,PARTLABEL "$disk" | awk '$2 == "RoninOS" {print $1; exit}')
+    [ -b "$esp" ] && [ -b "$root" ] || fail "The disk could not be prepared."
+    mkfs.fat -F 32 -n EFI "$esp"
+    ;;
+  alongside)
+    want=${A[WINDOWS_SIZE]:-}
+    [[ $want =~ ^[0-9]+$ ]] || fail "The size for Windows is missing."
+    win=$(lsblk -lnpo NAME,FSTYPE,PARTTYPE,SIZE -b "$disk" | awk 'tolower($3) == "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" && $2 == "ntfs" {print $4, $1}' | sort -n | tail -n 1 | cut -d" " -f2)
+    esp=$(lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}')
+    [ -b "$win" ] && [ -b "$esp" ] || fail "Windows was not found on this disk any more."
+    mdir -b -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi >/dev/null || fail "Windows was not found on this disk any more."
+    want=$(( (want + MiB - 1) / MiB * MiB ))
+    info=$(ntfsresize --info --force --no-progress-bar "$win" 2>&1) || true
+    if grep -qiE 'hibernat|unclean|not cleanly|Fast Restart' <<<"$info"; then
+      fail "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."
+    fi
+    least=$(sed -n 's/.*You might resize at \([0-9]*\) bytes.*/\1/p' <<<"$info")
+    [ -n "$least" ] && [ "$want" -ge $((least + 10 * GiB)) ] || fail "Windows needs more space than that."
+    n=$(partnum "$win")
+    first=$(sgdisk -i "$n" "$disk" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')
+    [ "$(( $(lsblk -bdno SIZE "$win") ))" -gt "$want" ] || fail "Windows already uses that much space."
+    progress 4 "Making room next to Windows"
+    ntfsresize --no-action --force --no-progress-bar -s "$want" "$win"
+    ntfsresize --force --no-progress-bar -s "$want" "$win" </dev/null
+    # Shrink the partition to match: same start, type, partition GUID, name and attributes.
+    typeguid=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition GUID code: \([0-9A-F-]*\).*/\1/p')
+    uniq=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
+    name=$(sgdisk -i "$n" "$disk" | sed -n "s/^Partition name: '\(.*\)'$/\1/p")
+    attrs=$(sgdisk -i "$n" "$disk" | sed -n 's/^Attribute flags: \([0-9a-f]*\).*/\1/p')
+    last=$(( first + want / 512 - 1 ))
+    sgdisk -d "$n" -n "$n:$first:$last" -t "$n:$typeguid" -u "$n:$uniq" -c "$n:$name" -A "$n:=:$attrs" "$disk"
+    partprobe "$disk" || true; udevadm settle
+    ntfsfix -n "$win" >/dev/null 2>&1 || true
+    before=$(lsblk -lnpo NAME "$disk" | tail -n +2 | sort)
+    sgdisk -n 0:0:0 -t 0:8304 -c 0:RoninOS "$disk"
+    partprobe "$disk" || true; udevadm settle
+    root=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
+    [ -b "$root" ] || fail "There was no room left for RoninOS."
+    [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There was not enough room left for RoninOS."
+    ;;
+  *) fail "Unknown way to use the disk." ;;
+esac
+
+progress 8 "Preparing the disk"
+mkfs.btrfs -f -L RoninOS "$root"
+mkdir -p "$T"
+mount "$root" "$T"
+btrfs subvolume create "$T/@"
+btrfs subvolume create "$T/@home"
+umount "$T"
+opts=compress=zstd:1,noatime
+mount -o "subvol=@,$opts" "$root" "$T"
+mkdir -p "$T/home" "$T/boot/efi"
+mount -o "subvol=@home,$opts" "$root" "$T/home"
+mount "$esp" "$T/boot/efi"
+cleanup() {
+  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi home; do umount -q "$T/$m" 2>/dev/null || true; done
+  umount -q "$T" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# ---- copy the system --------------------------------------------------------------------------
+progress 10 "Copying the system"
+unsquashfs -f -d "$T" -p "$(nproc)" -percentage "$SQUASHFS" | while IFS= read -r pct; do
+  if [[ $pct =~ ^[0-9]+$ ]] && [ $((pct % 5)) -eq 0 ]; then progress $((10 + pct * 65 / 100)) "Copying the system"; fi
+done
+[ -x "$T/usr/bin/bash" ] || fail "Copying the system failed."
+
+# ---- make it an installed system ------------------------------------------------------------
+progress 76 "Setting up your system"
+for m in dev dev/pts proc sys run; do mount --bind "/$m" "$T/$m"; done
+[ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars"
+inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
+
+uuid() { blkid -s UUID -o value "$1"; }
+cat > "$T/etc/fstab" <<EOF
+# RoninOS: btrfs root and home (subvolumes @ and @home), EFI system partition.
+UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
+UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
+UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
+EOF
+
+# Live-only parts out: live-boot and live-config (and this installer), the live autologin.
+present=$(for p in $LIVE_PACKAGES; do inroot dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && echo "$p"; done || true)
+[ -z "$present" ] || inroot dpkg --purge $present
+rm -rf "$T/etc/live" "$T/lib/live/config" 2>/dev/null || true
+
+progress 80 "Setting up your account"
+echo "$host" > "$T/etc/hostname"
+cat > "$T/etc/hosts" <<EOF
+127.0.0.1	localhost
+127.0.1.1	$host
+::1		localhost ip6-localhost ip6-loopback
+ff02::1		ip6-allnodes
+ff02::2		ip6-allrouters
+EOF
+groups=$(for g in sudo lpadmin adm cdrom dip plugdev netdev audio video render input bluetooth users; do inroot getent group "$g" >/dev/null && echo -n "$g,"; done)
+inroot useradd -m -s /bin/bash -G "${groups%,}" "$user"
+printf '%s:%s\n' "$user" "${A[PASSWORD]}" | inroot chpasswd
+unset 'A[PASSWORD]'
+inroot passwd -l root >/dev/null
+: > "$T/etc/machine-id"; rm -f "$T/var/lib/dbus/machine-id"
+
+# The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
+if [ -d "$OFFLINE_DEBS" ] && ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
+  mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
+  inroot sh -c 'dpkg -i --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
+fi
+progress 84 "Setting your language, keyboard and time zone"
+sed -i "s/^# *\($(sed 's/[.]/\\./g' <<<"$locale") UTF-8\)/\1/; s/^# *\(en_US\.UTF-8 UTF-8\)/\1/" "$T/etc/locale.gen"
+inroot locale-gen
+printf 'LANG=%s\n' "$locale" > "$T/etc/default/locale"
+cat > "$T/etc/default/keyboard" <<EOF
+XKBMODEL="pc105"
+XKBLAYOUT="$kb"
+XKBVARIANT="$kbv"
+XKBOPTIONS=""
+BACKSPACE="guess"
+EOF
+ln -sf "/usr/share/zoneinfo/$tz" "$T/etc/localtime"
+echo "$tz" > "$T/etc/timezone"
+
+# Login screen with a password (the live system logged straight in), typing in the chosen keyboard.
+cat > "$T/etc/greetd/config.toml" <<EOF
+# RoninOS: the login screen (dms-greeter on Hyprland); the session is the RoninOS desktop.
+[terminal]
+vt = 7
+
+[default_session]
+command = "env XKB_DEFAULT_LAYOUT=$kb XKB_DEFAULT_VARIANT=$kbv dms-greeter --command hyprland --cache-dir /var/cache/dms-greeter"
+user = "greeter"
+EOF
+
+# The login screen looks like the RoninOS desktop (its colours and wallpaper) and starts on this
+# account and the RoninOS session: only the password is left to type.
+g="$T/var/cache/dms-greeter"; mkdir -p "$g/.local/state"
+cp "$T/usr/share/roninos/session/home/.config/dms/settings.json" "$g/settings.json"
+cp "$T/usr/share/roninos/session/home/.local/state/dms/session.json" "$g/session.json"
+cat > "$g/.local/state/memory.json" <<EOF
+{
+  "lastSuccessfulUser": "$user",
+  "lastSessionId": "/usr/share/wayland-sessions/roninos.desktop",
+  "lastSessionDesktopId": "roninos.desktop"
+}
+EOF
+inroot chown -R greeter:greeter /var/cache/dms-greeter
+
+progress 88 "Installing the boot loader"
+if [ "$mode" = alongside ]; then
+  cat > "$T/etc/default/grub.d/roninos-dual-boot.cfg" <<'EOF'
+# RoninOS next to Windows: show the menu for 5 seconds, RoninOS first.
+GRUB_DISABLE_OS_PROBER=false
+GRUB_TIMEOUT=5
+GRUB_TIMEOUT_STYLE=menu
+EOF
+fi
+inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
+# Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
+[ "$mode" = whole ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+
+progress 94 "Finishing"
+inroot update-initramfs -u -k all
+inroot update-grub
+sync
+
+progress 100 "Done"
+echo DONE >&3
+echo "=== done $(date -Is)"

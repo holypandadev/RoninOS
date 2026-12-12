@@ -1,0 +1,90 @@
+#!/usr/bin/env bats
+# roninos-install-probe: which disks the installer offers, and what it knows about Windows on them.
+# Runs the real script against fake lsblk/findmnt/parted/ntfsresize/mdir.
+
+setup() {
+  probe="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-probe"
+  fake=$(mktemp -d); export PATH="$fake:$PATH" RONINOS_PROBE_NO_SUDO=1
+  G=$((1024 ** 3))
+  # sda: the live USB stick (64 GB); nvme0n1: Windows 11 (1 TB); vdb: blank (100 GB); vdc: too small (20 GB)
+  cat > "$fake/lsblk.json" <<EOF
+{"blockdevices":[
+ {"name":"sda","path":"/dev/sda","type":"disk","size":$((64*G)),"model":"USB Stick","rota":false,"rm":true,
+  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":$((64*G)),"fstype":"iso9660","start":0}]},
+ {"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":$((1000*G)),"model":"Samsung 980 PRO  ","rota":false,"rm":false,
+  "children":[
+   {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","size":$((100*1024*1024)),"fstype":"vfat","parttype":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","start":2048},
+   {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","type":"part","size":$((16*1024*1024)),"parttype":"e3c9e316-0b5c-4db8-817d-f92df00215ae","start":206848},
+   {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","type":"part","size":$((990*G)),"fstype":"ntfs","parttype":"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7","start":239616}]},
+ {"name":"vdb","path":"/dev/vdb","type":"disk","size":$((100*G)),"model":null,"rota":true,"rm":false},
+ {"name":"vdc","path":"/dev/vdc","type":"disk","size":$((20*G)),"model":"Small","rota":true,"rm":false},
+ {"name":"zram0","path":"/dev/zram0","type":"disk","size":$((100*G)),"model":null,"rota":false,"rm":false},
+ {"name":"sr0","path":"/dev/sr0","type":"rom","size":$((3*G)),"model":"DVD","rota":true,"rm":true}]}
+EOF
+  cat > "$fake/lsblk" <<'EOF'
+#!/bin/sh
+case "$*" in *-J*) cat "$(dirname "$0")/lsblk.json" ;; *PKNAME*/dev/sda1*) echo sda ;; *) exit 1 ;; esac
+EOF
+  printf '#!/bin/sh\n[ "$3" = /run/live/medium ] && echo /dev/sda1\n' > "$fake/findmnt"
+  printf '#!/bin/sh\ncase "$*" in *bootmgfw*) [ "$3" = /dev/nvme0n1p1 ] ;; *) exit 1 ;; esac\n' > "$fake/mdir"
+  # 312 GB in use; 0 free after Windows' partition
+  printf '#!/bin/sh\necho "You might resize at %s bytes or 312000 MB (freeing 678000 MB)."\n' $((312*G)) > "$fake/ntfsresize"
+  printf '#!/bin/sh\necho "BYT;"\n' > "$fake/parted"
+  chmod +x "$fake"/*
+}
+
+teardown() { rm -rf "$fake"; }
+
+disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
+
+@test "the installer never offers the live USB stick it runs from, nor disks too small, zram or DVDs" {
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '[.disks[].path] | join(" ")' <<<"$output")" = "/dev/nvme0n1 /dev/vdb" ]
+  [ "$(jq -r .minRoninOS <<<"$output")" = $((40 * G)) ]
+}
+
+@test "a disk is described in plain terms: model, size, SSD or not, space in use" {
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.model, .ssd')" = $'Samsung 980 PRO\ntrue' ]
+  [ "$(disk /dev/vdb | jq -r '.model, .ssd, .used, .windows')" = $'Disk\nfalse\n0\nnull' ]
+}
+
+@test "Windows is found from its boot loader, and the slider keeps 10 GB of room above what it uses" {
+  run "$probe"
+  w=$(disk /dev/nvme0n1 | jq -c .windows)
+  [ "$(jq -r .partition <<<"$w")" = /dev/nvme0n1p3 ]
+  [ "$(jq -r .minSize <<<"$w")" = $((322 * G)) ]
+  [ "$(jq -r .maxSize <<<"$w")" = $((950 * G)) ]          # 990 GB partition, RoninOS keeps 40 GB
+  [ "$(jq -r '.hibernated, .usable' <<<"$w")" = $'false\ntrue' ]
+}
+
+@test "an NTFS disk without Windows' boot loader is not called Windows" {
+  printf '#!/bin/sh\nexit 1\n' > "$fake/mdir"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r .windows)" = null ]
+}
+
+@test "hibernated Windows (Fast Startup) can't be shrunk: alongside is not usable" {
+  printf '#!/bin/sh\necho "You might resize at %s bytes."\necho "Windows is hibernated, refused to resize."\nexit 1\n' $((312 * G)) > "$fake/ntfsresize"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'true\nfalse' ]
+}
+
+@test "Windows with too little free space for RoninOS: alongside is not usable" {
+  printf '#!/bin/sh\necho "You might resize at %s bytes."\n' $((960 * G)) > "$fake/ntfsresize"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'false\nfalse' ]
+}
+
+@test "free space after Windows' partition counts for RoninOS" {
+  printf '#!/bin/sh\necho "BYT;"\necho "1:%sB:%sB:%sB:free;"\n' $((239616 * 512 + 990 * G)) $((1000 * G)) $((10 * G)) > "$fake/parted"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r .windows.maxSize)" = $((960 * G)) ]
+  [ "$(disk /dev/nvme0n1 | jq -r .windows.freeAfter)" = $((10 * G)) ]   # the app draws the split from it
+}
+
+@test "the keyboard switch accepts only layout names, never code" {
+  run "$probe" --keyboard 'us"});os.execute("x' ''
+  [ "$status" -ne 0 ]
+}

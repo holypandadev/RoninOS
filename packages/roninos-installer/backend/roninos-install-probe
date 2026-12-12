@@ -1,0 +1,158 @@
+#!/usr/bin/python3
+"""List the disks RoninOS can be installed on, as JSON (see INTERFACE.md).
+
+Never lists the disk the live system runs from, nor disks smaller than RoninOS needs.
+Reading partitions needs root: when run by the live user it re-runs itself with sudo -n.
+
+  roninos-install-probe                      disks as JSON
+  roninos-install-probe --keyboard L [V]     switch the live desktop's keyboard (test field)
+  roninos-install-probe --timezone-guess     IANA time zone from the network, if online
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+GiB = 1024 ** 3
+MIN_RONINOS = 40 * GiB
+WINDOWS_HEADROOM = 10 * GiB      # room for Windows to keep working after it shrinks
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+MS_DATA_TYPE = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+WINDOWS_LOADER = "::/EFI/Microsoft/Boot/bootmgfw.efi"
+
+
+def run(*cmd, check=True):
+    return subprocess.run(cmd, capture_output=True, text=True, check=check)
+
+
+def live_disk():
+    """The disk the live system was booted from (USB stick or DVD), or None."""
+    medium = os.environ.get("RONINOS_LIVE_MEDIUM", "/run/live/medium")
+    src = run("findmnt", "-no", "SOURCE", medium, check=False).stdout.strip()
+    if not src.startswith("/dev/"):
+        return None
+    parent = run("lsblk", "-no", "PKNAME", src, check=False).stdout.strip().splitlines()
+    return "/dev/" + parent[0] if parent and parent[0] else src
+
+
+def free_after(disk, part_end):
+    """Bytes of free space right after a partition (until the next one or the disk's end)."""
+    out = run("parted", "-m", "-s", disk, "unit", "B", "print", "free", check=False).stdout
+    for line in out.splitlines():
+        f = line.rstrip(";").split(":")
+        if len(f) >= 5 and f[4] == "free":
+            start = int(f[1].rstrip("B"))
+            if 0 <= start - part_end <= 1024 * 1024:     # starts where the partition ends
+                return int(f[3].rstrip("B"))
+    return 0
+
+
+def ntfs_info(part):
+    """(smallest size the NTFS can shrink to in bytes, Windows not fully shut down)."""
+    r = run("ntfsresize", "--info", "--force", "--no-progress-bar", part, check=False)
+    text = r.stdout + r.stderr
+    hibernated = bool(re.search(r"hibernat|unclean|Fast Restart|not cleanly|inconsistent", text, re.I))
+    m = re.search(r"You might resize at (\d+) bytes", text)
+    return (int(m.group(1)) if m else None), hibernated
+
+
+def has_windows_loader(esp):
+    return run("mdir", "-b", "-i", esp, WINDOWS_LOADER, check=False).returncode == 0
+
+
+def windows_on(disk, parts):
+    esps = [p for p in parts if (p.get("parttype") or "").lower() == ESP_TYPE]
+    if not any(has_windows_loader(e["path"]) for e in esps):
+        return None
+    ntfs = [p for p in parts if p.get("fstype") == "ntfs" and (p.get("parttype") or "").lower() == MS_DATA_TYPE]
+    if not ntfs:
+        return None
+    part = max(ntfs, key=lambda p: int(p["size"]))
+    size = int(part["size"])
+    smallest, hibernated = ntfs_info(part["path"])
+    min_size = min(size, (smallest or size) + WINDOWS_HEADROOM)
+    min_size = -(-min_size // (1024 * 1024)) * 1024 * 1024
+    after = free_after(disk, int(part["start"]) * 512 + size)
+    room = size + after
+    max_size = room - MIN_RONINOS
+    usable = not hibernated and smallest is not None and max_size >= min_size
+    return {
+        "name": "Windows",
+        "partition": part["path"],
+        "size": size,
+        "minSize": min_size,
+        "maxSize": max(max_size, 0),
+        "freeAfter": after,
+        "hibernated": hibernated,
+        "usable": usable,
+    }
+
+
+def disks():
+    tree = json.loads(run("lsblk", "-J", "-b", "-o",
+                          "NAME,PATH,TYPE,SIZE,MODEL,ROTA,RM,FSTYPE,PARTTYPE,FSUSED,START").stdout)
+    skip = live_disk()
+    found = []
+    for d in tree.get("blockdevices", []):
+        if d.get("type") != "disk" or d["path"] == skip or int(d["size"]) < MIN_RONINOS:
+            continue
+        if re.match(r"/dev/(zram|loop|sr|ram)", d["path"]):
+            continue
+        parts = d.get("children") or []
+        used = sum(int(p.get("fsused") or 0) for p in parts)
+        win = windows_on(d["path"], parts)
+        if win:
+            used = max(used, win["minSize"] - WINDOWS_HEADROOM)
+        found.append({
+            "path": d["path"],
+            "model": (d.get("model") or "Disk").strip(),
+            "size": int(d["size"]),
+            "ssd": not d.get("rota"),
+            "used": used,
+            "windows": win,
+        })
+    return {"minRoninOS": MIN_RONINOS, "disks": found}
+
+
+def keyboard(layout, variant=""):
+    for value in (layout, variant):
+        if not re.fullmatch(r"[A-Za-z0-9_()-]*", value):
+            sys.exit("bad keyboard name")
+    lua = 'hl.config({ input = { kb_layout = "%s", kb_variant = "%s" } })' % (layout, variant)
+    r = run("hyprctl", "eval", lua, check=False)
+    if r.returncode != 0 or "error" in (r.stdout + r.stderr).lower():
+        r = run("hyprctl", "keyword", "input:kb_layout", layout, check=False)
+    return r.returncode
+
+
+def timezone_guess():
+    import urllib.request
+    try:
+        with urllib.request.urlopen("https://geoip.ubuntu.com/lookup", timeout=4) as f:
+            m = re.search(r"<TimeZone>([A-Za-z0-9_+/-]+)</TimeZone>", f.read().decode("utf-8", "replace"))
+    except OSError:
+        return 1
+    if not m or not os.path.exists("/usr/share/zoneinfo/" + m.group(1)):
+        return 1
+    print(m.group(1))
+    return 0
+
+
+def main(argv):
+    if argv[1:2] == ["--keyboard"] and len(argv) in (3, 4):
+        return keyboard(*argv[2:])
+    if argv[1:] == ["--timezone-guess"]:
+        return timezone_guess()
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if os.geteuid() != 0 and not os.environ.get("RONINOS_PROBE_NO_SUDO"):
+        os.execvp("sudo", ["sudo", "-n", "--", os.path.abspath(argv[0])])
+    json.dump(disks(), sys.stdout, indent=2)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
