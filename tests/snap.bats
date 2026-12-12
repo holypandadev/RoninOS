@@ -34,6 +34,13 @@ setup() {
   [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service")" = ../roninos-snap.service ]
 }
 
+@test "the overlay is a user service only: no system unit, nothing stops it on upgrade" {
+  # 2026-12-11: debhelper also installed it as a system unit (never enabled, but it does not belong there)
+  [ ! -e "$x/usr/lib/systemd/system/roninos-snap.service" ]
+  c=$(mktemp -d); dpkg-deb -e "$deb" "$c"
+  ! grep -qs 'deb-systemd-invoke' "$c"/preinst "$c"/prerm "$c"/postinst "$c"/postrm
+}
+
 @test "the overlay offers Windows 11's snap layouts and the window picker" {
   q="$x/usr/share/roninos/snap/shell.qml"
   # halves, 2/3 + 1/3, thirds, half + two quarters, quarters, 1/4 + 1/2 + 1/4
