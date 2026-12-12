@@ -1,16 +1,40 @@
 #!/bin/bash
-# Copy the RoninOS desktop defaults (Hyprland and DMS) into the user's home.
-# Only files the user does not have are copied; nothing of theirs is ever replaced.
+# Copy the RoninOS desktop defaults (Hyprland and DMS) into the user's home and keep them current:
+# a file this script copied and the user never changed follows RoninOS's updates; a file the user
+# changed, or had before, is never replaced (as dpkg does with configuration files).
 # Safe to run on every login.
 set -euo pipefail
 src=${RONINOS_SESSION_DIR:-/usr/share/roninos/session}/home
 [ -d "$src" ] || { echo "roninos-session-setup: no defaults in $src" >&2; exit 1; }
+# "sha256  path" of each default as it was written into this home
+state=${XDG_STATE_HOME:-$HOME/.local/state}/roninos/session-defaults
+declare -A ours=()
+if [ -r "$state" ]; then
+  while read -r sum path; do [ -n "$path" ] && ours[$path]=$sum; done < "$state"
+fi
+new=$(mktemp); trap 'rm -f "$new" "$new.state"' EXIT
 cd "$src"
-find . -type f -print0 | while IFS= read -r -d '' f; do
-  to="$HOME/${f#./}"
-  [ -e "$to" ] || [ -L "$to" ] && continue
-  mkdir -p "$(dirname "$to")"
-  cp "$f" "$to"
-  # a default that names a path in the home (qt6ct wants it absolute)
-  if grep -q '@HOME@' "$to"; then sed -i "s|@HOME@|$HOME|g" "$to"; fi
-done
+while IFS= read -r -d '' f; do
+  rel=${f#./}; to="$HOME/$rel"
+  # the default as it lands here (qt6ct wants paths in the home written out)
+  if grep -q '@HOME@' "$f"; then sed "s|@HOME@|$HOME|g" "$f" > "$new"; else cat "$f" > "$new"; fi
+  want=$(sha256sum < "$new" | cut -d' ' -f1)
+  if [ -L "$to" ]; then
+    continue
+  elif [ ! -e "$to" ]; then
+    mkdir -p "$(dirname "$to")"
+    cp "$f" "$to"; cat "$new" > "$to"
+    ours[$rel]=$want
+  else
+    have=$(sha256sum < "$to" | cut -d' ' -f1)
+    if [ "$have" = "$want" ]; then
+      ours[$rel]=$want
+    elif [ "${ours[$rel]:-}" = "$have" ]; then
+      cat "$new" > "$to"   # ours and unchanged since: take the new default
+      ours[$rel]=$want
+    fi
+  fi
+done < <(find . -type f -print0)
+mkdir -p "$(dirname "$state")"
+for p in "${!ours[@]}"; do printf '%s  %s\n' "${ours[$p]}" "$p"; done | sort -k2 > "$new.state"
+mv "$new.state" "$state"
