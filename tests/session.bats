@@ -305,3 +305,18 @@ PY
   grep -qx "color_scheme_path=$home/.config/qt6ct/colors/matugen.conf" "$c"
   ! grep -q '@HOME@' "$c"
 }
+
+@test "the desktop types in the keyboard chosen when installing (/etc/default/keyboard)" {
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\necho "layout=$XKB_DEFAULT_LAYOUT variant=$XKB_DEFAULT_VARIANT"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nexec "$@"\n' > "$bin/systemd-cat-shim"; printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/roninos-session-setup"
+  chmod +x "$bin"/*
+  kb=$(mktemp); printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT="deadtilde"\n' > "$kb"
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  run env PATH="$bin:$PATH" RONINOS_KEYBOARD_FILE="$kb" sh "$bin/session"
+  [ "$output" = "layout=es variant=deadtilde" ]
+  # a layout set some other way wins
+  run env PATH="$bin:$PATH" RONINOS_KEYBOARD_FILE="$kb" XKB_DEFAULT_LAYOUT=fr sh "$bin/session"
+  [ "$output" = "layout=fr variant=deadtilde" ] || [ "$output" = "layout=fr variant=" ]
+}
