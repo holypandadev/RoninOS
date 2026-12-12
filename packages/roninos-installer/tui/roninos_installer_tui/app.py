@@ -228,10 +228,6 @@ class KeyboardScreen(ListStepScreen):
         if self.model.choose_keyboard(key):
             self.app.apply_keyboard()
 
-    def below_list(self):
-        yield Static("Type here to test it", classes="label")
-        yield Input(placeholder="Try the keys you use most, like @ or accents", id="kbtest")
-
 
 class TimezoneScreen(ListStepScreen):
     title_text = "Where are you?"
@@ -283,11 +279,16 @@ class AccountScreen(StepScreen):
 
     def content(self):
         m = self.model
-        with Vertical(classes="field"):
-            yield Static("User name", classes="label")
-            yield Input(m.username, placeholder="for example: maria", id="username", max_length=64)
-            yield Static(id="username-note", classes="note")
-        with Horizontal(id="password-row"):
+        with Horizontal(id="name-row", classes="pair"):
+            with Vertical(classes="field left"):
+                yield Static("User name", classes="label")
+                yield Input(m.username, placeholder="for example: maria", id="username", max_length=64)
+                yield Static(id="username-note", classes="note")
+            with Vertical(classes="field"):
+                yield Static("Computer name", classes="label")
+                yield Input(m.hostname, placeholder="for example: maria-pc", id="hostname", max_length=80)
+                yield Static(id="hostname-note", classes="note")
+        with Horizontal(id="password-row", classes="pair"):
             with Vertical(classes="field left"):
                 yield Static("Password", classes="label")
                 yield Input(m.password, password=True, id="password")
@@ -296,10 +297,6 @@ class AccountScreen(StepScreen):
                 yield Static("Confirm password", classes="label")
                 yield Input(m.confirm, password=True, id="confirm")
                 yield Static(id="confirm-note", classes="note")
-        with Vertical(classes="field"):
-            yield Static("Computer name", classes="label")
-            yield Input(m.hostname, placeholder="for example: maria-pc", id="hostname", max_length=80)
-            yield Static(id="hostname-note", classes="note")
 
     def on_mount(self):
         self.attempted = False

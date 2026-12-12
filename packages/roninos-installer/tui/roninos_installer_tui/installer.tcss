@@ -81,8 +81,10 @@ Screen {
 
 /* ---- buttons ---- */
 
+/* Every button is the same size: room for the longest label, "Erase and install". */
 Button {
-    min-width: 16;
+    width: 27;
+    min-width: 27;
     height: 3;
     padding: 0 3;
     background: #000000;
@@ -169,7 +171,8 @@ Input > .input--selection {
 }
 
 .note {
-    height: 1;
+    height: auto;
+    min-height: 1;
     padding-left: 2;
 }
 
@@ -177,15 +180,15 @@ Input > .input--selection {
     height: auto;
 }
 
-#password-row {
+.pair {
     height: auto;
 }
 
-#password-row .field {
+.pair .field {
     width: 1fr;
 }
 
-#password-row .field.left {
+.pair .field.left {
     margin-right: 3;
 }
 
