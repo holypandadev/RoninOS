@@ -29,10 +29,16 @@ cp "$root/tools/stack/backports.pref" /etc/apt/preferences.d/roninos
 apt-get update -qq
 
 # What RoninOS installs: the desktop, the kernel headers DKMS needs, and the 32-bit stack Steam
-# and Wine pull in.
+# and Wine pull in. And the development files of the graphics stack and of Hyprland's libraries
+# (building Wayland apps, Hyprland plugins): the gate pins them to these versions, and backports
+# keeps only its newest one, so the RoninOS repository serves them too or they could not install.
 want=(roninos-desktop linux-headers-amd64
       wine32:i386 libgl1-mesa-dri:i386 libglx-mesa0:i386 libegl-mesa0:i386 mesa-vulkan-drivers:i386
-      mesa-va-drivers:i386 libwayland-client0:i386 libgbm1:i386)
+      mesa-va-drivers:i386 libwayland-client0:i386 libgbm1:i386
+      libwayland-dev libwayland-bin libxkbcommon-dev libxkbregistry-dev libegl1-mesa-dev libgbm-dev
+      libgl1-mesa-dev libgles2-mesa-dev mesa-common-dev
+      libhyprutils-dev libhyprlang-dev libhyprcursor-dev libhyprgraphics-dev libaquamarine-dev
+      libhyprwire-dev hyprwire-scanner libcpptrace-dev libudis86-dev)
 sim=$(apt-get -s install --no-install-recommends "${want[@]}")
 # "Inst name (version Debian Backports:stable-backports [arch])"
 mapfile -t picked < <(sed -nE 's/^Inst ([^ ]+) (\[[^]]*\] )?\(([^ ]+) [^)]*Debian Backports[^)]*\[([a-z0-9]+)\]\)$/\1 \3 \4/p' <<<"$sim")
