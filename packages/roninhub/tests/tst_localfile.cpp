@@ -88,6 +88,15 @@ private slots:
         QCOMPARE(debIconMember({"./usr/bin/bat", "./usr/share/doc/bat/README.md"}, "", "bat"), QString());
     }
 
+    void deb_icon_never_picks_a_name_tar_would_read_as_an_option()
+    {
+        // A file name inside a hostile .deb, made to look like a logo: handed to tar it would run a command.
+        const QString hostile = QStringLiteral("--checkpoint-action=exec=sh -c id myapp-logo.png");
+        QCOMPARE(debIconMember({hostile}, "", "myapp"), QString());
+        QCOMPARE(debIconMember({hostile, "./opt/myapp/myapp-logo.png"}, "", "myapp"), QStringLiteral("./opt/myapp/myapp-logo.png"));
+        QCOMPARE(debIconMember({"usr/share/pixmaps/myapp.png"}, "myapp", "myapp"), QString());   // only ./ paths, as dpkg-deb lists them
+    }
+
     void detects_each_kind()
     {
         QTemporaryDir dir;
