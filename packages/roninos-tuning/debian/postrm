@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# The kernel option leaves the boot menu with the package (its GRUB file then adds nothing).
+if [ "$1" = remove ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
+  update-grub >/dev/null 2>&1 || true
+fi
+#DEBHELPER#
