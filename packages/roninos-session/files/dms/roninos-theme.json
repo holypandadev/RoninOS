@@ -1,6 +1,6 @@
 {
   "dark": {
-    "primary": "#b8101a",
+    "primary": "#cc1822",
     "primaryText": "#fff4f2",
     "primaryContainer": "#33080c",
     "secondary": "#8c8c92",
@@ -8,10 +8,10 @@
     "surfaceText": "#ececee",
     "surfaceVariant": "#3a3a3f",
     "surfaceVariantText": "#a9a9b0",
-    "surfaceTint": "#b8101a",
+    "surfaceTint": "#cc1822",
     "background": "#070708",
     "backgroundText": "#d8d8da",
-    "outline": "#5a5a60",
+    "outline": "#64646a",
     "surfaceContainer": "#111113",
     "surfaceContainerHigh": "#1d1d20",
     "error": "#ff7043",

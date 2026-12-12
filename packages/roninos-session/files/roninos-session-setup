@@ -11,4 +11,6 @@ find . -type f -print0 | while IFS= read -r -d '' f; do
   [ -e "$to" ] || [ -L "$to" ] && continue
   mkdir -p "$(dirname "$to")"
   cp "$f" "$to"
+  # a default that names a path in the home (qt6ct wants it absolute)
+  if grep -q '@HOME@' "$to"; then sed -i "s|@HOME@|$HOME|g" "$to"; fi
 done

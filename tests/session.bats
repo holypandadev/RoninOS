@@ -29,7 +29,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(jq -r '.dockConfigs[0].mode' "$s")" = compact ]
   [ "$(jq -r '.dockConfigs[0].smartAutoHide' "$s")" = true ]   # owner 2026-12-10: keep auto-hide; the edge brings it back
   [ "$(jq -r '.barConfigs[0].leftWidgets[0].launcherLogoMode' "$s")" = os ]
-  [ "$(jq -r '.dark.primary' "$x/usr/share/roninos/dms/roninos-theme.json")" = "#b8101a" ]
+  [ "$(jq -r '.dark.primary' "$x/usr/share/roninos/dms/roninos-theme.json")" = "#cc1822" ]
   [ "$(jq -r .wallpaperPath "$home/.local/state/dms/session.json")" = /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png ]
   [ -f "$home/.config/dms/.changelog-2.1" ]
   ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms"
@@ -274,4 +274,34 @@ hyprdump() {
   # later logins: it does not open again
   run "BOOT_IMAGE=/boot/vmlinuz root=UUID=1 ro quiet splash"
   [ "$(wc -l < "$b/opened")" -eq 1 ]
+}
+
+@test "RoninOS colours are readable: accents and borders stand out 3:1 from every surface (WCAG, UI parts)" {
+  python3 - "$x/usr/share/roninos/dms/roninos-theme.json" <<'PY'
+import json, sys
+def lum(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def ratio(a, b):
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+bad = []
+for mode, t in json.load(open(sys.argv[1])).items():
+    for fg in ("primary", "outline"):
+        for bg in ("surface", "background", "surfaceContainer"):
+            r = ratio(t[fg], t[bg])
+            if r < 3: bad.append(f"{mode} {fg} {t[fg]} on {bg} {t[bg]}: {r:.2f}")
+    r = ratio(t["primaryText"], t["primary"])          # text on red buttons: 4.5:1
+    if r < 4.5: bad.append(f"{mode} primaryText on primary: {r:.2f}")
+print("\n".join(bad)); sys.exit(1 if bad else 0)
+PY
+}
+
+@test "Qt apps (the screen-share picker among them) use DMS's colours, so they are dark in dark mode" {
+  setup_home
+  c="$home/.config/qt6ct/qt6ct.conf"
+  grep -qx 'custom_palette=true' "$c"
+  grep -qx "color_scheme_path=$home/.config/qt6ct/colors/matugen.conf" "$c"
+  ! grep -q '@HOME@' "$c"
 }

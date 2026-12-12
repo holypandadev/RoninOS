@@ -1,3 +1,12 @@
+roninos-session (0.1.6) trixie; urgency=medium
+
+  * Qt apps, the screen-share picker among them, take DMS's colours: dark
+    in dark mode (qt6ct now reads DMS's palette).
+  * Dark mode: the RoninOS red and the borders are a little lighter, so they
+    stand out 3:1 from the dark panels (WCAG for buttons and borders).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 06:38:42 -0400
+
 roninos-session (0.1.5) trixie; urgency=medium
 
   * RoninHub opens by itself at the first login after installing, once.
