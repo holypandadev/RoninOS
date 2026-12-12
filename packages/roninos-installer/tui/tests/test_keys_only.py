@@ -32,7 +32,7 @@ async def send(pilot, app, key):
 async def test_install_with_the_keyboard_only(fake_env, monkeypatch):
     # one blank 64 GB disk, like the VM's
     monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-blank-vm.json"))
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         await wait_for(pilot, lambda: app.model.step == "language", what="welcome")
         steps = []

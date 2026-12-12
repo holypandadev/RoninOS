@@ -64,7 +64,7 @@ async def test_the_screen_explains_it_and_can_restart_into_the_pc_settings(fake_
     probe.write_text(probe_json(True, True))
     monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
     monkeypatch.setenv("RONINOS_FIRMWARE_SETUP_COMMAND", f"{APP_FAKES / 'fake-reboot'} --firmware-setup")
-    app = InstallerApp(Paths.from_environment(), countdown=1)
+    app = InstallerApp(Paths.from_environment())
     async with app.run_test(size=(120, 36)) as pilot:
         await wait_for(pilot, lambda: app.model.probe_result.ok, what="probe")
         await pilot.press("enter")                      # language: Next

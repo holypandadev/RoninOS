@@ -351,7 +351,7 @@ Card.off, Card.off:hover {
 }
 
 #page.centered .title, #page.centered .subtitle, #page.centered #phase,
-#page.centered #eta, #page.centered #countdown, #page.centered #wait {
+#page.centered #eta, #page.centered #took, #page.centered #wait {
     width: 100%;
     text-align: center;
 }
@@ -388,7 +388,7 @@ Card.off, Card.off:hover {
     padding: 1 2;
 }
 
-#countdown {
+#took {
     margin-top: 1;
     margin-bottom: 2;
 }
