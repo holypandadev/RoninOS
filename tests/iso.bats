@@ -201,7 +201,7 @@ teardown() { rm -rf "${W:-}"; }
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   for f in usr/bin/roninos-installer usr/lib/roninos-installer/roninos-install usr/lib/roninos-installer/roninos-install-probe \
            usr/share/applications/roninos-installer.desktop usr/bin/dms-greeter usr/sbin/sgdisk usr/bin/mdir \
-           usr/bin/mkfs.btrfs usr/bin/unsquashfs usr/sbin/ntfsresize usr/lib/shim/shimx64.efi.signed \
+           usr/sbin/mkfs.btrfs usr/bin/unsquashfs usr/sbin/ntfsresize usr/lib/shim/shimx64.efi.signed \
            usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed \
            usr/lib/roninos-installer/roninos-installer-session usr/lib/roninos-installer/tui/roninos_installer_tui/app.py \
            usr/share/roninos-installer/foot.ini usr/share/roninos-installer/roninos-logo.png usr/bin/foot usr/bin/cage \
@@ -221,4 +221,17 @@ teardown() { rm -rf "${W:-}"; }
   grep -q 'RONINOS_INSTALLER_FIRST=1' "$W/fs/usr/lib/roninos-installer/roninos-installer-session"
   grep -q 'session=${RONINOS_SESSION:-/usr/bin/roninos-session}' "$W/fs/usr/lib/roninos-installer/roninos-installer-session"
   tail -n1 "$W/fs/usr/lib/roninos-installer/roninos-installer-session" | grep -qx 'exec "$session"'
+}
+
+@test "the installed system can go back to before an update: snapper, the boot menu parts, and the overlay in its initramfs" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/fs" "$W/fs.squashfs" usr/bin/snapper etc/grub.d/15_roninos_snapshots etc/grub.d/05_roninos_bootcheck \
+    usr/sbin/roninos-restore 'usr/share/roninos-installer/initramfs' >/dev/null
+  for f in usr/bin/snapper etc/grub.d/15_roninos_snapshots etc/grub.d/05_roninos_bootcheck usr/sbin/roninos-restore; do
+    [ -x "$W/fs/$f" ] || { echo "missing $f"; false; }
+  done
+  i=$(ls "$W"/fs/usr/share/roninos-installer/initramfs/initrd.img-* | head -n 1)
+  lsinitramfs "$i" > "$W/initrd.list"
+  grep -q 'scripts/local-bottom/roninos-snapshot$' "$W/initrd.list"
+  grep -q '/overlay.ko' "$W/initrd.list"
 }

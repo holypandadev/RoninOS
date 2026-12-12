@@ -1,0 +1,56 @@
+#!/bin/sh
+# RoninOS (roninos-snapshots): "Earlier versions of RoninOS" in the boot menu, one entry per
+# update, newest first: the system as it was before that update, with its own kernel. Personal
+# files (/home) are today's. Entries start read-only snapshots; the initramfs puts a RAM overlay
+# on top (scripts/local-bottom/roninos-snapshot).
+set -e
+. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib"
+
+S=${RONINOS_SNAPSHOTS_DIR:-/.snapshots}
+MAX=${RONINOS_SNAPSHOTS_MAX:-5}
+[ -e "${RONINOS_SNAPPER_CONFIG:-/etc/snapper/configs/root}" ] || exit 0
+[ -d "$S" ] || exit 0
+case " $(cat /proc/cmdline 2>/dev/null) " in *" roninos.snapshot="*) exit 0 ;; esac   # started from one
+
+device=${RONINOS_ROOT_DEVICE:-$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')}
+uuid=${RONINOS_ROOT_UUID:-$(findmnt -no UUID /.snapshots)}
+[ -n "$uuid" ] || exit 0
+
+tag() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" "$2" | head -n 1; }
+
+# How GRUB reaches the disk; if grub-probe cannot tell, find it by its UUID.
+access=$(prepare_grub_to_access_device "$device" 2>/dev/null || true)
+[ -n "$access" ] || access="insmod btrfs
+search --no-floppy --fs-uuid --set=root $uuid"
+
+entries=""
+count=0
+for n in $(ls "$S" 2>/dev/null | grep -E '^[0-9]+$' | sort -rn); do
+    [ "$count" -lt "$MAX" ] || break
+    info="$S/$n/info.xml"; snap="$S/$n/snapshot"
+    [ -f "$info" ] && [ -d "$snap/boot" ] || continue
+    [ "$(tag type "$info")" = pre ] || continue
+    [ "$(tag description "$info")" = apt ] || continue
+    kernel=$(ls "$snap"/boot/vmlinuz-* 2>/dev/null | sed 's:.*/vmlinuz-::' | sort -V | tail -n 1)
+    [ -n "$kernel" ] && [ -f "$snap/boot/initrd.img-$kernel" ] || continue
+    utc=$(tag date "$info")                                   # snapper writes UTC
+    when=$(date -d "$utc UTC" '+%-d %b %Y, %-I:%M %p' 2>/dev/null || echo "$utc")
+    iso=$(date -u -d "$utc UTC" '+%Y-%m-%dT%H:%MZ' 2>/dev/null || echo unknown)
+    entries="$entries
+	menuentry 'Before the update of $when' --class roninos --class gnu-linux --class os {
+		load_video
+		insmod gzio
+		set gfxpayload=keep
+$access
+		echo 'Starting RoninOS as it was before the update of $when...'
+		linux /@snapshots/$n/snapshot/boot/vmlinuz-$kernel root=UUID=$uuid ro rootflags=subvol=@snapshots/$n/snapshot ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT} roninos.snapshot=$n roninos.when=$iso
+		initrd /@snapshots/$n/snapshot/boot/initrd.img-$kernel
+	}"
+    count=$((count + 1))
+done
+[ "$count" -gt 0 ] || exit 0
+echo "Found $count earlier versions of RoninOS" >&2
+cat <<GRUB
+submenu 'Earlier versions of RoninOS' --class roninos {$entries
+}
+GRUB

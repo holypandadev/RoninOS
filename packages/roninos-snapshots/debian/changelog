@@ -1,0 +1,6 @@
+roninos-snapshots (0.1.0) trixie; urgency=medium
+
+  * First version: a snapshot before every update, earlier versions in the
+    boot menu, the menu shown after a failed start, and "Keep this version".
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 15:30:00 -0400

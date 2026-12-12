@@ -1,0 +1,32 @@
+#!/bin/bash
+# roninos-restore N [--no-reboot]: keep the earlier version of RoninOS that is running now
+# (started from the boot menu as snapshot N). It becomes the normal system (subvolume @); the
+# system it replaces is kept as @previous until the next good start, then deleted. Personal
+# files (/home) are not touched.
+set -euo pipefail
+say() { echo "roninos-restore: $*" >&2; }
+n=${1:-}
+[[ $n =~ ^[0-9]+$ ]] || { say "usage: roninos-restore N [--no-reboot]"; exit 2; }
+[ "$(id -u)" -eq 0 ] || { say "needs to run as root"; exit 1; }
+case " $(cat "${RONINOS_CMDLINE:-/proc/cmdline}") " in
+    *" roninos.snapshot=$n "*) ;;
+    *) say "RoninOS was not started from earlier version $n"; exit 1 ;;
+esac
+dev=$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')
+[ -b "$dev" ] || { say "cannot find the RoninOS disk"; exit 1; }
+top=$(mktemp -d /run/roninos-restore.XXXXXX)
+trap 'umount -q "$top" 2>/dev/null || true; rmdir "$top" 2>/dev/null || true' EXIT
+mount -o subvolid=5 "$dev" "$top"
+[ -d "$top/@snapshots/$n/snapshot" ] || { say "earlier version $n is gone"; exit 1; }
+[ -d "$top/@" ] || { say "no subvolume @ on $dev"; exit 1; }
+
+[ ! -e "$top/@restored" ] || btrfs subvolume delete -R "$top/@restored" >/dev/null
+btrfs subvolume snapshot "$top/@snapshots/$n/snapshot" "$top/@restored" >/dev/null
+mkdir -p "$top/@restored/var/lib/roninos-snapshots"
+echo "$n" > "$top/@restored/var/lib/roninos-snapshots/restored"   # the next good start tidies up
+[ ! -e "$top/@previous" ] || btrfs subvolume delete -R "$top/@previous" >/dev/null
+mv "$top/@" "$top/@previous"
+mv "$top/@restored" "$top/@"
+sync
+say "earlier version $n is now the normal system"
+[ "${2:-}" = --no-reboot ] || systemctl reboot

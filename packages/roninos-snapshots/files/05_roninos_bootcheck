@@ -1,0 +1,20 @@
+#!/bin/sh
+# RoninOS (roninos-snapshots): when the last start did not reach the login screen, show the boot
+# menu for 15 seconds, with the earlier versions of RoninOS in it. roninos-boot-ok.service marks a
+# start as good; GRUB marks each start as begun. The mark lives on the EFI partition.
+set -e
+env=/boot/efi/EFI/RoninOS/roninos.env
+[ -f "$env" ] || exit 0
+esp=$(findmnt -no UUID /boot/efi 2>/dev/null || true)
+[ -n "$esp" ] || exit 0
+cat <<GRUB
+if search --no-floppy --fs-uuid --set=roninos_esp $esp; then
+  load_env -f (\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot
+  if [ "\${roninos_boot}" = "started" ]; then
+    set timeout_style=menu
+    set timeout=15
+  fi
+  set roninos_boot=started
+  save_env -f (\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot
+fi
+GRUB

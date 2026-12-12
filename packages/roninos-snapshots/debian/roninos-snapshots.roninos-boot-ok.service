@@ -1,0 +1,12 @@
+[Unit]
+Description=RoninOS: this start reached the login screen
+After=display-manager.service
+RequiresMountsFor=/boot/efi
+ConditionPathExists=/boot/efi/EFI/RoninOS/roninos.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos-snapshots/boot-ok
+
+[Install]
+WantedBy=graphical.target

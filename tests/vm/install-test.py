@@ -206,7 +206,7 @@ if UI:
     t0 = time.time()
     seen_backend = done = False
     for i in range(400):                              # up to ~30 min
-        running = sh.run("pgrep -f /usr/lib/roninos-installer/roninos-install >/dev/null && echo RU''N || echo IDLE", 10)
+        running = sh.run("pgrep -f 'roninos-instal[l] --config' >/dev/null && echo RU''N || echo IDLE", 10)
         if running.endswith("RUN"):
             seen_backend = True
             if i == 6: qmp.shot("ui-3-installing")
@@ -297,6 +297,7 @@ else:
 sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/efi 2>/dev/null || mount /dev/vda1 /mnt/t/boot/efi; "
        "for m in dev proc sys; do mount --bind /$m /mnt/t/$m; done; "
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
+       "echo 'GRUB_TERMINAL=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
 stop(q, sh)
 
@@ -319,11 +320,28 @@ if MODE == "whole":
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")
 time.sleep(25)
 check("dms-greeter" in sh.run("ps -eo args | grep -v grep | grep -m1 dms-greeter || true"), "the login screen runs")
+log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
+log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
+log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))
+LOG.write(sh.run("systemctl --failed --no-legend --plain 2>&1; journalctl -b -p err --no-pager 2>&1 | tail -n 30") + "\n")
+check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "no service failed during start-up")
+# What the person chose works in the running system, not only in its files.
+check(sh.run("timedatectl show -p Timezone --value") == "Europe/Madrid", "the clock uses the chosen time zone")
+check(sh.run("hostname") == f"{USER}-pc", "the computer has the chosen name")
+check("sudo" in sh.run(f"id -nG {USER}").split(), "the account can run admin tasks (sudo group)")
+check(sh.run(f"echo {PASSWORD} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
+      "the chosen password works for admin tasks")
 qmp.shot("11-login-screen")
 qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
 qmp.shot("12-after-login")
 check(sh.run(f"pgrep -c -u {USER} -f -i 'hyprland|quickshell' || true").strip() not in ("", "0"),
       "the password logs in to the RoninOS desktop")
+hypr = f"u=$(id -u {USER}); sig=$(ls /run/user/$u/hypr | head -n 1); runuser -u {USER} -- env XDG_RUNTIME_DIR=/run/user/$u HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl"
+check("Spanish" in sh.run(hypr + " devices | grep -m1 'active keymap'"), "the desktop types with the chosen keyboard")
+env = sh.run(f"tr '\\0' '\\n' < /proc/$(pgrep -o -u {USER} -x Hyprland)/environ | grep -E '^(LANG|LC_ALL|LANGUAGE)='")
+log("desktop language: " + env.replace("\n", " "))
+check("LANG=es_ES.UTF-8" in env, "the desktop runs in the chosen language")
+check(sh.run(f"runuser -u {USER} -- date +%Z") in ("CET", "CEST"), "the desktop shows Madrid's time")
 mark = f"/home/{USER}/.local/state/roninos/first-login-done"
 for _ in range(12):
     if sh.run(f"test -e {mark} && echo MA''RK") == "MARK": break
@@ -332,6 +350,94 @@ else:
     log(sh.run(f"systemctl --user -M {USER}@ status roninos-first-login.service graphical-session.target --no-pager 2>&1 | head -n 30"))
 check(sh.run(f"test -e {mark} && echo MA''RK") == "MARK", "RoninHub's first-login welcome ran")
 time.sleep(10); qmp.shot("13-desktop")
+
+# ---- phase 3: an update that breaks the start, the earlier version, Keep this version -------
+if MODE == "whole":
+    log("phase 3: snapshots")
+    env_file = "/boot/efi/EFI/RoninOS/roninos.env"
+    check(sh.run("findmnt -no OPTIONS /.snapshots").find("subvol=/@snapshots") >= 0, "the snapshots have their own subvolume at /.snapshots")
+    check("roninos_boot=ok" in sh.run(f"grub-editenv {env_file} list"), "a good start is marked on the EFI partition")
+    check(sh.run("snapper -c root list --columns number 2>&1 | tail -n +3 | wc -l") == "1", "snapper is set up (only its own snapshot 0)")
+    sh.run(f"echo 'mine' > /home/{USER}/keep.txt; chown {USER}: /home/{USER}/keep.txt")
+    # An "update" that stops the login screen: a package whose install masks greetd.
+    sh.run("rm -rf /tmp/brk; mkdir -p /tmp/brk/DEBIAN; printf 'Package: roninos-test-break\\nVersion: 1\\nArchitecture: all\\n"
+           "Maintainer: test <t@t>\\nDescription: stops the login screen\\n' > /tmp/brk/DEBIAN/control; "
+           "printf '#!/bin/sh\\nln -sf /dev/null /etc/systemd/system/greetd.service\\n' > /tmp/brk/DEBIAN/postinst; "
+           "chmod 755 /tmp/brk/DEBIAN/postinst; dpkg-deb -b /tmp/brk /tmp/brk.deb >/dev/null")
+    t0 = time.time()
+    out = sh.run("apt-get install -y /tmp/brk.deb 2>&1 | tail -n 5", 600)
+    log(f"the update with its snapshot took {time.time() - t0:.0f} s")
+    snaps = sh.run("snapper -c root list --columns number,type,description 2>&1 | tail -n +3")
+    log("snapshots:\n" + snaps)
+    pre = re.findall(r"^\s*(\d+)\s*[│|]\s*pre\s*[│|]\s*apt", snaps, re.M)
+    check(len(pre) == 1, "the update made a snapshot before it")
+    n = pre[-1] if pre else "0"
+    grubcfg = sh.run("cat /boot/grub/grub.cfg")
+    check("Earlier versions of RoninOS" in grubcfg and f"roninos.snapshot={n} " in grubcfg, "the boot menu lists the earlier version")
+    # The broken start: the login screen never comes, so the start is not marked good.
+    boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
+    sh.run("systemctl reboot", 5)
+    def next_boot(old):
+        for _ in range(90):
+            time.sleep(4)
+            try:
+                b = sh.run("cat /proc/sys/kernel/random/boot_id", 4)
+                if b and b != old and re.fullmatch(r"[0-9a-f-]{36}", b): return b
+            except OSError: pass
+        return ""
+    boot_id = next_boot(boot_id)
+    check(bool(boot_id), "the PC restarts after the update")
+    time.sleep(140)                                   # boot-ok gives the login screen 2 minutes
+    check("greetd" not in sh.run("ps -eo comm | grep -x greetd || true"), "the broken update stopped the login screen")
+    check("roninos_boot=started" in sh.run(f"grub-editenv {env_file} list"), "that start stays marked as not reaching the login screen")
+    qmp.shot("14-broken-start")
+    # The next start shows the menu by itself; down twice (past "Advanced options"), into the
+    # earlier versions, the newest.
+    serial = f"{OUT}/serial-installed.log"
+    seen = os.path.getsize(serial)
+    sh.run("systemctl reboot", 5)
+    shown = False
+    for _ in range(120):
+        time.sleep(0.5)
+        with open(serial, "rb") as f:
+            f.seek(seen); text = f.read().decode(errors="replace")
+        if "Earlier versions of RoninOS" in text:
+            shown = True; break
+    check(shown, "after the broken start the boot menu shows by itself, with the earlier versions")
+    time.sleep(1); qmp.shot("15-boot-menu-after-failed-start")
+    for k in ("down", "down", "ret"):
+        qmp.key(k); time.sleep(0.6)
+    time.sleep(1); qmp.shot("16-earlier-versions"); qmp.key("ret")
+    boot_id = next_boot(boot_id)
+    cmdline = sh.run("cat /proc/cmdline")
+    check(f"roninos.snapshot={n} " in cmdline + " ", "the earlier version starts")
+    check(sh.run("findmnt -no FSTYPE /") == "overlay", "it runs on a RAM overlay over the read-only snapshot")
+    time.sleep(30)
+    check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the earlier version has the login screen again")
+    check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the earlier version does not have the update")
+    check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are as they were left")
+    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
+    qmp.shot("17-earlier-version-login")
+    qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
+    check(sh.run(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1") == "active",
+          "the notice asks whether to keep this version")
+    qmp.shot("18-keep-this-version")
+    # Keep this version (what the notice's button runs, after the password).
+    sh.run(f"roninos-restore {n}", 20)
+    boot_id = next_boot(boot_id)
+    check(bool(boot_id), "Keep this version restarts the PC")
+    time.sleep(40)
+    check("roninos.snapshot" not in sh.run("cat /proc/cmdline"), "it starts normally, from the disk")
+    check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the login screen runs")
+    check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the kept system is the one from before the update")
+    check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are still there")
+    for _ in range(12):
+        if sh.run("test -e /var/lib/roninos-snapshots/restored && echo WA''IT || echo DO''NE") == "DONE": break
+        time.sleep(5)
+    check("@previous" not in sh.run("btrfs subvolume list / 2>&1"), "the replaced system is deleted after a good start")
+    check("roninos_boot=ok" in sh.run(f"grub-editenv {env_file} list"), "this start is marked good")
+    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed after keeping the earlier version")
+    qmp.shot("19-after-keep")
 stop(q, sh)
 
 result = "PASS" if not failures else "FAIL " + "; ".join(failures)
