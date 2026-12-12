@@ -127,7 +127,7 @@ Button.primary:hover {
 }
 
 Button.primary:focus {
-    background: #1d0b0c;
+    background: #000000;
     color: #ffffff;
     border: round #ff4d55;
     text-style: bold;
@@ -245,6 +245,10 @@ Input > .input--selection {
     margin-top: 1;
 }
 
+#summary-row {
+    height: auto;
+}
+
 CardList {
     height: auto;
 }
@@ -356,6 +360,7 @@ Card.off, Card.off:hover {
 
 #tip {
     width: 72;
+    text-align: center;
     margin-top: 3;
     padding: 1 3;
 }
