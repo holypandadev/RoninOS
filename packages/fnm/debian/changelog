@@ -1,3 +1,11 @@
+fnm (1.39.0+1) trixie; urgency=medium
+
+  * Node started from a desktop app no longer moves the default Node to the
+    newest one installed; a default someone chose stays.
+  * The licence (GPL-3) is in /usr/share/doc/fnm/copyright.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 17:50:00 -0400
+
 fnm (1.39.0) trixie; urgency=medium
 
   * Upstream 1.39.0, binary pinned by sha256 in versions.toml; the first node, npm or npx installs the latest Node LTS.
