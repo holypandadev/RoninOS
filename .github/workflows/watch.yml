@@ -8,7 +8,9 @@ name: Daily update check
 # tested versions, and an issue says what was held back and why.
 on:
   schedule:
+    # twice a day: GitHub drops scheduled runs when it is busy (12 Dec 2026: the first one never came)
     - cron: "17 5 * * *"
+    - cron: "47 16 * * *"
   workflow_dispatch:
 
 permissions:
@@ -24,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
     outputs:
       branch: ${{ steps.push.outputs.branch }}
     steps:
@@ -34,10 +37,26 @@ jobs:
       - name: Build all packages
         run: tools/build-all.sh >/dev/null
       - name: Look for newer versions
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tools/build/run.sh tools/watch/update.sh out/debs
           sudo chown -R "$(id -u):$(id -g)" .
+          # what versions.toml pins by hand: apps, tools and sid rebuilds move; the desktop is listed
+          tools/watch/upstream.py versions.toml
           { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: List desktop parts with a newer version, for a person to try
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ -s out/upstream-report.md ] || exit 0
+          body="Newer versions of the desktop's parts. They change what people see, so the daily check does not move them: try them, then move the pin in versions.toml.
+
+          $(cat out/upstream-report.md)"
+          n=$(gh issue list --state open --search 'in:title "Desktop parts to update"' --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue edit "$n" -b "$body"
+          else gh issue create -t "Desktop parts to update" -b "$body"; fi
       - name: Put them on a candidate branch
         id: push
         env:
@@ -104,10 +123,19 @@ jobs:
           git merge -q --ff-only FETCH_HEAD
           git push -q "$remote" HEAD:refs/heads/main
           git push -q "$remote" --delete "refs/heads/$BRANCH"
-          gh workflow run publish.yml --ref main
           for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
             gh issue close "$n" -c "A later check passed: published by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           done
+
+  # the packages this run built and tested (its ISO job's), signed and published
+  publish:
+    needs: release
+    uses: ./.github/workflows/publish.yml
+    permissions:
+      contents: write
+      actions: read
+    secrets:
+      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
 
   hold:
     needs: [detect, iso, tests]

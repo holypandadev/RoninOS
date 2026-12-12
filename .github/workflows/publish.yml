@@ -1,43 +1,80 @@
 name: Publish packages
+# Only packages that passed every test reach people, and exactly the ones that were tested:
+# after the ISO workflow (packages built, ISO built and booted in a VM) passed on main and CI
+# passed on the same commit, its packages are signed and published. The daily check publishes
+# its candidate's packages the same way, from its own tested run (workflow_call).
 on:
-  push:
+  workflow_run:
+    workflows: [ISO]
+    types: [completed]
     branches: [main]
-    paths: ["packages/**", "versions.toml", "tools/build-package.sh", "tools/publish-apt.sh", ".github/workflows/publish.yml"]
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      APT_SIGNING_KEY:
+        required: true
 permissions:
   contents: read
 concurrency:
   group: publish
   cancel-in-progress: false
 jobs:
-  build:
-    if: github.repository == 'holypandadev/RoninOS'
+  gate:
+    if: >-
+      github.repository == 'holypandadev/RoninOS' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/build-all.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: batch-debs
-          path: out/debs/*.deb
-          if-no-files-found: error
-          retention-days: 7
+      - name: The tested commit is main's newest, and CI passed on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" -q .sha)
+          [ "$main" = "$SHA" ] || { echo "main moved on ($main); its own ISO run publishes it"; exit 1; }
+          for _ in $(seq 60); do            # CI may still be running: up to 2 hours
+            ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push" \
+                   -q '[.workflow_runs[] | {status, conclusion}] | first | "\(.status) \(.conclusion)"')
+            case "$ci" in
+              "completed success") echo "CI passed on $SHA"; exit 0 ;;
+              completed*) echo "CI did not pass on $SHA: $ci"; exit 1 ;;
+            esac
+            sleep 120
+          done
+          echo "CI did not finish on $SHA in 2 hours"; exit 1
+
   publish:
-    needs: build
-    if: github.repository == 'holypandadev/RoninOS' && github.ref == 'refs/heads/main'
+    needs: gate
+    if: >-
+      always() && github.repository == 'holypandadev/RoninOS' &&
+      (needs.gate.result == 'success' || (github.event_name != 'workflow_run' && needs.gate.result == 'skipped'))
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: The tested packages, from the ISO run that passed
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: batch-debs
+          name: iso-debs
+          path: debs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: The tested packages, from this daily check
+        if: github.event_name != 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: iso-debs
           path: debs
       - name: Install apt tooling
         run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils appstream appstream-compose >/dev/null
