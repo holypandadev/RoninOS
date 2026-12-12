@@ -1,5 +1,7 @@
 # Development/test container for RoninOS tools: bats, gitleaks, apt tooling.
-FROM debian:trixie
+# tools/base-image pins it by digest (the daily check moves it); run.sh passes it in
+ARG BASE=debian:trixie
+FROM ${BASE}
 ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 RUN apt-get update && apt-get install -y --no-install-recommends \
