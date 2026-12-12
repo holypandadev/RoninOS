@@ -28,6 +28,8 @@ jobs:
           persist-credentials: false
       - name: Build tool tests
         run: tools/build/run.sh bats tests/build.bats tests/apt-repo.bats tests/tuning.bats
+      - name: Installer disk probe tests
+        run: tools/dev/run.sh bats tests/installer-probe.bats
 
   packages:
     runs-on: ubuntu-latest
@@ -52,3 +54,5 @@ jobs:
         run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
       - name: Test RoninHub (store, Flatpak, root helper)
         run: tools/build/run.sh env DEBS=out/debs bats tests/roninhub.bats
+      - name: Test the text installer
+        run: tools/build/run.sh env DEBS=out/debs bats tests/installer.bats
