@@ -18,6 +18,7 @@ class FakePolkit : public QObject, protected QDBusContext
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.PolicyKit1.Authority")
 public:
     QStringList asked;  // "<action> <flags>"
+    QStringList allowNow;  // actions allowed at once (polkit's allow_active=yes for the active session)
     QList<QDBusMessage> waiting;
     QDBusConnection *bus = nullptr;
     void answerWaiting(bool yes)
@@ -40,8 +41,18 @@ public slots:
         QVERIFY(subject.kind == QLatin1String("system-bus-name"));
         setDelayedReply(true);
         waiting << message();
-        if (flags == 0)
+        if (allowNow.contains(action)) {
+            waiting.removeLast();
+            QDBusMessage r = message().createReply();
+            QDBusArgument result;
+            result.beginStructure();
+            result << true << false << QMap<QString, QString>{};
+            result.endStructure();
+            r << QVariant::fromValue(result);
+            bus->send(r);
+        } else if (flags == 0) {
             answerWaiting(false);
+        }
     }
 };
 
@@ -239,10 +250,34 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // Only someone at the computer may list the updates (polkit, no password): not another
+    // user's background program, not a remote session.
+    void listing_updates_asks_polkit_without_user_interaction()
+    {
+        fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        polkit.asked.clear();
+        polkit.allowNow.clear();
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(callHelper("ListUpgrades"), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(refused.isFinished(), 20000);
+        QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.list-updates 0"});
+        QVERIFY(refused.isError());
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QDBusPendingCallWatcher allowed(QDBusConnection::sessionBus().asyncCall(callHelper("ListUpgrades"), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(allowed.isFinished(), 20000);
+        QVERIFY2(!allowed.isError(), qPrintable(allowed.error().message()));
+        QDBusPendingReply<QList<UpgradeInfo>> list(allowed);
+        QCOMPARE(list.value().size(), 1);
+        QCOMPARE(list.value().first().name, QStringLiteral("bash"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // A check apt could not finish is an error, never "no updates", and it is not kept: the next
     // question asks apt again.
     void a_failed_check_is_an_error_and_is_not_kept()
     {
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
         const QString apt = fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
         QFile broken(apt);
         QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));

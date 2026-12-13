@@ -1,3 +1,11 @@
+roninhub (0.1.9) trixie; urgency=medium
+
+  * Security: only someone at the computer can list the available updates
+    (polkit, no password); another user's background program or a remote
+    session no longer can.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 13 Dec 2026 09:44:59 -0400
+
 roninhub (0.1.8) trixie; urgency=medium
 
   * Looks: the old Modern is now Ronin, the default (a centre island on top
