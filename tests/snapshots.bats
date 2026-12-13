@@ -181,6 +181,32 @@ menu() {
   [ "$status" -eq 2 ]
 }
 
+@test "Keep this version carries the subvolumes inside the system (machines, containers) over: snapshots hold none" {
+  # audit 2026-12-13: they were deleted with the replaced system
+  c=packages/roninos-snapshots/files/carry-subvolumes
+  t=$W/top; mkdir -p "$t/@previous/var/lib/machines/m1" "$t/@previous/var/lib/docker/btrfs" "$t/@previous/srv/data" \
+                    "$t/@/var/lib/machines" "$t/@/srv/data"
+  echo mine > "$t/@previous/var/lib/machines/m1/f"; echo kept > "$t/@/srv/data/f"; echo old > "$t/@previous/srv/data/f"
+  # snapshots show a subvolume as an empty folder; one the kept system has filled is left where it is
+  b=$W/bin; mkdir -p "$b"
+  printf '#!/bin/sh\n[ "$1 $2 $3" = "subvolume list -o" ] || exit 1\nprintf "ID 260 gen 9 top level 256 path @previous/var/lib/machines\\nID 261 gen 9 top level 256 path @previous/var/lib/docker\\nID 262 gen 9 top level 256 path @previous/srv/data\\n"\n' > "$b/btrfs"
+  chmod +x "$b/btrfs"
+  run env PATH="$b:$PATH" "$c" "$t" @previous @
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$t/@/var/lib/machines/m1/f")" = mine ]
+  [ -d "$t/@/var/lib/docker/btrfs" ]
+  [ "$(cat "$t/@/srv/data/f")" = kept ]; [ "$(cat "$t/@previous/srv/data/f")" = old ]
+  [[ "$output" == *"/srv/data"* ]]
+  grep -q '/usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @' packages/roninos-snapshots/files/roninos-restore
+  grep -q 'files/carry-subvolumes' packages/roninos-snapshots/debian/rules
+}
+
+@test "the notice says what Keep this version keeps: the home folder, not the system's later changes" {
+  grep -q 'Your home folder is as you left it; changes made to the system since then are undone.' packages/roninos-snapshots/files/notice
+  ! grep -q 'Your files are as you left them' packages/roninos-snapshots/files/notice
+}
+
 @test "the notice only runs after starting an earlier version, and keeping asks for the password" {
   grep -qx 'ConditionKernelCommandLine=roninos.snapshot' /usr/lib/systemd/user/roninos-snapshot-notice.service
   grep -q 'exec pkexec /usr/sbin/roninos-restore' /usr/lib/roninos-snapshots/notice

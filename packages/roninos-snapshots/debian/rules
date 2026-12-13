@@ -12,6 +12,7 @@ override_dh_auto_install:
 	install -Dm755 files/label-snapshot $(L)/label-snapshot
 	install -Dm755 files/boot-ok $(L)/boot-ok
 	install -Dm755 files/after-restore $(L)/after-restore
+	install -Dm755 files/carry-subvolumes $(L)/carry-subvolumes
 	install -Dm755 files/notice $(L)/notice
 	install -Dm644 files/snapper-root.conf $(D)/usr/share/roninos-snapshots/snapper-root.conf
 	install -Dm755 files/roninos-restore $(D)/usr/sbin/roninos-restore
