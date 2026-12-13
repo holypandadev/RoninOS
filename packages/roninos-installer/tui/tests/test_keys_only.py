@@ -40,6 +40,9 @@ async def test_install_with_the_keyboard_only(fake_env, monkeypatch):
             await send(pilot, app, key)
             steps.append(app.model.step)
         await wait_for(pilot, lambda: app.model.step == "done", what="done: " + " > ".join(steps) + " | " + " ".join(screen_text(app).split())[-600:])
+        # Let the last screen finish mounting before the test closes the app.
+        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "restart",
+                       what="Restart now focused")
     saved = dict(l.split("=", 1) for l in fake_env["saved"].read_text().splitlines())
     assert (saved["LOCALE"], saved["KEYBOARD_LAYOUT"], saved["TIMEZONE"]) == ("es_ES.UTF-8", "es", "Europe/Madrid")
     assert (saved["USERNAME"], saved["HOSTNAME"], saved["MODE"]) == ("tester", "tester-pc", "whole")
