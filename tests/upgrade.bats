@@ -41,7 +41,9 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   for f in "$DEBS"/*.deb; do
     p=$(dpkg-deb -f "$f" Package); a=$(dpkg-deb -f "$f" Architecture); v=$(dpkg-deb -f "$f" Version)
     [ "$a" = all ] && q=$p || q=$p:$a
-    have=$(dpkg-query -W -f='${Version}' "$q" 2>/dev/null) || continue
+    # only installed ones: dpkg also answers, with no version, for packages it merely knows of
+    [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$q" 2>/dev/null)" = "ii " ] || continue
+    have=$(dpkg-query -W -f='${Version}' "$q")
     dpkg --compare-versions "$have" ge "$v" || { echo "$q is $have, not $v"; false; }
   done
 }
