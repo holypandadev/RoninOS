@@ -139,7 +139,7 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
             Icon { name: "info"; size: 16; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-            Text { id: msg; text: Hub.message; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+            Text { textFormat: Text.PlainText; id: msg; text: Hub.message; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { anchors.fill: parent; onClicked: Hub.clearMessage() }
         Timer { running: parent.visible; interval: 8000; onTriggered: Hub.clearMessage() }
@@ -170,17 +170,20 @@ ApplicationWindow {
         contentItem: Column {
             spacing: 8
             Text {
+                textFormat: Text.PlainText
                 width: parent.width; wrapMode: Text.WordWrap
                 text: "Remove " + removeAsk.name + "?"
                 color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
             }
             Text {
+                textFormat: Text.PlainText
                 visible: removeAsk.isOpen
                 width: parent.width; wrapMode: Text.WordWrap
                 text: removeAsk.name + " is open. RoninHub closes it first."
                 color: Theme.warn; font.family: Theme.font; font.pixelSize: 13
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width; wrapMode: Text.WordWrap
                 text: removeAsk.keeps
                 color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
@@ -219,7 +222,7 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
             Icon { name: confirmBar.ok ? "check" : "info"; size: 16; color: confirmBar.ok ? Theme.ok : Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-            Text { id: confirmText; width: Math.min(implicitWidth, confirmBar.width - 64); elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+            Text { textFormat: Text.PlainText; id: confirmText; width: Math.min(implicitWidth, confirmBar.width - 64); elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
         }
         Timer { id: confirmTimer; interval: 2500; onTriggered: confirmBar.visible = false }
     }

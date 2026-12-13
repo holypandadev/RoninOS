@@ -37,6 +37,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 3
             Text {
+                textFormat: Text.PlainText
                 width: parent.width - (badge.visible ? badge.width + 8 : 0)
                 text: root.name
                 elide: Text.ElideRight
@@ -46,6 +47,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: root.summary
                 elide: Text.ElideRight
@@ -69,9 +71,10 @@ Rectangle {
             visible: root.installed && root.status === ""
             spacing: 4
             Icon { name: "check"; size: 12; color: Theme.ok; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "Installed"; color: Theme.ok; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
+            Text { textFormat: Text.PlainText; text: "Installed"; color: Theme.ok; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
         }
         Text {
+            textFormat: Text.PlainText
             visible: root.status !== ""
             text: root.status === "waiting" ? "Waiting" : root.percent + "%"
             color: Theme.accentText

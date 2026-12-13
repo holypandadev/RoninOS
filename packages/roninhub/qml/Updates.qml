@@ -47,6 +47,7 @@ Item {
                 spacing: 12
                 Icon { name: "restart"; size: 18; color: Theme.warn; anchors.verticalCenter: parent.verticalCenter }
                 Text {
+                    textFormat: Text.PlainText
                     text: "The system update is ready. It installs the next time you restart."
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 14
                     anchors.verticalCenter: parent.verticalCenter
@@ -69,6 +70,7 @@ Item {
                 Repeater {
                     model: Hub.skippedSources
                     delegate: Text {
+                        textFormat: Text.PlainText
                         required property string modelData
                         width: skippedLines.width
                         wrapMode: Text.WordWrap
@@ -103,6 +105,7 @@ Item {
                 Item {
                     width: parent.width; height: 50
                     Text {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         text: Hub.updatesState === "checking" ? "Checking..."
                             : Hub.updatesError !== "" ? Hub.updatesError : "No updates right now."
@@ -130,6 +133,7 @@ Item {
                             height: 52
                             SectionTitle { text: modelData.title; anchors.verticalCenter: parent.verticalCenter }
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData.note
@@ -171,16 +175,16 @@ Item {
                                         spacing: 3
                                         Row {
                                             spacing: 8
-                                            Text { text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                            Text { textFormat: Text.PlainText; text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                                             Rectangle {
                                                 visible: group === "system"
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: restartLabel.implicitWidth + 16; height: 20; radius: 10
                                                 color: Theme.warnTint
-                                                Text { id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                                                Text { textFormat: Text.PlainText; id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
                                             }
                                         }
-                                        Text { text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                                        Text { textFormat: Text.PlainText; text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
                                     }
                                 }
                                 Row {
@@ -188,6 +192,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 18
                                     Text {
+                                        textFormat: Text.PlainText
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: status === "staged" ? "Ready at restart"
                                             : status === "waiting" ? "Waiting"
@@ -197,6 +202,7 @@ Item {
                                         font.family: Theme.font; font.pixelSize: 12; font.weight: status !== "" ? Font.Medium : Font.Normal
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         width: 64
                                         horizontalAlignment: Text.AlignRight
                                         anchors.verticalCenter: parent.verticalCenter
@@ -229,6 +235,7 @@ Item {
                             height: 52
                             SectionTitle { text: modelData.title; anchors.verticalCenter: parent.verticalCenter }
                             Text {
+                                textFormat: Text.PlainText
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData.note
@@ -270,16 +277,16 @@ Item {
                                         spacing: 3
                                         Row {
                                             spacing: 8
-                                            Text { text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                            Text { textFormat: Text.PlainText; text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                                             Rectangle {
                                                 visible: group === "system"
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: restartLabel.implicitWidth + 16; height: 20; radius: 10
                                                 color: Theme.warnTint
-                                                Text { id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                                                Text { textFormat: Text.PlainText; id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
                                             }
                                         }
-                                        Text { text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                                        Text { textFormat: Text.PlainText; text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
                                     }
                                 }
                                 Row {
@@ -287,6 +294,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 18
                                     Text {
+                                        textFormat: Text.PlainText
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: status === "staged" ? "Ready at restart"
                                             : status === "waiting" ? "Waiting"
@@ -296,6 +304,7 @@ Item {
                                         font.family: Theme.font; font.pixelSize: 12; font.weight: status !== "" ? Font.Medium : Font.Normal
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         width: 64
                                         horizontalAlignment: Text.AlignRight
                                         anchors.verticalCenter: parent.verticalCenter

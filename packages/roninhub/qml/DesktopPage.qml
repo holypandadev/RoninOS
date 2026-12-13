@@ -21,6 +21,7 @@ Flickable {
         height: 44
         SectionTitle { id: label; anchors.bottom: parent.bottom; anchors.bottomMargin: 10 }
         Text {
+            textFormat: Text.PlainText
             id: noteText
             visible: text !== "" && root.width >= 640
             anchors.right: parent.right
@@ -178,12 +179,14 @@ Flickable {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 3
                             Text {
+                                textFormat: Text.PlainText
                                 width: parent.width
                                 text: modeCard.modelData.name
                                 elide: Text.ElideRight
                                 color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.DemiBold
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 width: parent.width
                                 text: modeCard.modelData.detail
                                 elide: Text.ElideRight
@@ -251,6 +254,7 @@ Flickable {
             width: page.width
             height: Math.max(footnote.implicitHeight, reset.height)
             Text {
+                textFormat: Text.PlainText
                 id: footnote
                 width: parent.width - reset.width - 24
                 anchors.verticalCenter: parent.verticalCenter

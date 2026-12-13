@@ -37,6 +37,7 @@ Column {
             mipmap: true
         }
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             visible: stage.status !== Image.Ready
             text: stage.status === Image.Error ? "This screenshot can't be shown right now." : "Loading screenshot..."
@@ -52,6 +53,7 @@ Column {
                 color: arrowArea.containsMouse ? "#d90a0a0b" : "#b30a0a0b"
                 border.color: "#26ffffff"
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -2
                     text: modelData < 0 ? "‹" : "›"
@@ -76,6 +78,7 @@ Column {
             radius: 12
             color: "#b30a0a0b"
             Text {
+                textFormat: Text.PlainText
                 id: countText
                 anchors.centerIn: parent
                 text: (root.current + 1) + " / " + root.shots.length
@@ -85,6 +88,7 @@ Column {
     }
 
     Text {
+        textFormat: Text.PlainText
         width: parent.width
         visible: text !== ""
         text: root.shots.length ? (root.shots[root.current].caption || "") : ""

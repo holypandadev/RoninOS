@@ -17,6 +17,7 @@ Item {
         radius: Math.round(root.size * 0.27)
         color: Theme.tileColor(root.appId)
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root.name.length ? root.name.charAt(0).toUpperCase() : ""
             color: "#ffffff"

@@ -146,6 +146,7 @@ Flickable {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     visible: (info.permissions || []).length === 0
                     text: "Nothing beyond its own sandbox"
                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 14

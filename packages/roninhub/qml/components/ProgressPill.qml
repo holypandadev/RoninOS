@@ -23,6 +23,7 @@ Rectangle {
         Behavior on width { NumberAnimation { duration: 200 } }
     }
     Text {
+        textFormat: Text.PlainText
         anchors.centerIn: parent
         text: root.text
         color: "#ffffff"

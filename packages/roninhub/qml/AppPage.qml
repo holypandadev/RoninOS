@@ -47,8 +47,9 @@ Flickable {
                         spacing: 6
                         anchors.verticalCenter: parent.verticalCenter
                         width: root.width - 480
-                        Text { objectName: "appName"; text: info.name || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.DemiBold }
+                        Text { textFormat: Text.PlainText; objectName: "appName"; text: info.name || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.DemiBold }
                         Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             elide: Text.ElideRight
                             text: (info.summary || "") + (info.developer ? " · " + info.developer : "")
@@ -116,7 +117,7 @@ Flickable {
                 Text {
                     width: parent.width
                     text: info.description || info.summary || ""
-                    textFormat: Text.StyledText
+                    textFormat: Text.StyledText   // styled on purpose: safeDescription keeps only p, ul, ol, li, em, code
                     wrapMode: Text.WordWrap
                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
                     lineHeight: 1.35
@@ -135,8 +136,8 @@ Flickable {
                             required property var modelData
                             width: parent.width / 4
                             spacing: 4
-                            Text { text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
-                            Text { width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium }
+                            Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
+                            Text { textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium }
                         }
                     }
                 }
