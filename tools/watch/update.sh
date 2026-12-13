@@ -5,12 +5,17 @@
 # The workflow then builds and tests RoninOS with it and publishes it only if every test passes.
 #
 #   tools/build/run.sh tools/watch/update.sh <dir with RoninOS .debs>
+#   WATCH_ONLY=<part> ...      only that part: nvidia, nvidia-legacy or backports
 #
-# Prints a short Markdown summary of what changed (nothing when nothing did) to out/watch.md.
+# Prints a short Markdown summary of what changed (nothing when nothing did) to out/watch.md, and
+# the name of each part that changed to out/watch-parts: a candidate that fails is tried again one
+# part at a time (tools/watch/next-part.sh), so one bad part never holds back the others.
 set -euo pipefail
 debs=${1:?directory of RoninOS .debs}
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-mkdir -p out; : > out/watch.md
+mkdir -p out; : > out/watch.md; : > out/watch-parts
+only=${WATCH_ONLY:-}
+wanted() { [ -z "$only" ] || [ "$only" = "$1" ]; }
 
 # A new top entry in a package's debian/changelog.
 bump() { # <package dir> <new version> <text>
@@ -22,6 +27,7 @@ bump() { # <package dir> <new version> <text>
 # Nvidia: each branch follows its newest driver.
 for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 nvidia-kernel-dkms 580."; do
   read -r pkg deb kmod prefix <<<"$b"
+  wanted "${pkg#roninos-}" || continue
   have=$(awk '/\/nvidia-driver_/{print $3; exit}' "packages/$pkg/mirror.list")
   # the newest one Flathub also has GL extensions for (Flatpak apps on Nvidia need them)
   want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || want=$have
@@ -29,10 +35,12 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
     tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
     bump "packages/$pkg" "${want%-*}" "Nvidia ${want%-*} driver (was ${have%-*}), built and tested by the daily check."
     echo "- Nvidia ($pkg): ${have%-*} → ${want%-*}" >> out/watch.md
+    echo "${pkg#roninos-}" >> out/watch-parts
   fi
 done
 
 # trixie-backports: the newest of everything RoninOS takes from it.
+wanted backports || { cat out/watch.md; exit 0; }
 old=$(mktemp); cp mirror/backports.list "$old"
 tools/stack/make-list.sh "$debs" >/dev/null
 if ! cmp -s "$old" mirror/backports.list; then
@@ -42,5 +50,6 @@ if ! cmp -s "$old" mirror/backports.list; then
   v=$(dpkg-parsechangelog -l packages/roninos-branding/debian/changelog -S Version)
   bump packages/roninos-branding "${v%.*}.$(( ${v##*.} + 1 ))" \
     "Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check."
+  echo backports >> out/watch-parts
 fi
 cat out/watch.md

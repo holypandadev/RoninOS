@@ -45,3 +45,94 @@ flathub() { # the GL extensions the fake Flathub has
   run python3 -I -c "import sys; sys.path.insert(0, 'tools/watch'); import upstream; print(upstream.move_base_image('$d/base-image', lambda: 'sha256:$new'))"
   [ "$output" = None ]
 }
+
+# A copy of the tree update.sh works on, with Nvidia's index, Flathub and backports faked:
+# Nvidia 620.70.10 → 620.80.01, 580.196.11 → 580.200.02, libfoo 1.0 → 2.0 in backports.
+fake_tree() {
+  t=$(mktemp -d); git -C "$t" init -q
+  mkdir -p "$t/tools/watch" "$t/tools/nvidia" "$t/tools/stack" "$t/mirror" \
+           "$t/packages/roninos-nvidia/debian" "$t/packages/roninos-nvidia-legacy/debian" "$t/packages/roninos-branding/debian"
+  cp tools/watch/update.sh "$t/tools/watch/"
+  printf '#!/bin/sh\ncase $1 in 13) echo 620.80.01-1;; 12) echo 580.200.02-1;; esac\n' > "$t/tools/watch/nvidia-newest.sh"
+  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\n' > "$t/tools/nvidia/make-list.sh"
+  printf '#!/bin/sh\nr=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)\nprintf "# gate\\nhttp://x/libfoo_2.0_amd64.deb 11 2.0\\n" > "$r/mirror/backports.list"\n' > "$t/tools/stack/make-list.sh"
+  chmod +x "$t"/tools/*/*.sh
+  printf '# gate\nhttp://x/libfoo_1.0_amd64.deb 11 1.0\n' > "$t/mirror/backports.list"
+  echo "https://x/nvidia-driver_620.70.10-1_amd64.deb 00 620.70.10-1" > "$t/packages/roninos-nvidia/mirror.list"
+  echo "https://x/nvidia-driver_580.196.11-1_amd64.deb 00 580.196.11-1" > "$t/packages/roninos-nvidia-legacy/mirror.list"
+  for p in roninos-nvidia:620.70.10 roninos-nvidia-legacy:580.196.11 roninos-branding:0.6.8; do
+    printf '%s (%s) trixie; urgency=medium\n\n  * x\n\n -- a <a@b>  Sun, 13 Dec 2026 00:00:00 +0000\n' "${p%%:*}" "${p#*:}" \
+      > "$t/packages/${p%%:*}/debian/changelog"
+  done
+  git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm base
+}
+
+@test "the daily check names each part it moved: each Nvidia branch, backports" {
+  fake_tree
+  run "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]
+  [ "$(sort "$t/out/watch-parts" | tr '\n' ' ')" = "backports nvidia nvidia-legacy " ]
+}
+
+@test "WATCH_ONLY: the daily check moves one part and leaves the rest as they are" {
+  fake_tree
+  run env WATCH_ONLY=nvidia-legacy "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$t/out/watch-parts")" = nvidia-legacy ]
+  [ "$(git -C "$t" diff --name-only | sort | tr '\n' ' ')" = "packages/roninos-nvidia-legacy/debian/changelog packages/roninos-nvidia-legacy/mirror.list " ]
+  grep -q 580.200.02 "$t/out/watch.md"
+  ! grep -q 620 "$t/out/watch.md" || false
+}
+
+# upstream.py with the network faked: every MOVE entry has a newer version, the base image moved.
+upstream_fake() { # <dir> [WATCH_ONLY]
+  cp versions.toml "$1/"; mkdir -p "$1/tools"; cp tools/base-image "$1/tools/"
+  local src=$PWD
+  (cd "$1" && env WATCH_ONLY="${2:-}" python3 -I -c "
+import sys; sys.path.insert(0, '$src/tools/watch'); import upstream
+upstream.github_latest = lambda url: '999.0.0'
+upstream.sid_version = lambda source: '999.0-1'
+upstream.sha256 = lambda url: 'f' * 64
+upstream.registry_digest = lambda: 'sha256:' + 'e' * 64
+upstream.get = lambda *a, **k: b'[{\"version\": \"go1.25.999\"}, {\"version\": \"go1.99.0\"}]'
+sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
+}
+
+@test "the apps, tools and sid rebuilds the daily check moves are each a part of their own" {
+  d=$(mktemp -d); upstream_fake "$d"
+  run sort "$d/out/watch-parts"
+  [[ "$output" == *uv* && "$output" == *zed* && "$output" == *libinput* && "$output" == *base-image* ]]
+  ! grep -qx hyprland "$d/out/watch-parts" || false     # the desktop is only listed for a person
+}
+
+@test "WATCH_ONLY: upstream.py moves only the named part" {
+  d=$(mktemp -d); upstream_fake "$d" uv
+  [ "$(cat "$d/out/watch-parts")" = uv ]
+  diff <(python3 -I -c "import tomllib; d=tomllib.load(open('versions.toml','rb')); d['pkg'].pop('uv'); print(d)") \
+       <(python3 -I -c "import tomllib; d=tomllib.load(open('$d/versions.toml','rb')); print(d['pkg']['uv']['version']); d['pkg'].pop('uv'); print(d)" | tail -n +2)
+  grep -q "'999.0.0'" <(python3 -I -c "import tomllib; print(tomllib.load(open('$d/versions.toml','rb'))['pkg']['uv'])")
+  [ "$(cat "$d/tools/base-image")" = "$(cat tools/base-image)" ]
+}
+
+@test "after a failed candidate, each part is tried alone, one after the other" {
+  p=$(mktemp); printf 'nvidia\nbackports\nuv\n' > "$p"
+  # a whole candidate with three parts failed: the first part next, the others queued
+  [ "$(tools/watch/next-part.sh '' '' "$p" failure)" = "nvidia backports,uv" ]
+  # a part's own run, passed or not: the next in the queue
+  [ "$(tools/watch/next-part.sh nvidia backports,uv /dev/null failure)" = "backports uv" ]
+  [ "$(tools/watch/next-part.sh backports uv /dev/null success)" = "uv " ]
+  # the last part: nothing more
+  [ -z "$(tools/watch/next-part.sh uv '' /dev/null failure)" ]
+  # a whole candidate that passed, or failed with a single part: nothing to split
+  [ -z "$(tools/watch/next-part.sh '' '' "$p" success)" ]
+  printf 'nvidia\n' > "$p"
+  [ -z "$(tools/watch/next-part.sh '' '' "$p" failure)" ]
+}
+
+@test "the daily check is scheduled three times a day, hours apart, and goes on with the queued parts" {
+  run grep -cE '^\s*- cron: "[0-9]+ [0-9]+ \* \* \*"' .github/workflows/watch.yml
+  [ "$output" -ge 3 ]
+  grep -q 'WATCH_ONLY: ${{ inputs.only }}' .github/workflows/watch.yml
+  grep -q 'tools/watch/next-part.sh' .github/workflows/watch.yml
+  grep -q 'gh workflow run watch.yml' .github/workflows/watch.yml
+}

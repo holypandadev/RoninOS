@@ -6,12 +6,27 @@ name: Daily update check
 # the ISO builds and boots to the desktop. All green: main moves to it and the packages are
 # published, so people get the update. Anything red: nothing is published, people keep the
 # tested versions, and an issue says what was held back and why.
+# A candidate with several parts in it (an Nvidia branch, backports, an app, the base image ...)
+# that fails is tried again one part at a time, each in a run of its own from the newest main,
+# one after the other (tools/watch/next-part.sh): the parts that pass are published, so one bad
+# part holds back only itself.
 on:
   schedule:
-    # twice a day: GitHub drops scheduled runs when it is busy (12 Dec 2026: the first one never came)
+    # three times a day, hours apart: GitHub drops scheduled runs when it is busy (12 and 13 Dec
+    # 2026: a run never came); one that comes is enough for the day
     - cron: "17 5 * * *"
-    - cron: "47 16 * * *"
+    - cron: "47 13 * * *"
+    - cron: "17 21 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Try only this part (nvidia, nvidia-legacy, backports, an app's name, base-image)"
+        type: string
+        default: ""
+      queue:
+        description: "The parts to try after it, one at a time (comma-separated)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -29,6 +44,7 @@ jobs:
       issues: write
     outputs:
       branch: ${{ steps.push.outputs.branch }}
+      parts: ${{ steps.push.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,13 +55,15 @@ jobs:
       - name: Look for newer versions
         env:
           GH_TOKEN: ${{ github.token }}
+          WATCH_ONLY: ${{ inputs.only }}
         run: |
-          tools/build/run.sh tools/watch/update.sh out/debs
+          tools/build/run.sh env WATCH_ONLY="$WATCH_ONLY" tools/watch/update.sh out/debs
           sudo chown -R "$(id -u):$(id -g)" .
           # what versions.toml pins by hand: apps, tools and sid rebuilds move; the desktop is listed
           tools/watch/upstream.py versions.toml
           { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: List desktop parts with a newer version, for a person to try
+        if: inputs.only == ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -61,9 +79,11 @@ jobs:
         id: push
         env:
           GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only }}
         run: |
+          echo "parts=$(paste -sd, out/watch-parts)" >> "$GITHUB_OUTPUT"
           if git diff --quiet; then echo "Nothing new." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          branch="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
+          branch="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}${ONLY:+-$ONLY}"
           git -c user.name=holypanda.dev -c user.email=239265931+holypandadev@users.noreply.github.com \
             commit -qa -F - <<EOF
           Update the tested system packages
@@ -116,6 +136,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.detect.outputs.branch }}
+          ONLY: ${{ inputs.only }}
         run: |
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q "$remote" "refs/heads/$BRANCH"
@@ -123,8 +144,11 @@ jobs:
           git merge -q --ff-only FETCH_HEAD
           git push -q "$remote" HEAD:refs/heads/main
           git push -q "$remote" --delete "refs/heads/$BRANCH"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
-            gh issue close "$n" -c "A later check passed: published by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            # a part alone passed: the issue stays open for the parts still held back
+            if [ -n "$ONLY" ]; then gh issue comment "$n" -b "Published on its own: $ONLY ($run)"
+            else gh issue close "$n" -c "A later check passed: published by $run"; fi
           done
 
   # the packages this run built and tested (its ISO job's), signed and published
@@ -151,10 +175,13 @@ jobs:
           BRANCH: ${{ needs.detect.outputs.branch }}
           ISO: ${{ needs.iso.result }}
           TESTS: ${{ needs.tests.result }}
+          PARTS: ${{ needs.detect.outputs.parts }}
+          ONLY: ${{ inputs.only }}
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           body="Nothing was published: people keep the versions tested before.
 
+          - Held back: ${ONLY:-${PARTS:-the whole candidate}}$([ -z "$ONLY" ] && [[ $PARTS == *,* ]] && echo " (each part is now tried on its own)")
           - Install and Nvidia tests: $TESTS
           - ISO build and boot: $ISO
           - Candidate branch: \`$BRANCH\`
@@ -162,3 +189,30 @@ jobs:
           n=$(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" -b "$body"
           else gh issue create -t "Update held back: a new version failed the daily check" -b "$body"; fi
+
+  # After a failed candidate with several parts, or after a part's own run: the next part alone.
+  next:
+    needs: [detect, iso, tests, release, hold]
+    if: always() && github.repository == 'holypandadev/RoninOS'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Try the next part on its own
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only }}
+          QUEUE: ${{ inputs.queue }}
+          PARTS: ${{ needs.detect.outputs.parts }}
+          RESULT: ${{ (needs.detect.result == 'failure' || needs.iso.result == 'failure' || needs.tests.result == 'failure' || needs.release.result == 'failure') && 'failure' || 'success' }}
+        run: |
+          tr ',' '\n' <<<"$PARTS" > "$RUNNER_TEMP/parts"
+          next=$(tools/watch/next-part.sh "$ONLY" "$QUEUE" "$RUNNER_TEMP/parts" "$RESULT")
+          [ -n "$next" ] || { echo "Nothing more to try."; exit 0; }
+          gh workflow run watch.yml --ref main -f only="${next%% *}" -f queue="${next#* }"
+          echo "Next: ${next%% *} on its own; then: ${next#* }" >> "$GITHUB_STEP_SUMMARY"
