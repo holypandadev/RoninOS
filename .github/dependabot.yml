@@ -1,0 +1,13 @@
+# The actions the workflows use, pinned by commit: a PR when a new version comes out, checked by CI
+# like any other change. The packages themselves move with the daily check (watch.yml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "CI"
