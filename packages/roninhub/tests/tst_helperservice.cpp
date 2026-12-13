@@ -181,7 +181,7 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QStringList runs = QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(runs.size(), 3);
-        QVERIFY2(runs[0].contains(" remove -- roninos-nvidia"), qPrintable(runs[0]));      // the other branch first
+        QVERIFY2(runs[0].contains(" purge -- roninos-nvidia"), qPrintable(runs[0]));      // the other branch first
         QVERIFY2(runs[1].endsWith("roninos-nvidia-legacy-pin"), qPrintable(runs[1]));
         QVERIFY2(runs[2].endsWith("roninos-nvidia-legacy"), qPrintable(runs[2]));
         // apt open in a terminal, or a check running: wait for the lock instead of failing

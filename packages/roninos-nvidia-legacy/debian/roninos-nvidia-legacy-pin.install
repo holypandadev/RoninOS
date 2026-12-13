@@ -1,1 +1,1 @@
-files/roninos-nvidia-legacy.pref etc/apt/preferences.d/
+debian/roninos-nvidia-legacy.pref etc/apt/preferences.d/
