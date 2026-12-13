@@ -19,11 +19,13 @@ Item {
         anchors.centerIn: parent
         spacing: 10
         Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Can't load apps right now."
             color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
         }
         Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Check your internet connection."
             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
@@ -38,6 +40,7 @@ Item {
         }
     }
     Text {
+        textFormat: Text.PlainText
         visible: Hub.state === "loading"
         anchors.centerIn: parent
         text: "Loading apps..."
@@ -128,6 +131,7 @@ Item {
                             spacing: 12
                             Icon { name: parent.parent.iconName; size: 18; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
                             Text {
+                                textFormat: Text.PlainText
                                 id: catLabel
                                 text: modelData === "" ? "All apps" : modelData
                                 color: Theme.text

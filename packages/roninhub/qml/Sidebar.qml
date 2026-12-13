@@ -59,6 +59,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "navLabel-" + nav.modelData.page
                 visible: !root.compact
                 anchors.left: navIcon.right
@@ -80,7 +81,7 @@ Rectangle {
                 height: root.compact ? 9 : 20
                 radius: height / 2
                 color: Theme.accent
-                Text { id: badge; visible: !root.compact; anchors.centerIn: parent; text: Hub.updateCount; color: "#ffffff"; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
+                Text { textFormat: Text.PlainText; id: badge; visible: !root.compact; anchors.centerIn: parent; text: Hub.updateCount; color: "#ffffff"; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
             }
         }
     }
@@ -88,7 +89,7 @@ Rectangle {
         property alias text: label.text
         width: parent.width
         height: root.compact ? 17 : 30
-        Text { id: label; visible: !root.compact; x: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 8; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium }
+        Text { textFormat: Text.PlainText; id: label; visible: !root.compact; x: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 8; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium }
         Rectangle { visible: root.compact; anchors.centerIn: parent; width: 28; height: 1; color: Theme.line2 }
     }
 
@@ -102,6 +103,7 @@ Rectangle {
             height: 28
             Logo { size: 24; x: root.compact ? (parent.width - width) / 2 : 6; anchors.verticalCenter: parent.verticalCenter }
             Text {
+                textFormat: Text.PlainText
                 visible: !root.compact
                 x: 40
                 text: "RoninHub"
@@ -157,7 +159,7 @@ Rectangle {
                     width: kbd.implicitWidth + 12; height: 22; radius: 6
                     color: "transparent"; border.color: Theme.line2
                     visible: search.text === ""
-                    Text { id: kbd; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
+                    Text { textFormat: Text.PlainText; id: kbd; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
                 }
                 onTextChanged: root.searchChanged(text)
                 onActiveFocusChanged: if (!activeFocus && text === "") root.searchOpen = false
@@ -214,9 +216,9 @@ Rectangle {
                 spacing: 6
                 width: parent.width
                 Icon { name: "sparkle"; size: 13; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "This PC"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12; width: parent.width - 19; elide: Text.ElideRight }
+                Text { textFormat: Text.PlainText; text: "This PC"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12; width: parent.width - 19; elide: Text.ElideRight }
             }
-            Text { text: Hub.osName; width: parent.width; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+            Text { textFormat: Text.PlainText; text: Hub.osName; width: parent.width; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
             Row {
                 spacing: 7
                 width: parent.width
@@ -227,6 +229,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width - 13
                     elide: Text.ElideRight
                     color: Hub.restartReason !== "" ? Theme.warn : Theme.muted
@@ -305,14 +308,16 @@ Rectangle {
         background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
         contentItem: Column {
             spacing: 8
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: restartAsk.reason !== "" ? restartAsk.reason : "Restart now?"; color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold }
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: restartAsk.reason !== "" ? restartAsk.reason : "Restart now?"; color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: "Save your work first. Open apps will close."
                 wrapMode: Text.WordWrap
                 color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
             }
             Text {
+                textFormat: Text.PlainText
                 visible: Hub.systemStaged
                 width: parent.width
                 text: "RoninOS installs its update during this restart. Keep the PC plugged in."

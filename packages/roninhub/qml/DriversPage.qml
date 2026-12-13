@@ -36,6 +36,7 @@ Flickable {
                     height: 52
                     SectionTitle { text: "Graphics card"; anchors.verticalCenter: parent.verticalCenter }
                     Text {
+                        textFormat: Text.PlainText
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         text: "For this PC's graphics card"
@@ -58,6 +59,7 @@ Flickable {
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: modelData.vendor === "nvidia" ? "#13230f" : modelData.vendor === "amd" ? "#2a1012" : modelData.vendor === "intel" ? "#0f1c2a" : Theme.inner
                                 Text {
+                                    textFormat: Text.PlainText
                                     anchors.centerIn: parent
                                     text: modelData.vendor === "nvidia" ? "NV" : modelData.vendor === "amd" ? "AMD" : modelData.vendor === "intel" ? "Intel" : "GPU"
                                     color: modelData.vendor === "nvidia" ? "#76b900" : modelData.vendor === "amd" ? "#ff5a5f" : modelData.vendor === "intel" ? "#4aa8ff" : Theme.muted
@@ -70,16 +72,17 @@ Flickable {
                                 spacing: 3
                                 Row {
                                     spacing: 8
-                                    Text { text: modelData.title; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                    Text { textFormat: Text.PlainText; text: modelData.title; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                                     Rectangle {
                                         visible: modelData.recommended && modelData.state !== "restart"
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: recLabel.implicitWidth + 16; height: 20; radius: 10
                                         color: Theme.accentTint
-                                        Text { id: recLabel; anchors.centerIn: parent; text: "Recommended"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                                        Text { textFormat: Text.PlainText; id: recLabel; anchors.centerIn: parent; text: "Recommended"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     width: parent.width
                                     elide: Text.ElideRight
                                     text: modelData.detail
@@ -102,6 +105,7 @@ Flickable {
                                 onClicked: Hub.installDriver(index)
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 visible: modelData.status !== "" || modelData.state === "in-use"
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData.status === "waiting" ? "Waiting" : modelData.status === "running" ? modelData.percent + "%" : "In use"
@@ -134,8 +138,9 @@ Flickable {
                 anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
-                Text { text: "Nothing to install"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text { textFormat: Text.PlainText; text: "Nothing to install"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width
                     wrapMode: Text.WordWrap
                     text: "This PC's graphics card works with the driver RoninOS already has."

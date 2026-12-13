@@ -33,6 +33,7 @@ Item {
         width: parent.width - x - 18 - (slot.width > 0 ? slot.width + 16 : 0)
         spacing: 3
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: root.title
             elide: Text.ElideRight
@@ -42,6 +43,7 @@ Item {
             font.weight: Font.DemiBold
         }
         Text {
+            textFormat: Text.PlainText
             visible: root.subtitle !== ""
             width: parent.width
             text: root.subtitle

@@ -947,3 +947,31 @@ roninos_publish_dummy_11() {
     [ "$(jq '[.keys | to_entries[] | select(.key | startswith("dockConfigs/")) | .value // {} | .openOnOverview] | any' "$l")" = false ] || { echo "$l"; false; }
   done
 }
+
+@test "every text RoninHub shows is plain text, never HTML: names come from files, sources and catalogues" {
+  # (audit 2026-12-13: the message bar showed a name read from a file as HTML)
+  run python3 - packages/roninhub/qml <<'PY'
+import pathlib, re, sys
+bad = []
+for f in sorted(pathlib.Path(sys.argv[1]).rglob("*.qml")):
+    src = f.read_text()
+    for m in re.finditer(r"\bText\s*\{", src):
+        depth, i = 0, m.end() - 1
+        while True:
+            c = src[i]
+            depth += c == "{"
+            depth -= c == "}"
+            i += 1
+            if depth == 0:
+                break
+        block = src[m.start():i]
+        # nested items are checked on their own: look at this item's own lines only
+        own = re.sub(r"\{[^{}]*\}", "", block[block.index("{") + 1:-1]) if block.count("{") > 1 else block
+        fmt = re.search(r"textFormat:\s*Text\.(\w+)", own)
+        if not fmt or (fmt.group(1) != "PlainText" and "// styled on purpose" not in block):
+            bad.append(f"{f.name}:{src.count(chr(10), 0, m.start()) + 1}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+  [ "$status" -eq 0 ] || { echo "Text without textFormat: Text.PlainText: $output"; false; }
+}

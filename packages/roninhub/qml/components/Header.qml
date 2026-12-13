@@ -34,6 +34,7 @@ Item {
         Column {
             spacing: 2
             Text {
+                textFormat: Text.PlainText
                 text: root.title
                 color: Theme.text
                 font.family: Theme.font
@@ -41,6 +42,7 @@ Item {
                 font.weight: Font.DemiBold
             }
             Text {
+                textFormat: Text.PlainText
                 text: root.subtitle
                 visible: text.length > 0
                 color: Theme.muted

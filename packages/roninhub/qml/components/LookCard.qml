@@ -46,6 +46,7 @@ AbstractButton {
                 mipmap: true
             }
             Text {
+                textFormat: Text.PlainText
                 visible: shot.status !== Image.Ready
                 anchors.centerIn: parent
                 text: control.name
@@ -61,6 +62,7 @@ AbstractButton {
             anchors.topMargin: 12
             spacing: 8
             Text {
+                textFormat: Text.PlainText
                 text: control.name
                 color: Theme.text
                 font.family: Theme.font
@@ -73,7 +75,7 @@ AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 width: defaultLabel.implicitWidth + 14; height: 18; radius: 9
                 color: Theme.accentTint
-                Text { id: defaultLabel; anchors.centerIn: parent; text: "Default"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                Text { textFormat: Text.PlainText; id: defaultLabel; anchors.centerIn: parent; text: "Default"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
             }
         }
         Rectangle {
@@ -86,6 +88,7 @@ AbstractButton {
             Icon { anchors.centerIn: parent; name: "check"; size: 13; strokeWidth: 2.4; color: "#ffffff" }
         }
         Text {
+            textFormat: Text.PlainText
             x: 14
             anchors.top: titleRow.bottom
             anchors.topMargin: 4

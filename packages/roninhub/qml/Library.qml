@@ -28,13 +28,13 @@ Item {
                     required property var modelData
                     width: (parent.width - 28) / 3
                     height: 104
-                    Text { text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                    Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
                     Icon { anchors.right: parent.right; name: modelData.icon; size: 16; color: Theme.muted }
                     Row {
                         anchors.bottom: parent.bottom
                         spacing: 8
-                        Text { text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 30; font.weight: Font.Medium }
-                        Text { text: modelData.unit; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.baseline: parent.children[0].baseline }
+                        Text { textFormat: Text.PlainText; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 30; font.weight: Font.Medium }
+                        Text { textFormat: Text.PlainText; text: modelData.unit; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.baseline: parent.children[0].baseline }
                     }
                 }
             }
@@ -69,7 +69,7 @@ Item {
                             visible: modelData.k !== "sources" || Hub.sources.length > 0
                             width: fl.implicitWidth + 22; height: 26; radius: 7
                             color: root.filter === modelData.k ? Theme.hover : "transparent"
-                            Text { id: fl; anchors.centerIn: parent; text: modelData.l; color: root.filter === modelData.k ? Theme.text : Theme.muted; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium }
+                            Text { textFormat: Text.PlainText; id: fl; anchors.centerIn: parent; text: modelData.l; color: root.filter === modelData.k ? Theme.text : Theme.muted; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.filter = modelData.k }
                         }
                     }
@@ -77,6 +77,7 @@ Item {
             }
         }
         Text {
+            textFormat: Text.PlainText
             visible: Hub.library.count === 0 && root.filter !== "sources"
             anchors.top: head.bottom; anchors.topMargin: 30
             anchors.horizontalCenter: parent.horizontalCenter
@@ -96,6 +97,7 @@ Item {
             model: Hub.sources
             ScrollBar.vertical: ScrollBar {}
             header: Text {
+                textFormat: Text.PlainText
                 width: sourcesList.width
                 bottomPadding: 10
                 wrapMode: Text.WordWrap
@@ -110,8 +112,8 @@ Item {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 140
-                    Text { text: modelData.name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    Text { text: modelData.url; elide: Text.ElideMiddle; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text { textFormat: Text.PlainText; text: modelData.url; elide: Text.ElideMiddle; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
                 }
                 PillButton {
                     objectName: "sourceRemove"
@@ -158,8 +160,8 @@ Item {
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: list.width - 470
-                        Text { text: name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        Text { text: summary + (addon ? " · add-on" : ""); elide: Text.ElideRight; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                        Text { textFormat: Text.PlainText; text: name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { textFormat: Text.PlainText; text: summary + (addon ? " · add-on" : ""); elide: Text.ElideRight; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
                     }
                 }
                 Row {
@@ -167,11 +169,12 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
                     Chip { text: kind === "deb" ? ".deb" : kind === "appimage" ? "AppImage" : "Flatpak"; anchors.verticalCenter: parent.verticalCenter }
-                    Text { width: 80; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: version; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                    Text { textFormat: Text.PlainText; width: 80; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: version; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                     Item {
                         width: 160; height: 34
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
+                            textFormat: Text.PlainText
                             visible: status !== ""
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter

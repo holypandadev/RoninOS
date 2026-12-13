@@ -19,6 +19,7 @@ Card {
             height: 22
             SectionTitle { text: "Package type"; anchors.verticalCenter: parent.verticalCenter }
             Text {
+                textFormat: Text.PlainText
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.locked ? "Remove this copy to switch to the other type." : "Both work the same way. You can switch later."
@@ -58,10 +59,11 @@ Card {
                         spacing: 4
                         Row {
                             spacing: 8
-                            Text { text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                             Chip { visible: modelData.recommended; text: "Recommended"; textColor: Theme.accentText; fill: Theme.accentTint; height: 22 }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             elide: Text.ElideRight
                             text: (modelData.version ? "Version " + modelData.version + " · " : "") + modelData.detail

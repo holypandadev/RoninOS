@@ -89,6 +89,7 @@ Flickable {
                                     Icon { anchors.centerIn: parent; name: "plus"; size: 16; color: Theme.muted }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     anchors.left: plusBox.right
                                     anchors.leftMargin: 16
                                     anchors.verticalCenter: parent.verticalCenter
@@ -181,6 +182,7 @@ Flickable {
             width: page.width
             height: Math.max(footnote.implicitHeight, systemSettings.height)
             Text {
+                textFormat: Text.PlainText
                 id: footnote
                 width: parent.width - systemSettings.width - 24
                 anchors.verticalCenter: parent.verticalCenter
@@ -250,6 +252,7 @@ Flickable {
                         spacing: 12
                         AppIcon { size: 28; anchors.verticalCenter: parent.verticalCenter; source: pick.modelData.icon || ""; name: pick.modelData.name; appId: pick.modelData.id }
                         Text {
+                            textFormat: Text.PlainText
                             width: pick.width - 60
                             anchors.verticalCenter: parent.verticalCenter
                             text: pick.modelData.name

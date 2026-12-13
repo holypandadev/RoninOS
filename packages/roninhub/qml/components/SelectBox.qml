@@ -48,6 +48,7 @@ ComboBox {
             appId: control.currentIndex >= 0 ? control.options[control.currentIndex].id : ""
         }
         Text {
+            textFormat: Text.PlainText
             width: control.width - 40 - (control.showIcons && control.currentIndex >= 0 ? 29 : 0)
             anchors.verticalCenter: parent.verticalCenter
             text: control.displayText
@@ -88,6 +89,7 @@ ComboBox {
                 appId: item.modelData.id
             }
             Text {
+                textFormat: Text.PlainText
                 width: item.width - 30 - (control.showIcons ? 29 : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 text: item.modelData.name

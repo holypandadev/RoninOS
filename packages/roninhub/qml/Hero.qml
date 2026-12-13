@@ -80,11 +80,13 @@ Rectangle {
         width: parent.width * 0.5
         spacing: 10
         Text {
+            textFormat: Text.PlainText
             text: "Featured" + ((info.categories || []).length ? " · " + info.categories[0] : "")
             color: Theme.accentText
             font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
         }
         Text {
+            textFormat: Text.PlainText
             objectName: "heroName"
             width: parent.width
             text: info.name || ""
@@ -93,6 +95,7 @@ Rectangle {
             font.family: Theme.font; font.pixelSize: 38; font.weight: Font.Bold
         }
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: info.summary || ""
             wrapMode: Text.WordWrap
