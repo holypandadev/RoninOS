@@ -697,6 +697,23 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   ! grep -q '^icon: .' <<<"$output" || false
 }
 
+@test "a .deb that carries the same launcher twice (a huge one, then a small one): it is not read at all" {
+  # audit 2026-12-13: the size check saw one entry; tar -xO wrote out every one of that name
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  W=$(mktemp -d); d=$W/pkg; big=$W/big; mkdir -p "$d/DEBIAN" "$d/usr/share/applications" "$big/usr/share/applications"
+  printf 'Package: dup-app\nVersion: 1.0\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: dup\n dup\n' > "$d/DEBIAN/control"
+  { printf '[Desktop Entry]\nType=Application\nName=Dup App\nExec=dup\n'; head -c 3000000 /dev/zero | tr '\0' '#'; } > "$d/usr/share/applications/dup-app.desktop"
+  printf '[Desktop Entry]\nName=Small\n' > "$big/usr/share/applications/dup-app.desktop"
+  dpkg-deb -Znone --build --root-owner-group "$d" "$W/dup-app.deb" >/dev/null
+  (cd "$W" && ar x dup-app.deb && tar -C "$big" --owner=0 --group=0 --append -f data.tar ./usr/share/applications/dup-app.desktop \
+     && rm dup-app.deb && ar rc dup-app.deb debian-binary control.tar data.tar)
+  [ "$(dpkg-deb --contents "$W/dup-app.deb" | grep -c 'dup-app.desktop$')" -eq 2 ]
+  run roninhub --cli file-info "$W/dup-app.deb"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"name: dup-app"* ]]
+}
+
 # A download cut short still has a readable header: the page and the helper read the whole file.
 @test "a damaged .deb says so on its page and is refused" {
   helper_setup; file_debs

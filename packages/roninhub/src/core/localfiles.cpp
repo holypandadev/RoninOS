@@ -1,4 +1,6 @@
 #include "localfiles.h"
+
+#include <limits>
 #include <QStandardPaths>
 
 #include <QDir>
@@ -76,7 +78,10 @@ FileInfo inspectDeb(const QString &path)
             p = p.section(QStringLiteral(" -> "), 0, 0);
         if (!p.isEmpty()) {
             paths << p;
-            sizes.insert(p, line.section(QLatin1Char(' '), 2, 2, QString::SectionSkipEmpty).toLongLong());
+            // a name the archive holds twice is never read: tar would write out every copy, the
+            // size checked being only one of them
+            sizes.insert(p, sizes.contains(p) ? std::numeric_limits<qint64>::max()
+                                              : line.section(QLatin1Char(' '), 2, 2, QString::SectionSkipEmpty).toLongLong());
         }
     }
     // the name and icon on its launcher, when it has one ("Steam" rather than "steam-launcher")
