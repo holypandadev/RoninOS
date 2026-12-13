@@ -118,6 +118,7 @@ int main(int argc, char *argv[])
     QObject::connect(window, &QQuickWindow::frameSwapped, window, [] { timingMark(QStringLiteral("window: frame")); });
 
     if (!shot) {
+        sayOfflineResult(hub, false);
         hub->start();  // loads the update lists in the background
         auto *bus = new WindowBus(window);
         bus->claim();

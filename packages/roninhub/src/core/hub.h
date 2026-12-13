@@ -88,7 +88,8 @@ public:
     void setRebootRequiredPath(const QString &path) { m_rebootRequired = path; }
     void setRestartState(const QString &file, const QString &bootId);
     // The offline update's result (root's file) and where this user keeps which one was said.
-    void setOfflineResult(const QString &resultFile, const QString &seenFile);
+    // background: the timer's check, with no window: the result is said as a notification.
+    void setOfflineResult(const QString &resultFile, const QString &seenFile, bool background = false);
     QString restartReason() const { return m_restartReason; }
     IDebs *debs() const { return m_debs; }
     Q_INVOKABLE void restartNow();

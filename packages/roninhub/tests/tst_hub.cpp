@@ -1042,6 +1042,27 @@ private slots:
         hub->setOfflineResult(result, seen);
         QCOMPARE(hub->message(), QStringLiteral("Part of the update couldn't be installed. RoninOS kept the previous one."));
     }
+    // Audit 2026-12-13: the background check (minutes after boot) took the result as seen, and its
+    // message went nowhere: a failed update was never said. It now says it as a notification.
+    void the_background_check_says_the_update_result_as_a_notification()
+    {
+        wireRestart();
+        const QString result = stateDir.path() + "/offline-result-bg", seen = stateDir.path() + "/offline-seen-bg";
+        QFile::remove(seen);
+        QFile f(result);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("failed\tPart of the update couldn't be installed.\n");
+        f.close();
+        QStringList opened;
+        hub->setPageOpener([&](const QString &page, const QString &) { opened << page; });
+        hub->setOfflineResult(result, seen, true);
+        QCOMPARE(notifier->titles, QStringList{"RoninOS update"});
+        QCOMPARE(notifier->bodies, QStringList{"Part of the update couldn't be installed."});
+        notifier->action();
+        QCOMPARE(opened, QStringList{"updates"});
+        hub->setOfflineResult(result, seen, true);   // said once
+        QCOMPARE(notifier->titles.size(), 1);
+    }
     void driver_without_a_package_is_coming()
     {
         debs->candidates.remove("roninos-nvidia");

@@ -61,6 +61,14 @@ Hub::Loader defaultLoader(IFlatpak *flatpak)
     };
 }
 
+// After an update at restart: how it went, said once (by the window, or by the background check).
+void sayOfflineResult(Hub *hub, bool background)
+{
+    hub->setOfflineResult(QStringLiteral("/var/lib/roninhub/offline-result"),
+                          QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/offline-seen"),
+                          background);
+}
+
 Hub *makeHub(QObject *parent)
 {
     auto *flatpak = new FlatpakAdapter;
@@ -73,7 +81,5 @@ Hub *makeHub(QObject *parent)
     const QString bootId = boot.open(QIODevice::ReadOnly) ? QString::fromLatin1(boot.readAll()).trimmed() : QString();
     hub->setRestartState(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/restart"), bootId);
     hub->setStatusFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/updates.json"));
-    hub->setOfflineResult(QStringLiteral("/var/lib/roninhub/offline-result"),
-                          QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/offline-seen"));
     return hub;
 }
