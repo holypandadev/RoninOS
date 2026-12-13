@@ -46,6 +46,13 @@ all_at() { # list: each package at the version the list gives
   [[ "$l" == *"roninos-nvidia-legacy-pin"* ]]
   x=$(mktemp -d); dpkg-deb -x "$DEBS"/roninos-nvidia-legacy-pin_*_all.deb "$x"
   grep -qx 'Pin: version 580.\*' "$x/etc/apt/preferences.d/roninos-nvidia-legacy.pref"
+  # names, not regular expressions: a pattern at priority 1001 slowed every apt run by ~28 s (audit 2026-12-12)
+  pref="$x/etc/apt/preferences.d/roninos-nvidia-legacy.pref"
+  ! grep -q '^Package: */' "$pref"
+  while read -r url _sha _v; do case $url in \#*|"") continue ;; esac
+    f=${url##*/}; n=${f%%_*}; a=${f##*_}; a=${a%.deb}; [ "$a" = i386 ] && n=$n:i386
+    grep -Eq "^Package:(.* )?$n( |\$)" "$pref" || { echo "$n is not pinned"; false; }
+  done < packages/roninos-nvidia-legacy/mirror.list
   # every mirrored .deb is one of the list's, unchanged
   for p in roninos-nvidia roninos-nvidia-legacy; do
     while read -r url sha _v; do case $url in \#*|"") continue ;; esac
@@ -95,4 +102,28 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+}
+
+# RoninHub's steps when the card changes branch (helper rules.cpp driverSteps): first a run that purges
+# the other branch's meta packages, pin and the packages the new branch lacks (its kernel modules), then
+# the install runs, each with --no-remove.
+@test "a PC on the 580 driver moves to 620 (a newer card): RoninHub's steps" {
+  repo   # the 580 test ran in this container just before: 580 is installed, with its pin
+  dpkg-query -W -f='${Status}' roninos-nvidia-legacy-pin | grep -q 'install ok installed'
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "a PC on the 620 driver moves to 580 (an older card): RoninHub's steps" {
+  repo
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  for p in roninos-nvidia-legacy-pin roninos-nvidia-legacy; do
+    run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades -- $p
+    [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  done
+  run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
 }
