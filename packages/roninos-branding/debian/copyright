@@ -6,6 +6,11 @@ Files: *
 Copyright: 2026 holypanda.dev
 License: GPL-3+
 
+Files: files/backgrounds/*
+Copyright: 2026 holypanda.dev
+Comment: Original artwork, made by holypanda.dev for RoninOS.
+License: GPL-3+
+
 License: GPL-3+
  This program is free software: you can redistribute it and/or modify it
  under the terms of the GNU General Public License as published by the Free
