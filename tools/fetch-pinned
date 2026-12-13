@@ -62,6 +62,19 @@ def from_snapshot(source, name):
     raise FileNotFoundError(f"snapshot.debian.org has no {name} of {source}")
 
 
+def binary_from_snapshot(name):
+    """A .deb by its own package name and version: a binary's version need not be its source's
+    (linux-image-*_7.3.4-1~bpo13+1 comes from linux-signed-amd64 7.3.4+1~bpo13+1)."""
+    package, version = name.split("_")[:2]
+    versions = json.loads(get(f"{SNAPSHOT}/mr/binary/{urllib.parse.quote(package)}/"))["result"]
+    for v in [e["binary_version"] for e in versions if strip_epoch(e["binary_version"]) == version]:
+        files = json.loads(get(f"{SNAPSHOT}/mr/binary/{urllib.parse.quote(package)}/{urllib.parse.quote(v)}/binfiles?fileinfo=1"))
+        for digest, seen in files.get("fileinfo", {}).items():
+            if any(s["name"] == name and s["archive_name"] == "debian" for s in seen):
+                return f"{SNAPSHOT}/file/{digest}", get(f"{SNAPSHOT}/file/{digest}")
+    raise FileNotFoundError(f"snapshot.debian.org has no {name}")
+
+
 def main():
     url, out = sys.argv[1], sys.argv[2]
     try:
@@ -75,7 +88,12 @@ def main():
         return 1
     source, name = m.group(2), urllib.parse.unquote(m.group(3))
     try:
-        where, data = from_snapshot(source, name)
+        try:
+            where, data = from_snapshot(source, name)
+        except FileNotFoundError:
+            if not (name.endswith(".deb") and name.count("_") == 2):
+                raise
+            where, data = binary_from_snapshot(name)
     except (urllib.error.URLError, TimeoutError, ConnectionError, FileNotFoundError, KeyError, ValueError) as e:
         print(f"cannot download {url} ({first}), nor from snapshot.debian.org: {e}", file=sys.stderr)
         return 1

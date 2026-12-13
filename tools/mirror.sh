@@ -4,6 +4,11 @@
 # into the output directory, unchanged, after checking its sha256.
 #
 #   tools/mirror.sh [--out DIR]     (default DIR: out/debs)
+#   MIRROR_MISSING_OK=1 ...         a file nobody has any more (not in Debian's pool nor on
+#                                   snapshot.debian.org) is skipped with a warning, not fatal: only
+#                                   for the daily check's first build, which looks for the newer
+#                                   version that replaces it. A file that does not match its sha256
+#                                   is always fatal.
 set -euo pipefail
 
 die() { echo "mirror: $*" >&2; exit 1; }
@@ -34,7 +39,11 @@ for name, e in data.get("mirrorset", {}).items():
 EOF
 while IFS=$'\t' read -r name url sum; do
   f="$tmp/${url##*/}"
-  "$root/tools/fetch-pinned" "$url" "$f" || die "cannot download $url"
+  if ! "$root/tools/fetch-pinned" "$url" "$f"; then
+    [ -n "${MIRROR_MISSING_OK:-}" ] || die "cannot download $url"
+    echo "mirror: skipped ${url##*/}: nobody has it any more" >&2
+    continue
+  fi
   echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
   mv "$f" "$out/"
   echo "${url##*/}"

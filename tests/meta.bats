@@ -31,6 +31,28 @@
   [ "$status" -ne 0 ]; [[ "$output" == *"checksum mismatch for s"* ]]
 }
 
+@test "mirror.sh: a pinned .deb nobody has any more stops a build, but the daily check's first build goes on without it" {
+  src=$(mktemp -d); out=$(mktemp -d); echo a > "$src/a_1_amd64.deb"
+  { printf '%s %s\n' "file://$src/a_1_amd64.deb" "$(sha256sum "$src/a_1_amd64.deb" | cut -d' ' -f1)"
+    printf '%s %064d\n' "file://$src/gone_1_amd64.deb" 0; } > "$out/set.list"
+  printf '[mirrorset.s]\nversion = "1"\nlist = "%s/set.list"\n' "$out" > "$out/versions.toml"
+  VERSIONS_FILE="$out/versions.toml" run tools/mirror.sh --out "$out/debs"
+  [ "$status" -ne 0 ]; [[ "$output" == *"cannot download"*gone_1_amd64.deb* ]]
+  rm -rf "$out/debs"
+  MIRROR_MISSING_OK=1 VERSIONS_FILE="$out/versions.toml" run tools/mirror.sh --out "$out/debs"
+  [ "$status" -eq 0 ]; [[ "$output" == *"skipped"*gone_1_amd64.deb* ]]
+  cmp "$src/a_1_amd64.deb" "$out/debs/a_1_amd64.deb"
+  # a file that is there but is not the pinned one is never let through
+  echo changed > "$src/a_1_amd64.deb"; rm -rf "$out/debs"
+  MIRROR_MISSING_OK=1 VERSIONS_FILE="$out/versions.toml" run tools/mirror.sh --out "$out/debs"
+  [ "$status" -ne 0 ]; [[ "$output" == *"checksum mismatch for s"* ]]
+}
+
+@test "the daily check looks for newer versions even when a pinned file is gone (the new version is the fix)" {
+  grep -qE '^ +run: MIRROR_MISSING_OK=1 tools/build-all.sh' .github/workflows/watch.yml
+  ! grep -rn 'MIRROR_MISSING_OK' .github/workflows --include='*.yml' | grep -v 'watch.yml'
+}
+
 @test "apps start dark for every user: GTK through dconf, Qt through the KDE platform theme" {
   P=packages/roninos-desktop
   grep -qx "color-scheme='prefer-dark'" $P/files/dconf/20-roninos-dark
