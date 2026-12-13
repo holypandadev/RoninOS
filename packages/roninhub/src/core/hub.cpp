@@ -875,7 +875,7 @@ void Hub::runNext()
     setJob(p.key, QStringLiteral("running"), 0);
     Job *job = p.start();
     // A job that hangs (a stalled download) must not hold up every later one: with no progress for
-    // m_stallMs it is cancelled and counted as failed.
+    // m_stallMs it is cancelled and counted as failed, if it can be cancelled.
     auto ended = std::make_shared<bool>(false);
     auto *watchdog = new QTimer(this);
     watchdog->setSingleShot(true);
@@ -911,7 +911,13 @@ void Hub::runNext()
         return;
     }
     connect(job, &Job::finished, this, [end](bool ok, const QString &message) { end(ok, message, false); });
-    connect(watchdog, &QTimer::timeout, this, [job, end] {
+    connect(watchdog, &QTimer::timeout, this, [this, key = p.key, job, end] {
+        // System jobs run in the helper as root and can't be stopped from here: apt goes on, so
+        // RoninHub waits for it rather than say it stopped it and start the next job beside it.
+        if (!job->canCancel()) {
+            setJob(key, QStringLiteral("running"), job->percent(), QStringLiteral("Taking longer than usual"));
+            return;
+        }
         job->cancel();
         end(false, QStringLiteral("This stopped responding, so RoninHub stopped it. Try again."), true);
     });

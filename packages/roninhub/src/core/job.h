@@ -22,6 +22,7 @@ public:
     void finish(bool ok, const QString &message = {});
 
     void cancel();
+    bool canCancel() const { return bool(m_cancel); }
     void setCancelHandler(std::function<void()> handler) { m_cancel = std::move(handler); }
 
 signals:
