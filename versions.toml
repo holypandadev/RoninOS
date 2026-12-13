@@ -62,9 +62,9 @@ url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.L
 sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
 
 [pkg.uv]
-version = "0.13.14"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz"
-sha256 = "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
+version = "0.13.15"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
 
 [pkg.fnm]
 version = "1.39.0"
@@ -92,17 +92,17 @@ version = "580.196.11-1"
 list = "packages/roninos-nvidia-legacy/mirror.list"
 
 [mirror.helium-bin]
-version = "0.22.7.1"
-url = "https://github.com/imputnet/helium-linux/releases/download/0.22.7.1/helium-bin_0.22.7.1-1_amd64.deb"
-sha256 = "2b44ed07bb2e54ecfad61abbcdf1bf70662eec09b9199d55125456c24dbbcc75"
+version = "0.23.1.1"
+url = "https://github.com/imputnet/helium-linux/releases/download/0.23.1.1/helium-bin_0.23.1.1-1_amd64.deb"
+sha256 = "62c58cb4a6216d7cdd80d71b293fc5decb091c592716fc09f2843fb3edfd646f"
 
 [deb."lua5.5"]
 dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
 sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
 
 [deb.libinput]
-dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.31.3-1.dsc"
-sha256 = "a5a9a0757728b30093a97261cd59e51fe5b1464749b1bfc02e4431994fa9f926"
+dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.32.0-1.dsc"
+sha256 = "944f1e2ae580d71a5b8b2092841c1317ae3331c48039e6dbad53414b577cc633"
 
 [deb.v4l2loopback]
 dsc = "https://deb.debian.org/debian/pool/main/v/v4l2loopback/v4l2loopback_0.15.4-2.dsc"
