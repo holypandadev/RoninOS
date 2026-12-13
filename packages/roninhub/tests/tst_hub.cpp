@@ -158,6 +158,23 @@ private slots:
         QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
         QCOMPARE(fp->calls.size(), 2);
     }
+    // Audit 2026-12-13: a system job (apt, run by the helper as root) can't be stopped from here,
+    // so RoninHub must not say it stopped it, nor start the next one while apt still runs.
+    void a_slow_system_job_that_cannot_be_stopped_is_waited_for()
+    {
+        hub->load();
+        hub->setStallTimeout(300);
+        hub->install("org.blender.Blender", "deb");
+        hub->install("org.kde.krita", "flatpak");
+        QTest::qWait(700);
+        QCOMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("running"));
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
+        QVERIFY2(!hub->message().contains("stopped"), qPrintable(hub->message()));
+        finish(debs->jobs.first());
+        QCOMPARE(hub->jobStatus("org.blender.Blender"), QString());
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
+        QCOMPARE(fp->calls.size(), 1);
+    }
     void failed_job_reports_plain_message_and_others_continue()
     {
         hub->load();
