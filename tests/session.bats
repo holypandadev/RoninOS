@@ -372,3 +372,18 @@ PY
   run env LANG=fr_FR.UTF-8 PATH="$bin:$PATH" RONINOS_LOCALE_FILE="$loc" RONINOS_KEYBOARD_FILE=/nonexistent sh "$bin/session"
   [ "$output" = "lang=fr_FR.UTF-8" ]
 }
+
+@test "an idle PC locks after 10 minutes, turns the screen off, and locks before it sleeps" {
+  # DMS's own defaults are all 0: never lock, never turn the screen off (audit 2026-12-12)
+  setup_home
+  s="$home/.config/dms/settings.json"
+  [ "$(jq .acLockTimeout "$s")" = 600 ]
+  [ "$(jq .batteryLockTimeout "$s")" = 600 ]        # RoninHub's "Lock after" sets both alike
+  [ "$(jq .acMonitorTimeout "$s")" = 600 ]
+  [ "$(jq .batteryMonitorTimeout "$s")" = 300 ]
+  [ "$(jq .acPostLockMonitorTimeout "$s")" = 60 ]
+  [ "$(jq .batteryPostLockMonitorTimeout "$s")" = 60 ]
+  [ "$(jq .lockBeforeSuspend "$s")" = true ]
+  [ "$(jq .acSuspendTimeout "$s")" = 0 ]             # a desktop never sleeps on its own: downloads, games
+  [ "$(jq .batterySuspendTimeout "$s")" = 1800 ]
+}

@@ -10,3 +10,4 @@ files/environment.d/50-roninos-opencl.conf usr/lib/environment.d/
 files/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf etc/ld.so.conf.d/
 files/libexec/virtual-camera usr/lib/roninos/
 files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/
+files/apt/52roninos-security-updates etc/apt/apt.conf.d/

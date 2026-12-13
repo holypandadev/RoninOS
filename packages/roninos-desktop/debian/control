@@ -30,6 +30,7 @@ Depends: ${misc:Depends},
  gstreamer1.0-vaapi, pipewire-audio,
  fonts-liberation, fonts-crosextra-carlito, fonts-crosextra-caladea,
  cups, cups-filters, cups-browsed, ipp-usb, printer-driver-gutenprint,
+ ufw, unattended-upgrades,
  ntfs-3g, exfatprogs, dosfstools, libfuse2t64, 7zip, unrar-free, fwupd
 Description: the RoninOS desktop
  Everything a RoninOS install has: the RoninOS desktop (Hyprland with Dux Modular Shell), the
