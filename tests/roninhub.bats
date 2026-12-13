@@ -780,7 +780,16 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   for a in install remove refresh update install-file; do
     grep -q "<action id=\"org.roninos.hub.$a\">" /usr/share/polkit-1/actions/org.roninos.hub.policy
   done
-  ! grep -q '<allow_active>yes</allow_active>' /usr/share/polkit-1/actions/org.roninos.hub.policy || false
+  # only listing the updates (it changes nothing) is allowed without a password, and only at the computer
+  run python3 -I -c '
+import xml.etree.ElementTree as ET
+for a in ET.parse("/usr/share/polkit-1/actions/org.roninos.hub.policy").getroot().iter("action"):
+    d = a.find("defaults")
+    print(a.get("id"), d.findtext("allow_any"), d.findtext("allow_inactive"), d.findtext("allow_active"))'
+  [ "$status" -eq 0 ]
+  grep -qx 'org.roninos.hub.list-updates no no yes' <<<"$output"
+  ! grep -v '^org.roninos.hub.list-updates ' <<<"$output" | grep -q ' yes$' || false
+  ! grep -qE '^\S+ (yes|auth\S*) |^\S+ \S+ (yes|auth\S*) ' <<<"$output" || false   # never for remote or inactive sessions
 }
 
 # ext_repo: $WORK/files/ext-app_1.0_all.deb, a download that brings its own apt source
