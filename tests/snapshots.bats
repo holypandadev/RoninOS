@@ -205,6 +205,14 @@ menu() {
   grep -q 'roninos-snapshots' packages/roninos-desktop/debian/control
 }
 
+@test "earlier versions' setuid programs can't be run by users: /.snapshots is root's only, nosuid and nodev" {
+  # audit 2026-12-13: @snapshots' own top was 755 without nosuid; setup's 750 went to the mount point under it
+  b=packages/roninos-installer/backend/roninos-install
+  grep -q 'chmod 750 "$T/@snapshots"' $b
+  [ "$(grep -n 'chmod 750 "$T/@snapshots"' $b | cut -d: -f1)" -lt "$(grep -n '^umount "$T"$' $b | head -n1 | cut -d: -f1)" ]
+  grep -q '/.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev ' $b
+}
+
 @test "apps from Flathub and the logs stay out of the snapshots: their own subvolumes, mounted before the copy" {
   b=packages/roninos-installer/backend/roninos-install
   for v in flatpak:/var/lib/flatpak log:/var/log; do

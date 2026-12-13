@@ -371,6 +371,8 @@ if MODE == "whole":
     log("phase 3: snapshots")
     env_file = "/boot/efi/EFI/RoninOS/roninos.env"
     check(sh.run("findmnt -no OPTIONS /.snapshots").find("subvol=/@snapshots") >= 0, "the snapshots have their own subvolume at /.snapshots")
+    check(all(o in sh.run("findmnt -no OPTIONS /.snapshots").split(",") for o in ("nosuid", "nodev")), "/.snapshots is mounted nosuid,nodev")
+    check(sh.run("stat -c %a /.snapshots") == "750", "/.snapshots is root's only")
     check("roninos_boot=ok" in sh.run(f"grub-editenv {env_file} list"), "a good start is marked on the EFI partition")
     check(sh.run("snapper -c root list --columns number 2>&1 | tail -n +3 | wc -l") == "1", "snapper is set up (only its own snapshot 0)")
     sh.run(f"echo 'mine' > /home/{USER}/keep.txt; chown {USER}: /home/{USER}/keep.txt")
