@@ -670,7 +670,8 @@ void Hub::checkUpdates()
 {
     m_updatesState = QStringLiteral("checking");
     emit updatesChanged();
-    enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool) {
+    enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool ok) {
+        m_refreshFailed = !ok;
         m_updatesState.clear();
         refreshUpdateList();
     }});
@@ -712,13 +713,23 @@ void Hub::refreshUpdateList()
     IDebs *debs = m_debs;
     IFiles *files = m_files;
     m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files] {
-        return UpdateLists{debs->upgrades(), fp->updates(), files ? files->appImageUpdates() : QStringList{}, debs->skippedSources()};
+        UpdateLists lists;
+        lists.system = debs->upgrades(&lists.systemError);
+        lists.apps = fp->updates();
+        lists.appImages = files ? files->appImageUpdates() : QStringList{};
+        lists.skipped = debs->skippedSources();
+        return lists;
     }));
 }
 
 void Hub::applyUpdates(const UpdateLists &lists)
 {
-    m_upgrades = lists.system;
+    m_updatesError = m_refreshFailed ? QStringLiteral("Couldn't check for updates. Check your internet connection.")
+                   : !lists.systemError.isEmpty() ? QStringLiteral("Couldn't check RoninOS for updates. Try again later.")
+                   : QString();
+    // a list that could not be read is not an empty one: what was known stays
+    if (lists.systemError.isEmpty())
+        m_upgrades = lists.system;
     m_systemUpgrades = int(m_upgrades.size());
     m_systemStaged = m_debs->staged();
     m_appImageUpdates = lists.appImages;

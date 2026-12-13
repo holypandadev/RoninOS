@@ -84,11 +84,17 @@ Job *HelperClient::remove(const QString &package, const QString &) { return call
 Job *HelperClient::refresh() { return call(QStringLiteral("Refresh"), {}); }
 Job *HelperClient::downloadUpgrades() { return call(QStringLiteral("DownloadUpgrades"), {}); }
 
-QList<UpgradeInfo> HelperClient::upgrades()
+QList<UpgradeInfo> HelperClient::upgrades(QString *error)
 {
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("ListUpgrades"));
     QDBusReply<QList<UpgradeInfo>> reply = m_bus.call(msg, QDBus::Block, 120000);
-    return reply.isValid() ? reply.value() : QList<UpgradeInfo>{};
+    if (!reply.isValid()) {
+        qWarning("ListUpgrades: %s", qPrintable(reply.error().message()));
+        *error = reply.error().message();
+        return {};
+    }
+    error->clear();
+    return reply.value();
 }
 
 bool HelperClient::staged() const

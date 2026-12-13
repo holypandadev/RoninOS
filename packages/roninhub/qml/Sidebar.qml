@@ -222,7 +222,8 @@ Rectangle {
                 width: parent.width
                 Rectangle {
                     width: 6; height: 6; radius: 3
-                    color: Hub.restartReason !== "" ? Theme.warn : Hub.updateCount > 0 ? Theme.accent : Theme.ok
+                    color: Hub.restartReason !== "" ? Theme.warn : Hub.updateCount > 0 ? Theme.accent
+                         : Hub.updatesError !== "" ? Theme.muted : Theme.ok
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
@@ -236,6 +237,7 @@ Rectangle {
                         : Hub.systemStaged ? "Update ready for the next restart"
                         : Hub.updateCount === 1 ? "1 update available"
                         : Hub.updateCount > 1 ? Hub.updateCount + " updates available"
+                        : Hub.updatesError !== "" ? "Couldn't check for updates"
                         : "Up to date"
                 }
             }
