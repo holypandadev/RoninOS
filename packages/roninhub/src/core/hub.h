@@ -34,6 +34,8 @@ class Hub : public QObject
     Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY updatesChanged)
     Q_PROPERTY(bool systemStaged READ systemStaged NOTIFY updatesChanged)
     Q_PROPERTY(QString updatesState READ updatesState NOTIFY updatesChanged)
+    // Why the last check found nothing it could trust; empty when it worked.
+    Q_PROPERTY(QString updatesError READ updatesError NOTIFY updatesChanged)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(QString category READ category NOTIFY categoryChanged)
@@ -67,6 +69,7 @@ public:
     bool restartNeeded() const { return m_systemUpgrades > 0; }
     bool systemStaged() const { return m_systemStaged; }
     // "checking" also while the first list is read: nothing is known yet, so not "up to date"
+    QString updatesError() const { return m_updatesError; }
     QString updatesState() const { return m_updatesState.isEmpty() && m_firstListPending ? QStringLiteral("checking") : m_updatesState; }
     QString state() const { return m_state; }
     QString message() const { return m_message; }
@@ -195,6 +198,7 @@ private:
         QList<InstalledFlatpak> apps;
         QStringList appImages;
         QList<SkippedSource> skipped;
+        QString systemError;  // the system list could not be read
     };
     void applyUpdates(const UpdateLists &lists);
     QFutureWatcher<UpdateLists> *m_updatesWatcher = nullptr;
@@ -246,6 +250,8 @@ private:
     QHash<QString, bool> m_driverAvailable;  // driver package -> some apt source has it
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"
+    QString m_updatesError;
+    bool m_refreshFailed = false;
     QString m_state = QStringLiteral("loading");
     int m_catalogTimeout = 45000;
     bool m_catalogRefreshing = false;

@@ -31,7 +31,7 @@ struct IDebs {
     virtual Job *install(const QString &package, const QString &name) = 0;
     virtual Job *remove(const QString &package, const QString &name) = 0;
     virtual Job *refresh() = 0;
-    virtual QList<UpgradeInfo> upgrades() = 0;
+    virtual QList<UpgradeInfo> upgrades(QString *error) = 0;  // error: set when the list could not be read
     virtual Job *downloadUpgrades() = 0;
     virtual bool staged() const = 0;  // a downloaded batch waits for the next restart
     virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password

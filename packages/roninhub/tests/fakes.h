@@ -41,7 +41,8 @@ struct FakeDebs : IDebs {
     Job *install(const QString &pkg, const QString &) override { return make("install " + pkg); }
     Job *remove(const QString &pkg, const QString &) override { return make("remove " + pkg); }
     Job *refresh() override { return make("refresh"); }
-    QList<UpgradeInfo> upgrades() override { return upgradeList; }
+    QString upgradeError;
+    QList<UpgradeInfo> upgrades(QString *error) override { *error = upgradeError; return upgradeError.isEmpty() ? upgradeList : QList<UpgradeInfo>{}; }
     Job *downloadUpgrades() override { return make("download"); }
     QHash<QString, QString> installed() const override { return installedList; }
     QHash<QString, QStringList> fileList;  // package -> the apt sources it added

@@ -175,6 +175,29 @@ private slots:
         QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
         QCOMPARE(fp->calls.size(), 1);
     }
+    // Audit 2026-12-13: a system list that could not be read, or a check that failed, read as
+    // "Everything is up to date".
+    void an_update_list_that_could_not_be_read_is_not_called_up_to_date()
+    {
+        debs->upgradeList << UpgradeInfo{"base-files", "13.8", "13.9", 70000};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());  // refresh
+        QTRY_COMPARE(hub->updateCount(), 1);
+        QCOMPARE(hub->updatesError(), QString());
+        debs->upgradeError = QStringLiteral("x");
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updatesError(), QStringLiteral("Couldn't check RoninOS for updates. Try again later."));
+        QCOMPARE(hub->updateCount(), 1);   // what was known stays
+        debs->upgradeError.clear();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("no network"));
+        QTRY_COMPARE(hub->updatesError(), QStringLiteral("Couldn't check for updates. Check your internet connection."));
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updatesError(), QString());
+    }
     void failed_job_reports_plain_message_and_others_continue()
     {
         hub->load();

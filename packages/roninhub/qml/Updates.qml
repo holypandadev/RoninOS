@@ -15,6 +15,7 @@ Item {
             width: parent.width
             title: "Updates"
             subtitle: Hub.updatesState === "checking" ? "Checking for updates..."
+                    : Hub.updatesError !== "" ? Hub.updatesError
                     : Hub.updateCount === 0 ? "Everything is up to date"
                     : Hub.updateCount + (Hub.updateCount === 1 ? " update" : " updates") + (Hub.updateSize > 0 ? " · " + Theme.size(Hub.updateSize) : "")
             PillButton {
@@ -103,7 +104,8 @@ Item {
                     width: parent.width; height: 50
                     Text {
                         anchors.centerIn: parent
-                        text: Hub.updatesState === "checking" ? "Checking..." : "No updates right now."
+                        text: Hub.updatesState === "checking" ? "Checking..."
+                            : Hub.updatesError !== "" ? Hub.updatesError : "No updates right now."
                         color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
                     }
                 }

@@ -15,7 +15,7 @@ public:
     Job *install(const QString &package, const QString &name) override;
     Job *remove(const QString &package, const QString &name) override;
     Job *refresh() override;
-    QList<UpgradeInfo> upgrades() override;
+    QList<UpgradeInfo> upgrades(QString *error) override;
     Job *downloadUpgrades() override;
     bool staged() const override;
     Job *restartToUpdate() override;
