@@ -55,7 +55,7 @@ private:
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now);
     bool reject(const QString &error, const QString &message);
-    void runDriverStep(const QString &id, const QList<QStringList> &steps, int step);
+    void runDriverStep(const QString &id, const QString &driver, const QList<QStringList> &steps, int step, bool puttingBack, bool canPutBack);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
     uint callerUid();

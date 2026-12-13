@@ -432,29 +432,46 @@ QString HubService::InstallDriver(const QString &driver)
     m_jobs.insert(id, HelperJob{});
     m_current = id;
     m_idle.stop();
-    runDriverStep(id, steps, 0);
+    // the branch this PC had, put back if the change fails; none: nothing to put back
+    const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
+    runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
     });
 }
 
-// One apt run per step; the job finishes after the last one, or at the first that fails.
-void HubService::runDriverStep(const QString &id, const QList<QStringList> &steps, int step)
+// One apt run per step; the job finishes after the last one, or at the first that fails. The first
+// step removes the other branch: if a later one fails, that branch is put back, so a failed change
+// never leaves the PC without the driver it had.
+void HubService::runDriverStep(const QString &id, const QString &driver, const QList<QStringList> &steps, int step,
+                               bool puttingBack, bool canPutBack)
 {
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
-    connect(&m_apt, &AptRunner::finished, this, [this, id, steps, step](bool ok, const QString &output) {
+    connect(&m_apt, &AptRunner::finished, this, [=, this](bool ok, const QString &output) {
         if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
-            QTimer::singleShot(0, this, [this, id, steps, step] { runDriverStep(id, steps, step + 1); });
+            QTimer::singleShot(0, this, [=, this] { runDriverStep(id, driver, steps, step + 1, puttingBack, canPutBack); });
             return;
         }
         if (!ok)
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+        if (!ok && !puttingBack && canPutBack && step > 0) {
+            const QString old = driver == QLatin1String("nvidia") ? QStringLiteral("nvidia-legacy") : QStringLiteral("nvidia");
+            QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old), 0, true, false); });
+            return;
+        }
         HelperJob &j = m_jobs[id];
         j.finished = true;
-        j.ok = ok;
-        j.message = ok ? QString() : QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.");
+        j.ok = ok && !puttingBack;
+        if (!puttingBack)
+            j.message = ok ? QString() : QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.");
+        else if (ok)
+            j.message = QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
+                                       "Check your internet connection and try again.");
+        else
+            j.message = QStringLiteral("Couldn't install the NVIDIA driver, nor put back the one you had. "
+                                       "To get it back, restart and choose the version from before this change in the boot menu.");
         m_current.clear();
-        emit Finished(id, ok, j.message);
+        emit Finished(id, j.ok, j.message);
         touch();
     });
     m_apt.start(steps.at(step), AptMode::Install);
