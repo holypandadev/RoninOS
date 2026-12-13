@@ -1250,7 +1250,7 @@ void Hub::restartNow()
 }
 
 // "ok" / "failed\t<why>" / "skipped\t<why>", then "kept-kernel\t<version>\t<why>" lines.
-void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile)
+void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile, bool background)
 {
     QFile f(resultFile);
     if (!f.open(QIODevice::ReadOnly))
@@ -1276,7 +1276,12 @@ void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile)
         out.write(stamp.toUtf8());
         out.commit();
     }
-    if (!text.isEmpty())
+    if (text.isEmpty())
+        return;
+    if (background && m_notifier)   // no window: a notification, whatever the window state says
+        m_notifier->notify(QStringLiteral("RoninOS update"), text, QStringLiteral("Open RoninHub"),
+                           [this] { openPage(QStringLiteral("updates"), {}); });
+    else
         setMessage(text);
 }
 

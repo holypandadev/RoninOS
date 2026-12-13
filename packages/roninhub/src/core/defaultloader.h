@@ -8,3 +8,4 @@ Hub::Loader defaultLoader(IFlatpak *flatpak);
 
 // A Hub with the real backends: libflatpak and RoninHub's root helper.
 Hub *makeHub(QObject *parent = nullptr);
+void sayOfflineResult(Hub *hub, bool background);

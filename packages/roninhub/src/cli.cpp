@@ -149,6 +149,7 @@ int runCli(int argc, char *argv[])
     // The timer's check: fetch the lists, write updates.json, say "Updates available" when there
     // are more; stays (up to an hour) so a click on that notice can open RoninHub.
     if (cmd == QLatin1String("check")) {
+        sayOfflineResult(hub, true);
         hub->load();
         QEventLoop loop;
         QObject::connect(hub, &Hub::checked, &loop, &QEventLoop::quit);
