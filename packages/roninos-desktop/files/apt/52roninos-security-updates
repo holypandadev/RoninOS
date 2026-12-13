@@ -1,0 +1,22 @@
+// Debian's security fixes install on their own, every day (apt-daily-upgrade.timer); everything
+// else still comes through RoninHub, tested first. Nvidia drivers move only with RoninOS's own
+// tested branches (roninos-nvidia, roninos-nvidia-legacy).
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+        "origin=Debian,codename=${distro_codename},label=Debian-Security";
+};
+Unattended-Upgrade::Package-Blacklist {
+        "nvidia-";
+        "libnvidia-";
+        "firmware-nvidia-";
+        "libcuda";
+        "libegl-nvidia";
+        "libgles-nvidia";
+        "libglx-nvidia";
+        "libnvcuvid";
+        "libnvoptix";
+        "xserver-xorg-video-nvidia";
+};

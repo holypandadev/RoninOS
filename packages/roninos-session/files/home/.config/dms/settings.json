@@ -283,5 +283,14 @@
   "focusRingWidth": 1.5,
   "interfaceStyle": "classic",
   "popupTransparency": 1,
-  "widgetColorMode": "default"
+  "widgetColorMode": "default",
+  "acMonitorTimeout": 600,
+  "acLockTimeout": 600,
+  "acSuspendTimeout": 0,
+  "acPostLockMonitorTimeout": 60,
+  "batteryMonitorTimeout": 300,
+  "batteryLockTimeout": 600,
+  "batterySuspendTimeout": 1800,
+  "batteryPostLockMonitorTimeout": 60,
+  "lockBeforeSuspend": true
 }

@@ -353,6 +353,10 @@ env = sh.run(f"tr '\\0' '\\n' < /proc/$(pgrep -o -u {USER} -x Hyprland)/environ 
 log("desktop language: " + env.replace("\n", " "))
 check("LANG=es_ES.UTF-8" in env, "the desktop runs in the chosen language")
 check(sh.run(f"runuser -u {USER} -- date +%Z") in ("CET", "CEST"), "the desktop shows Madrid's time")
+check("Status: active" in sh.run("ufw status verbose") and "deny (incoming)" in sh.run("ufw status verbose"),
+      "the firewall is on: nothing comes in unless asked for")
+check(sh.run("systemctl is-enabled apt-daily-upgrade.timer") == "enabled" and
+      'Unattended-Upgrade "1"' in sh.run("apt-config dump APT::Periodic"), "security fixes install on their own")
 mark = f"/home/{USER}/.local/state/roninos/first-login-done"
 for _ in range(12):
     if sh.run(f"test -e {mark} && echo MA''RK") == "MARK": break

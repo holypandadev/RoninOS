@@ -21,4 +21,14 @@ fi
 if [ "$1" = configure ]; then
   ldconfig || true
 fi
+# The firewall: nothing comes in unless asked for (ufw's own policy), everything goes out. On once,
+# when a PC first gets this version; a firewall its owner turns off later stays off.
+if [ "$1" = configure ] && { [ -z "$2" ] || dpkg --compare-versions "$2" lt 0.7.6; } && [ -f /etc/ufw/ufw.conf ]; then
+  if [ -d /run/systemd/system ] && command -v ufw >/dev/null && ufw --force enable >/dev/null 2>&1; then
+    :
+  else
+    # inside the ISO's or the installer's chroot: ufw.service loads it at the next boot
+    sed -i 's/^ENABLED=no$/ENABLED=yes/' /etc/ufw/ufw.conf
+  fi
+fi
 #DEBHELPER#

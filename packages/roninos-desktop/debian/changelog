@@ -1,3 +1,13 @@
+roninos-desktop (0.7.6) trixie; urgency=medium
+
+  * The firewall (ufw) is on: nothing comes in unless asked for, everything
+    goes out. A PC gets it on once, with this update.
+  * Debian's security fixes install on their own every day; everything else
+    still comes through RoninHub, and Nvidia drivers only with RoninOS's
+    tested branches.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 12 Dec 2026 23:00:00 -0400
+
 roninos-desktop (0.7.5) trixie; urgency=medium
 
   * OBS's virtual camera loads from its own service: with Secure Boot on and

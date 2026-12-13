@@ -145,3 +145,47 @@ repo_setup() {
   [[ $v == *~roninos13* ]] || { echo "v4l2loopback-dkms candidate $v is not the RoninOS rebuild"; false; }
   dpkg --compare-versions "$v" ge 0.15.4
 }
+
+# The tests below install roninos-desktop alone (dpkg --force-depends): take it out again, or apt
+# refuses everything after them in this container.
+teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || true; }
+
+@test "roninos-desktop turns the firewall on: nothing comes in unless asked for, everything goes out" {
+  repo_setup
+  dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *ufw'
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ufw unattended-upgrades >/dev/null
+  grep -qx 'ENABLED=no' /etc/ufw/ufw.conf      # Debian's own default
+  dpkg --force-depends -i "$DEBS"/roninos-desktop_*_all.deb >/dev/null 2>&1
+  grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf
+  grep -qx 'DEFAULT_INPUT_POLICY="DROP"' /etc/default/ufw
+  grep -qx 'DEFAULT_OUTPUT_POLICY="ACCEPT"' /etc/default/ufw
+}
+
+@test "a PC updating to the firewall gets it on once; one its owner turns off later stays off" {
+  repo_setup
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ufw >/dev/null
+  x=$(mktemp -d); dpkg-deb -e "$DEBS"/roninos-desktop_*_all.deb "$x"
+  "$x"/postinst configure 0.7.5 >/dev/null 2>&1      # from a version without it
+  grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf
+  sed -i 's/^ENABLED=yes/ENABLED=no/' /etc/ufw/ufw.conf
+  "$x"/postinst configure 0.7.6 >/dev/null 2>&1      # a later update
+  grep -qx 'ENABLED=no' /etc/ufw/ufw.conf
+}
+
+@test "Debian's security fixes install on their own, and only those: no Nvidia, nothing from RoninOS or backports" {
+  repo_setup
+  dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *unattended-upgrades'
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends unattended-upgrades >/dev/null
+  dpkg --force-depends -i "$DEBS"/roninos-desktop_*_all.deb >/dev/null 2>&1
+  apt-config dump | grep -qx 'APT::Periodic::Update-Package-Lists "1";'
+  apt-config dump | grep -qx 'APT::Periodic::Unattended-Upgrade "1";'
+  run sh -c "apt-config dump | sed -n 's/^Unattended-Upgrade::Origins-Pattern:: \"\(.*\)\";$/\1/p'"
+  echo "$output"
+  [ -n "$output" ]
+  ! grep -v 'label=Debian-Security' <<<"$output" || false
+  apt-config dump | grep -q '^Unattended-Upgrade::Package-Blacklist:: "nvidia-'
+  # what unattended-upgrades itself makes of it
+  run unattended-upgrade --dry-run --debug
+  echo "$output" | grep -E 'Allowed origins' 
+  ! grep -E 'Allowed origins.*(roninos|backports|o=Debian,a=stable,|label=Debian,)' <<<"$output" || false
+}
