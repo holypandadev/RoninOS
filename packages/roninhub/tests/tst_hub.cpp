@@ -587,7 +587,8 @@ private slots:
             hub->checkInBackground();
             QTRY_VERIFY(!debs->jobs.isEmpty());
             finish(debs->jobs.last());
-            QVERIFY(checked.wait(5000));
+            // counted, not waited for: the signal can already have come while finish() ran
+            QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 5000);
             // it only looks: nothing is downloaded or installed
             QVERIFY2(fp->calls.isEmpty(), qPrintable(fp->calls.join(", ")));
             QCOMPARE(debs->calls, QStringList{"refresh"});
