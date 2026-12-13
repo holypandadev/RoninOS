@@ -135,6 +135,8 @@ mount "$root" "$T"
 btrfs subvolume create "$T/@"
 btrfs subvolume create "$T/@home"
 btrfs subvolume create "$T/@snapshots"   # earlier versions of the system (roninos-snapshots)
+# root's only: earlier versions keep their old setuid programs (also mounted nosuid, below)
+chmod 750 "$T/@snapshots"
 # Kept out of those snapshots: apps from Flathub (going back never removes them, and their updates
 # never fill the disk with old copies) and the logs (they show what went wrong).
 btrfs subvolume create "$T/@flatpak"
@@ -174,7 +176,7 @@ UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
 UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
 UUID=$(uuid "$root") /var/lib/flatpak btrfs subvol=@flatpak,$opts 0 0
 UUID=$(uuid "$root") /var/log  btrfs subvol=@log,$opts  0 0
-UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts 0 0
+UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
 EOF
 
