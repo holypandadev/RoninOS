@@ -452,6 +452,18 @@ make_dsc() {
   grep -q "$sum .* hello_2.9.orig.tar.gz" "$OUT/hello_2.9-2.dsc" || grep -q "$(md5sum "$OUT/hello_2.9.orig.tar.gz" | cut -d' ' -f1) .* hello_2.9.orig.tar.gz" "$OUT/hello_2.9-2.dsc"
 }
 
+@test "a pinned package whose version is not its source's (signed kernel, gcc-defaults) also comes from snapshot.debian.org" {
+  [ -z "${OFFLINE:-}" ] || skip "needs the network"
+  # linux-image-*_7.3.4-1~bpo13+1 comes from linux-signed-amd64 7.3.4+1~bpo13+1; cpp 13.1.0-3 from gcc-defaults 1.206
+  f=cpp_13.1.0-3_amd64.deb
+  run curl -fsS -o /dev/null "http://deb.debian.org/debian/pool/main/g/gcc-defaults/$f"
+  [ "$status" -ne 0 ]
+  run tools/fetch-pinned "http://deb.debian.org/debian/pool/main/g/gcc-defaults/$f" "$OUT/$f"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"snapshot.debian.org"* ]]
+  [ "$(dpkg-deb -f "$OUT/$f" Package Version)" = $'Package: cpp\nVersion: 4:13.1.0-3' ]
+}
+
 @test "fetch-pinned takes a file that is still there straight from its address, and fails cleanly on a name nobody has" {
   [ -z "${OFFLINE:-}" ] || skip "needs the network"
   run tools/fetch-pinned "http://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3.dsc" "$OUT/a.dsc"
