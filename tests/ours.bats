@@ -3,12 +3,14 @@
 
 setup_file() { [ -z "${DEBS:-}" ] || apt-get update -qq; }
 setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"; }
+# the version versions.toml pins: the daily check moves it there, the tests follow
+pinned() { python3 -c 'import sys,tomllib;print(tomllib.load(open("versions.toml","rb"))[sys.argv[1]][sys.argv[2]]["version"])' "$1" "$2"; }
 
 @test "matugen runs on trixie and is the version DMS expects" {
   dpkg -i "$DEBS"/matugen_*_amd64.deb >/dev/null
   run matugen --version
   [ "$status" -eq 0 ]
-  [[ "$output" == *"4.2.0"* ]]
+  [[ "$output" == *"$(pinned files matugen)"* ]]
 }
 
 @test "adw-gtk3 ships light and dark GTK 3 themes" {
@@ -35,7 +37,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/zed_*_amd64.deb)" >/dev/null
   run runuser -u nobody -- env HOME=/tmp zed --version   # Zed refuses to run as root
   [ "$status" -eq 0 ]
-  [[ "$output" == *"1.32.0"* ]]
+  [[ "$output" == *"$(pinned files zed)"* ]]
   grep -qx 'Exec=zed %U' /usr/share/applications/dev.zed.Zed.desktop
   [ -f /usr/share/icons/hicolor/512x512/apps/zed.png ]
   ls /usr/share/doc/zed/licenses.md* >/dev/null   # dh_compress gzips it
@@ -62,13 +64,13 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
 
 @test "uv installs: any Python version, including the newest, without touching the system's" {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/uv_*_amd64.deb)" >/dev/null
-  run uv --version; [ "$status" -eq 0 ]; [[ "$output" == "uv 0.13.14"* ]]
+  run uv --version; [ "$status" -eq 0 ]; [[ "$output" == "uv $(pinned pkg uv)"* ]]
   run uvx --version; [ "$status" -eq 0 ]
 }
 
 @test "fnm installs, and the first node, npm or npx downloads the latest Node LTS" {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/fnm_*_amd64.deb)" >/dev/null
-  run fnm --version; [ "$status" -eq 0 ]; [[ "$output" == "fnm 1.39.0" ]]
+  run fnm --version; [ "$status" -eq 0 ]; [[ "$output" == "fnm $(pinned pkg fnm)" ]]
   for c in node npm npx corepack; do [ -x /usr/lib/fnm/first-use/$c ]; done
   grep -q 'fnm env --use-on-cd --shell fish' /usr/share/fish/vendor_conf.d/fnm.fish
   grep -q 'fnm env --use-on-cd --shell bash' /etc/profile.d/fnm.sh
@@ -103,7 +105,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
 
 @test "Go installs at its newest release, and fetches newer toolchains a project asks for" {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$DEBS"/roninos-go_*_amd64.deb)" >/dev/null
-  run go version; [ "$status" -eq 0 ]; [[ "$output" == "go version go1.27.5 linux/amd64" ]]
+  run go version; [ "$status" -eq 0 ]; [[ "$output" == "go version go$(pinned pkg roninos-go) linux/amd64" ]]
   [ "$(go env GOTOOLCHAIN)" = auto ]
   d=$(mktemp -d); printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("hi") }\n' > "$d/m.go"
   [ "$(cd "$d" && GOCACHE=$d/c go run m.go)" = hi ]
