@@ -19,9 +19,9 @@ def test_parse_probe_fixture():
     assert w.name == "Windows 11" and w.min_size == 322000000000 and w.free_after == 0
     assert r.disks[1].windows is None
     assert p.disk_title(r.disks[2]) == "Unnamed disk (256 GB)"
-    assert p.disk_detail(r.disks[0]) == "Fast SSD · has Windows 11"
-    assert p.disk_detail(r.disks[1]) == "Hard disk · 412 GB used"
-    assert p.disk_detail(r.disks[2]) == "Fast SSD · empty"
+    assert p.disk_detail(r.disks[0]) == "Fast SSD · nvme0n1 · has Windows 11"
+    assert p.disk_detail(r.disks[1]) == "Hard disk · sda · has Linux, encrypted data"
+    assert p.disk_detail(r.disks[2]) == "Fast SSD · sdb · empty"
 
 
 def test_parse_probe_bad_json():

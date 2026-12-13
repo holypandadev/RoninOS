@@ -18,6 +18,15 @@ setup() {
    {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","type":"part","size":$((990*G)),"fstype":"ntfs","parttype":"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7","start":239616}]},
  {"name":"vdb","path":"/dev/vdb","type":"disk","size":$((100*G)),"model":null,"rota":true,"rm":false},
  {"name":"vdc","path":"/dev/vdc","type":"disk","size":$((20*G)),"model":"Small","rota":true,"rm":false},
+ {"name":"vdd","path":"/dev/vdd","type":"disk","size":$((500*G)),"model":"Linux disk","rota":false,"rm":false,
+  "children":[
+   {"name":"vdd1","path":"/dev/vdd1","type":"part","size":$((512*1024*1024)),"fstype":"vfat","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","start":2048},
+   {"name":"vdd2","path":"/dev/vdd2","type":"part","size":$((400*G)),"fstype":"crypto_LUKS","start":1050624},
+   {"name":"vdd3","path":"/dev/vdd3","type":"part","size":$((90*G)),"fstype":"ext4","start":839911424}]},
+ {"name":"vde","path":"/dev/vde","type":"disk","size":$((200*G)),"model":"Work disk","rota":false,"rm":false,
+  "children":[
+   {"name":"vde1","path":"/dev/vde1","type":"part","size":$((150*G)),"fstype":"BitLocker","start":2048},
+   {"name":"vde2","path":"/dev/vde2","type":"part","size":$((50*G)),"fstype":null,"start":314574848}]},
  {"name":"zram0","path":"/dev/zram0","type":"disk","size":$((100*G)),"model":null,"rota":false,"rm":false},
  {"name":"sr0","path":"/dev/sr0","type":"rom","size":$((3*G)),"model":"DVD","rota":true,"rm":true}]}
 EOF
@@ -40,14 +49,23 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
 @test "the installer never offers the live USB stick it runs from, nor disks too small, zram or DVDs" {
   run "$probe"
   [ "$status" -eq 0 ]
-  [ "$(jq -r '[.disks[].path] | join(" ")' <<<"$output")" = "/dev/nvme0n1 /dev/vdb" ]
+  [ "$(jq -r '[.disks[].path] | join(" ")' <<<"$output")" = "/dev/nvme0n1 /dev/vdb /dev/vdd /dev/vde" ]
   [ "$(jq -r .minRoninOS <<<"$output")" = $((40 * G)) ]
 }
 
-@test "a disk is described in plain terms: model, size, SSD or not, space in use" {
+@test "a disk is described in plain terms: model, size, SSD or not" {
   run "$probe"
   [ "$(disk /dev/nvme0n1 | jq -r '.model, .ssd')" = $'Samsung 980 PRO\ntrue' ]
   [ "$(disk /dev/vdb | jq -r '.model, .ssd, .used, .windows')" = $'Disk\nfalse\n0\nnull' ]
+}
+
+@test "what is on a disk is said from its partitions, mounted or not: nothing on it is never called empty" {
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(disk /dev/vdb | jq -c .contents)" = '[]' ]
+  [ "$(disk /dev/vdd | jq -c .contents)" = '["Linux","encrypted data"]' ]
+  [ "$(disk /dev/vde | jq -c .contents)" = '["BitLocker","data"]' ]
+  [ "$(disk /dev/nvme0n1 | jq -c .contents)" = '["Windows"]' ]
 }
 
 @test "Windows is found from its boot loader, and the slider keeps 10 GB of room above what it uses" {
