@@ -184,3 +184,11 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   grep -q 'published' "$f"; grep -q 'edited' "$f"
   grep -q 'tools/keep-batch-latest.sh' "$f"
 }
+
+@test "the ISO is never a GitHub release file (2 GiB per file): it goes to SourceForge" {
+  # every upload to a GitHub release, in the workflows and the tools they run
+  run grep -rnE 'release (upload|create)|softprops/action-gh-release|upload-release-asset' .github/workflows tools
+  [ "$status" -eq 0 ]
+  ! grep -i 'iso' <<<"$output" || false
+  ! grep -nE '\.iso' tools/publish-apt.sh tools/publish-sources.sh || false
+}
