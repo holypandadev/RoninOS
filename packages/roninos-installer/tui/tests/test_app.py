@@ -302,6 +302,9 @@ async def test_quit_refused_while_installing_and_bar_only_goes_up(fake_env, monk
         assert "Please wait" in screen_text(app)
         gate.touch()
         await wait_for(pilot, lambda: app.model.step == "done", what="done")
+        # Let the last screen finish mounting before the test closes the app.
+        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "restart",
+                       what="Restart now focused")
 
 
 async def test_account_problems_shown(fake_env):
