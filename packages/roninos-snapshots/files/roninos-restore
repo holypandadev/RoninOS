@@ -1,8 +1,9 @@
 #!/bin/bash
 # roninos-restore N [--no-reboot]: keep the earlier version of RoninOS that is running now
 # (started from the boot menu as snapshot N). It becomes the normal system (subvolume @); the
-# system it replaces is kept as @previous until the next good start, then deleted. Personal
-# files (/home) are not touched.
+# system it replaces is kept as @previous until the next good start, then deleted; subvolumes
+# inside it (containers, machines) move to the kept system first. Personal files (/home) are not
+# touched.
 set -euo pipefail
 say() { echo "roninos-restore: $*" >&2; }
 n=${1:-}
@@ -27,6 +28,7 @@ echo "$n" > "$top/@restored/var/lib/roninos-snapshots/restored"   # the next goo
 [ ! -e "$top/@previous" ] || btrfs subvolume delete -R "$top/@previous" >/dev/null
 mv "$top/@" "$top/@previous"
 mv "$top/@restored" "$top/@"
+/usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @
 sync
 say "earlier version $n is now the normal system"
 [ "${2:-}" = --no-reboot ] || systemctl reboot

@@ -1,0 +1,20 @@
+#!/bin/sh
+# roninos-snapshots: carry-subvolumes TOP FROM TO. Snapshots hold no subvolume of the system's own
+# (containers, machines): in an earlier version each is an empty folder. "Keep this version" moves
+# every subvolume right under FROM (the replaced system) to the same place under TO (the kept one),
+# before FROM is deleted. TOP is the btrfs top level, mounted. One the kept system has already
+# filled is left in FROM, and said.
+set -eu
+top=$1 from=$2 to=$3
+btrfs subvolume list -o "$top/$from" | sed -n 's/^.* path //p' | while IFS= read -r path; do
+    rel=${path#"$from"/}
+    [ "$rel" != "$path" ] || continue
+    dest=$top/$to/$rel
+    if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
+        echo "carry-subvolumes: /$rel already holds files in the kept version; the earlier one stays in $from" >&2
+        continue
+    fi
+    [ ! -d "$dest" ] || rmdir "$dest"
+    mkdir -p "$(dirname "$dest")"
+    mv "$top/$path" "$dest"
+done
