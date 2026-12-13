@@ -1,0 +1,27 @@
+# Every RoninOS PC reads its updates from .../releases/latest/download/: whenever a release is
+# published or changed, make sure "latest" is still a package batch (tools/keep-batch-latest.sh).
+name: Keep the package batch latest
+
+on:
+  release:
+    types: [published, released, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keep-latest
+  cancel-in-progress: false
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "\"latest\" is a package batch"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/keep-batch-latest.sh "$GITHUB_REPOSITORY"

@@ -83,3 +83,7 @@ jobs:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
+      - name: Publish the source code of the copyleft programs in it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/publish-sources.sh

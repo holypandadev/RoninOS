@@ -7,6 +7,8 @@
 
 [files.matugen]
 version = "4.2.0"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/InioX/matugen/archive/refs/tags/v{v}.tar.gz"]
 fetch = [
   { url = "https://github.com/InioX/matugen/releases/download/v4.2.0/matugen-4.2.0-x86_64.tar.gz", sha256 = "a2e3b50e49ed6439999ba3c252ed04fabd98ee4e9d12e5e5dff2e66370569751", dest = "fetched/bin/" },
   { url = "https://raw.githubusercontent.com/InioX/matugen/v4.2.0/LICENSE", sha256 = "db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73", dest = "fetched/LICENSE" },
@@ -58,6 +60,8 @@ sha256 = "229b11a9263147bcb8c3e21ff0d4af659fb26262f8aece547adcf8c65e031f74"
 
 [mirror.peazip]
 version = "11.5.0"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/peazip/PeaZip/releases/download/{v}/peazip-{v}.src.zip"]
 url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.LINUX.Qt6-1_amd64.deb"
 sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
 
@@ -68,6 +72,8 @@ sha256 = "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
 
 [pkg.fnm]
 version = "1.39.0"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/Schniz/fnm/archive/refs/tags/v{v}.tar.gz"]
 url = "https://github.com/Schniz/fnm/releases/download/v1.39.0/fnm-linux.zip"
 sha256 = "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224"
 
@@ -93,6 +99,8 @@ list = "packages/roninos-nvidia-legacy/mirror.list"
 
 [mirror.helium-bin]
 version = "0.23.1.1"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/imputnet/helium-linux/archive/refs/tags/{v}.tar.gz", "https://github.com/imputnet/helium/archive/refs/tags/{v3}.tar.gz"]
 url = "https://github.com/imputnet/helium-linux/releases/download/0.23.1.1/helium-bin_0.23.1.1-1_amd64.deb"
 sha256 = "62c58cb4a6216d7cdd80d71b293fc5decb091c592716fc09f2843fb3edfd646f"
 
@@ -126,6 +134,8 @@ sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
 
 [files.zed]
 version = "1.32.0"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/zed-industries/zed/archive/refs/tags/v{v}.tar.gz"]
 fetch = [
   { url = "https://github.com/zed-industries/zed/releases/download/v1.32.0/zed-linux-x86_64.tar.gz", sha256 = "ce164b3f1f92cc947379c6c1dad359d0d7ac05fe1439a5ef387f4ddbc2a8221c", dest = "fetched/zed/" },
 ]
