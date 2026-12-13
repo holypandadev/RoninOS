@@ -101,3 +101,86 @@ teardown_file() {
   grep -q '^Filename: ./roninos-pct-test_2.0-1.bpo13+1_all.deb$' "$d/site/latest/Packages"
   grep -q '^Version: 1.0-1~roninos13+1$' "$d/site/latest/Packages"
 }
+
+# --- the source code of the copyleft programs RoninOS ships as finished binaries (audit 2026-12-12)
+
+@test "every program shipped as an upstream binary under a copyleft licence lists its source code" {
+  # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Helium GPL-3, PeaZip LGPL-3
+  run python3 - <<'PY'
+import tomllib
+d = tomllib.load(open("versions.toml", "rb"))
+need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirror", "helium-bin"), ("mirror", "peazip")}
+bad = [f"{k}.{n}" for k, n in sorted(need) if not d.get(k, {}).get(n, {}).get("source")]
+print("no source:", bad) if bad else None
+raise SystemExit(1 if bad else 0)
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "publish-sources.sh puts each pinned version's source next to the packages, once" {
+  d=$(mktemp -d)
+  # fake download: the file holds the URL it came from
+  printf '#!/bin/sh\necho "$1" >> %s/fetched\necho "$1" > "$2"\n' "$d" > "$d/fetch"; chmod +x "$d/fetch"
+  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  v=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["fnm"]["version"])')
+  grep -qx "https://github.com/Schniz/fnm/archive/refs/tags/v$v.tar.gz" "$d/site/fnm-v$v.tar.gz"
+  h=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirror"]["helium-bin"]["version"])')
+  [ -s "$d/site/helium-linux-$h.tar.gz" ]
+  [ -s "$d/site/helium-${h%.*}.tar.gz" ]           # the Chromium patches, tagged without the Linux revision
+  n=$(wc -l < "$d/fetched")
+  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$d/fetched")" = "$n" ]              # already there: nothing fetched again
+}
+
+@test "the source URLs of the pinned versions exist upstream" {
+  d=$(mktemp -d)
+  printf '#!/usr/bin/python3\nimport sys,urllib.request\nurllib.request.urlopen(urllib.request.Request(sys.argv[1],method="HEAD",headers={"User-Agent":"roninos-build"}),timeout=60)\nopen(sys.argv[2],"w").write(sys.argv[1])\n' > "$d/head"; chmod +x "$d/head"
+  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/head" run tools/publish-sources.sh
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "each package batch points to the source code; the sources release can never become \"latest\"" {
+  grep -q 'releases/tag/sources' tools/publish-apt.sh
+  grep -q -- '--latest=false' tools/publish-sources.sh
+  grep -q -- '--prerelease' tools/publish-sources.sh
+  grep -q 'tools/publish-sources.sh' .github/workflows/publish.yml
+}
+
+# --- every RoninOS PC asks .../releases/latest/download/ for updates: "latest" must stay a package batch
+
+fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  local latest=$1; shift
+  {
+    echo '#!/bin/sh'
+    echo "echo \"\$*\" >> \"$BATS_TEST_TMPDIR/calls\""
+    echo 'case "$*" in'
+    echo "  *'release view'*) echo '$latest' ;;"
+    echo "  *'release list'*) printf '%s\n' $* ;;"
+    echo 'esac'
+  } > "$BATS_TEST_TMPDIR/bin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+}
+
+@test "a release that takes \"latest\" from the package batches gives it back to the newest batch" {
+  fake_gh roninos-1.0-iso roninos-1.0-iso sources batch-20261212-13 batch-20261212-12
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/keep-batch-latest.sh holypandadev/RoninOS
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -qx 'release edit batch-20261212-13 -R holypandadev/RoninOS --latest' "$BATS_TEST_TMPDIR/calls"
+}
+
+@test "while a package batch is \"latest\", nothing changes" {
+  fake_gh batch-20261212-13 roninos-1.0-iso batch-20261212-13
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/keep-batch-latest.sh holypandadev/RoninOS
+  [ "$status" -eq 0 ]
+  ! grep -q 'release edit' "$BATS_TEST_TMPDIR/calls" || false
+}
+
+@test "a workflow runs that check whenever a release is published or changed" {
+  f=.github/workflows/keep-latest.yml
+  grep -q 'release:' "$f"
+  grep -q 'published' "$f"; grep -q 'edited' "$f"
+  grep -q 'tools/keep-batch-latest.sh' "$f"
+}

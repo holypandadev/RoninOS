@@ -92,7 +92,7 @@ case $target in
   github)
     gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
-      --notes "RoninOS package batch $tag. Used by apt; not a system image." --latest=false "$repo"/*
+      --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/*
     gh release edit "$tag" -R "$gh_repo" --latest
     # keep this batch and the previous one
     gh release list -R "$gh_repo" --limit 200 --json tagName -q '.[].tagName' \
