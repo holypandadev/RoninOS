@@ -99,10 +99,10 @@ private slots:
         // a PC could not move between branches). apt picks 580 only once its pin is in: pin first.
         using Steps = QList<QStringList>;
         QCOMPARE(driverSteps("nvidia"), (Steps{
-            {"-y", "remove", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin"},
+            {"-y", "purge", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin", "nvidia-kernel-dkms"},
             {"-y", "install", "--no-remove", "--", "roninos-nvidia"}}));
         QCOMPARE(driverSteps("nvidia-legacy"), (Steps{
-            {"-y", "remove", "--", "roninos-nvidia"},
+            {"-y", "purge", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
             {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
         QCOMPARE(driverSteps("roninos-nvidia"), Steps());

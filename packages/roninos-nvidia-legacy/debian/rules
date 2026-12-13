@@ -5,3 +5,9 @@
 
 override_dh_gencontrol:
 	dh_gencontrol -- -Vnvidia:Depends="$$(python3 debian/depends.py mirror.list)"
+
+execute_before_dh_install:
+	python3 debian/pin.py mirror.list > debian/roninos-nvidia-legacy.pref
+
+execute_after_dh_clean:
+	rm -f debian/roninos-nvidia-legacy.pref
