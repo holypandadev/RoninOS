@@ -460,17 +460,19 @@ class DiskScreen(StepScreen):
                 await area.mount(cl)
                 cl.focus()
                 return
-            if m.probing:
+            # Read once: the probe can end while this is drawn, and its own redraw follows.
+            probing = m.probing
+            if probing:
                 head, more = "Looking for disks…", "This takes a moment."
             else:
                 head = m.probe_error or "No disk found"
                 more = "Connect the disk you want to use, then look again."
             widgets = [Static(Text(head, style=f"bold {WHITE}"), classes="nodisk-title"),
                        Static(Text(more, style=GREY))]
-            if not m.probing:
+            if not probing:
                 widgets.append(Center(Button("Look again", id="look-again", classes="ghost")))
             await area.mount(Vertical(*widgets, id="nodisk", classes="box"))
-            if not m.probing:
+            if not probing:
                 self.query_one("#look-again", Button).focus()
 
     @on(CardList.Chosen, "#disks")

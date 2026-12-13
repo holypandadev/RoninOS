@@ -69,6 +69,7 @@ async def walk_to_summary(app, pilot, seen):
 async def finish_install(app, pilot, seen, env):
     m = app.model
     await wait_for(pilot, lambda: m.step == "done", what="done step")
+    await wait_for(pilot, lambda: "RoninOS is installed." in screen_text(app), what="done screen drawn")
     seen.append(screen_text(app))
     assert "RoninOS is installed." in seen[-1] and "Remove the USB stick." in seen[-1]
     assert "Restarting in" not in seen[-1]              # no countdown: the person restarts
@@ -243,6 +244,30 @@ async def test_no_disk_then_look_again(fake_env, monkeypatch):
         await wait_for(pilot, lambda: app.model.disks, what="disks after looking again")
         await pilot.pause()
         assert "Samsung 980 PRO" in screen_text(app)
+
+
+async def test_probe_ending_while_the_disk_screen_redraws(fake_env, monkeypatch):
+    # The probe can end while "Looking for disks" is still being drawn: the
+    # screen must not then look for a "Look again" button it never drew.
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(APP_FIXTURES / "probe-empty.json"))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("disk")
+        await wait_for(pilot, lambda: not app.model.probing, what="probe")
+        await pilot.pause()
+        screen = app.screen
+        area = screen.query_one("#disk-area")
+        mount = area.mount
+
+        def mount_while_probe_ends(*widgets, **kw):
+            app.model.probing = False
+            return mount(*widgets, **kw)
+
+        app.model.probing = True
+        monkeypatch.setattr(area, "mount", mount_while_probe_ends)
+        worker = screen.run_worker(screen._rebuild(), group="rebuild")
+        await worker.wait()
+        assert worker.error is None
 
 
 async def test_hibernated_windows_disables_alongside(fake_env, monkeypatch):
