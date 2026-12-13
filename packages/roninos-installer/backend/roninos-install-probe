@@ -119,9 +119,36 @@ def windows_on(disk, parts):
     }
 
 
+LINUX_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "jfs", "reiserfs", "swap", "LVM2_member",
+            "linux_raid_member", "bcachefs", "zfs_member"}
+HIDDEN_PARTS = {"c12a7328-f81f-11d2-ba4b-00a0c93ec93b",   # EFI system partition
+                "e3c9e316-0b5c-4db8-817d-f92df00215ae",   # Microsoft reserved
+                "de94bba4-06d1-4d40-a16a-bfd50179d6ac"}   # Windows recovery
+
+
+def contents(parts, win):
+    """What is on a disk, from its partitions' kinds: lsblk only knows the space used on mounted ones."""
+    found = set()
+    for p in parts:
+        fs = p.get("fstype") or ""
+        if (p.get("parttype") or "").lower() in HIDDEN_PARTS:
+            continue
+        if win and p["path"] == win["partition"]:
+            continue
+        if fs in LINUX_FS:
+            found.add("Linux")
+        elif fs == "crypto_LUKS":
+            found.add("encrypted data")
+        elif fs == "BitLocker":
+            found.add("BitLocker")
+        else:
+            found.add("data")
+    return (["Windows"] if win else []) + sorted(found)
+
+
 def disks():
     tree = json.loads(run("lsblk", "-J", "-b", "-o",
-                          "NAME,PATH,TYPE,SIZE,MODEL,ROTA,RM,FSTYPE,PARTTYPE,FSUSED,START").stdout)
+                          "NAME,PATH,TYPE,SIZE,MODEL,ROTA,RM,FSTYPE,PARTTYPE,START").stdout)
     skip = live_disk()
     found = []
     for d in tree.get("blockdevices", []):
@@ -130,16 +157,15 @@ def disks():
         if re.match(r"/dev/(zram|loop|sr|ram)", d["path"]):
             continue
         parts = d.get("children") or []
-        used = sum(int(p.get("fsused") or 0) for p in parts)
         win = windows_on(d["path"], parts)
-        if win:
-            used = max(used, win["minSize"] - WINDOWS_HEADROOM)
+        used = win["minSize"] - WINDOWS_HEADROOM if win else 0
         found.append({
             "path": d["path"],
             "model": (d.get("model") or "Disk").strip(),
             "size": int(d["size"]),
             "ssd": not d.get("rota"),
             "used": used,
+            "contents": contents(parts, win),
             "windows": win,
         })
     return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "secureBoot": secure_boot()}

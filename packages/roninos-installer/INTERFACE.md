@@ -17,6 +17,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
       "size": 1000204886016,
       "ssd": true,
       "used": 312000000000,
+      "contents": ["Windows"],
       "windows": {
         "name": "Windows 11",
         "partition": "/dev/nvme0n1p3",
@@ -36,10 +37,11 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 
 - `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
-- `used`: bytes in use by existing file systems on the disk (0 for a blank disk).
+- `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
+- `contents`: what is on the disk, from its partitions' kinds (mounted or not): any of "Windows", "Linux", "encrypted data", "BitLocker", "data". EFI, Microsoft reserved and Windows recovery partitions are not counted. Empty only when the disk has no other partition; the card then says "empty".
 - `windows` is `null` unless Windows was found on that disk. `minSize`/`maxSize` bound the Windows side of the slider (bytes); the RoninOS side is `size of the Windows partition - chosen Windows size + freeAfter` (the free space right after the Windows partition, bytes), and is never below `minRoninOS`. If `hibernated` is true, "Install alongside Windows" is shown disabled with: "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."
 - `usable`: "Install alongside Windows" is offered only when true. False and not hibernated means Windows has too little free space: "There isn't enough free space in Windows to put RoninOS next to it." (only "Use a whole disk" is offered).
-- The model name is shown as given; disk kind: "Fast SSD" when `ssd`, else "Hard disk".
+- The model name is shown as given; disk kind: "Fast SSD" when `ssd`, else "Hard disk"; then the device name (`nvme0n1`), so two disks of the same model can be told apart; then "has …" from `contents`, or "empty".
 
 `roninos-install-probe --keyboard <layout> [<variant>]` switches the live desktop's keyboard to that XKB layout (for the test field on screen 2). Exit 0 on success.
 

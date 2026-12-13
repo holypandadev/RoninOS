@@ -16,15 +16,22 @@
         "hibernated": false,
         "usable": true,
         "freeAfter": 0
-      }
+      },
+      "contents": [
+        "Windows"
+      ]
     },
     {
       "path": "/dev/sda",
       "model": "Seagate Barracuda",
       "size": 2000398934016,
       "ssd": false,
-      "used": 412000000000,
-      "windows": null
+      "used": 0,
+      "windows": null,
+      "contents": [
+        "Linux",
+        "encrypted data"
+      ]
     },
     {
       "path": "/dev/sdb",
@@ -32,7 +39,8 @@
       "size": 256060514304,
       "ssd": true,
       "used": 0,
-      "windows": null
+      "windows": null,
+      "contents": []
     }
   ]
 }

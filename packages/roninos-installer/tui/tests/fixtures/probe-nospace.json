@@ -16,7 +16,10 @@
         "hibernated": false,
         "usable": false,
         "freeAfter": 0
-      }
+      },
+      "contents": [
+        "Windows"
+      ]
     }
   ]
 }
