@@ -280,12 +280,24 @@ QString HubService::authorize(const QString &action, bool interactive, const std
 {
     if (repairing() && action != QLatin1String("org.roninos.hub.settings"))
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is finishing an install that was cut off. Try again in a minute.")), QString();
+    QVariant now;
+    if (allowThen(action, interactive, [next] { return QVariant(next()); }, &now))
+        return now.toString();
+    return {};
+}
+
+// authorize() for any answer: runs `next` once polkit allows the caller `action` and answers the
+// call with what it returns. True when it ran at once (root), with its answer in *now.
+bool HubService::allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now)
+{
     const QDBusMessage call = message();
     QDBusConnection bus = connection();
     const QString sender = call.service();
     const auto uid = bus.interface()->serviceUid(sender);
-    if (m_trustRoot && uid.isValid() && uid.value() == 0)
-        return next();
+    if (m_trustRoot && uid.isValid() && uid.value() == 0) {
+        *now = next();
+        return true;
+    }
     setDelayedReply(true);
     QDBusMessage check = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"),
                                                         QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CheckAuthorization"));
@@ -307,12 +319,12 @@ QString HubService::authorize(const QString &action, bool interactive, const std
         }
         Deferred d{bus, call, false};
         m_deferred = &d;
-        const QString id = allowed ? next() : (reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QString());
+        const QVariant answer = allowed ? next() : (reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QVariant());
         m_deferred = nullptr;
         if (!d.answered)
-            d.bus.send(call.createReply(id));
+            d.bus.send(call.createReply(answer));
     });
-    return {};
+    return false;
 }
 
 void HubService::loadCatalog()
@@ -581,21 +593,29 @@ QString HubService::Refresh()
     });
 }
 
+// Only for someone at the computer (polkit's allow_active, no password): another user's
+// background program or a remote session learns nothing about what this PC is missing.
 QList<UpgradeInfo> HubService::ListUpgrades()
 {
     touch();
-    bool ok = false;
-    const QList<UpgradeInfo> out = upgrades(&ok);
-    if (!ok)
-        reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment."));
-    return out;
+    QVariant now;
+    const auto list = [this]() -> QVariant {
+        bool ok = false;
+        const QList<UpgradeInfo> out = upgrades(&ok);
+        if (!ok)
+            return reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment.")), QVariant();
+        return QVariant::fromValue(out);
+    };
+    if (allowThen(QStringLiteral("org.roninos.hub.list-updates"), false, list, &now))
+        return now.value<QList<UpgradeInfo>>();
+    return {};
 }
 
 // The upgrades apt offers now; *ok is false when apt could not answer (lock, broken lists, a hang).
 QList<UpgradeInfo> HubService::upgrades(bool *ok)
 {
     *ok = true;
-    // Anyone may ask; answer from cache until apt's lists or dpkg's status change.
+    // Answer from cache until apt's lists or dpkg's status change.
     const QString stamp = upgradesStamp(listsDir(), statusFile());
     if (stamp == m_upgradesStamp)
         return m_upgrades;

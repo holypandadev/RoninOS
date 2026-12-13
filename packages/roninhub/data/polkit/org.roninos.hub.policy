@@ -16,6 +16,11 @@
     <message>Authentication is required to remove apps</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
   </action>
+  <action id="org.roninos.hub.list-updates">
+    <description>See which RoninOS updates are available</description>
+    <message>Authentication is required to see the available updates</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+  </action>
   <action id="org.roninos.hub.refresh">
     <description>Check for RoninOS updates</description>
     <message>Authentication is required to check for updates</message>
