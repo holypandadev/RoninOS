@@ -53,6 +53,7 @@ class Model:
         self.probe_result = pr.ProbeResult()
         self.probe_error = ""
         self.disk_index = -1
+        self._previous_disk = None
         self.mode = "whole"
         self.windows_size = 0
 
@@ -212,11 +213,16 @@ class Model:
         self.windows_size = b.suggested if b.possible else 0
 
     def probe_started(self):
+        # The old list goes: nothing chosen from it can be carried past the disk step.
+        if self.disk:
+            self._previous_disk = self.disk.path
         self.probing = True
         self.probe_error = ""
+        self.probe_result = pr.ProbeResult()
+        self.disk_index = -1
 
     def apply_probe(self, text):
-        previous = self.disk.path if self.disk else None
+        previous = self.disk.path if self.disk else self._previous_disk
         self.probing = False
         self.probe_result = pr.parse_probe(text)
         self.probe_error = "" if self.probe_result.ok else self.probe_result.error
@@ -303,7 +309,7 @@ class Model:
         if s == SUMMARY:
             return self._secure_boot_or(DISK)
         if s == DISK:
-            if not self.disk:
+            if self.probing or not self.disk:
                 return None
             if self.windows:
                 return HOW
