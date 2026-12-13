@@ -2,6 +2,7 @@
 """The daily check's look at what versions.toml pins by hand (.github/workflows/watch.yml).
 
     tools/watch/upstream.py [versions.toml]
+    WATCH_ONLY=<part> tools/watch/upstream.py ...     only that part (an entry's name, or base-image)
 
 Security fixes in these reach people only when their pin moves, so every day:
   - MOVE: a newer version is pinned (new URL and sha256 written into versions.toml), so the
@@ -10,7 +11,9 @@ Security fixes in these reach people only when their pin moves, so every day:
   - REPORT: a newer version is only listed (out/upstream-report.md), for a person to try:
     the desktop itself (Hyprland, Quickshell, DMS), where a new version changes what people see.
 Also moves tools/base-image, the build containers' Debian image pinned by digest.
-Appends what moved to out/watch.md. Network errors skip an entry, never fail the check.
+Appends what moved to out/watch.md and the name of each part that moved to out/watch-parts:
+a failed candidate is tried again one part at a time (tools/watch/next-part.sh).
+Network errors skip an entry, never fail the check.
 """
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
@@ -120,13 +123,13 @@ def registry_digest(image="library/debian", tag="trixie"):
     return digest
 
 
-def move_base_image(path="tools/base-image", current=registry_digest):
+def move_base_image(path="tools/base-image", current=None):
     """tools/base-image: the build containers' Debian, pinned by digest; moves to what Docker Hub
     serves now (Debian's point releases and security fixes in the image). The ISO's own packages
     come from apt, not from this image. Returns the line for out/watch.md, or None."""
     have = open(path).read().strip()
     name, old = have.split("@", 1)
-    new = current()
+    new = (current or registry_digest)()
     if new == old:
         return None
     open(path, "w").write(f"{name}@{new}\n")
@@ -138,9 +141,13 @@ def main():
     import tomllib
     data = tomllib.load(open(path, "rb"))
     text = open(path).read()
-    moved, report = [], []
+    only = os.environ.get("WATCH_ONLY", "")
+    moved, report, parts = [], [], []
     for header in sorted(MOVE | REPORT):
         kind, name = header.split(".", 1)
+        part = name.strip('"')
+        if only and (part != only or header not in MOVE):
+            continue
         e = data.get(kind, {}).get(name.strip('"'))
         if e is None:
             continue
@@ -173,19 +180,24 @@ def main():
             continue
         if is_newer:
             (moved if header in MOVE else report).append(line)
+            if header in MOVE:
+                parts.append(part)
     open(path, "w").write(text)
     base = os.path.join(os.path.dirname(os.path.abspath(path)), "tools", "base-image")
-    if os.path.exists(base):
+    if os.path.exists(base) and only in ("", "base-image"):
         try:
             line = move_base_image(base)
             if line:
                 moved.append(line)
+                parts.append("base-image")
         except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError) as err:
             print(f"base image: skipped ({err})", file=sys.stderr)
     os.makedirs("out", exist_ok=True)
     if moved:
         with open("out/watch.md", "a") as f:
             f.writelines(f"- {line}\n" for line in moved)
+    with open("out/watch-parts", "a") as f:
+        f.writelines(f"{p}\n" for p in parts)
     with open("out/upstream-report.md", "w") as f:
         f.writelines(f"- {line}\n" for line in report)
     for line in moved:
