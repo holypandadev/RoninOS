@@ -102,7 +102,22 @@ new_partition() {   # <size: +1G, or 0 for all of it> <type> <name>
   made=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
   [ -b "$made" ] || fail "There was no room left for RoninOS."
 }
-first_esp() { lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}'; }
+# The disk's first EFI system partition, read from the partition table itself: lsblk's PARTTYPE comes
+# from udev's database, which can still be empty for a partition just after the table changed (CI
+# 2026-12-14: an existing EFI partition went unseen and RoninOS made a second one).
+first_esp() {
+  local n
+  n=$(sgdisk -p "$disk" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && toupper($6) == "EF00" {print $1; exit}')
+  [ -n "$n" ] || return 0
+  part_dev "$n"
+}
+part_dev() {   # the device of partition number <n> of the disk (nothing when there is none)
+  local p
+  for p in $(lsblk -lnpo NAME "$disk" | tail -n +2); do
+    if [ "$(partnum "$p")" = "$1" ]; then echo "$p"; return 0; fi
+  done
+  return 0
+}
 trap cleanup EXIT
 
 progress 2 "Preparing the disk"
@@ -112,8 +127,7 @@ case $mode in
     sgdisk --zap-all "$disk"
     sgdisk -n1:0:+1G -t1:ef00 -c1:"EFI system" -n2:0:0 -t2:8304 -c2:RoninOS "$disk"
     partprobe "$disk" || true; udevadm settle
-    esp=$(lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}')
-    root=$(lsblk -lnpo NAME,PARTLABEL "$disk" | awk '$2 == "RoninOS" {print $1; exit}')
+    esp=$(part_dev 1); root=$(part_dev 2)
     [ -b "$esp" ] && [ -b "$root" ] || fail "The disk could not be prepared."
     mkfs.fat -F 32 -n EFI "$esp"
     ;;
