@@ -1,0 +1,50 @@
+# Programs RoninOS ships as someone else built them
+
+Most of RoninOS comes from Debian, or is built here from source. A few programs are shipped as their own
+authors built them: a ready-made binary or `.deb`. This page says which ones, why, and the rules every one
+of them follows. `tests/third-party.bats` checks the rules that a machine can check.
+
+## The rules
+
+1. **Only from the authors' own release page**, over https: their GitHub (or Codeberg) releases, or their
+   own download site. Never a mirror, a third-party build or a random upload.
+2. **Pinned**: an exact version and the sha256 of every file, in `versions.toml`. The build stops if a file
+   ever changes, so a release replaced upstream can't slip in.
+3. **Licence known**: the licence must allow redistribution. When it is copyleft, the source code of the
+   exact version is published next to the packages (`tools/publish-sources.sh`, the `sources` release).
+4. **Prebuilt only when needed**: when Debian has the program in a recent enough version, or it builds here
+   without trouble, that is used instead. Each prebuilt program says why below.
+5. **Updates go through the daily check** (`tools/watch/upstream.py`), never by hand:
+   - apps and tools (`MOVE` there) move to a new version on their own, so security fixes reach people
+     fast; the new version is published only if every test passes: packages, the ISO started in a VM,
+     and the installed system;
+   - the desktop itself and what it is made of (`REPORT` there: the shell, its login screen, matugen,
+     Decibels) are only reported; a person updates them after trying them.
+6. **A new prebuilt program, or a reported update, is reviewed** before it is merged:
+   - the release is the authors' own (same account, same signing as their earlier releases);
+   - its release notes, for security fixes and for changes in what it collects or sends;
+   - the checksum against the one the authors publish, when they publish one;
+   - the full CI passes.
+7. **New ones are added to this page** in the same change that pins them, in one of the two lists below.
+
+## Prebuilt programs
+
+| Pinned as | What it is | Why prebuilt |
+|---|---|---|
+| `files.dms` | Dux Modular Shell (`dms`) and its helpers `dsearch`, `dgop` | Go programs released together with the shell's QML; the versions must match |
+| `files.dms-greeter` | the login screen | one binary with its UI inside, released with the shell |
+| `files.matugen` | colour scheme generator | the shell needs the version it was made for |
+| `files.zed` | Zed editor | a very large Rust build |
+| `mirror.helium-bin` | Helium browser | a Chromium build: hours of building on every update |
+| `mirror.peazip` | PeaZip archive manager | its Qt6 build needs a Free Pascal/Lazarus toolchain |
+| `pkg.uv` | uv, Python package manager (developer tools) | releases every few days; Debian 13 lags far behind or has none |
+| `pkg.fnm` | fnm, Node.js version manager (developer tools) | same |
+| `pkg.roninos-go` | the Go toolchain (developer tools) | same |
+
+The Nvidia driver comes from NVIDIA's own apt repository, signed by NVIDIA, with its versions pinned in
+`packages/roninos-nvidia*/mirror.list`.
+
+## Built here from source
+
+`files.roninos-themes`, `pkg.python3-textual-image`, `pkg.adw-gtk3`, `pkg.game-devices-udev`,
+`pkg.darkly`, `pkg.decibels`, and the Debian packages rebuilt from newer Debian sources (`deb.*`).
