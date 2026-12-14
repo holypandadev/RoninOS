@@ -148,6 +148,44 @@ QStringList keptBack(const QString &simulation)
     return out;
 }
 
+// "Inst name [old] (new suite [arch])"; a package new to the system has no [old].
+QList<UpgradeInfo> installsIn(const QString &simulation)
+{
+    static const QRegularExpression inst(QStringLiteral("^Inst (\\S+) (?:\\[([^\\]]+)\\] )?\\((\\S+)"));
+    QList<UpgradeInfo> out;
+    for (const auto &line : simulation.split(QLatin1Char('\n'))) {
+        const auto m = inst.match(line);
+        if (m.hasMatch())
+            out << UpgradeInfo{m.captured(1), m.captured(2), m.captured(3), 0};
+    }
+    return out;
+}
+
+// Download sizes from "'url' name_version_arch.deb size hash".
+void addSizes(QList<UpgradeInfo> &list, const QStringList &aptArgs)
+{
+    QProcess p;
+    p.start(qEnvironmentVariable("RONINHUB_APT_GET", QStringLiteral("/usr/bin/apt-get")),
+            QStringList{QStringLiteral("-qq"), QStringLiteral("--print-uris")} + aptArgs);
+    p.waitForFinished(120000);
+    for (const auto &line : QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'))) {
+        const QStringList f = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (f.size() < 3)
+            continue;
+        const QString pkg = f.at(1).section(QLatin1Char('_'), 0, 0);
+        for (auto &u : list)
+            if (u.name == pkg)
+                u.size = f.at(2).toLongLong();
+    }
+}
+
+// Only the chosen updates: apt installs them and what they need, never anything new on its own
+// (--only-upgrade) and never a removal.
+QStringList chosenCommand(const QStringList &packages)
+{
+    return QStringList{QStringLiteral("--no-remove")} + batchOptions() + QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
+}
+
 QString run(const QString &program, const QStringList &args, int *exitCode = nullptr)
 {
     QProcess p;
@@ -631,6 +669,40 @@ QList<UpgradeInfo> HubService::ListUpgrades()
     return {};
 }
 
+// Same rule as ListUpgrades: someone at the computer, no password.
+QList<UpgradeInfo> HubService::PlanUpgrades(const QStringList &packages)
+{
+    touch();
+    QVariant now;
+    const auto answer = [this, packages]() -> QVariant {
+        QList<UpgradeInfo> out;
+        if (!plan(packages, &out))
+            return QVariant();
+        return QVariant::fromValue(out);
+    };
+    if (allowThen(QStringLiteral("org.roninos.hub.list-updates"), false, answer, &now))
+        return now.value<QList<UpgradeInfo>>();
+    return {};
+}
+
+bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out)
+{
+    if (packages.isEmpty())
+        return reject(QStringLiteral("InvalidName"), QStringLiteral("No update was chosen.")), false;
+    for (const QString &name : packages)
+        if (!validPackageName(name))
+            return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), false;
+    int rc = 0;
+    const QString sim = AptRunner::simulate(chosenCommand(packages), &rc);
+    static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
+    if (rc == 0 && remv.match(sim).hasMatch())
+        return reject(QStringLiteral("WouldRemove"), QStringLiteral("These updates would remove programs, so RoninHub won't install them on their own. Choose all system updates, or none.")), false;
+    if (rc != 0)
+        return reject(QStringLiteral("CantSplit"), QStringLiteral("These system updates can't be installed without the others. Choose all system updates, or none.")), false;
+    *out = installsIn(sim);
+    return true;
+}
+
 // The upgrades apt offers now; *ok is false when apt could not answer (lock, broken lists, a hang).
 QList<UpgradeInfo> HubService::upgrades(bool *ok)
 {
@@ -639,9 +711,6 @@ QList<UpgradeInfo> HubService::upgrades(bool *ok)
     const QString stamp = upgradesStamp(listsDir(), statusFile());
     if (stamp == m_upgradesStamp)
         return m_upgrades;
-    QList<UpgradeInfo> out;
-    // "Inst name [old] (new suite [arch])"
-    static const QRegularExpression inst(QStringLiteral("^Inst (\\S+) \\[([^\\]]+)\\] \\((\\S+)"));
     int simExit = 0;
     const QString sim = AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}, &simExit);
     if (simExit != 0) {   // apt could not answer: keep nothing, so the next question asks again
@@ -649,33 +718,22 @@ QList<UpgradeInfo> HubService::upgrades(bool *ok)
         *ok = false;
         return {};
     }
-    for (const auto &line : sim.split(QLatin1Char('\n'))) {
-        const auto m = inst.match(line);
-        if (m.hasMatch())
-            out << UpgradeInfo{m.captured(1), m.captured(2), m.captured(3), 0};
-    }
-    // Download sizes: "'url' name_version_arch.deb size hash"
-    QProcess p;
-    p.start(qEnvironmentVariable("RONINHUB_APT_GET", QStringLiteral("/usr/bin/apt-get")),
-            QStringList{QStringLiteral("-qq"), QStringLiteral("--print-uris")} + batchOptions() + QStringList{QStringLiteral("full-upgrade")});
-    p.waitForFinished(120000);
-    for (const auto &line : QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'))) {
-        const QStringList f = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (f.size() < 3)
-            continue;
-        const QString pkg = f.at(1).section(QLatin1Char('_'), 0, 0);
-        for (auto &u : out)
-            if (u.name == pkg)
-                u.size = f.at(2).toLongLong();
-    }
+    QList<UpgradeInfo> out;
+    for (const auto &u : installsIn(sim))
+        if (!u.from.isEmpty())   // the rows are upgrades; new packages come with them
+            out << u;
+    addSizes(out, batchOptions() + QStringList{QStringLiteral("full-upgrade")});
     m_upgradesStamp = stamp;
     m_upgrades = out;
     return out;
 }
 
-QString HubService::DownloadUpgrades()
+QString HubService::DownloadUpgrades(const QStringList &packages)
 {
     touch();
+    for (const QString &name : packages)   // before anyone is asked for a password
+        if (!validPackageName(name))
+            return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
@@ -711,16 +769,31 @@ QString HubService::DownloadUpgrades()
     if (changed)
         m_upgradesStamp.clear();
     // The restart installs upgrades only: a batch that would remove a program is never staged.
+    // (A choice of updates is checked the same way by plan() below.)
     static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
-    if (remv.match(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")})).hasMatch())
+    if (packages.isEmpty() && remv.match(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")})).hasMatch())
         return reject(QStringLiteral("WouldRemove"), QStringLiteral("This update would remove programs, so RoninHub won't install it on its own.")), QString();
-    bool checked = false;
-    const QList<UpgradeInfo> batch = upgrades(&checked);
-    if (!checked)
-        return reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment.")), QString();
+    // The whole batch, or only the chosen updates and what apt says they need.
+    QList<UpgradeInfo> batch;
+    QStringList command;
+    if (packages.isEmpty()) {
+        bool checked = false;
+        batch = upgrades(&checked);
+        if (!checked)
+            return reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment.")), QString();
+        command = {QStringLiteral("--no-remove")};
+        command += batchOptions();
+        command << QStringLiteral("full-upgrade");
+    } else {
+        if (!plan(packages, &batch))
+            return QString();
+        command = chosenCommand(packages);
+        addSizes(batch, command);
+    }
     const QStringList options = batchOptions();
-    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + QStringList{QStringLiteral("full-upgrade")}, AptMode::DownloadOnly,
-                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options] {
+    const QString mode = packages.isEmpty() ? QStringLiteral("full-upgrade") : QStringLiteral("install");
+    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d")} + command, AptMode::DownloadOnly,
+                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options, mode] {
         // What roninhub-offline-update installs at the restart: the batch, its download size, the
         // apt options, and the package lists as they are now, so a refresh can't change the batch.
         QDir().mkpath(stateDir());
@@ -746,6 +819,12 @@ QString HubService::DownloadUpgrades()
         if (z.open(QIODevice::WriteOnly)) {
             z.write(QByteArray::number(size) + '\n');
             z.commit();
+        }
+        // How the restart installs it: "full-upgrade", or "install" of exactly the staged packages.
+        QSaveFile c(stateDir() + QStringLiteral("/staged-command"));
+        if (c.open(QIODevice::WriteOnly)) {
+            c.write(mode.toUtf8() + '\n');
+            c.commit();
         }
         QFile f(stateDir() + QStringLiteral("/staged"));
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))

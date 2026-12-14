@@ -36,12 +36,15 @@ public slots:
     QString InstallFile(const QString &path);  // a downloaded .deb; asks for the admin password
     QString InstallDriver(const QString &driver);  // "nvidia" or "nvidia-legacy"
     QString Refresh();
-    QString DownloadUpgrades();
+    // packages: the chosen updates (apt adds what they need); empty: the whole batch.
+    QString DownloadUpgrades(const QStringList &packages);
     QString RestartToUpdate();  // the staged batch installs at this restart, with no desktop running
     // Deletes an apt source added by software from outside RoninOS (and its keyring when nothing
     // else owns it); asks for the admin password.
     QString RemoveSource(const QString &file);
     QList<UpgradeInfo> ListUpgrades();
+    // What installing only these updates really takes: them and every package they need.
+    QList<UpgradeInfo> PlanUpgrades(const QStringList &packages);
     // Log in without a password (greetd's initial_session for the caller), or stop doing so.
     QString SetAutologin(bool on);
     bool JobStatus(const QString &job, bool &ok, QString &message);
@@ -52,6 +55,8 @@ signals:
 
 private:
     QList<UpgradeInfo> upgrades(bool *ok);
+    // false: rejected (the error is sent) because a name is not a package or apt can't do it alone.
+    bool plan(const QStringList &packages, QList<UpgradeInfo> *out);
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now);
     bool reject(const QString &error, const QString &message);
