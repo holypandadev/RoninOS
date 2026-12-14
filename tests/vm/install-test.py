@@ -251,9 +251,25 @@ else:
     if MODE == "alongside":
         cfg += f"WINDOWS_SIZE={30 * GiB}\n"
     import base64
-    sh.run("umask 077; : > /tmp/answers")
-    for line in cfg.splitlines():    # one short command per line: the serial console loses the end of long lines
-        sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
+
+    def write_answers():
+        sh.run("umask 077; : > /tmp/answers")
+        for line in cfg.splitlines():    # one short command per line: the serial console loses the end of long lines
+            sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
+
+    if MODE == "alongside":
+        # A try that fails after shrinking Windows and making RoninOS's partition (its file system
+        # can't be made): the partition goes again, so the next try is offered "next to Windows"
+        # and uses the room as it is (audit 2026-12-13).
+        write_answers()
+        sh.run("m=$(command -v mkfs.btrfs); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
+        out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
+        sh.run("m=$(command -v mkfs.btrfs); mv \"$m.real\" \"$m\"")
+        check("RC=1" in out and "FAILED" in out, "a try that fails after shrinking Windows says it failed")
+        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "it takes RoninOS's partition away again")
+        again = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe", 120)
+        check('"usable": true' in again, "the next try is offered next to Windows again")
+    write_answers()
     t0 = time.time()
     out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
     took = time.time() - t0
