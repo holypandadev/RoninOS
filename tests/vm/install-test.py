@@ -265,8 +265,8 @@ else:
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
         # Started the way the app starts it (no input, its own session), in the background, so a
         # try that never ends is caught with what was still running instead of stalling the shell.
-        sh.run("rm -f /tmp/try.out; setsid sh -c '/usr/lib/roninos-installer/roninos-install --config /tmp/answers"
-               " </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &")
+        sh.run("rm -f /tmp/try.out; (setsid sh -c '/usr/lib/roninos-installer/roninos-install --config /tmp/answers"
+               " </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &)")
         end = time.time() + 600
         while time.time() < end and "RC=" not in sh.run("cat /tmp/try.out", 10):
             time.sleep(5)
