@@ -1,0 +1,45 @@
+# sha256 of every default roninos-session copied into homes before 0.1.7, when the setup
+# began recording what it copied: such a file, never changed, then follows RoninOS's updates.
+# Files with @HOME@ are hashed as shipped (the setup puts @HOME@ back before comparing).
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  .config/dms/.changelog-2.1
+17ae952e0f48e51867b9fbc28d503ae2395c7d06c6242c343b6178d72242ef75  .config/dms/settings.json
+7b7ad68c587a45886800cb0d91ea11b8b789cae0c228611162f77b4b439f0a25  .config/dms/settings.json
+a5e59066e719a936bb8a9d43989ed6041cb929a754829f894f8bada21449706b  .config/dms/settings.json
+c169663de730af0650a60e1aafd2b4e2bda8ee12301f721ee3f74f389a5f7e68  .config/dms/settings.json
+ddec26912f3bf917a314f56e16f969f7d38b2245c3273e9b69c438fdeedc24af  .config/dms/settings.json
+579bc96825a76c9964ca6d1c953bf29dec3c25a25de496cea97022f05ce585d3  .config/gtk-3.0/gtk.css
+579bc96825a76c9964ca6d1c953bf29dec3c25a25de496cea97022f05ce585d3  .config/gtk-4.0/gtk.css
+02af9c1f359b052c059779f1dd2fca60c0b28441db238ada04c2f526ea81855c  .config/hypr/dms/binds.lua
+35300c5e65caabbdc833f01ef48817f2a9c46a87d7e81d0e2fb960340ddaea34  .config/hypr/dms/binds.lua
+e9ce0e831c1859c1adf393ce5cfb45ad1b88a866ef866a8a88355661de2e89f7  .config/hypr/dms/binds.lua
+eb585f3099da808b5b73a40a55808bb3bc76c21fc0d886667805c515e1ad5ec4  .config/hypr/dms/binds-user.lua
+4e4e173a679721d65f0c2125e3fba36b7e41b76e187d31f7987765e66b0aeb19  .config/hypr/dms/colors.lua
+e94d46067cd1c97800779a4b1d0e7876ff0eb5f48a52bec98c8dd69735261fa9  .config/hypr/dms/cursor.lua
+59ae1055606e29fa9e89e7b3b19374f531d8c95c24df9a1e64606c7b1b9fb22e  .config/hypr/dms/input.lua
+9363cb03fd09334c6c906eae56f03c6bebd2280db5cf160ecde62bb4fe9e8269  .config/hypr/dms/layout.lua
+b7988f0fccce700aff14207e5f3f42a3b0da2051acc82bfb7dafa6c7b7f92642  .config/hypr/dms/layout.lua
+025548c22eca7d7c22fa520473f4cce9febe14dac910ce08963f2b16190cdeb1  .config/hypr/dms/outputs.lua
+7162b4e6ea6f31b179d338a36c6ad6eee2bdee0215312ad2f9c7674a2ca196d7  .config/hypr/dms/windowrules.lua
+95a1fc67b38cbc2fb41f3fd8c2016bbb79231cde502c1d429a7dcfa64ebd0759  .config/hypr/hyprland.lua
+96369c6fd58646dc41fefc142425ae235a2fa8ac2abb0e9114991bdc8647ce35  .config/hypr/hyprland.lua
+a4acff18942b9f0ea43c9cfc2229f0e3196507fc907d8a9c9253d95293d2ca72  .config/hypr/hyprland.lua
+a844d1874b7d007f1a2882fa433cf02c25e20a6379b1202fb66de8fcbc4a8e1d  .config/hypr/hyprland.lua
+cfa9a613dd62fbc1a7774c731124374ac7a6d6710a38c2f4f608f2c06162cd96  .config/hypr/hyprland.lua
+9b589fdb5e174a5cae569147827c26126070e650634df62f5998d15ade6c7144  .config/hypr/roninos/env.lua
+c60c3a8b2d86ab434ab3ca8c2cbd741c17533dbe2c34db6f0dcb37a50af7406a  .config/hypr/roninos/env.lua
+1e3ffd9e204197e87e8e9c245ed82587a4017b154c448da5e36922a2ccb75b44  .config/hypr/roninos/keys.lua
+69e8b7a2b16d651966b0b3c0cd746b9d88c71af00948f0d08d201db1c2836ee3  .config/hypr/roninos/keys.lua
+d9d7e305990f33006cc23df7d19eb22d3cbe73bb9f2abdd59645b9206afed1a3  .config/hypr/roninos/snap.lua
+091f7187bef4f0abe8d0ad8f0536f223a225fe1451590c31044d52760ec8cb5e  .config/hypr/roninos/titlebars.lua
+2165c39b4838766aafa491135f63c6fbc7a01cf2489791d3e65e477a731823dd  .config/hypr/roninos/titlebars.lua
+2933cb3044d6bb5ca642b99fade59e65e060f3397ea81ae9beb32cb9b1c5b979  .config/hypr/roninos/titlebars.lua
+58e5f137aa79a56bf78a1ee1143e6670fcc48a29b49ae89d70dcc77ccdd7556b  .config/hypr/roninos/titlebars.lua
+4c5e21af03056d57e3ab44bfa35afe5db146a5e426d9f6c82d1033643394c075  .config/hypr/roninos/windows.lua
+c6e05a84ac4b8633956a37c64a404398773924931157a3b5628615ccd41a1f53  .config/hypr/roninos/windows.lua
+f7f6d7e448453a6d0480cb14edd69be068f259ea4f1229d8e5f1ecd943eed1fe  .config/hypr/roninos/windows.lua
+1ada0eef03045ed6543db1f3bef7cd4c505e57f301c13aaced32a06e53425de4  .config/qt6ct/qt6ct.conf
+bd36fdb341cb2d60387ac4efa88fc0714e8e9a8b7fbda7c214a4801915228e3e  .config/qt6ct/qt6ct.conf
+2651fe34425cbad629435ddda4cf7a74a4e535495f5ec0625e6471a836c48f2a  .local/state/dms/session.json
+67edd84b8155f4e045f10af3088ab71cff8d13b458b1d8574c22f31860b82479  .local/state/dms/session.json
+bc3f14eafd5d315ce738617ecd54fec1823e0b23a45898c30411dbbbc37f6633  .local/state/dms/session.json
+fe0130a98fa2828e32389dee2a010a4bdbb6b807875cbb5c1f003c8846740f3b  .rustup/settings.toml

@@ -12,6 +12,11 @@ declare -A ours=()
 if [ -r "$state" ]; then
   while read -r sum path; do [ -n "$path" ] && ours[$path]=$sum; done < "$state"
 fi
+# defaults copied before the setup kept records (roninos-session < 0.1.7): "sha256  path" each
+declare -A past=()
+if [ ! -r "$state" ] && [ -r "$src/../past-defaults" ]; then
+  while read -r sum path; do [[ $sum == \#* || -z $path ]] || past["$sum  $path"]=1; done < "$src/../past-defaults"
+fi
 new=$(mktemp); trap 'rm -f "$new" "$new.state"' EXIT
 cd "$src"
 while IFS= read -r -d '' f; do
@@ -32,9 +37,23 @@ while IFS= read -r -d '' f; do
     elif [ "${ours[$rel]:-}" = "$have" ]; then
       cat "$new" > "$to"   # ours and unchanged since: take the new default
       ours[$rel]=$want
+    elif [ ${#past[@]} -gt 0 ]; then
+      # as shipped, with the home put back to @HOME@ where the default has it
+      if grep -q '@HOME@' "$f"; then shipped=$(sed "s|$HOME|@HOME@|g" "$to" | sha256sum | cut -d' ' -f1); else shipped=$have; fi
+      if [ -n "${past["$shipped  $rel"]:-}" ]; then
+        cat "$new" > "$to"   # a default an earlier RoninOS copied, never changed
+        ours[$rel]=$want
+      fi
     fi
   fi
 done < <(find . -type f -print0)
 mkdir -p "$(dirname "$state")"
 for p in "${!ours[@]}"; do printf '%s  %s\n' "${ours[$p]}" "$p"; done | sort -k2 > "$new.state"
 mv "$new.state" "$state"
+
+# The USB stick's live session: its account's password is told to nobody, so it never locks
+# (the screen still turns off). Its home is in memory and goes at shutdown.
+if grep -qw 'boot=live' "${RONINOS_CMDLINE:-/proc/cmdline}" 2>/dev/null && [ -f "$HOME/.config/dms/settings.json" ]; then
+  sed -i -E 's/"(ac|battery)LockTimeout": [0-9]+/"\1LockTimeout": 0/; s/"lockBeforeSuspend": true/"lockBeforeSuspend": false/' \
+    "$HOME/.config/dms/settings.json"
+fi
