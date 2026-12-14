@@ -583,6 +583,35 @@ private slots:
         QVERIFY(fp->calls.isEmpty() && debs->calls.isEmpty());
     }
 
+    // A long refusal (it names what would be removed) wraps inside the message bar instead of running
+    // past the window's edge.
+    void a_long_message_wraps_inside_the_bar()
+    {
+        openUpdates();
+        QVERIFY(click("updateButton"));
+        QTRY_VERIFY(!fp->jobs.isEmpty());
+        for (int i = 0; i < 4 && debs->jobs.isEmpty(); ++i) {
+            if (!fp->jobs.isEmpty() && !fp->jobs.last()->isFinished())
+                fp->jobs.last()->finish(true);
+            QCoreApplication::processEvents();
+        }
+        QTRY_VERIFY(!debs->jobs.isEmpty());
+        const QString text = "These updates would remove solo-tool, other-tool and a-third-tool, so RoninHub won't install "
+                             "them on their own. Leave out the update that needs this and try again.";
+        debs->jobs.last()->finish(false, text);
+        QTRY_VERIFY(shown(find("messageBar")));
+        QQuickItem *bar = find("messageBar");
+        QQuickItem *msg = find("messageText");
+        QVERIFY(bar && msg);
+        QCOMPARE(msg->property("text").toString(), text);
+        QTRY_VERIFY(msg->property("lineCount").toInt() > 1);
+        const QRectF b = bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height()));
+        const QRectF m = msg->mapRectToScene(QRectF(0, 0, msg->width(), msg->height()));
+        QVERIFY2(b.contains(m), qPrintable(QString("bar %1,%2 %3x%4 text %5,%6 %7x%8").arg(b.x()).arg(b.y()).arg(b.width()).arg(b.height())
+                                               .arg(m.x()).arg(m.y()).arg(m.width()).arg(m.height())));
+        QVERIFY(b.left() >= 0 && b.right() <= window->width());
+    }
+
     // While it updates, each row says how far it is: Waiting, a percent, then Ready at restart.
     void rows_say_how_far_they_are()
     {

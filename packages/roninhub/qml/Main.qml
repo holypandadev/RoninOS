@@ -129,17 +129,28 @@ ApplicationWindow {
         anchors.horizontalCenter: content.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 24
-        width: Math.min(640, msg.implicitWidth + 80)
-        height: 48
-        radius: 24
+        // one line when it fits; a longer message wraps inside the bar, never past the window
+        width: Math.min(640, content.width - 48, msgMeasure.implicitWidth + 80)
+        height: Math.max(48, msg.height + 28)
+        radius: height > 48 ? 18 : 24
         color: Theme.inner
         border.color: Theme.line2
+        Text { id: msgMeasure; visible: false; text: Hub.message; textFormat: Text.PlainText; font: msg.font }
         Row {
             x: 18
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
             Icon { name: "info"; size: 16; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-            Text { textFormat: Text.PlainText; id: msg; text: Hub.message; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                id: msg
+                objectName: "messageText"
+                textFormat: Text.PlainText
+                width: parent.parent.width - 18 - 16 - 10 - 22
+                wrapMode: Text.WordWrap
+                text: Hub.message
+                color: Theme.text; font.family: Theme.font; font.pixelSize: 14
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
         MouseArea { anchors.fill: parent; onClicked: Hub.clearMessage() }
         Timer { running: parent.visible; interval: 8000; onTriggered: Hub.clearMessage() }
