@@ -423,6 +423,40 @@ private slots:
                                          "in the boot menu."));
     }
 
+    // A file approved while another job runs is refused as busy: it must not reach apt, nor
+    // replace the spool copy the running job reads (audit 2026-12-13).
+    void a_file_approved_while_a_job_runs_is_refused_as_busy()
+    {
+        const QString apt = state.path() + "/apt-get";
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\nsleep 3\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        const QString deb = state.path() + "/app.deb";
+        QFile f(deb);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("!<arch>\n");
+        f.close();
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusMessage driver = callHelper("InstallDriver");
+        driver << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher first(QDBusConnection::sessionBus().asyncCall(driver, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        QDBusMessage file = callHelper("InstallFile");
+        file << deb;
+        QDBusPendingCallWatcher second(QDBusConnection::sessionBus().asyncCall(file, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 2);
+        polkit.answerWaiting(true);  // both at once: the driver's job starts first
+        QTRY_VERIFY(first.isFinished() && second.isFinished());
+        QVERIFY2(!first.isError(), qPrintable(first.error().message()));
+        QCOMPARE(second.error().name(), QStringLiteral("org.roninos.Hub1.Error.Busy"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15000);
+        qunsetenv("RONINHUB_APT_GET");
+    }
+
     void a_first_driver_that_fails_puts_back_nothing_it_never_had()
     {
         bool ok = true;
@@ -485,6 +519,18 @@ private slots:
         QCOMPARE(QFileInfo(link).symLinkTarget(), QFileInfo(state.path()).canonicalFilePath());
         QCOMPARE(text(state.path() + "/systemctl.log"), QStringLiteral("reboot\n"));
         QFile::remove(link);
+        // The restart can't be asked for: said, and the update is not left to start some later
+        // restart unannounced (audit 2026-12-13).
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\nexit 1\n");
+        script.close();
+        polkit.asked.clear();
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 20000));
+        QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.update 1"});
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(refused.isFinished());
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.Failed"));
+        QVERIFY(!QFileInfo(link).isSymLink());
         qunsetenv("RONINHUB_SYSTEM_UPDATE");
         qunsetenv("RONINHUB_SYSTEMCTL");
     }

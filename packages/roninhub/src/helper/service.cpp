@@ -524,6 +524,9 @@ QString HubService::InstallFile(const QString &path)
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     return authorize(QStringLiteral("org.roninos.hub.install-file"), true, [=, this] {
         (void)closer;  // the file stays open until polkit has answered
+    // asked again: another job may have started while the password was asked
+    if (m_apt.isRunning())
+        return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
 
     // Every check below, and apt, see only the helper's own copy.
     const QString spool = stateDir() + QStringLiteral("/spool");
@@ -723,9 +726,9 @@ QString HubService::DownloadUpgrades()
         QDir().mkpath(stateDir());
         const QString lists = stateDir() + QStringLiteral("/staged-lists");
         QDir(lists).removeRecursively();
-        if (QProcess::execute(QStringLiteral("cp"), {QStringLiteral("-al"), listsDir(), lists}) != 0) {
+        if (QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-al"), listsDir(), lists}) != 0) {
             QDir(lists).removeRecursively();
-            QProcess::execute(QStringLiteral("cp"), {QStringLiteral("-a"), listsDir(), lists});
+            QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-a"), listsDir(), lists});
         }
         QFile::remove(lists + QStringLiteral("/lock"));
         QSaveFile o(stateDir() + QStringLiteral("/staged-options"));
@@ -770,7 +773,14 @@ QString HubService::RestartToUpdate()
     QFile::remove(link);
     if (!QFile::link(stateDir(), link))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready for the restart.")), QString();
-    QProcess::startDetached(qEnvironmentVariable("RONINHUB_SYSTEMCTL", QStringLiteral("systemctl")), {QStringLiteral("reboot")});
+    // systemctl returns once the restart is queued; if it can't be, the update is not left
+    // waiting to start at some later restart nobody expects.
+    int rc = 0;
+    run(qEnvironmentVariable("RONINHUB_SYSTEMCTL", QStringLiteral("/usr/bin/systemctl")), {QStringLiteral("reboot")}, &rc);
+    if (rc != 0) {
+        QFile::remove(link);
+        return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't restart the computer. Restart it yourself, then update.")), QString();
+    }
     return QString();
     });
 }

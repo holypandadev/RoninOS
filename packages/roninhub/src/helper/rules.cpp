@@ -10,7 +10,7 @@
 
 bool validPackageName(const QString &name)
 {
-    static const QRegularExpression re(QStringLiteral("^[a-z0-9][a-z0-9+.-]{1,99}$"));
+    static const QRegularExpression re(QStringLiteral("\\A[a-z0-9][a-z0-9+.-]{1,99}\\z"));
     return re.match(name).hasMatch();
 }
 
@@ -135,7 +135,7 @@ QList<QStringList> driverSteps(const QString &driver)
 
 QString greetdWithAutologin(const QString &config, const QString &user, bool on)
 {
-    static const QRegularExpression loginName(QStringLiteral("^[a-z_][a-z0-9_-]{0,31}$"));
+    static const QRegularExpression loginName(QStringLiteral("\\A[a-z_][a-z0-9_-]{0,31}\\z"));
     if (on && !loginName.match(user).hasMatch())
         return QString();
     QStringList kept;

@@ -6,4 +6,5 @@ Type=dbus
 BusName=org.roninos.Hub1
 ExecStart=/usr/libexec/roninhub-helper
 ProtectHome=read-only
-PrivateTmp=yes
+# No PrivateTmp: a .deb the person saved in /tmp must be readable (opened without following
+# links, checked to be theirs, then copied; the helper writes nothing in /tmp).

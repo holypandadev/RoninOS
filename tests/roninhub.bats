@@ -786,6 +786,13 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [[ "$output" == *"not-sudo none"* ]]
 }
 
+@test "the helper sees the same /tmp as the person: a .deb saved there can be installed" {
+  # audit 2026-12-13: PrivateTmp gave the helper a /tmp of its own, so such a file was "not found"
+  u=packages/roninhub/data/systemd/roninhub-helper.service
+  grep -q '^ExecStart=/usr/libexec/roninhub-helper$' $u
+  ! grep -q '^PrivateTmp=' $u || false
+}
+
 @test "the polkit policy and bus files are valid and installed" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" libxml2-utils >/dev/null
   xmllint --noout /usr/share/polkit-1/actions/org.roninos.hub.policy
