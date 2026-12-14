@@ -327,6 +327,7 @@ else:
             check('"freeUsable": true' in again, "the next try is offered the free space again")
     write_answers()
     t0 = time.time()
+    since = sh.run("date +%s")
     out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
@@ -337,6 +338,11 @@ else:
     if failures:
         log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
     check(re.findall(r"PROGRESS (\d+)", out) == sorted(re.findall(r"PROGRESS (\d+)", out), key=int), "progress only goes up")
+    # The new system's package scripts run in a chroot with a /run of its own: they never reach the
+    # live system's systemd (which reloaded itself and reset the console when they did).
+    touched = sh.run(f"journalctl -b --since @{since} --no-pager -o cat 2>/dev/null | grep -cE 'Reloading requested|Reexecuting requested|Reload requested' || true", 60)
+    LOG.write(sh.run(f"journalctl -b --since @{since} --no-pager -o short 2>/dev/null | grep -E 'Reload|Reexecut' | head -n 5", 60) + "\n")
+    check(touched.strip() == "0", "the install never reaches the live system's services")
     check("No such file" in sh.run("ls /tmp/answers 2>&1"), "the answers file (with the password) is deleted")
     check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
 
