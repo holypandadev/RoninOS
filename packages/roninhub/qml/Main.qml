@@ -50,7 +50,7 @@ ApplicationWindow {
             Hub.checkUpdates()
     }
 
-    Shortcut { sequence: "Ctrl+K"; onActivated: sidebar.focusSearch() }
+    Shortcut { sequence: "Ctrl+K"; enabled: Hub.welcomeSeen; onActivated: sidebar.focusSearch() }
     Shortcut { sequence: "Esc"; enabled: window.page === "app"; onActivated: window.page = window.returnPage }
 
     Sidebar {
@@ -117,6 +117,13 @@ ApplicationWindow {
             visible: window.page === "settings"
             onConfirmed: (text) => window.confirm(text)
         }
+    }
+
+    // The first open: a welcome over everything but the title bar, until Continue.
+    WelcomePage {
+        anchors.fill: parent
+        z: 8
+        visible: !Hub.welcomeSeen && window.page !== "file"
     }
 
     TitleBar { window: window; z: 10 }

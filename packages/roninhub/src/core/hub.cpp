@@ -1437,6 +1437,34 @@ void Hub::setRestartState(const QString &file, const QString &bootId)
     }
 }
 
+void Hub::setWelcomeState(const QString &file)
+{
+    m_welcomeFile = file;
+    const bool seen = QFileInfo::exists(file);
+    if (seen != m_welcomeSeen) {
+        m_welcomeSeen = seen;
+        emit welcomeChanged();
+    }
+}
+
+// Continue always lets you in; saving the flag is best effort (a later open shows the welcome
+// again if it couldn't be saved).
+void Hub::finishWelcome()
+{
+    if (!m_welcomeFile.isEmpty()) {
+        QDir().mkpath(QFileInfo(m_welcomeFile).absolutePath());
+        QSaveFile f(m_welcomeFile);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write("seen\n");
+            f.commit();
+        }
+    }
+    if (!m_welcomeSeen) {
+        m_welcomeSeen = true;
+        emit welcomeChanged();
+    }
+}
+
 void Hub::restartIfRequired(const QString &name)
 {
     if (QFileInfo::exists(m_rebootRequired))

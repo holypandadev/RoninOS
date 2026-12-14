@@ -54,6 +54,12 @@ std::optional<Screenshot> screenshotArgs(const QStringList &args)
 }
 
 // roninhub <file>: the downloaded file a double-click passed (Exec=roninhub %f).
+// Continue on the welcome writes this; until then the welcome shows (per user).
+QString welcomeFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/welcome-seen");
+}
+
 QString fileArgument(const QStringList &args)
 {
     for (qsizetype i = 1; i < args.size(); ++i)
@@ -99,6 +105,10 @@ int main(int argc, char *argv[])
         return 0;
 
     Hub *hub = makeHub(&app);
+    if (!shot)
+        hub->setWelcomeState(welcomeFile());
+    else if (shot->page == QLatin1String("welcome"))
+        hub->setWelcomeState(QStringLiteral("/nonexistent/roninhub-welcome"));  // a picture of the welcome
     registerHub(hub);
     QQmlApplicationEngine engine;
     // screenshots and remote icons: from the disk after the first time
@@ -150,7 +160,8 @@ int main(int argc, char *argv[])
         window->setProperty("currentApp", shot->app);
         window->setProperty("page", QStringLiteral("app"));
     } else {
-        window->setProperty("page", shot->page);
+        // the welcome covers the window: draw Discover under it, as on a first open
+        window->setProperty("page", shot->page == QLatin1String("welcome") ? QStringLiteral("discover") : shot->page);
     }
     if (!shot->opened.isEmpty())
         hub->openFile(QFileInfo(shot->opened).absoluteFilePath());

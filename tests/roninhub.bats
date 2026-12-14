@@ -36,6 +36,16 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 
+# The welcome page can be drawn for the docs (the first open shows it; tst_ui checks the rest).
+@test "a screenshot of the welcome page can be taken" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  H=$(mktemp -d)
+  HOME=$H QT_QPA_PLATFORM=offscreen timeout 60 /usr/bin/roninhub --screenshot welcome "$H/welcome.png"
+  [ -s "$H/welcome.png" ]
+  # a screenshot never marks the welcome as seen
+  [ ! -e "$H/.local/state/roninhub/welcome-seen" ]
+}
+
 # A downloaded bundle often names no source for its runtime: RoninHub gets the runtime from the
 # system's sources (Flathub; here the "test" remote) as for a store app, then installs the app
 # for the user. Cleaning up unused runtimes afterwards must not take it away.
