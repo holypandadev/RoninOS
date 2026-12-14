@@ -19,10 +19,12 @@ public:
         VersionRole,
         DetailRole,  // second line in Library/Updates
         SizeRole,
-        StatusRole,  // "", "waiting", "running", "staged"
+        StatusRole,  // "", "waiting", "running", "staged", "updated" (Updates, until the next list)
         PercentRole,
         AddonRole,
         GroupRole,   // Updates: "system" (at restart) or "apps" (right away)
+        KeyRole,     // Updates: "<kind>:<id>", unique across formats
+        SelectedRole,  // Updates: chosen to install
     };
     struct Row {
         QString appId, name, summary, icon;
@@ -34,6 +36,9 @@ public:
         int percent = 0;
         bool addon = false;
         QString group;
+        QString key;     // Updates: "<kind>:<id>"
+        QString jobKey;  // the job whose progress the row shows; empty: its appId
+        bool selected = false;
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -44,6 +49,7 @@ public:
     void setRows(const QList<Row> &rows);
     const QList<Row> &rows() const { return m_rows; }
     void setJob(const QString &appId, const QString &status, int percent);
+    void setSelected(const QString &key, bool selected);
 
 signals:
     void countChanged();

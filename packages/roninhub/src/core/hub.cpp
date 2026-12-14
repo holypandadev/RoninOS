@@ -127,7 +127,8 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
 void Hub::settle(int ms)
 {
     const auto pending = [this] {
-        return (m_updatesWatcher && m_updatesWatcher->isRunning()) || (m_fileWatcher && m_fileWatcher->isRunning());
+        return (m_updatesWatcher && m_updatesWatcher->isRunning()) || (m_fileWatcher && m_fileWatcher->isRunning())
+            || (m_planWatcher && m_planWatcher->isRunning());
     };
     // Runs the event loop until nothing is pending, or for at most `limit` ms.
     const auto waitFor = [&](int limit) {
@@ -668,6 +669,7 @@ bool Hub::launchDesktopFile(const QString &file) const
 
 void Hub::checkUpdates()
 {
+    m_unchecked.clear();  // every row starts chosen after a check
     m_updatesState = QStringLiteral("checking");
     emit updatesChanged();
     enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool ok) {
@@ -733,42 +735,56 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_systemUpgrades = int(m_upgrades.size());
     m_systemStaged = m_debs->staged();
     m_appImageUpdates = lists.appImages;
+    m_appUpdates = lists.apps;
     m_skipped.clear();
     for (const auto &s : lists.skipped)
         m_skipped << skippedSentence(sourceName(s.file), s);
+    rebuildUpdateRows();
+}
+
+// One row per update: Applications (Flatpak, AppImage) right away, System Software (each apt
+// package; apps from their own apt source by their name) at the next restart.
+void Hub::rebuildUpdateRows()
+{
+    m_staged = m_debs->stagedPackages();
+    const auto finishRow = [this](AppListModel::Row &r) {
+        r.key = r.kind + QLatin1Char(':') + r.appId;
+        if (r.group == QLatin1String("system")) {
+            const bool inJob = m_systemJobRows.contains(r.key);
+            r.jobKey = inJob ? QStringLiteral("system") : QStringLiteral("-");  // "-": no job is shown on it
+            r.status = inJob ? m_jobs.value(QStringLiteral("system")).first : QString();
+            r.percent = inJob ? m_jobs.value(QStringLiteral("system")).second : 0;
+            if (r.status.isEmpty() && m_staged.contains(r.appId))
+                r.status = QStringLiteral("staged");
+        } else {
+            r.status = m_jobs.value(r.appId).first;
+            r.percent = m_jobs.value(r.appId).second;
+        }
+        r.selected = r.status.isEmpty() && !m_unchecked.contains(r.key) && !m_runKeys.contains(r.key);
+    };
     QList<AppListModel::Row> rows;
-    // Apps installed from downloaded .debs that update from their own apt source get rows of their
-    // own; they are in the same batch and install at the same restart.
-    QList<UpgradeInfo> system, external;
-    for (const auto &u : m_upgrades)
-        (m_fileDebs.value(u.name).isEmpty() ? system : external) << u;
-    if (!system.isEmpty()) {
-        AppListModel::Row r;
-        r.appId = QStringLiteral("system");
-        r.name = QStringLiteral("RoninOS system update");
-        r.kind = QStringLiteral("deb");
-        r.detail = system.size() == 1 ? QStringLiteral("1 system package") : QStringLiteral("%1 system packages").arg(system.size());
-        for (const auto &u : system)
-            r.size += u.size;
-        r.status = m_systemStaged ? QStringLiteral("staged") : QString();
-        r.group = QStringLiteral("system");
-        rows << r;
-    }
-    for (const auto &u : external) {
+    for (const auto &u : m_upgrades) {
         AppListModel::Row r;
         r.appId = u.name;
-        r.name = desktopName(debDesktopFile(u.name));
-        if (r.name.isEmpty())
-            r.name = u.name;
-        r.kind = QStringLiteral("deb");
-        r.version = u.to;
-        r.detail = QStringLiteral("From its own source · installs at restart");
         r.size = u.size;
-        r.status = m_systemStaged ? QStringLiteral("staged") : QString();
         r.group = QStringLiteral("system");
+        if (m_fileDebs.value(u.name).isEmpty()) {
+            r.name = u.name;
+            r.kind = QStringLiteral("system");
+            r.detail = u.from + QStringLiteral(" → ") + u.to;
+        } else {
+            // an app installed from a downloaded .deb that updates from its own apt source
+            r.name = desktopName(debDesktopFile(u.name));
+            if (r.name.isEmpty())
+                r.name = u.name;
+            r.kind = QStringLiteral("deb");
+            r.version = u.to;
+            r.detail = QStringLiteral("From its own source · installs at restart");
+        }
+        finishRow(r);
         rows << r;
     }
-    for (const QString &id : lists.appImages) {
+    for (const QString &id : m_appImageUpdates) {
         AppListModel::Row r;
         r.appId = id;
         r.name = id;
@@ -780,9 +796,10 @@ void Hub::applyUpdates(const UpdateLists &lists)
         r.kind = QStringLiteral("appimage");
         r.detail = QStringLiteral("App update · AppImage");
         r.group = QStringLiteral("apps");
+        finishRow(r);
         rows << r;
     }
-    for (const auto &u : lists.apps) {
+    for (const auto &u : m_appUpdates) {
         const AppEntry *e = m_catalog.find(u.id);
         AppListModel::Row r = e ? rowFor(*e) : AppListModel::Row{};
         if (!e) {
@@ -792,9 +809,185 @@ void Hub::applyUpdates(const UpdateLists &lists)
         r.kind = QStringLiteral("flatpak");
         r.detail = QStringLiteral("App update · Flatpak");
         r.group = QStringLiteral("apps");
+        finishRow(r);
         rows << r;
     }
     m_updates->setRows(rows);
+    emit updatesChanged();
+}
+
+int Hub::selectedUpdateCount() const
+{
+    return int(std::count_if(m_updates->rows().cbegin(), m_updates->rows().cend(), [](const AppListModel::Row &r) { return r.selected; }));
+}
+
+void Hub::setUpdateSelected(const QString &key, bool selected)
+{
+    for (const auto &r : m_updates->rows())
+        if (r.key == key && r.status.isEmpty()) {   // a row being updated or staged stays as it is
+            if (selected)
+                m_unchecked.remove(key);
+            else
+                m_unchecked.insert(key);
+            m_updates->setSelected(key, selected);
+            emit updatesChanged();
+            return;
+        }
+}
+
+void Hub::selectAllUpdates()
+{
+    m_unchecked.clear();
+    for (const auto &r : m_updates->rows())
+        if (r.status.isEmpty())
+            m_updates->setSelected(r.key, true);
+    emit updatesChanged();
+}
+
+void Hub::selectNoUpdates()
+{
+    for (const auto &r : m_updates->rows())
+        if (r.status.isEmpty()) {
+            m_unchecked.insert(r.key);
+            m_updates->setSelected(r.key, false);
+        }
+    emit updatesChanged();
+}
+
+Hub::Choice Hub::currentChoice() const
+{
+    Choice c;
+    c.everyApp = true;
+    QSet<QString> chosen;
+    for (const auto &r : m_updates->rows()) {
+        if (r.kind == QLatin1String("flatpak") && !r.selected && r.status.isEmpty())
+            c.everyApp = false;
+        if (r.selected)
+            chosen.insert(r.key);
+    }
+    for (const auto &u : m_appUpdates)
+        if (chosen.contains(QStringLiteral("flatpak:") + u.id))
+            c.apps << u;
+    for (const QString &id : m_appImageUpdates)
+        if (chosen.contains(QStringLiteral("appimage:") + id))
+            c.appImages << id;
+    // The system packages chosen now, with those already staged (the restart installs them together).
+    // Read now: right after a download the rows may not show it yet, and a staged package must
+    // never drop out of the batch.
+    const QStringList staged = m_debs->stagedPackages();
+    bool anyNew = false;
+    for (const auto &u : m_upgrades) {
+        const QString kind = m_fileDebs.value(u.name).isEmpty() ? QStringLiteral("system") : QStringLiteral("deb");
+        if (chosen.contains(kind + QLatin1Char(':') + u.name)) {
+            anyNew = true;
+            c.system << u.name;
+        } else if (staged.contains(u.name)) {
+            c.system << u.name;
+        }
+    }
+    if (!anyNew)
+        c.system.clear();
+    c.wholeBatch = !c.system.isEmpty() && c.system.size() == m_upgrades.size();
+    return c;
+}
+
+void Hub::updateAll()
+{
+    selectAllUpdates();
+    // even with no rows: the sweep updates runtimes no app row shows
+    runChoice(currentChoice());
+}
+
+void Hub::updateSelected()
+{
+    if (m_updatesState == QLatin1String("updating") || m_updatesState == QLatin1String("checking") || selectedUpdateCount() == 0)
+        return;
+    const Choice c = currentChoice();
+    if (c.system.isEmpty() || c.wholeBatch)
+        runChoice(c);
+    else
+        planThenRun(c);
+}
+
+// A part of the system packages: apt says first what they need, off the UI thread.
+void Hub::planThenRun(const Choice &choice)
+{
+    m_updatesState = QStringLiteral("updating");
+    m_selectionProblem.clear();
+    emit updatesChanged();
+    if (!m_planWatcher) {
+        m_planWatcher = new QFutureWatcher<PlanResult>(this);
+        connect(m_planWatcher, &QFutureWatcher<PlanResult>::finished, this, [this] {
+            const PlanResult result = m_planWatcher->result();
+            Choice c = m_pendingChoice;
+            if (!result.error.isEmpty()) {
+                m_selectionProblem = result.error;
+                m_updatesState.clear();
+                emit updatesChanged();
+                return;
+            }
+            // updates left out that the choice needs a newer version of; packages new to the system
+            // come with it, as they do with the whole batch
+            QStringList extra;
+            for (const auto &p : result.plan)
+                if (!c.system.contains(p.name) && std::any_of(m_upgrades.cbegin(), m_upgrades.cend(), [&](const UpgradeInfo &u) { return u.name == p.name; }))
+                    extra << p.name;
+            if (extra.isEmpty()) {
+                runChoice(c);
+                return;
+            }
+            m_dependencyPrompt.clear();
+            for (const QString &name : extra) {
+                QString shown = name;
+                for (const auto &r : m_updates->rows())
+                    if (r.group == QLatin1String("system") && r.appId == name)
+                        shown = r.name;
+                m_dependencyPrompt << shown;
+            }
+            m_pendingChoice.system += extra;
+            m_pendingExtra = extra;
+            emit updatesChanged();
+        });
+    }
+    m_pendingChoice = choice;
+    IDebs *debs = m_debs;
+    const QStringList names = choice.system;
+    m_planWatcher->setFuture(QtConcurrent::run([debs, names] {
+        PlanResult r;
+        r.plan = debs->planUpgrades(names, &r.error);
+        return r;
+    }));
+}
+
+void Hub::answerDependencies(bool yes)
+{
+    if (m_dependencyPrompt.isEmpty())
+        return;
+    m_dependencyPrompt.clear();
+    const QStringList extra = std::exchange(m_pendingExtra, {});
+    if (!yes) {
+        m_updatesState.clear();
+        emit updatesChanged();
+        return;
+    }
+    for (const auto &r : m_updates->rows())
+        if (r.group == QLatin1String("system") && extra.contains(r.appId)) {
+            m_unchecked.remove(r.key);
+            m_updates->setSelected(r.key, true);
+        }
+    Choice c = m_pendingChoice;
+    QStringList ordered;   // in the list's order
+    for (const auto &u : m_upgrades)
+        if (c.system.contains(u.name))
+            ordered << u.name;
+    c.system = ordered;
+    c.wholeBatch = c.system.size() == m_upgrades.size();
+    runChoice(c);
+}
+
+void Hub::dismissSelectionProblem()
+{
+    m_selectionProblem.clear();
     emit updatesChanged();
 }
 
@@ -811,41 +1004,78 @@ qint64 Hub::updateSize() const
     return total;
 }
 
-void Hub::updateAll()
+// Apps one by one (each row shows its own progress), the sweep when every app was chosen, AppImages,
+// then the system packages for the next restart. A failed one doesn't stop the rest.
+void Hub::runChoice(const Choice &choice)
 {
     m_updatesState = QStringLiteral("updating");
-    emit updatesChanged();
-    enqueue({updatesKey, [this] { return m_flatpak->updateAll(); }, [this](bool appsOk) {
-        refreshInstalled();
-        const bool system = !m_upgrades.isEmpty() && !m_debs->staged();
-        auto done = [this, system, appsOk] {
-            m_updatesState = QStringLiteral("done");
-            refreshUpdateList();
-            // a system batch says so with its own restart notice
-            if (!system)
-                announce(appsOk ? QStringLiteral("Your apps are updated") : QStringLiteral("Couldn't update all your apps"),
-                         appsOk ? QString() : m_message, QStringLiteral("updates"));
-        };
-        // AppImages one by one, then the system batch; a failed one doesn't stop the rest.
-        const QStringList images = m_files ? m_appImageUpdates : QStringList{};
-        for (qsizetype i = 0; i < images.size(); ++i) {
-            const QString id = images.at(i);
-            const bool last = i == images.size() - 1 && !system;
-            enqueue({id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, last, done](bool) {
+    m_systemJobRows.clear();
+    m_runKeys.clear();
+    for (const auto &r : m_updates->rows()) {
+        if (r.group == QLatin1String("system") && (choice.wholeBatch ? r.status != QLatin1String("staged") : choice.system.contains(r.appId)))
+            m_systemJobRows.insert(r.key);
+        if (r.selected)
+            m_runKeys.insert(r.key);
+    }
+    rebuildUpdateRows();
+    const bool system = !choice.system.isEmpty();
+    const bool apps = !choice.apps.isEmpty() || choice.everyApp || !choice.appImages.isEmpty();
+    auto left = std::make_shared<int>(0);
+    auto appsOk = std::make_shared<bool>(true);
+    auto oneDone = [this, left, appsOk, system, apps] {
+        if (--*left > 0)
+            return;
+        m_updatesState = QStringLiteral("done");
+        m_systemJobRows.clear();
+        m_runKeys.clear();
+        refreshUpdateList();
+        // a system batch says so with its own restart notice
+        if (!system && apps)
+            announce(*appsOk ? QStringLiteral("Your apps are updated") : QStringLiteral("Couldn't update all your apps"),
+                     *appsOk ? QString() : m_message, QStringLiteral("updates"));
+    };
+    QList<Pending> jobs;
+    for (const auto &f : choice.apps)
+        jobs << Pending{f.id, [this, f] { return m_flatpak->update(f.ref, f.user); }, [this, appsOk, oneDone, id = f.id](bool ok) {
+            *appsOk = *appsOk && ok;
+            if (ok)
+                m_updates->setJob(id, QStringLiteral("updated"), 100);  // until the next list drops the row
+            refreshInstalled();
+            oneDone();
+        }};
+    if (choice.everyApp)
+        jobs << Pending{updatesKey, [this] { return m_flatpak->updateAll(); }, [this, appsOk, oneDone](bool ok) {
+            *appsOk = *appsOk && ok;
+            refreshInstalled();
+            oneDone();
+        }};
+    if (m_files)
+        for (const QString &id : choice.appImages)
+            jobs << Pending{id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, oneDone, id](bool ok) {
+                if (ok)
+                    m_updates->setJob(id, QStringLiteral("updated"), 100);
                 refreshInstalled();
-                if (last)
-                    done();
-            }});
-        }
-        if (system)
-            enqueue({QStringLiteral("system"), [this] { return m_debs->downloadUpgrades(); }, [this, done](bool ok) {
-                if (ok && m_debs->staged())
-                    needRestart(QStringLiteral("Restart your PC to finish updating RoninOS"));
-                done();
-            }});
-        else if (images.isEmpty())
-            done();
-    }});
+                oneDone();
+            }};
+    if (system) {
+        const QStringList packages = choice.wholeBatch ? QStringList{} : choice.system;
+        jobs << Pending{QStringLiteral("system"), [this, packages] { return m_debs->downloadUpgrades(packages); }, [this, oneDone](bool ok) {
+            if (ok && m_debs->staged()) {
+                m_updates->setJob(QStringLiteral("system"), QStringLiteral("staged"), 0);
+                needRestart(QStringLiteral("Restart your PC to finish updating RoninOS"));
+            }
+            oneDone();
+        }};
+    }
+    *left = int(jobs.size());
+    emit updatesChanged();
+    if (jobs.isEmpty()) {
+        *left = 1;
+        oneDone();
+        return;
+    }
+    for (const auto &p : jobs)
+        enqueue(p);
 }
 
 QString Hub::jobStatus(const QString &id) const { return m_jobs.value(id).first; }

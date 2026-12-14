@@ -24,6 +24,7 @@ struct FakeFlatpak : IFlatpak {
     Job *install(const QString &ref, const QString &, const QString &) override { return make("install " + ref); }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
     Job *updateAll() override { return make("update-all"); }
+    Job *update(const QString &ref, bool user) override { return make(QStringLiteral("update ") + ref + (user ? " (user)" : "")); }
     Job *removeUnused() override { return make("remove-unused"); }
     Job *refreshAppstream() override { return make("refresh"); }
     Job *installBundle(const QString &path, const QString &) override { return make("install-bundle " + path); }
@@ -43,7 +44,27 @@ struct FakeDebs : IDebs {
     Job *refresh() override { return make("refresh"); }
     QString upgradeError;
     QList<UpgradeInfo> upgrades(QString *error) override { *error = upgradeError; return upgradeError.isEmpty() ? upgradeList : QList<UpgradeInfo>{}; }
-    Job *downloadUpgrades() override { return make("download"); }
+    Job *downloadUpgrades(const QStringList &packages) override { return make(packages.isEmpty() ? QStringLiteral("download") : "download " + packages.join(' ')); }
+    // What apt says a choice of updates needs: the plan for "a b" is plans["a b"], else the choice itself.
+    QHash<QString, QList<UpgradeInfo>> plans;
+    QString planError;
+    QStringList planCalls;
+    QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) override
+    {
+        planCalls << packages.join(' ');
+        *error = planError;
+        if (!planError.isEmpty())
+            return {};
+        if (plans.contains(packages.join(' ')))
+            return plans.value(packages.join(' '));
+        QList<UpgradeInfo> out;
+        for (const auto &u : upgradeList)
+            if (packages.contains(u.name))
+                out << u;
+        return out;
+    }
+    QStringList stagedNames;
+    QStringList stagedPackages() const override { return stagedNames; }
     QHash<QString, QString> installed() const override { return installedList; }
     QHash<QString, QStringList> fileList;  // package -> the apt sources it added
     QHash<QString, QStringList> installedFromFiles() const override { return fileList; }
@@ -53,7 +74,7 @@ struct FakeDebs : IDebs {
     QList<AptSource> externalSources() const override { return sourcesList; }
     Job *removeSource(const QString &file) override { return make("remove-source " + file); }
     Job *installFile(const QString &path, const QString &) override { return make("install-file " + path); }
-    bool staged() const override { return stagedFlag; }
+    bool staged() const override { return stagedFlag || !stagedNames.isEmpty(); }
     Job *installDriver(const QString &flavour) override { return make("driver " + flavour); }
     QHash<QString, QString> candidates{{"roninos-nvidia", "1"}, {"roninos-nvidia-legacy", "1"}};
     QString candidate(const QString &package) const override { return candidates.value(package); }

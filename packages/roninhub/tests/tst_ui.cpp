@@ -432,37 +432,170 @@ private slots:
         QVERIFY(!shown(find("fileInstallButton")));
     }
 
-    // Updates (approved 2026-12-10): a RoninOS card for what installs at restart, an Apps card for what
-    // updates right away; a card without rows is hidden.
-    void updates_are_grouped_into_roninos_and_apps()
+    // Updates like Discover (owner, 2026-12-14): "Applications" then "System Software", a checkbox
+    // on every row, all chosen; Select All / Select None at the bottom; the button counts.
+    QStringList textsIn(QQuickItem *root) const
     {
-        open(false);
-        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
-        QSignalSpy done(hub, &Hub::updatesRefreshed);
-        hub->refreshUpdateList();
-        QVERIFY(done.wait(5000));
-        window->setProperty("page", QStringLiteral("updates"));
-        QCoreApplication::processEvents();
-        QQuickItem *system = find("updates-system"), *apps = find("updates-apps");
-        QVERIFY(system && apps);
-        QVERIFY(shown(system));
-        QVERIFY(!shown(apps));
         QStringList texts;
-        QList<QQuickItem *> todo{system};
+        QList<QQuickItem *> todo{root};
         while (!todo.isEmpty()) {
             QQuickItem *i = todo.takeLast();
             todo << i->childItems();
             if (shown(i) && i->property("text").isValid())
                 texts << i->property("text").toString();
         }
-        QVERIFY2(texts.contains("RoninOS") && texts.contains("Installs the next time you restart")
-                 && texts.contains("RoninOS system update"), qPrintable(texts.join(" | ")));
+        return texts;
+    }
+    void openUpdates()
+    {
+        open(false);
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}, {"libfoo1", "1.0", "2.0", 5000}};
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QVERIFY(done.wait(5000));
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+    }
+    QVariant propOf(const QString &name, const char *prop) const
+    {
+        QQuickItem *i = find(name);
+        return i ? i->property(prop) : QVariant(QStringLiteral("<no %1>").arg(name));
+    }
+    QString updateButtonText() const { return propOf("updateButton", "text").toString(); }
+    bool click(const QString &name) const
+    {
+        QQuickItem *i = find(name);
+        return i && QMetaObject::invokeMethod(i, "clicked");
+    }
+
+    void updates_show_applications_then_system_software()
+    {
+        openUpdates();
+        QQuickItem *system = find("updates-system"), *apps = find("updates-apps");
+        QVERIFY(system && apps && shown(system) && shown(apps));
+        QTRY_VERIFY(apps->mapToScene({0, 0}).y() < system->mapToScene({0, 0}).y());
+        const QStringList sys = textsIn(system);
+        QVERIFY2(sys.contains("System Software") && sys.contains("Installs the next time you restart") && sys.contains("base-files")
+                 && sys.contains("13.8 → 13.9") && sys.contains("libfoo1"), qPrintable(sys.join(" | ")));
+        QVERIFY2(textsIn(apps).contains("Applications"), qPrintable(textsIn(apps).join(" | ")));
+        // a card without rows hides
+        fp->updateList.clear();
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
         hub->refreshUpdateList();
         QVERIFY(done.wait(5000));
         QCoreApplication::processEvents();
-        QVERIFY(shown(apps));
-        QVERIFY(shownTexts().contains("Update right away, no restart"));
+        QVERIFY(!shown(apps));
+    }
+
+    void every_update_has_a_checkbox_and_the_button_counts_the_chosen()
+    {
+        openUpdates();
+        QCOMPARE(updateButtonText(), QStringLiteral("Update 3 selected"));
+        QVERIFY(propOf("updateButton", "enabled").toBool());
+        QQuickItem *box = find("updateCheck-system:libfoo1");
+        QVERIFY(box && shown(box));
+        QVERIFY(box->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(box, "clicked"));
+        QCoreApplication::processEvents();
+        QVERIFY(!box->property("checked").toBool());
+        QCOMPARE(updateButtonText(), QStringLiteral("Update 2 selected"));
+        QQuickItem *krita = find("updateCheck-flatpak:org.kde.krita");
+        QVERIFY(krita && shown(krita));
+    }
+
+    void select_none_turns_the_button_off_and_select_all_brings_it_back()
+    {
+        openUpdates();
+        QQuickItem *none = find("selectNoneButton"), *all = find("selectAllButton");
+        QVERIFY(none && all && shown(none) && shown(all));
+        QTRY_VERIFY(find("updates-system") && none->mapToScene({0, 0}).y() > find("updates-system")->mapToScene({0, 0}).y());  // below the lists
+        QVERIFY(QMetaObject::invokeMethod(none, "clicked"));
+        QCoreApplication::processEvents();
+        QVERIFY(!propOf("updateButton", "enabled").toBool());
+        QVERIFY(!propOf("updateCheck-system:base-files", "checked").toBool());
+        QVERIFY(click("updateButton"));
+        QVERIFY(fp->calls.isEmpty() && debs->calls.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        QCoreApplication::processEvents();
+        QCOMPARE(updateButtonText(), QStringLiteral("Update 3 selected"));
+        QVERIFY(propOf("updateButton", "enabled").toBool());
+    }
+
+    // The button updates only what is chosen.
+    void the_button_updates_only_the_chosen()
+    {
+        openUpdates();
+        QVERIFY(click("updateCheck-system:base-files"));
+        QVERIFY(click("updateCheck-system:libfoo1"));
+        QCoreApplication::processEvents();
+        QVERIFY(click("updateButton"));
+        QCOMPARE(fp->calls, QStringList{"update app/org.kde.krita/x86_64/stable"});
+        QVERIFY(debs->calls.isEmpty());
+    }
+
+    // A chosen system update needs one left out: a question names it before anything runs.
+    void a_needed_update_is_asked_about_first()
+    {
+        openUpdates();
+        debs->plans.insert("libfoo1", {{"base-files", "13.8", "13.9", 70000}, {"libfoo1", "1.0", "2.0", 5000}});
+        QVERIFY(click("updateCheck-system:base-files"));
+        QCoreApplication::processEvents();
+        QVERIFY(click("updateButton"));
+        QTRY_VERIFY(shown(find("dependencyAsk")));
+        const QStringList texts = shownTexts();
+        QVERIFY2(texts.contains("Update base-files too?") || texts.join(' ').contains("base-files"), qPrintable(texts.join(" | ")));
+        QVERIFY(fp->calls.isEmpty());
+        QVERIFY(click("dependencyConfirm"));
+        QTRY_VERIFY(!shown(find("dependencyAsk")));
+        QTRY_COMPARE(fp->calls, QStringList{"update app/org.kde.krita/x86_64/stable"});
+        fp->jobs.last()->finish(true, {});
+        QTRY_COMPARE(fp->calls.size(), 2);  // the sweep: every app was chosen
+        fp->jobs.last()->finish(true, {});
+        QTRY_COMPARE(debs->calls.value(0), QStringLiteral("download"));  // both: the whole batch
+    }
+
+    void cancelling_the_question_runs_nothing()
+    {
+        openUpdates();
+        debs->plans.insert("libfoo1", {{"base-files", "13.8", "13.9", 70000}, {"libfoo1", "1.0", "2.0", 5000}});
+        QVERIFY(click("updateCheck-system:base-files"));
+        QCoreApplication::processEvents();
+        QVERIFY(click("updateButton"));
+        QTRY_VERIFY(shown(find("dependencyAsk")));
+        QVERIFY(click("dependencyCancel"));
+        QTRY_VERIFY(!shown(find("dependencyAsk")));
+        QVERIFY(fp->calls.isEmpty() && debs->calls.isEmpty());
+        QVERIFY(propOf("updateButton", "enabled").toBool());
+    }
+
+    void a_choice_apt_cannot_do_says_why()
+    {
+        openUpdates();
+        debs->planError = "These system updates can't be installed without the others. Choose all system updates, or none.";
+        QVERIFY(click("updateCheck-system:base-files"));
+        QCoreApplication::processEvents();
+        QVERIFY(click("updateButton"));
+        QTRY_VERIFY(shown(find("selectionProblemAsk")));
+        QVERIFY(shownTexts().contains(debs->planError));
+        QVERIFY(click("selectionProblemOk"));
+        QTRY_VERIFY(!shown(find("selectionProblemAsk")));
+        QVERIFY(fp->calls.isEmpty() && debs->calls.isEmpty());
+    }
+
+    // While it updates, each row says how far it is: Waiting, a percent, then Ready at restart.
+    void rows_say_how_far_they_are()
+    {
+        openUpdates();
+        QVERIFY(click("updateButton"));
+        QCoreApplication::processEvents();
+        QVERIFY(!propOf("updateButton", "enabled").toBool());
+        QVERIFY(!shown(find("updateCheck-system:base-files")));
+        const QStringList sys = textsIn(find("updates-system") ? find("updates-system") : window->contentItem());
+        QVERIFY2(sys.contains("Waiting"), qPrintable(sys.join(" | ")));
+        fp->jobs.last()->reportProgress(30, {});
+        QCoreApplication::processEvents();
+        QVERIFY2(textsIn(find("updates-apps") ? find("updates-apps") : window->contentItem()).contains("30%"), qPrintable(textsIn(find("updates-apps") ? find("updates-apps") : window->contentItem()).join(" | ")));
     }
 
     // After Update all, Check now works again without restarting RoninHub.

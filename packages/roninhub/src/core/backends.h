@@ -18,6 +18,7 @@ struct IFlatpak {
     virtual Job *install(const QString &ref, const QString &remote, const QString &name) = 0;
     virtual Job *remove(const QString &ref, const QString &name) = 0;
     virtual Job *updateAll() = 0;
+    virtual Job *update(const QString &ref, bool user) = 0;  // one app, in its own installation
     virtual Job *removeUnused() = 0;  // runtimes no installed app uses any more
     virtual Job *refreshAppstream() = 0;
     // Downloaded files, into the user's own installation (no password; a new remote is the user's only).
@@ -32,8 +33,13 @@ struct IDebs {
     virtual Job *remove(const QString &package, const QString &name) = 0;
     virtual Job *refresh() = 0;
     virtual QList<UpgradeInfo> upgrades(QString *error) = 0;  // error: set when the list could not be read
-    virtual Job *downloadUpgrades() = 0;
+    // Downloads for the next restart: these updates and what they need, or (empty) the whole batch.
+    virtual Job *downloadUpgrades(const QStringList &packages) = 0;
+    // What installing only these updates takes, apt's answer; blocks, so never on the UI thread.
+    // error: set, in plain words, when they can't be installed on their own.
+    virtual QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) = 0;
     virtual bool staged() const = 0;  // a downloaded batch waits for the next restart
+    virtual QStringList stagedPackages() const = 0;  // the packages in it
     virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password
     // Packages installed that way, each with the apt source files it added (none: no updates).
     virtual QHash<QString, QStringList> installedFromFiles() const = 0;

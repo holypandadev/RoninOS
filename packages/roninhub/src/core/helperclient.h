@@ -16,7 +16,9 @@ public:
     Job *remove(const QString &package, const QString &name) override;
     Job *refresh() override;
     QList<UpgradeInfo> upgrades(QString *error) override;
-    Job *downloadUpgrades() override;
+    Job *downloadUpgrades(const QStringList &packages) override;
+    QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) override;
+    QStringList stagedPackages() const override;
     bool staged() const override;
     Job *restartToUpdate() override;
     Job *installFile(const QString &path, const QString &name) override;
