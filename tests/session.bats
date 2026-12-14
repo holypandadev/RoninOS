@@ -63,17 +63,34 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   run_setup
   [ "$(tail -n 1 "$home/.config/hypr/roninos/windows.lua")" = '-- RoninOS fix' ]   # untouched: updated
   [ "$(tail -n 1 "$home/.config/hypr/roninos/keys.lua")" = '-- my keys' ]          # changed: kept
-  # a file from before setup kept records, equal to the old default: left alone until it is known
+  # an account from before setup kept records (roninos-session < 0.1.7, audit 2026-12-13): a file
+  # equal to a default RoninOS shipped then follows the update; any other file stays the user's
+  old=$(sha256sum < "$d/home/.config/hypr/roninos/snap.lua" | cut -d' ' -f1)
+  printf '# earlier defaults\n%s  .config/hypr/roninos/snap.lua\n' "$old" > "$d/past-defaults"
   echo '-- RoninOS fix 2' >> "$d/home/.config/hypr/roninos/snap.lua"
+  echo '-- RoninOS fix 2' >> "$d/home/.config/hypr/roninos/titlebars.lua"
+  echo '-- mine' >> "$home/.config/hypr/hyprland.lua"
+  echo '-- RoninOS fix 2' >> "$d/home/.config/hypr/hyprland.lua"
   rm -f "$home/.local/state/roninos/session-defaults"
   run_setup
-  [ "$(tail -n 1 "$home/.config/hypr/roninos/snap.lua")" != '-- RoninOS fix 2' ]
+  [ "$(tail -n 1 "$home/.config/hypr/roninos/snap.lua")" = '-- RoninOS fix 2' ]        # shipped once: updated
+  [ "$(tail -n 1 "$home/.config/hypr/roninos/titlebars.lua")" != '-- RoninOS fix 2' ]  # not known: left
+  [ "$(tail -n 1 "$home/.config/hypr/hyprland.lua")" = '-- mine' ]
   # paths in the home (qt6ct) are filled in, and that copy still counts as unchanged
   sed -i '1i # RoninOS fix' "$d/home/.config/qt6ct/qt6ct.conf"
   rm -f "$home/.config/qt6ct/qt6ct.conf"; run_setup
   echo '# RoninOS fix 3' >> "$d/home/.config/qt6ct/qt6ct.conf"; run_setup
   tail -n 1 "$home/.config/qt6ct/qt6ct.conf" | grep -qx '# RoninOS fix 3'
   ! grep -q '@HOME@' "$home/.config/qt6ct/qt6ct.conf" || false
+}
+
+@test "the defaults earlier RoninOS versions shipped are known, so accounts from then get updates" {
+  f="$x/usr/share/roninos/session/past-defaults"
+  [ -s "$f" ]
+  ! grep -v '^#' "$f" | grep -vE '^[0-9a-f]{64}  \.[a-z]' || false
+  for p in .config/hypr/hyprland.lua .config/hypr/roninos/keys.lua .config/dms/settings.json .config/qt6ct/qt6ct.conf; do
+    grep -q "  $p\$" "$f" || { echo "no earlier default of $p"; false; }
+  done
 }
 
 @test "Hyprland starts the session target that starts DMS, with Hatter icons and the Bibata cursor" {
@@ -386,4 +403,20 @@ PY
   [ "$(jq .lockBeforeSuspend "$s")" = true ]
   [ "$(jq .acSuspendTimeout "$s")" = 0 ]             # a desktop never sleeps on its own: downloads, games
   [ "$(jq .batterySuspendTimeout "$s")" = 1800 ]
+}
+
+@test "the USB stick's live session never locks: its password is told to nobody" {
+  # audit 2026-12-13: the live account (ronin) took the 10-minute lock too
+  echo 'BOOT_IMAGE=/live/vmlinuz boot=live components quiet' > "$BATS_TEST_TMPDIR/cmdline"
+  HOME="$home" RONINOS_CMDLINE="$BATS_TEST_TMPDIR/cmdline" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "$x/usr/bin/roninos-session-setup"
+  s="$home/.config/dms/settings.json"
+  [ "$(jq .acLockTimeout "$s")" = 0 ]
+  [ "$(jq .batteryLockTimeout "$s")" = 0 ]
+  [ "$(jq .lockBeforeSuspend "$s")" = false ]
+  [ "$(jq .acMonitorTimeout "$s")" = 600 ]          # the screen still turns off
+  # an installed system (no boot=live) keeps the lock
+  rm -rf "$home"; home=$(mktemp -d)
+  echo 'BOOT_IMAGE=/vmlinuz root=UUID=x rootflags=subvol=@ quiet' > "$BATS_TEST_TMPDIR/cmdline"
+  HOME="$home" RONINOS_CMDLINE="$BATS_TEST_TMPDIR/cmdline" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "$x/usr/bin/roninos-session-setup"
+  [ "$(jq .acLockTimeout "$home/.config/dms/settings.json")" = 600 ]
 }
