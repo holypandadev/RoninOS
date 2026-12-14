@@ -1,0 +1,27 @@
+#!/bin/sh
+# Broadcom's wl WiFi driver, for the cards no free driver handles (listed by broadcom-sta-dkms).
+# Runs at boot before udev loads drivers. wl never loads by itself (its id table matches every WiFi
+# card); on a PC with a listed card it is loaded here, and the free Broadcom drivers it conflicts
+# with are kept away for this boot only (/run). On any other PC nothing changes.
+sys=${RONINOS_SYSFS:-/sys} run=${RONINOS_RUN:-/run} ids=${RONINOS_BCM_IDS:-/usr/share/broadcom-sta/broadcom-sta.ids}
+conf=$run/modprobe.d/roninos-broadcom-wifi.conf
+
+[ -r "$ids" ] || exit 0
+found=
+for d in "$sys"/bus/pci/devices/*; do
+    [ -r "$d/vendor" ] && [ -r "$d/device" ] || continue
+    id=$(sed 's/^0x//' "$d/vendor")$(sed 's/^0x//' "$d/device")
+    if grep -v '^[[:space:]]*#' "$ids" | grep -qix "[[:space:]]*$id[[:space:]]*"; then found=$d; break; fi
+done
+[ -n "$found" ] || exit 0
+
+mkdir -p "${conf%/*}"
+printf '# %s needs Broadcom'"'"'s wl driver (roninos-broadcom-wifi.service)\n' "${found##*/}" > "$conf"
+for m in b43 b43legacy b44 bcma brcm80211 brcmsmac ssb; do echo "blacklist $m" >> "$conf"; done
+modprobe -r -q b43 b43legacy b44 brcmsmac bcma ssb || true
+if ! modprobe wl; then
+    rm -f "$conf"
+    echo "Broadcom's WiFi driver did not load: with Secure Boot on, enrol the key DKMS signs modules with" \
+         "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK), or turn Secure Boot off." >&2
+fi
+exit 0

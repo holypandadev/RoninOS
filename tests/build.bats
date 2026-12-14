@@ -437,6 +437,52 @@ make_dsc() {
   grep -q 'card_label="OBS Virtual Camera"' "$x/usr/lib/modprobe.d/roninos-v4l2loopback.conf"
 }
 
+@test "Broadcom's wl WiFi driver: on the ISO, and loaded at boot only for the cards that need it" {
+  # owner 2026-12-14: old Broadcom WiFi cards work out of the box, nothing changes for any other card
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  grep -qw broadcom-sta-dkms <<<"$deps"
+  run tools/build-package.sh packages/roninos-desktop --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-desktop_*_all.deb)" "$x"
+  u="$x/usr/lib/systemd/system/roninos-broadcom-wifi.service"
+  grep -qx 'ExecStart=/usr/lib/roninos/broadcom-wifi' "$u"
+  # before udev loads drivers, so the free ones wl conflicts with never take the card first
+  grep -q '^Before=.*systemd-udev-trigger.service' "$u"; grep -qx 'DefaultDependencies=no' "$u"
+  [ -L "$x/etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service" ] ||
+    dpkg-deb -I "$(ls "$OUT"/roninos-desktop_*_all.deb)" postinst | grep -q 'roninos-broadcom-wifi.service'
+  w=$(mktemp -d); mkdir -p "$w/sys/bus/pci/devices" "$w/run" "$w/bin"
+  printf '# 14e44331 supported by b43\n14e44365\n14e443a0\n' > "$w/ids"
+  printf '#!/bin/sh\necho "$*" >> %s/calls\n' "$w" > "$w/bin/modprobe"; chmod +x "$w/bin/modprobe"
+  card() { mkdir -p "$w/sys/bus/pci/devices/$1"; echo "$2" > "$w/sys/bus/pci/devices/$1/vendor"; echo "$3" > "$w/sys/bus/pci/devices/$1/device"; }
+  go() { run env PATH="$w/bin:$PATH" RONINOS_SYSFS="$w/sys" RONINOS_RUN="$w/run" RONINOS_BCM_IDS="$w/ids" sh "$x/usr/lib/roninos/broadcom-wifi"; }
+  # an Intel card and a Broadcom one a free driver handles: nothing happens
+  card 0000:00:14.3 0x8086 0x4365; card 0000:02:00.0 0x14e4 0x4331
+  go
+  [ "$status" -eq 0 ]; [ ! -e "$w/calls" ]; [ ! -e "$w/run/modprobe.d/roninos-broadcom-wifi.conf" ]
+  # a card that needs wl: the free drivers stay away and wl loads
+  card 0000:03:00.0 0x14e4 0x4365
+  go
+  [ "$status" -eq 0 ]
+  for m in b43 b43legacy b44 bcma brcm80211 brcmsmac ssb; do grep -qx "blacklist $m" "$w/run/modprobe.d/roninos-broadcom-wifi.conf"; done
+  [ "$(tail -n 1 "$w/calls")" = "wl" ]
+  grep -qx -- '-r -q b43 b43legacy b44 brcmsmac bcma ssb' "$w/calls"
+  # wl refused (Secure Boot on, key not enrolled): the free drivers are let back, the boot goes on
+  rm "$w/calls"
+  printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = wl ] && { echo "modprobe: ERROR: could not insert wl: Key was rejected by service" >&2; exit 1; }\nexit 0\n' "$w" > "$w/bin/modprobe"
+  go
+  [ "$status" -eq 0 ]
+  [[ $output == *"Secure Boot"* ]]
+  [ ! -e "$w/run/modprobe.d/roninos-broadcom-wifi.conf" ]
+  # the package that builds wl keeps it from loading by itself: its id table matches every WiFi card
+  run tools/build-package.sh packages/broadcom-sta --out "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  [ "$(ls "$OUT" | grep -c '^broadcom-sta')" -eq 1 ]
+  b=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/broadcom-sta-dkms_*_amd64.deb)" "$b"
+  [ "$(grep -v '^#' "$b/etc/modprobe.d/broadcom-sta-dkms.conf")" = "blacklist wl" ]
+  grep -qx '14e44365' "$b/usr/share/broadcom-sta/broadcom-sta.ids"
+  ls "$b"/usr/src/broadcom-sta-*/lib/wlc_hybrid.o_amd64 >/dev/null
+}
+
 @test "a pinned Debian file the pool no longer has comes from snapshot.debian.org (package, source, upstream tarball)" {
   [ -z "${OFFLINE:-}" ] || skip "needs the network"
   for f in hello_2.10-4_amd64.deb hello_2.9-2.dsc hello_2.9.orig.tar.gz; do

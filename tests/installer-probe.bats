@@ -186,3 +186,31 @@ fake_pci() {  # fake_pci SYSFS NAME VENDOR CLASS
   [ "$(jq -c '[.nvidia, .secureBoot]' <<<"$output")" = '[false,false]' ]
   rm -rf "$sys"
 }
+
+fake_bcm_ids() {  # the Broadcom wl driver's list, as /usr/share/broadcom-sta/broadcom-sta.ids has it
+  printf '# commented out devices are supported by a free driver\n# 14e44331 supported by b43\n14e44365\n14e443a0\n' > "$1"
+  export RONINOS_PROBE_BCM_IDS="$1"
+}
+
+@test "a Broadcom WiFi card that needs the wl driver is reported, so Secure Boot can be asked about" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"; fake_bcm_ids "$sys/ids"
+  fake_pci "$sys" 0000:02:00.0 0x14e4 0x028000; echo 0x4365 > "$sys/bus/pci/devices/0000:02:00.0/device"
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.broadcomWl, .nvidia]' <<<"$output")" = '[true,false]' ]
+  rm -rf "$sys"
+}
+
+@test "a Broadcom card a free driver handles, an Intel card, or no list at all: no wl" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"; fake_bcm_ids "$sys/ids"
+  fake_pci "$sys" 0000:02:00.0 0x14e4 0x028000; echo 0x4331 > "$sys/bus/pci/devices/0000:02:00.0/device"   # b43
+  fake_pci "$sys" 0000:03:00.0 0x8086 0x028000; echo 0x4365 > "$sys/bus/pci/devices/0000:03:00.0/device"   # Intel, same device number
+  run "$probe"
+  [ "$(jq -c '.broadcomWl' <<<"$output")" = 'false' ]
+  export RONINOS_PROBE_BCM_IDS="$sys/none"
+  fake_pci "$sys" 0000:04:00.0 0x14e4 0x028000; echo 0x4365 > "$sys/bus/pci/devices/0000:04:00.0/device"
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.broadcomWl' <<<"$output")" = 'false' ]
+  rm -rf "$sys"
+}

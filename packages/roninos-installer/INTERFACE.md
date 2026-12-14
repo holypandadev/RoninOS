@@ -33,10 +33,12 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
     }
   ],
   "nvidia": true,
+  "broadcomWl": false,
   "secureBoot": true
 }
 ```
 
+- `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids). Like Nvidia's, that driver needs Secure Boot off, so it is asked about too.
 - `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.

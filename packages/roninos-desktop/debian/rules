@@ -4,3 +4,4 @@
 
 override_dh_installsystemd:
 	dh_installsystemd --name=roninos-virtual-camera
+	dh_installsystemd --name=roninos-broadcom-wifi
