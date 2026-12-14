@@ -122,12 +122,7 @@
           "id": "runningApps"
         },
         "systemTray",
-        "clipboard",
         "notificationButton",
-        {
-          "enabled": true,
-          "id": "systemUpdate"
-        },
         {
           "enabled": true,
           "id": "battery"
@@ -135,10 +130,6 @@
         {
           "enabled": true,
           "id": "controlCenterButton"
-        },
-        {
-          "enabled": true,
-          "id": "idleInhibitor"
         },
         "powerMenuButton"
       ],

@@ -1,6 +1,9 @@
 roninos-session (0.1.9) trixie; urgency=medium
 
   * Three desktops are always there, as in KDE, even with no windows on them.
+  * The top bar no longer has the clipboard, keep-awake and update buttons (they
+    can be added back in the bar settings). Updates are RoninHub's, which
+    notifies them.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 14 Dec 2026 14:30:44 -0400
 
