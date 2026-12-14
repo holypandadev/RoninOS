@@ -82,7 +82,31 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
 Job *HelperClient::install(const QString &package, const QString &) { return call(QStringLiteral("InstallDeb"), {package}); }
 Job *HelperClient::remove(const QString &package, const QString &) { return call(QStringLiteral("RemoveDeb"), {package}); }
 Job *HelperClient::refresh() { return call(QStringLiteral("Refresh"), {}); }
-Job *HelperClient::downloadUpgrades() { return call(QStringLiteral("DownloadUpgrades"), {}); }
+Job *HelperClient::downloadUpgrades(const QStringList &packages) { return call(QStringLiteral("DownloadUpgrades"), {packages}); }
+
+QList<UpgradeInfo> HelperClient::planUpgrades(const QStringList &packages, QString *error)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("PlanUpgrades"));
+    msg << packages;
+    QDBusReply<QList<UpgradeInfo>> reply = m_bus.call(msg, QDBus::Block, 120000);
+    if (!reply.isValid()) {
+        const bool ours = reply.error().name().startsWith(QLatin1String("org.roninos.Hub1.Error."));
+        *error = ours ? reply.error().message() : QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again.");
+        return {};
+    }
+    error->clear();
+    return reply.value();
+}
+
+QStringList HelperClient::stagedPackages() const
+{
+    QStringList out;
+    QFile f(stateDir() + QStringLiteral("/staged"));
+    if (f.open(QIODevice::ReadOnly))
+        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            out << line.section(QLatin1Char(' '), 0, 0);
+    return out;
+}
 
 QList<UpgradeInfo> HelperClient::upgrades(QString *error)
 {

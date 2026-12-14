@@ -403,6 +403,18 @@ Job *FlatpakBackend::updateAll()
     return all;
 }
 
+Job *FlatpakBackend::update(const QString &ref, bool user)
+{
+    const QByteArray r = ref.toUtf8();
+    const Where where = user ? Where{d->userPath, true, d->path} : Where{d->path};
+    return runTransaction(this, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+        return flatpak_transaction_add_update(tx, r.constData(), nullptr, nullptr, error);
+    }, [](const GError *e) {
+        return looksLikeNetwork(e) ? QStringLiteral("Couldn't download the app update. Check your internet connection.")
+                                   : QStringLiteral("Couldn't update the app. Try again later.");
+    });
+}
+
 namespace {
 Job *updateAllIn(QObject *parent, const Where &where)
 {

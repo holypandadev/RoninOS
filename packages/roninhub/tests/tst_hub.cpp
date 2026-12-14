@@ -214,18 +214,20 @@ private slots:
         hub->load();
         hub->checkUpdates();
         finish(debs->jobs.last());  // refresh
-        QTRY_COMPARE(hub->updateCount(), 2);  // one system row + one app
+        QTRY_COMPARE(hub->updateCount(), 3);  // one row per system package + one app
         AppListModel *u = hub->updates();
-        QCOMPARE(u->data(u->index(0), AppListModel::NameRole).toString(), QStringLiteral("RoninOS system update"));
-        QCOMPARE(u->data(u->index(0), AppListModel::SizeRole).toLongLong(), 970000);
         hub->updateAll();
-        QCOMPARE(fp->calls.last(), QStringLiteral("update-all"));
+        QCOMPARE(fp->calls.last(), QStringLiteral("update app/org.kde.krita/x86_64/stable"));
+        finish(fp->jobs.last());
+        QCOMPARE(fp->calls.last(), QStringLiteral("update-all"));  // runtimes and the rest, as before
         QVERIFY(!debs->calls.contains("download"));
         finish(fp->jobs.last());
-        QCOMPARE(debs->calls.last(), QStringLiteral("download"));
-        debs->stagedFlag = true;
+        QCOMPARE(debs->calls.last(), QStringLiteral("download"));  // everything chosen: the whole batch
+        QVERIFY(debs->planCalls.isEmpty());
+        debs->stagedNames = {"base-files", "linux-image-amd64"};
         finish(debs->jobs.last());
-        QTRY_COMPARE(u->data(u->index(0), AppListModel::StatusRole).toString(), QStringLiteral("staged"));
+        QTRY_COMPARE(rowsByKey(u).value("system:base-files").status, QStringLiteral("staged"));
+        QCOMPARE(rowsByKey(u).value("system:linux-image-amd64").status, QStringLiteral("staged"));
     }
     void start_does_not_wait_for_update_checks()
     {
@@ -594,7 +596,7 @@ private slots:
         hub->load();
         refreshUpdates();
         QJsonObject j = readStatus(status);
-        QCOMPARE(j.value("count").toInt(), 2);  // the system batch is one row, Blender the other
+        QCOMPARE(j.value("count").toInt(), 3);  // one row per system package, and Blender
         QCOMPARE(j.value("restart").toBool(), false);
         QVERIFY(qAbs(j.value("checked").toInteger() - QDateTime::currentSecsSinceEpoch()) < 60);
         QFile reboot(rebootRequired());
@@ -674,6 +676,8 @@ private slots:
         fp->updateList = {blenderUpdate()};
         refreshUpdates();
         hub->updateAll();
+        QTRY_COMPARE(fp->calls.last(), QStringLiteral("update app/org.blender.Blender/x86_64/stable"));
+        finish(fp->jobs.last());
         QTRY_VERIFY(fp->calls.contains("update-all"));
         finish(fp->jobs.last());
         QTRY_COMPARE(notifier->titles.last(), QStringLiteral("Your apps are updated"));
@@ -713,6 +717,13 @@ private slots:
             rows.insert(r.appId, r);
         return rows;
     }
+    QHash<QString, AppListModel::Row> rowsByKey(AppListModel *m)
+    {
+        QHash<QString, AppListModel::Row> rows;
+        for (const auto &r : m->rows())
+            rows.insert(r.key, r);
+        return rows;
+    }
     void refreshUpdates()
     {
         QSignalSpy done(hub, &Hub::updatesRefreshed);
@@ -728,8 +739,8 @@ private slots:
         hub->load();
         refreshUpdates();
         const auto rows = rowsOf(hub->updates());
-        QCOMPARE(rows.value("system").detail, QStringLiteral("1 system package"));
-        QCOMPARE(rows.value("system").size, qint64(10));
+        QCOMPARE(rows.value("app-dummy").kind, QStringLiteral("system"));
+        QCOMPARE(rows.value("app-dummy").size, qint64(10));
         QVERIFY(rows.contains("steam-launcher"));
         QCOMPARE(rows.value("steam-launcher").detail, QStringLiteral("From its own source · installs at restart"));
         QCOMPARE(rows.value("steam-launcher").size, qint64(20));
@@ -749,7 +760,7 @@ private slots:
         hub->load();
         refreshUpdates();
         const auto rows = rowsOf(hub->updates());
-        QCOMPARE(rows.value("system").group, QStringLiteral("system"));
+        QCOMPARE(rows.value("app-dummy").group, QStringLiteral("system"));
         QCOMPARE(rows.value("steam-launcher").group, QStringLiteral("system"));
         QCOMPARE(rows.value("Cool-App").group, QStringLiteral("apps"));
         QCOMPARE(rows.value("org.kde.krita").group, QStringLiteral("apps"));
@@ -1166,13 +1177,204 @@ private slots:
         QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
     }
 
-    // The system row's detail in Updates: "<N> system packages".
-    void the_system_row_says_how_many_packages()
+    // System Software: one row per package, with the versions it goes between.
+    void system_updates_have_one_row_each()
     {
-        debs->upgradeList = {{"a", "1", "2", 1}, {"b", "1", "2", 1}, {"c", "1", "2", 1}};
+        debs->upgradeList = {{"a", "1", "2", 1}, {"b", "1.0", "1.1", 5}, {"c", "1", "2", 1}};
         hub->load();
         refreshUpdates();
-        QCOMPARE(rowsOf(hub->updates()).value("system").detail, QStringLiteral("3 system packages"));
+        const auto rows = rowsByKey(hub->updates());
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows.value("system:b").name, QStringLiteral("b"));
+        QCOMPARE(rows.value("system:b").detail, QStringLiteral("1.0 → 1.1"));
+        QCOMPARE(rows.value("system:b").size, qint64(5));
+        QCOMPARE(rows.value("system:b").group, QStringLiteral("system"));
+    }
+
+    // --- choosing which updates to install (Discover-like, 2026-12-14) ---
+    void withChoice()
+    {
+        debs->upgradeList = {{"a", "1", "2", 1}, {"b", "1", "2", 1}, {"c", "1", "2", 1}};
+        fp->updateList = {blenderUpdate(), InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"}};
+        hub->load();
+        refreshUpdates();
+    }
+    bool selected(const QString &key) { return rowsByKey(hub->updates()).value(key).selected; }
+
+    void every_update_starts_chosen_and_each_can_be_left_out()
+    {
+        withChoice();
+        QCOMPARE(hub->selectedUpdateCount(), 5);
+        QVERIFY(selected("system:a") && selected("flatpak:org.blender.Blender"));
+        hub->setUpdateSelected("system:b", false);
+        QVERIFY(!selected("system:b"));
+        QCOMPARE(hub->selectedUpdateCount(), 4);
+        AppListModel *u = hub->updates();
+        int row = 0;
+        while (u->rows().at(row).key != "system:b")
+            ++row;
+        QCOMPARE(u->data(u->index(row), AppListModel::SelectedRole).toBool(), false);
+        hub->selectNoUpdates();
+        QCOMPARE(hub->selectedUpdateCount(), 0);
+        hub->selectAllUpdates();
+        QCOMPARE(hub->selectedUpdateCount(), 5);
+    }
+
+    // A refresh after an update keeps what was left out; a new check chooses everything again.
+    void a_new_check_chooses_everything_again()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:c", false);
+        refreshUpdates();
+        QVERIFY(!selected("system:c"));
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_VERIFY(selected("system:c"));
+        QCOMPARE(hub->selectedUpdateCount(), 5);
+    }
+
+    void nothing_chosen_updates_nothing()
+    {
+        withChoice();
+        hub->selectNoUpdates();
+        hub->updateSelected();
+        QVERIFY(fp->calls.isEmpty());
+        QVERIFY(debs->calls.isEmpty());
+        QCOMPARE(hub->updatesState(), QString());
+    }
+
+    // Apps: only the chosen ones, one by one; the sweep for runtimes runs only when every app was chosen.
+    void only_the_chosen_apps_update()
+    {
+        withChoice();
+        hub->setUpdateSelected("flatpak:org.kde.krita", false);
+        for (const char *k : {"system:a", "system:b", "system:c"})
+            hub->setUpdateSelected(k, false);
+        hub->updateSelected();
+        QCOMPARE(fp->calls, QStringList{"update app/org.blender.Blender/x86_64/stable"});
+        finish(fp->jobs.last());
+        QTRY_COMPARE(hub->updatesState(), QStringLiteral("done"));
+        QCOMPARE(fp->calls, QStringList{"update app/org.blender.Blender/x86_64/stable"});
+        QVERIFY(debs->calls.isEmpty());
+        QVERIFY(debs->planCalls.isEmpty());
+    }
+
+    // A chosen system update that needs a newer version of one left out: asked first, nothing runs yet.
+    void a_system_update_that_needs_one_left_out_asks_first()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:b", false);
+        hub->setUpdateSelected("system:c", false);
+        debs->plans.insert("a", {{"a", "1", "2", 1}, {"b", "1", "2", 1}});
+        hub->updateSelected();
+        QTRY_COMPARE(hub->dependencyPrompt(), QStringList{"b"});
+        QCOMPARE(debs->planCalls, QStringList{"a"});
+        QVERIFY(fp->calls.isEmpty());
+        QVERIFY(!debs->calls.contains("download a b"));
+        hub->answerDependencies(true);
+        QVERIFY(hub->dependencyPrompt().isEmpty());
+        QCOMPARE(rowsByKey(hub->updates()).value("system:b").status, QStringLiteral("waiting"));  // in the system batch now
+        QCOMPARE(rowsByKey(hub->updates()).value("system:c").status, QString());
+        QVERIFY(!selected("system:c"));
+        while (!fp->jobs.isEmpty() && debs->calls.isEmpty())
+            finish(fp->jobs.takeFirst());
+        QTRY_COMPARE(debs->calls.last(), QStringLiteral("download a b"));
+    }
+
+    void saying_no_to_the_needed_updates_runs_nothing()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:b", false);
+        hub->setUpdateSelected("system:c", false);
+        debs->plans.insert("a", {{"a", "1", "2", 1}, {"b", "1", "2", 1}});
+        hub->updateSelected();
+        QTRY_COMPARE(hub->dependencyPrompt(), QStringList{"b"});
+        hub->answerDependencies(false);
+        QVERIFY(hub->dependencyPrompt().isEmpty());
+        QVERIFY(!selected("system:b"));
+        QVERIFY(fp->calls.isEmpty());
+        QVERIFY(debs->calls.isEmpty());
+        QCOMPARE(hub->updatesState(), QString());
+    }
+
+    // A package new to the system (a new kernel) comes with its update without asking, as with the whole batch.
+    void new_packages_a_choice_pulls_in_need_no_question()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:b", false);
+        hub->setUpdateSelected("system:c", false);
+        debs->plans.insert("a", {{"linux-image-6.18", "", "6.18", 1}, {"a", "1", "2", 1}});
+        hub->updateSelected();
+        QTRY_VERIFY(!fp->jobs.isEmpty());   // the plan is in: the apps go first
+        while (debs->calls.isEmpty() && !fp->jobs.isEmpty())
+            finish(fp->jobs.takeFirst());
+        QTRY_COMPARE(debs->calls.value(0), QStringLiteral("download a"));
+        QVERIFY(hub->dependencyPrompt().isEmpty());
+    }
+
+    // A choice apt can't install on its own: said plainly, and nothing at all runs.
+    void a_choice_apt_cannot_do_is_refused_with_why()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:b", false);
+        debs->planError = "These system updates can't be installed without the others. Choose all system updates, or none.";
+        hub->updateSelected();
+        QTRY_COMPARE(hub->selectionProblem(), debs->planError);
+        QVERIFY(fp->calls.isEmpty());
+        QVERIFY(debs->calls.isEmpty());
+        QCOMPARE(hub->updatesState(), QString());
+        hub->dismissSelectionProblem();
+        QVERIFY(hub->selectionProblem().isEmpty());
+    }
+
+    // While the system batch downloads, only the chosen rows say so.
+    void only_chosen_system_rows_show_the_download()
+    {
+        withChoice();
+        hub->setUpdateSelected("system:c", false);
+        hub->setUpdateSelected("flatpak:org.kde.krita", false);
+        hub->setUpdateSelected("flatpak:org.blender.Blender", false);
+        hub->updateSelected();
+        QTRY_COMPARE(debs->calls.value(0), QStringLiteral("download a b"));
+        debs->jobs.last()->reportProgress(40, {});
+        QCoreApplication::processEvents();
+        QCOMPARE(rowsByKey(hub->updates()).value("system:a").status, QStringLiteral("running"));
+        QCOMPARE(rowsByKey(hub->updates()).value("system:a").percent, 40);
+        QCOMPARE(rowsByKey(hub->updates()).value("system:c").status, QString());
+    }
+
+    // Staged rows say "Ready at restart" and can't be chosen; a later choice is staged with them.
+    void a_later_choice_is_staged_with_what_already_waits()
+    {
+        debs->upgradeList = {{"a", "1", "2", 1}, {"b", "1", "2", 1}, {"c", "1", "2", 1}};
+        debs->stagedNames = {"a"};
+        hub->load();
+        refreshUpdates();
+        QCOMPARE(rowsByKey(hub->updates()).value("system:a").status, QStringLiteral("staged"));
+        QCOMPARE(rowsByKey(hub->updates()).value("system:b").status, QString());
+        QCOMPARE(hub->selectedUpdateCount(), 2);
+        hub->setUpdateSelected("system:a", false);  // a staged row stays as it is
+        QCOMPARE(hub->selectedUpdateCount(), 2);
+        hub->setUpdateSelected("system:c", false);
+        hub->updateSelected();
+        QTRY_COMPARE(debs->planCalls, QStringList{"a b"});
+        QTRY_COMPARE(fp->calls.value(0), QStringLiteral("update-all"));  // no app row left out: the sweep
+        finish(fp->jobs.last());
+        QTRY_COMPARE(debs->calls.value(0), QStringLiteral("download a b"));
+        // the rest chosen too: the whole batch again
+        debs->calls.clear();
+        debs->planCalls.clear();
+        debs->stagedNames = {"a", "b"};
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updatesState(), QStringLiteral("done"));
+        QCOMPARE(hub->selectedUpdateCount(), 0);  // c is still left out
+        hub->setUpdateSelected("system:c", true);
+        const qsizetype before = fp->jobs.size();
+        hub->updateSelected();
+        QTRY_COMPARE(fp->jobs.size(), before + 1);  // the sweep again
+        finish(fp->jobs.last());
+        QTRY_COMPARE(debs->calls.value(0), QStringLiteral("download"));
+        QVERIFY(debs->planCalls.isEmpty());
     }
 
     void skipped_sources_are_said_plainly()
