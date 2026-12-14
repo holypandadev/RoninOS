@@ -1,3 +1,12 @@
+roninos-installer (0.1.2) trixie; urgency=medium
+
+  * "Use the free space": RoninOS can go in the free part of a disk next to
+    another Linux (or anything else), changing nothing already there; it
+    shares the disk's EFI partition, or makes its own when there is none,
+    and the boot menu offers the other system.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 14 Dec 2026 11:16:33 -0400
+
 roninos-installer (0.1.1) trixie; urgency=medium
 
   * No going past the disk step while disks are looked for again.

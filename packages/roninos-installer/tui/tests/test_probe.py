@@ -24,6 +24,16 @@ def test_parse_probe_fixture():
     assert p.disk_detail(r.disks[2]) == "Fast SSD · sdb · empty"
 
 
+def test_free_space_is_read_and_shown_on_the_disk_card():
+    r = load("probe-free.json")
+    linux, small, win = r.disks
+    assert (linux.free_space, linux.free_usable) == (120 * GB, True)
+    assert (small.free_space, small.free_usable) == (20 * GB, False)
+    assert p.disk_detail(linux) == "Fast SSD · nvme1n1 · has Linux · 120 GB free"
+    assert p.disk_detail(small) == "Hard disk · sdc · has Linux"          # too little to be offered
+    assert load().disks[0].free_usable is False                           # an older probe: no free space
+
+
 def test_parse_probe_bad_json():
     assert not p.parse_probe("not json").ok
     assert not p.parse_probe('{"disks": 3}').ok

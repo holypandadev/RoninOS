@@ -1,0 +1,41 @@
+{
+  "minRoninOS": 42949672960,
+  "disks": [
+    {
+      "path": "/dev/nvme1n1",
+      "model": "Kingston KC3000",
+      "size": 1000204886016,
+      "ssd": true,
+      "used": 0,
+      "windows": null,
+      "contents": ["Linux"],
+      "freeSpace": 120000000000,
+      "freeUsable": true
+    },
+    {
+      "path": "/dev/sdc",
+      "model": "Old disk",
+      "size": 500107862016,
+      "ssd": false,
+      "used": 0,
+      "windows": null,
+      "contents": ["Linux"],
+      "freeSpace": 20000000000,
+      "freeUsable": false
+    },
+    {
+      "path": "/dev/nvme0n1",
+      "model": "Samsung 980 PRO",
+      "size": 1000204886016,
+      "ssd": true,
+      "used": 312000000000,
+      "windows": {
+        "name": "Windows 11", "partition": "/dev/nvme0n1p3", "size": 899000000000,
+        "minSize": 322000000000, "maxSize": 899000000000, "hibernated": false, "usable": true, "freeAfter": 100000000000
+      },
+      "contents": ["Windows"],
+      "freeSpace": 100000000000,
+      "freeUsable": true
+    }
+  ]
+}

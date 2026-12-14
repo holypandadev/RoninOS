@@ -495,16 +495,23 @@ class HowScreen(StepScreen):
 
     def content(self):
         m = self.model
-        yield Static(f"We found {m.windows.name if m.windows else 'Windows'} on {pr.disk_title(m.disk)}.",
-                     id="subtitle", classes="subtitle")
-        problem = m.alongside_problem
-        cards = [
-            Card("alongside", "Install alongside Windows",
-                 "Keep Windows and your files. Choose which one to start each time you turn on the PC.",
-                 note=problem, enabled=not problem, id="mode-alongside"),
-            Card("whole", "Use a whole disk", "Erase one disk completely and put only RoninOS on it.",
-                 id="mode-whole"),
-        ]
+        if m.windows:
+            found = f"We found {m.windows.name} on {pr.disk_title(m.disk)}."
+        else:
+            found = f"{pr.disk_title(m.disk)} has {pr.gb(m.free_space)} of free space."
+        yield Static(found, id="subtitle", classes="subtitle")
+        cards = []
+        if m.free_allowed:
+            cards.append(Card("free", "Use the free space",
+                              f"Keep everything on the disk. RoninOS goes in the {pr.gb(m.free_space)} not in use.",
+                              id="mode-free"))
+        if m.windows:
+            problem = m.alongside_problem
+            cards.append(Card("alongside", "Install alongside Windows",
+                              "Keep Windows and your files. Choose which one to start each time you turn on the PC.",
+                              note=problem, enabled=not problem, id="mode-alongside"))
+        cards.append(Card("whole", "Use a whole disk", "Erase one disk completely and put only RoninOS on it.",
+                          id="mode-whole"))
         yield CardList(cards, m.mode, id="modes")
 
     def on_mount(self):
@@ -541,7 +548,7 @@ class ConfirmScreen(StepScreen):
 
     @property
     def next_label(self):
-        return "Install" if self.model.mode == "alongside" else "Erase and install"
+        return "Erase and install" if self.model.mode == "whole" else "Install"
 
     def content(self):
         m = self.model
@@ -551,6 +558,9 @@ class ConfirmScreen(StepScreen):
                 " and RoninOS will use ", (pr.gb(m.ronin_size), "bold"), f" on {pr.disk_name(m.disk)}.")
             small = ("Your Windows files are kept. Still, back up anything important first — "
                      "a power cut while resizing can damage data.")
+        elif m.mode == "free":
+            main = Text(f"RoninOS will use the {pr.gb(m.free_space)} of free space on {pr.disk_name(m.disk)}.")
+            small = "Nothing else on the disk is changed. Still, back up anything important first."
         else:
             gone = f"{m.windows.name} and your files." if m.windows else "your files."
             main = Text.assemble(("Everything", "bold"), " on ", (pr.disk_title(m.disk), "bold"),

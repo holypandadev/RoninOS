@@ -170,6 +170,53 @@ async def test_walk_alongside_with_split(fake_env, monkeypatch):
     assert_password_hidden(fake_env, seen)
 
 
+async def test_walk_free_space_next_to_another_linux(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-free.json"))
+    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
+    seen = []
+    app = make_app()
+    m = app.model
+    async with app.run_test(size=SIZE) as pilot:
+        await walk_to_summary(app, pilot, seen)
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "disk" and m.disks, what="disks")
+        await pilot.press("enter")                        # first disk: Linux and 120 GB free
+        await wait_for(pilot, lambda: m.step == "how", what="how step")
+        await pilot.pause()
+        seen.append(screen_text(app))
+        assert "Kingston KC3000 (1 TB) has 120 GB of free space." in seen[-1]
+        assert "Use the free space" in seen[-1] and "Use a whole disk" in seen[-1]
+        assert "alongside Windows" not in seen[-1]
+        assert m.mode == "free"
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: m.step == "confirm", what="confirm step")
+        await pilot.pause()
+        seen.append(screen_text(app))
+        assert "RoninOS will use the 120 GB of free space on Kingston KC3000." in seen[-1]
+        assert "Nothing else on the disk is changed." in seen[-1]
+        assert "Erase" not in seen[-1]
+        await pilot.click("#next")                          # "Install"
+        cfg = await finish_install(app, pilot, seen, fake_env)
+    assert cfg["MODE"] == "free" and cfg["DISK"] == "/dev/nvme1n1" and "WINDOWS_SIZE" not in cfg
+    assert_password_hidden(fake_env, seen)
+
+
+async def test_windows_with_free_space_offers_all_three(fake_env, monkeypatch):
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-free.json"))
+    app = make_app()
+    m = app.model
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("disk")
+        await wait_for(pilot, lambda: m.disks, what="disks")
+        m.choose_disk(2)
+        await app.go("how")
+        await pilot.pause()
+        text = screen_text(app)
+        assert "We found Windows 11 on Samsung 980 PRO" in text
+        assert "Install alongside Windows" in text and "Use the free space" in text and "Use a whole disk" in text
+        assert m.mode == "free"
+
+
 async def jump_to_confirm(app, pilot, disk_index=1):
     """Fills the answers directly and goes to the confirm screen of the given disk."""
     m = app.model

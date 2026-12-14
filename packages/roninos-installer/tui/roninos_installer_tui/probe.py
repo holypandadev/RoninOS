@@ -34,6 +34,8 @@ class DiskInfo:
     used: int
     windows: Optional[WindowsInfo] = None
     contents: List[str] = field(default_factory=list)
+    free_space: int = 0           # bytes of the biggest free part of the disk
+    free_usable: bool = False     # RoninOS fits there, next to what is on the disk
 
 
 @dataclass
@@ -67,7 +69,8 @@ def parse_probe(text) -> ProbeResult:
             continue
         d = DiskInfo(path=str(o["path"]), model=str(o.get("model") or "").strip(), size=_bytes(o.get("size")),
                      ssd=bool(o.get("ssd")), used=_bytes(o.get("used")),
-                     contents=[str(c) for c in o.get("contents") or [] if c != "Windows"])
+                     contents=[str(c) for c in o.get("contents") or [] if c != "Windows"],
+                     free_space=_bytes(o.get("freeSpace")), free_usable=o.get("freeUsable") is True)
         w = o.get("windows")
         if isinstance(w, dict):
             d.windows = WindowsInfo(
@@ -143,7 +146,8 @@ def disk_kind(d: DiskInfo) -> str:
 def disk_detail(d: DiskInfo) -> str:
     has = ([d.windows.name] if d.windows else []) + d.contents
     second = "has " + ", ".join(has) if has else "empty"
-    return f"{disk_kind(d)} · {d.path.rsplit('/', 1)[-1]} · {second}"
+    free = f" · {human_size(d.free_space)} free" if d.free_usable else ""
+    return f"{disk_kind(d)} · {d.path.rsplit('/', 1)[-1]} · {second}{free}"
 
 
 def disk_title(d: DiskInfo) -> str:

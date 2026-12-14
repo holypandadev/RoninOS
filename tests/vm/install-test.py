@@ -2,13 +2,18 @@
 """Install RoninOS from a release ISO onto a VM disk, then start the installed system from that
 disk through the UEFI firmware and check it: login screen, password login, desktop.
 
-  tests/vm/install-test.py <iso> whole|alongside [--out DIR]
+  tests/vm/install-test.py <iso> whole|alongside|free|free-new-esp [--out DIR]
 
 whole      a blank 64 GB disk; the installed system then boots with Secure Boot ON
            (Microsoft keys), through the firmware's default path (shim -> GRUB -> kernel).
 alongside  a 100 GB disk prepared like a Windows PC (EFI partition with Windows' boot loader,
            an NTFS partition full of files); Windows shrinks to 30 GB, its files must be intact,
            and the boot menu must offer Windows.
+free       a 100 GB disk with another Linux on part of it (its EFI partition, an ext4 partition
+           full of files); RoninOS goes in the free space, shares that EFI partition, the other
+           Linux's files must be intact, and the boot menu must offer it.
+free-new-esp  the same with no EFI partition on the disk: RoninOS makes its own in the free space,
+           and the firmware's default path on it starts RoninOS.
 
 Phase 1 runs the live system from the ISO's kernel (the installer's backend is driven from a root
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
@@ -26,7 +31,9 @@ import os, re, shutil, socket, subprocess, sys, time
 ISO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 2 else sys.exit(__doc__)
 MODE = sys.argv[2]
 OUT = os.path.abspath(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else os.path.abspath("out/install-test-" + MODE)
-assert MODE in ("whole", "alongside"), __doc__
+assert MODE in ("whole", "alongside", "free", "free-new-esp"), __doc__
+FREE, NEW_ESP = MODE.startswith("free"), MODE == "free-new-esp"
+OTHER = "/dev/vda1" if NEW_ESP else "/dev/vda2"      # the other Linux's partition
 os.makedirs(OUT, exist_ok=True)
 UI = os.environ.get("INSTALL_TEST_UI") == "1"     # install through the installer's screens (whole disk only)
 assert not (UI and MODE != "whole"), "INSTALL_TEST_UI=1 needs mode whole"
@@ -151,7 +158,7 @@ def stop(q, sh=None):
 
 XFER = ["-virtfs", f"local,path={os.environ['INSTALL_TEST_XFER']},mount_tag=xfer,security_model=none"] if os.environ.get("INSTALL_TEST_XFER") else []
 OVMF = "/usr/share/OVMF"
-subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", DISK, "100G" if MODE == "alongside" else "64G"], check=True)
+subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", DISK, "64G" if MODE == "whole" else "100G"], check=True)
 vars1 = f"{OUT}/vars-install.fd"; shutil.copy(f"{OVMF}/OVMF_VARS_4M.fd", vars1)
 
 # ---- phase 1: live system, install ----------------------------------------------------------
@@ -184,12 +191,34 @@ if MODE == "alongside":
                  "umount /mnt/w; wc -l < /tmp/win.sums", 900)
     check(out.strip().endswith("9"), "a Windows-like disk is prepared (9 files)")
 
+if FREE:
+    # Another Linux on part of the disk: its EFI partition with its boot loader, an ext4 root with
+    # what os-prober looks for (a loader library, os-release, a kernel and its initrd) and files.
+    esp = ("sgdisk -n1:0:+30G -t1:8304 -c1:'Other Linux' /dev/vda >/dev/null; udevadm settle; " if NEW_ESP else
+           "sgdisk -n1:0:+512M -t1:ef00 -c1:'EFI system partition' -n2:0:+30G -t2:8304 -c2:'Other Linux' /dev/vda >/dev/null; "
+           "udevadm settle; mkfs.fat -F 32 /dev/vda1 >/dev/null; mmd -i /dev/vda1 ::/EFI ::/EFI/other; "
+           "head -c 900000 /dev/urandom > /tmp/other.efi; mcopy -i /dev/vda1 /tmp/other.efi ::/EFI/other/grubx64.efi; ")
+    out = sh.run("set -e; sgdisk --zap-all /dev/vda >/dev/null; " + esp +
+                 f"mkfs.ext4 -q -L other {OTHER}; mkdir -p /mnt/o; mount {OTHER} /mnt/o; "
+                 "mkdir -p /mnt/o/etc /mnt/o/lib64 /mnt/o/boot /mnt/o/srv/files; "
+                 "printf 'NAME=\"Other Linux\"\\nID=otherlinux\\nPRETTY_NAME=\"Other Linux 1.0\"\\nVERSION_ID=1.0\\n' > /mnt/o/etc/os-release; "
+                 "echo 'LABEL=other / ext4 defaults 0 1' > /mnt/o/etc/fstab; head -c 4096 /dev/urandom > /mnt/o/lib64/ld-linux-x86-64.so.2; "
+                 "head -c 8M /dev/urandom > /mnt/o/boot/vmlinuz-6.1.0-other; head -c 8M /dev/urandom > /mnt/o/boot/initrd.img-6.1.0-other; "
+                 "for i in 1 2 3 4; do head -c 200M /dev/urandom > /mnt/o/srv/files/file$i.bin; done; "
+                 "(cd /mnt/o && find . -type f -exec sha256sum {} + | sort -k2) > /tmp/other.sums; "
+                 "umount /mnt/o; wc -l < /tmp/other.sums", 900)
+    check(out.strip().endswith("9"), "a disk with another Linux on part of it is prepared (9 files)")
+    check(sh.run(f"mount -o ro {OTHER} /mnt/o && grep -c '^NAME=\"Other Linux\"$' /mnt/o/etc/os-release; umount /mnt/o") == "1",
+          "the other Linux says what it is (os-release)")
+
 probe = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe", 120)
 LOG.write(probe + "\n")
 check('"path": "/dev/vda"' in probe, "the installer offers the VM's disk")
 check("/dev/sr0" not in probe, "the installer does not offer the ISO itself")
 if MODE == "alongside":
     check('"usable": true' in probe, "the installer finds Windows and can put RoninOS next to it")
+if FREE:
+    check('"freeUsable": true' in probe and '"Linux"' in probe, "the installer sees the other Linux and offers the free space next to it")
 
 if UI:
     # Through the installer's own screens, with the keyboard, as a person would.
@@ -257,7 +286,7 @@ if UI:
     if failures:
         log("RONINOS-INSTALL-TEST: FAIL " + "; ".join(failures)); stop(q, sh); sys.exit(1)
 else:
-    cfg = (f"DISK=/dev/vda\nMODE={MODE}\nUSERNAME={USER}\nPASSWORD={PASSWORD}\nHOSTNAME={USER}-pc\n"
+    cfg = (f"DISK=/dev/vda\nMODE={'free' if FREE else MODE}\nUSERNAME={USER}\nPASSWORD={PASSWORD}\nHOSTNAME={USER}-pc\n"
            f"LOCALE=es_ES.UTF-8\nKEYBOARD_LAYOUT=es\nKEYBOARD_VARIANT=\nTIMEZONE=Europe/Madrid\n")
     if MODE == "alongside":
         cfg += f"WINDOWS_SIZE={30 * GiB}\n"
@@ -268,10 +297,10 @@ else:
         for line in cfg.splitlines():    # one short command per line: the serial console loses the end of long lines
             sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
 
-    if MODE == "alongside":
+    if MODE != "whole":
         # A try that fails after shrinking Windows and making RoninOS's partition (its file system
         # can't be made): the partition goes again, so the next try is offered "next to Windows"
-        # and uses the room as it is (audit 2026-12-13).
+        # and uses the room as it is (audit 2026-12-13). The same for the free space.
         write_answers()
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
         # Started the way the app starts it (no input, its own session), in the background, so a
@@ -288,10 +317,14 @@ else:
                 + sh.run("ps -eo pid,ppid,stat,wchan:24,args --forest | grep -v ' \\[' | tail -n 40", 30)
                 + "\n" + sh.run("tail -n 30 /var/log/roninos-install.log", 10))
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m.real\" \"$m\"")
-        check("RC=1" in out and "FAILED" in out, "a try that fails after shrinking Windows says it failed")
-        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "it takes RoninOS's partition away again")
+        check("RC=1" in out and "FAILED" in out, "a try that fails after making RoninOS's partition says it failed")
+        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "3", "free": "2"}.get(MODE, "1"),
+              "it takes RoninOS's partitions away again")
         again = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe", 120)
-        check('"usable": true' in again, "the next try is offered next to Windows again")
+        if MODE == "alongside":
+            check('"usable": true' in again, "the next try is offered next to Windows again")
+        else:
+            check('"freeUsable": true' in again, "the next try is offered the free space again")
     write_answers()
     t0 = time.time()
     out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800, again=False)
@@ -310,10 +343,10 @@ else:
 # The firmware's boot entries the install left (next to Windows, the RoninOS entry is the only way in).
 entries = sh.run("efibootmgr -v 2>&1 | cut -c1-160", 30)
 log("boot entries after the install:\n" + entries)
-if MODE == "alongside":
+if MODE != "whole":
     first = re.search(r"BootOrder: ([0-9A-F]{4})", entries)
-    check(bool(first) and re.search(rf"Boot{first.group(1)}\* RoninOS\s+HD\(1,GPT,.*\\EFI\\RoninOS\\shimx64\.efi", entries) is not None,
-          "the firmware starts RoninOS first (its boot entry, on the Windows EFI partition)")
+    check(bool(first) and re.search(rf"Boot{first.group(1)}\* RoninOS\s+HD\(\d+,GPT,.*\\EFI\\RoninOS\\shimx64\.efi", entries) is not None,
+          "the firmware starts RoninOS first (its boot entry)")
 
 # What is on the disk now (mounted read-only from the live system).
 sh.run("mkdir -p /mnt/t; mount -o ro,subvol=@ LABEL=RoninOS /mnt/t; mount -o ro,subvol=@home LABEL=RoninOS /mnt/t/home")
@@ -343,6 +376,21 @@ efi = sh.run("mkdir -p /mnt/e; mount -o ro LABEL=EFI /mnt/e 2>/dev/null || mount
 check("/EFI/RoninOS/shimx64.efi" in efi and "/EFI/RoninOS/grubx64.efi" in efi, "the boot loader is Debian's signed shim + GRUB")
 if MODE == "whole":
     check("/EFI/BOOT/BOOTX64.EFI" in efi.upper().replace("/MNT/E", "") or "/EFI/BOOT/BOOTX64.EFI" in efi, "the firmware's default path starts it too")
+elif FREE:
+    if NEW_ESP:
+        check(sh.run("lsblk -lno PARTTYPE,LABEL /dev/vda | grep -i c12a7328-f81f-11d2-ba4b-00a0c93ec93b") .endswith("EFI"),
+              "RoninOS made its own EFI partition in the free space")
+        check("/EFI/BOOT/BOOTX64.EFI" in efi or "/EFI/BOOT/bootx64.efi" in efi, "the firmware's default path on it starts RoninOS")
+    else:
+        check("/EFI/other/grubx64.efi" in efi, "the other Linux's boot loader is still there")
+        check(sh.run("lsblk -lno PARTTYPE /dev/vda | grep -ci c12a7328-f81f-11d2-ba4b-00a0c93ec93b").strip() == "1",
+              "the EFI partition already there is shared (no second one)")
+        check(not re.search(r"/EFI/BOOT/BOOTX64\.EFI", efi, re.I), "the other Linux's default boot path is left alone")
+    check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "RoninOS added only its own partitions, in the free space")
+    check("Other Linux" in grubcfg, "the boot menu offers the other Linux")
+    sh.run(f"mount -o ro {OTHER} /mnt/o")
+    check(sh.run("cd /mnt/o && sha256sum -c --quiet /tmp/other.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every file of the other Linux is intact")
+    sh.run("umount /mnt/o")
 else:
     check("/EFI/Microsoft/Boot/bootmgfw.efi" in efi, "Windows' boot loader is still there")
     check("Windows" in grubcfg, "the boot menu offers Windows")
@@ -358,7 +406,7 @@ sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/ef
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "echo 'GRUB_TERMINAL_INPUT=console; GRUB_TERMINAL_OUTPUT=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
-if MODE == "alongside":
+if MODE != "whole" and not NEW_ESP:   # with its own EFI partition, RoninOS is on the default path already
     # The VM's firmware (OVMF under QEMU) drops the RoninOS boot entry on its next start (a PC
     # keeps it; checked above), and this disk has no default boot file. Test only: put RoninOS's
     # shim + GRUB at the default path so phase 2 starts the same boot loader the entry points to.
@@ -376,7 +424,7 @@ else:
 log("phase 2: boot from the disk" + (" with Secure Boot" if MODE == "whole" else ""))
 q = qemu("installed", code, vars2, [])
 qmp = Qmp(f"{OUT}/qmp.sock")
-if MODE == "alongside":
+if MODE != "whole":
     time.sleep(6); qmp.shot("10-boot-menu")
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")

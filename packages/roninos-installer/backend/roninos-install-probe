@@ -17,6 +17,7 @@ import sys
 GiB = 1024 ** 3
 MIN_RONINOS = 40 * GiB
 WINDOWS_HEADROOM = 10 * GiB      # room for Windows to keep working after it shrinks
+ESP_SIZE = 1 * GiB               # the EFI partition RoninOS makes when a disk has none
 ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 MS_DATA_TYPE = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
 WINDOWS_LOADER = "::/EFI/Microsoft/Boot/bootmgfw.efi"
@@ -76,6 +77,16 @@ def free_after(disk, part_end):
             if 0 <= start - part_end <= 1024 * 1024:     # starts where the partition ends
                 return int(f[3].rstrip("B"))
     return 0
+
+
+def largest_free(disk):
+    """Bytes of the biggest free part of a GPT disk: RoninOS can go there and leave the rest alone.
+    0 on an MBR disk or a disk with no partition table (only a whole disk can be used then)."""
+    out = run("parted", "-m", "-s", disk, "unit", "B", "print", "free", check=False).stdout
+    rows = [line.rstrip(";").split(":") for line in out.splitlines()]
+    if not any(len(f) >= 6 and f[0] == disk and f[5] == "gpt" for f in rows):
+        return 0
+    return max([int(f[3].rstrip("B")) for f in rows if len(f) >= 5 and f[4] == "free"] or [0])
 
 
 def ntfs_info(part):
@@ -159,6 +170,11 @@ def disks():
         parts = d.get("children") or []
         win = windows_on(d["path"], parts)
         used = win["minSize"] - WINDOWS_HEADROOM if win else 0
+        # Free space is offered only next to something: an empty disk is simply used whole.
+        # Without an EFI partition on the disk, RoninOS makes its own (1 GB) there too.
+        free = largest_free(d["path"]) if parts else 0
+        has_esp = any((p.get("parttype") or "").lower() == ESP_TYPE for p in parts)
+        need = MIN_RONINOS + (0 if has_esp else ESP_SIZE)
         found.append({
             "path": d["path"],
             "model": (d.get("model") or "Disk").strip(),
@@ -167,6 +183,8 @@ def disks():
             "used": used,
             "contents": contents(parts, win),
             "windows": win,
+            "freeSpace": free,
+            "freeUsable": free >= need,
         })
     return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "secureBoot": secure_boot()}
 

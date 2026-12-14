@@ -18,6 +18,8 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
       "ssd": true,
       "used": 312000000000,
       "contents": ["Windows"],
+      "freeSpace": 0,
+      "freeUsable": false,
       "windows": {
         "name": "Windows 11",
         "partition": "/dev/nvme0n1p3",
@@ -40,6 +42,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
 - `contents`: what is on the disk, from its partitions' kinds (mounted or not): any of "Windows", "Linux", "encrypted data", "BitLocker", "data". EFI, Microsoft reserved and Windows recovery partitions are not counted. Empty only when the disk has no other partition; the card then says "empty".
 - `windows` is `null` unless Windows was found on that disk. `minSize`/`maxSize` bound the Windows side of the slider (bytes); the RoninOS side is `size of the Windows partition - chosen Windows size + freeAfter` (the free space right after the Windows partition, bytes), and is never below `minRoninOS`. If `hibernated` is true, "Install alongside Windows" is shown disabled with: "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."
+- `freeSpace`: bytes of the biggest free (unpartitioned) part of a GPT disk; 0 on an MBR disk or one with no partition table. `freeUsable`: RoninOS fits there next to what is on the disk (another Linux, data, Windows): at least `minRoninOS`, plus 1 GB when the disk has no EFI partition (RoninOS then makes its own). Never true for a disk with no partitions: "Use a whole disk" covers it. When true, the "how" step offers "Use the free space" first; nothing else on the disk changes.
 - `usable`: "Install alongside Windows" is offered only when true. False and not hibernated means Windows has too little free space: "There isn't enough free space in Windows to put RoninOS next to it." (only "Use a whole disk" is offered).
 - The model name is shown as given; disk kind: "Fast SSD" when `ssd`, else "Hard disk"; then the device name (`nvme0n1`), so two disks of the same model can be told apart; then "has …" from `contents`, or "empty".
 
@@ -53,7 +56,7 @@ The app writes `<file>` with mode 0600 in `$XDG_RUNTIME_DIR`, one `KEY=value` pe
 
 ```
 DISK=/dev/nvme0n1
-MODE=whole                  # whole | alongside
+MODE=whole                  # whole | alongside | free
 WINDOWS_SIZE=480000000000   # bytes, only with MODE=alongside
 USERNAME=maria
 PASSWORD=the password as typed

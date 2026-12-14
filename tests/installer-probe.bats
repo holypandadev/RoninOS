@@ -112,6 +112,44 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
   [ "$(disk /dev/nvme0n1 | jq -r .windows.usable)" = true ]
 }
 
+# parted's answer for one disk: its partition table, then free regions as "start size" pairs (GB).
+parted_says() {
+  local d=$1 label=$2; shift 2
+  { echo '#!/bin/sh'; echo 'echo "BYT;"'
+    echo "[ \"\$3\" = $d ] || exit 0"
+    echo "echo \"$d:$((500 * G))B:virtblk:512:512:$label:Virtio Block Device:;\""
+    while [ $# -gt 0 ]; do echo "echo \"1:$(($1 * G))B:$((($1 + $2) * G - 1))B:$(($2 * G))B:free;\""; shift 2; done
+  } > "$fake/parted"; chmod +x "$fake/parted"
+}
+
+@test "free space on a disk with other systems on it can take RoninOS: the biggest free part is offered" {
+  parted_says /dev/vdd gpt 491 9 300 100
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(disk /dev/vdd | jq -r '.freeSpace, .freeUsable')" = "$((100 * G))"$'\ntrue' ]
+}
+
+@test "free space is not offered when it is too small, on an old MBR disk, or on an empty disk" {
+  parted_says /dev/vdd gpt 300 39
+  run "$probe"
+  [ "$(disk /dev/vdd | jq -r .freeUsable)" = false ]
+  parted_says /dev/vdd msdos 300 100
+  run "$probe"
+  [ "$(disk /dev/vdd | jq -r .freeUsable)" = false ]
+  parted_says /dev/vdb gpt 0 100
+  run "$probe"
+  [ "$(disk /dev/vdb | jq -r .freeUsable)" = false ]      # nothing on it: "Use a whole disk" says it all
+}
+
+@test "a disk without an EFI partition needs 1 GB more free space, for RoninOS's own" {
+  parted_says /dev/vde gpt 0 40
+  run "$probe"
+  [ "$(disk /dev/vde | jq -r .freeUsable)" = false ]
+  parted_says /dev/vde gpt 0 41
+  run "$probe"
+  [ "$(disk /dev/vde | jq -r .freeUsable)" = true ]
+}
+
 @test "the keyboard switch accepts only layout names, never code" {
   run "$probe" --keyboard 'us"});os.execute("x' ''
   [ "$status" -ne 0 ]
