@@ -79,12 +79,22 @@ class Shell:
                 if d: buf += d
             except socket.timeout: pass
             except OSError: break
-            if tag.encode() in buf: break
+            if tag.encode() in buf:
+                # The prompt follows the tag, sometimes in a later piece: take it now, so none of it is
+                # left to show up in the next command's output (2026-12-14: "root@tester" + "-pc:/#").
+                stop = time.time() + 2
+                while not re.search(rb"[#$] ?$", buf.split(tag.encode(), 1)[1]) and time.time() < stop:
+                    try:
+                        d = self.s.recv(65536)
+                        if d: buf += d
+                    except socket.timeout: pass
+                    except OSError: break
+                break
             if again and reset_at is None and self.RESET in buf: reset_at = time.time()
             if reset_at is not None and time.time() > reset_at + 5:
                 LOG.write(f"$ {cmd}\n(the console was reset; again)\n")
                 self.up(); return self.run(cmd, t, again=False)
-        out = buf.decode(errors="replace").split(f"echo QE''{tag[2:]}", 1)[-1].replace(tag, "")
+        out = buf.decode(errors="replace").split(f"echo QE''{tag[2:]}", 1)[-1].split(tag, 1)[0]   # nothing after the tag
         out = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]?|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b", "", out)   # every CSI/OSC, even cut short
         out = "\n".join(l for l in out.splitlines() if not re.match(r"^\S+@\S+:.*[#$]\s*$", l.strip())).strip()   # no prompts
         LOG.write(f"$ {cmd}\n{out}\n"); LOG.flush()
