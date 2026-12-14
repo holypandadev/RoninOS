@@ -1,5 +1,6 @@
 """PCs with an Nvidia card and Secure Boot on are asked to turn Secure Boot off (Nvidia's driver needs it off)."""
 import json
+import re
 
 import pytest
 
@@ -11,14 +12,15 @@ from roninos_installer_tui.app import InstallerApp
 from roninos_installer_tui.paths import Paths
 
 
-def probe_json(nvidia, secure_boot):
-    return json.dumps({"minRoninOS": 40 << 30, "disks": [], "nvidia": nvidia, "secureBoot": secure_boot})
+def probe_json(nvidia, secure_boot, broadcom_wl=False):
+    return json.dumps({"minRoninOS": 40 << 30, "disks": [], "nvidia": nvidia, "broadcomWl": broadcom_wl,
+                       "secureBoot": secure_boot})
 
 
-def model(nvidia=True, secure_boot=True, probed=True):
+def model(nvidia=True, secure_boot=True, probed=True, broadcom_wl=False):
     m = st.Model(Paths.from_environment())
     if probed:
-        m.apply_probe(probe_json(nvidia, secure_boot))
+        m.apply_probe(probe_json(nvidia, secure_boot, broadcom_wl))
     return m
 
 
@@ -80,3 +82,42 @@ async def test_the_screen_explains_it_and_can_restart_into_the_pc_settings(fake_
         await pilot.click("#firmware")
         await wait_for(pilot, lambda: "reboot --firmware-setup" in fake_env["calls"].read_text(),
                        what="restart into the firmware settings")
+
+
+def test_the_probe_answer_says_broadcom_wl():
+    assert pr.parse_probe(probe_json(False, True, broadcom_wl=True)).broadcom_wl is True
+    assert pr.parse_probe(json.dumps({"minRoninOS": 1, "disks": []})).broadcom_wl is False
+
+
+def test_a_broadcom_wifi_card_with_secure_boot_on_is_asked_too(fake_env):
+    m = model(nvidia=False, broadcom_wl=True)
+    assert m.next_step() == st.SECURE_BOOT
+    m = model(nvidia=False, secure_boot=False, broadcom_wl=True)
+    assert m.next_step() == st.KEYBOARD
+
+
+async def secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia, broadcom_wl):
+    probe = tmp_path / "probe.json"
+    probe.write_text(probe_json(nvidia, True, broadcom_wl))
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
+    app = InstallerApp(Paths.from_environment())
+    async with app.run_test(size=(120, 36)) as pilot:
+        await wait_for(pilot, lambda: app.model.probe_result.ok, what="probe")
+        await pilot.press("enter")                      # language: Next
+        await wait_for(pilot, lambda: app.model.step == st.SECURE_BOOT, what="Secure Boot step")
+        return " ".join(re.sub("[│╭╮╰╯─]", " ", screen_text(app)).split())   # the box wraps its lines
+
+
+@pytest.mark.asyncio
+async def test_the_screen_speaks_of_the_wifi_for_a_broadcom_card(fake_env, monkeypatch, tmp_path):
+    text = await secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia=False, broadcom_wl=True)
+    for words in ("Turn off Secure Boot for your WiFi", "Broadcom", "WiFi does not work", "Restart PC"):
+        assert words in text
+    assert "Nvidia" not in text
+
+
+@pytest.mark.asyncio
+async def test_the_screen_names_both_when_both_need_it(fake_env, monkeypatch, tmp_path):
+    text = await secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia=True, broadcom_wl=True)
+    for words in ("Turn off Secure Boot for your drivers", "Nvidia", "Broadcom", "WiFi does not work", "games run slowly"):
+        assert words in text

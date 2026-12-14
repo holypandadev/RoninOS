@@ -192,6 +192,16 @@ teardown() { rm -rf "${W:-}"; }
   grep -qx 'squashfs-root/usr/bin/Xwayland' "$W/list"
 }
 
+@test "Broadcom's wl WiFi driver is built for the ISO's kernel and never loads by itself" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -l "$W/fs.squashfs" | grep -q '/lib/modules/[^/]*/updates/dkms/wl\.ko'
+  unsquashfs -q -d "$W/bcm" "$W/fs.squashfs" etc/modprobe.d/broadcom-sta-dkms.conf usr/share/broadcom-sta/broadcom-sta.ids \
+    etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service >/dev/null
+  [ "$(grep -v '^#' "$W/bcm/etc/modprobe.d/broadcom-sta-dkms.conf")" = "blacklist wl" ]
+  [ -s "$W/bcm/usr/share/broadcom-sta/broadcom-sta.ids" ]
+  [ -e "$W/bcm/etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service" ]
+}
+
 @test "OBS's virtual camera is built for the ISO's kernel" {
   # 2026-12-11: trixie's v4l2loopback 0.15.0 did not build against kernel 7.3 and broke the ISO
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1

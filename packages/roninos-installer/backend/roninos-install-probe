@@ -25,6 +25,7 @@ WINDOWS_LOADER = "::/EFI/Microsoft/Boot/bootmgfw.efi"
 
 SECURE_BOOT_VAR = "firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 NVIDIA = "0x10de"
+BCM_IDS = "/usr/share/broadcom-sta/broadcom-sta.ids"
 
 
 def sysfs(*parts):
@@ -47,6 +48,25 @@ def nvidia_graphics():
         try:
             with open(os.path.join(devices, d, "vendor")) as v, open(os.path.join(devices, d, "class")) as c:
                 if v.read().strip().lower() == NVIDIA and c.read().strip().lower().startswith("0x03"):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def broadcom_wl():
+    """True when a WiFi card needs Broadcom's wl driver: its PCI id is in the list broadcom-sta-dkms
+    ships (the ids a free driver handles are commented out there). wl is a DKMS module like Nvidia's."""
+    try:
+        with open(os.environ.get("RONINOS_PROBE_BCM_IDS", BCM_IDS)) as f:
+            ids = {line.strip().lower() for line in f if line.strip() and not line.lstrip().startswith("#")}
+    except OSError:
+        return False
+    devices = sysfs("bus", "pci", "devices")
+    for d in os.listdir(devices) if os.path.isdir(devices) else []:
+        try:
+            with open(os.path.join(devices, d, "vendor")) as v, open(os.path.join(devices, d, "device")) as i:
+                if v.read().strip().lower().removeprefix("0x") + i.read().strip().lower().removeprefix("0x") in ids:
                     return True
         except OSError:
             continue
@@ -186,7 +206,8 @@ def disks():
             "freeSpace": free,
             "freeUsable": free >= need,
         })
-    return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "secureBoot": secure_boot()}
+    return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "broadcomWl": broadcom_wl(),
+            "secureBoot": secure_boot()}
 
 
 def keyboard(layout, variant=""):

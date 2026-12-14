@@ -292,9 +292,9 @@ class Model:
 
     @property
     def secure_boot_due(self) -> bool:
-        """Nvidia's driver needs Secure Boot off: ask once, as soon as the probe has said so."""
+        """Nvidia's driver and Broadcom's wl need Secure Boot off: ask once, as soon as the probe has said so."""
         r = self.probe_result
-        return r.ok and r.nvidia and r.secure_boot and not self.secure_boot_seen
+        return r.ok and (r.nvidia or r.broadcom_wl) and r.secure_boot and not self.secure_boot_seen
 
     def _secure_boot_or(self, step: str) -> str:
         if self.secure_boot_due:
