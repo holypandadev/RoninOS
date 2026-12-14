@@ -1,3 +1,17 @@
+roninhub (0.1.11) trixie; urgency=medium
+
+  * Updates works like Discover: Applications, then System Software, with
+    one row per system package and a checkbox on every row. Every row is
+    chosen after each check; Select All and Select None sit below, and the
+    button updates only what is chosen ("Update 3 selected").
+  * A partial choice of system packages asks apt first what it needs. A
+    package left out that a chosen one needs is named, and updated too only
+    if you say so; a choice apt can't install on its own is refused with why.
+    Nothing is upgraded blindly, and the restart installs only that choice.
+  * Apps update one by one, each row with its own progress.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 14 Dec 2026 13:45:00 -0400
+
 roninhub (0.1.10) trixie; urgency=medium
 
   * A failed change of NVIDIA driver branch puts back the driver you had,
