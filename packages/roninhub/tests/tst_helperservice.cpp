@@ -3,6 +3,7 @@
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QSignalSpy>
@@ -68,7 +69,16 @@ class TstHelperService : public QObject
 
     QDBusMessage callHelper(const QString &method)
     {
-        return QDBusMessage::createMethodCall("org.roninos.Hub1", "/org/roninos/Hub1", "org.roninos.Hub1", method);
+        QDBusMessage m = QDBusMessage::createMethodCall("org.roninos.Hub1", "/org/roninos/Hub1", "org.roninos.Hub1", method);
+        if (method == QLatin1String("DownloadUpgrades"))
+            m << QStringList{};  // nothing chosen: the whole batch
+        return m;
+    }
+    QDBusMessage callWith(const QString &method, const QStringList &packages)
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall("org.roninos.Hub1", "/org/roninos/Hub1", "org.roninos.Hub1", method);
+        m << packages;
+        return m;
     }
 private slots:
     void initTestCase()
@@ -243,6 +253,7 @@ private slots:
         QVERIFY(finished.first().at(1).toBool());
         QCOMPARE(text(state.path() + "/staged"), QStringLiteral("bash 5.3\n"));
         QCOMPARE(text(state.path() + "/staged-size").trimmed(), QStringLiteral("1234"));
+        QCOMPARE(text(state.path() + "/staged-command").trimmed(), QStringLiteral("full-upgrade"));
         QVERIFY(text(state.path() + "/staged-options").split('\n').contains("Dir::State::Lists=" + state.path() + "/staged-lists"));
         QVERIFY(QFile::exists(state.path() + "/staged-lists/deb.roninos.org_dists_trixie_InRelease"));
         QVERIFY2(text(state.path() + "/apt.log").contains("--no-remove"), qPrintable(text(state.path() + "/apt.log")));
@@ -312,6 +323,98 @@ private slots:
         polkit.answerWaiting(true);
         QTRY_VERIFY(started.isFinished());
         QCOMPARE(started.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // Some updates chosen: apt says what they really need, with nothing installed or removed.
+    void plan_lists_what_a_selection_really_installs()
+    {
+        fakeApt("Inst libfoo1 [1.0] (2.0 Debian:13 [amd64])\\nInst foo [1.0] (2.0 Debian:13 [amd64])");
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"foo"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().message()));
+        QDBusPendingReply<QList<UpgradeInfo>> plan(w);
+        QCOMPARE(plan.value().size(), 2);
+        QCOMPARE(plan.value().at(0).name, QStringLiteral("libfoo1"));
+        QCOMPARE(plan.value().at(0).to, QStringLiteral("2.0"));
+        const QString log = text(state.path() + "/apt.log");
+        QVERIFY2(log.contains(QRegularExpression("^-s -q .*--no-remove install --only-upgrade foo$", QRegularExpression::MultilineOption)), qPrintable(log));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // A new package a chosen update pulls in (a new kernel) is in the plan, with no old version.
+    void plan_includes_new_packages_a_selection_pulls_in()
+    {
+        fakeApt("Inst linux-image-6.12.9-amd64 (6.12.9-1 Debian:13 [amd64])\\nInst linux-image-amd64 [6.12.8-1] (6.12.9-1 Debian:13 [amd64])");
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"linux-image-amd64"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().message()));
+        QDBusPendingReply<QList<UpgradeInfo>> plan(w);
+        QCOMPARE(plan.value().size(), 2);
+        QCOMPARE(plan.value().at(0).name, QStringLiteral("linux-image-6.12.9-amd64"));
+        QVERIFY(plan.value().at(0).from.isEmpty());
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // Names come from another process: only package names, never options; an empty choice is no plan.
+    void plan_refuses_anything_but_package_names()
+    {
+        fakeApt("Inst foo [1.0] (2.0 Debian:13 [amd64])");
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        for (const QStringList &bad : {QStringList{"-oAPT::x=1"}, QStringList{"foo bar"}, QStringList{}}) {
+            QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", bad), 20000));
+            QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+            QVERIFY2(w.isError(), qPrintable(bad.join(',')));
+            QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.InvalidName"));
+        }
+        QVERIFY(!text(state.path() + "/apt.log").contains("install"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // A choice apt can't install on its own (it needs a removal, or apt fails) is refused with why.
+    void plan_refuses_a_choice_that_removes_or_that_apt_cannot_do()
+    {
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        fakeApt("Inst foo [1.0] (2.0 Debian:13 [amd64])\\nRemv bar [1.0]");
+        QDBusPendingCallWatcher removes(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"foo"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(removes.isFinished(), 20000);
+        QCOMPARE(removes.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        const QString apt = fakeApt("x");
+        QFile broken(apt);
+        QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        broken.write("#!/bin/sh\necho 'E: Unable to correct problems, you have held broken packages.'\nexit 100\n");
+        broken.close();
+        QDBusPendingCallWatcher fails(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"foo"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(fails.isFinished(), 20000);
+        QCOMPARE(fails.error().name(), QStringLiteral("org.roninos.Hub1.Error.CantSplit"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // Downloading a choice stages exactly what apt said it needs, and how the restart installs it.
+    void download_of_a_choice_stages_only_what_it_needs()
+    {
+        fakeApt("Inst libfoo1 [1.0] (2.0 Debian:13 [amd64])\\nInst foo [1.0] (2.0 Debian:13 [amd64])");
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callWith("DownloadUpgrades", {"foo"}), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(finished.first().at(1).toBool());
+        QCOMPARE(text(state.path() + "/staged"), QStringLiteral("libfoo1 2.0\nfoo 2.0\n"));
+        QCOMPARE(text(state.path() + "/staged-command").trimmed(), QStringLiteral("install"));
+        const QString log = text(state.path() + "/apt.log");
+        QVERIFY2(log.contains(QRegularExpression(" -y -d --no-remove install --only-upgrade foo$", QRegularExpression::MultilineOption)), qPrintable(log));
+        QVERIFY2(!log.contains(QRegularExpression(" -y -d .*full-upgrade", QRegularExpression::MultilineOption)), qPrintable(log));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }

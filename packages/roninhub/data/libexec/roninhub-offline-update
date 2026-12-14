@@ -57,10 +57,27 @@ fi
 kernels_before=$(ls "$MODULES" 2>/dev/null)
 mapfile -t opts < <(grep -v '^$' "$STATE/staged-options" 2>/dev/null)
 
+# The whole batch (full-upgrade), or only the updates chosen in RoninHub and what apt said they
+# need (install of exactly the staged packages).
+command=$(cat "$STATE/staged-command" 2>/dev/null || echo full-upgrade)
+mapfile -t names < <(awk 'NF {print $1}' "$STATE/staged")
+
 log "finishing any package left half done"
 dpkg --configure -a
-log "installing $(wc -l < "$STATE/staged") updates"
-if apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold -y --no-download --no-remove full-upgrade; then
+log "installing ${#names[@]} updates"
+case "$command" in
+  full-upgrade) install=(full-upgrade) ;;
+  install) install=(install --only-upgrade "${names[@]}") ;;
+  *) install=() ;;
+esac
+# apt marks the packages it is told to install as chosen by hand; what was automatic stays so,
+# so a library nobody needs any more can still be removed later.
+auto=()
+[ "$command" = install ] && mapfile -t auto < <(apt-mark showauto "${names[@]}")
+if [ ${#install[@]} -eq 0 ]; then
+  log "unknown staged command: $command"
+  lines=("failed	The update couldn't be installed. RoninHub will offer it again.")
+elif apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold -y --no-download --no-remove "${install[@]}"; then
   lines=(ok)
 else
   # Some packages may already be new: say so, and still make sure the PC starts (driver check below).
@@ -68,7 +85,8 @@ else
   dpkg --configure -a
   lines=("failed	Part of the update couldn't be installed. RoninHub will offer the rest again.")
 fi
-rm -f "$STATE/staged" "$STATE/staged-size"
+[ ${#auto[@]} -gt 0 ] && apt-mark auto "${auto[@]}"
+rm -f "$STATE/staged" "$STATE/staged-size" "$STATE/staged-command"
 rm -rf "$STATE/staged-lists"
 
 # The NVIDIA driver must be built for every new kernel; never boot into a black screen.

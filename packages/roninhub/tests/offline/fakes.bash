@@ -10,14 +10,15 @@ setup_fakes() {
   printf 'linux-image-amd64 6.2\nbash 5.3\n' > "$RONINHUB_STATE_DIR/staged"
   echo 100000000 > "$RONINHUB_STATE_DIR/staged-size"
   printf -- '-o\nDir::State::Lists=%s/staged-lists\n' "$RONINHUB_STATE_DIR" > "$RONINHUB_STATE_DIR/staged-options"
-  export FREE_KB=${FREE_KB:-50000000} APT_RC=0 DPKG_AUDIT="" NEW_KERNEL="" DKMS_OK=1 NVIDIA=""
-  for c in apt-get dpkg dpkg-query dkms systemctl grub-set-default df; do
+  export FREE_KB=${FREE_KB:-50000000} APT_AUTO="" APT_RC=0 DPKG_AUDIT="" NEW_KERNEL="" DKMS_OK=1 NVIDIA=""
+  for c in apt-get apt-mark dpkg dpkg-query dkms systemctl grub-set-default df; do
     cat > "$BIN/$c" <<EOS
 #!/bin/bash
 echo "$c \$*" >> "\$LOG"
 case "$c \$1" in
   "df "*) printf 'Filesystem 1K-blocks Used Available Use%% Mounted\n/dev/x 1 1 %s 1%% /\n' "\$FREE_KB" ;;
   "dpkg --audit") printf '%s' "\$DPKG_AUDIT" ;;
+  "apt-mark showauto") for p in \$APT_AUTO; do echo "\$p"; done ;;
   "dpkg-query "*) for p in \$NVIDIA; do echo "\$p install ok installed"; done ;;
   "apt-get "*) if [ -n "\$NEW_KERNEL" ]; then mkdir -p "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL"; fi; exit "\$APT_RC" ;;
   "dkms "*) if [ "\$DKMS_OK" = 1 ]; then mkdir -p "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL/updates/dkms"; touch "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL/updates/dkms/nvidia.ko.xz"; else exit 10; fi ;;

@@ -26,6 +26,37 @@ teardown() { rm -rf "$T"; }
   [ ! -e "$RONINHUB_STATE_DIR/staged" ]
 }
 
+@test "chosen updates: only the staged packages are installed, and what was automatic stays so" {
+  printf 'libfoo1 2.0\nfoo 2.0\n' > "$RONINHUB_STATE_DIR/staged"
+  echo install > "$RONINHUB_STATE_DIR/staged-command"
+  export APT_AUTO="libfoo1"
+  run "$S"
+  [ "$status" -eq 0 ]
+  grep -q "^apt-get -o Dir::State::Lists=$RONINHUB_STATE_DIR/staged-lists -o Dpkg::Options::=--force-confold -y --no-download --no-remove install --only-upgrade libfoo1 foo$" "$LOG"
+  ! grep -q "full-upgrade" "$LOG"
+  grep -qx "apt-mark showauto libfoo1 foo" "$LOG"
+  grep -qx "apt-mark auto libfoo1" "$LOG"
+  [ "$(grep -n '^apt-get' "$LOG" | cut -d: -f1)" -lt "$(grep -n '^apt-mark auto' "$LOG" | cut -d: -f1)" ]
+  [ "$(result)" = "ok" ]
+  [ ! -e "$RONINHUB_STATE_DIR/staged-command" ]
+}
+
+@test "chosen updates with nothing automatic among them: no apt-mark auto" {
+  echo install > "$RONINHUB_STATE_DIR/staged-command"
+  run "$S"
+  grep -q -- "--no-remove install --only-upgrade linux-image-amd64 bash$" "$LOG"
+  ! grep -q "^apt-mark auto" "$LOG"
+}
+
+@test "a staged command it doesn't know installs nothing and says so" {
+  echo "remove" > "$RONINHUB_STATE_DIR/staged-command"
+  run "$S"
+  ! grep -q '^apt-get' "$LOG"
+  result | grep -q "^failed	"
+  [ ! -e "$RONINHUB_STATE_DIR/staged" ]
+  [ "$(tail -n1 "$LOG")" = "systemctl reboot" ]
+}
+
 @test "too little free space: nothing installed, the batch stays, the result says why" {
   export FREE_KB=200000
   run "$S"
