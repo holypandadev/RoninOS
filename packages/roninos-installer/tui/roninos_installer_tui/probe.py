@@ -45,6 +45,7 @@ class ProbeResult:
     min_ronin: int = 0
     disks: List[DiskInfo] = field(default_factory=list)
     nvidia: bool = False          # an Nvidia graphics card
+    broadcom_wl: bool = False     # a Broadcom WiFi card that needs the wl driver
     secure_boot: bool = False     # Secure Boot is on
 
 
@@ -63,7 +64,8 @@ def parse_probe(text) -> ProbeResult:
     if not isinstance(root, dict) or not isinstance(root.get("disks"), list):
         return ProbeResult(error=NOT_UNDERSTOOD)
     r = ProbeResult(ok=True, min_ronin=_bytes(root.get("minRoninOS")),
-                    nvidia=root.get("nvidia") is True, secure_boot=root.get("secureBoot") is True)
+                    nvidia=root.get("nvidia") is True, broadcom_wl=root.get("broadcomWl") is True,
+                    secure_boot=root.get("secureBoot") is True)
     for o in root["disks"]:
         if not isinstance(o, dict) or not o.get("path"):
             continue

@@ -1,3 +1,10 @@
+roninos-installer (0.1.3) trixie; urgency=medium
+
+  * A PC with a Broadcom WiFi card that needs Broadcom's driver and Secure Boot
+    on is asked to turn Secure Boot off, as one with an Nvidia card is.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 14 Dec 2026 14:07:53 -0400
+
 roninos-installer (0.1.2) trixie; urgency=medium
 
   * "Use the free space": RoninOS can go in the free part of a disk next to

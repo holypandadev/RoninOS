@@ -399,22 +399,35 @@ class SummaryScreen(StepScreen):
 
 
 class SecureBootScreen(StepScreen):
-    """Only for PCs with an Nvidia card and Secure Boot on."""
-    title_text = "Turn off Secure Boot for your Nvidia card"
+    """Only for PCs with an Nvidia card or a Broadcom WiFi card that needs wl, and Secure Boot on."""
     next_label = "Continue"
     extra_buttons = (("firmware", "Restart PC"),)
 
+    def compose(self) -> ComposeResult:
+        r = self.model.probe_result
+        self.nvidia, self.wifi = r.nvidia, r.broadcom_wl
+        self.title_text = ("Turn off Secure Boot for your drivers" if self.nvidia and self.wifi else
+                           "Turn off Secure Boot for your WiFi" if self.wifi else
+                           "Turn off Secure Boot for your Nvidia card")
+        yield from super().compose()
+
     def content(self):
+        what = ("an Nvidia graphics card and a Broadcom WiFi card" if self.nvidia and self.wifi else
+                "a Broadcom WiFi card" if self.wifi else "an Nvidia graphics card")
+        driver = ("their drivers" if self.nvidia and self.wifi else
+                  "Broadcom's WiFi driver" if self.wifi else "Nvidia's driver")
+        until = ("the WiFi does not work and games run slowly" if self.nvidia and self.wifi else
+                 "the WiFi does not work (a network cable does)" if self.wifi else
+                 "games run slowly")
         steps = Text.assemble(
-            "Your PC has an Nvidia graphics card and Secure Boot is on. RoninOS installs Nvidia's driver "
-            "for you, and that driver only works with Secure Boot turned off, and kept off.\n\n",
+            f"Your PC has {what} and Secure Boot is on. RoninOS installs {driver} "
+            "for you, and it only works with Secure Boot turned off, and kept off.\n\n",
             ("How to turn it off\n", f"bold {WHITE}"),
             "1. Choose ", ("Restart PC", "bold"), ". Your PC restarts into its settings (BIOS or UEFI).\n",
             "2. Find ", ("Secure Boot", "bold"), ", often under Boot or Security, and set it to ",
             ("Disabled", "bold"), ".\n",
             "3. Save, exit, and start from this USB stick again.\n\n",
-            ("You can also continue and turn it off later. Until then RoninOS works, "
-             "but without Nvidia's driver: games run slowly.", GREY))
+            (f"You can also continue and turn it off later. Until then RoninOS works, but {until}.", GREY))
         steps.stylize(WHITE, 0, steps.plain.index("How to"))
         yield Static(steps, id="secure-boot-box", classes="box")
 

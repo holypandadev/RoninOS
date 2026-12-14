@@ -172,7 +172,8 @@ q = qemu("live", f"{OVMF}/OVMF_CODE_4M.fd", vars1, ["-cdrom", ISO, "-kernel", f"
          "-append", "boot=live components username=ronin hostname=roninos console=ttyS0 systemd.debug_shell=ttyS1"])
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the live system starts")
-if os.environ.get("INSTALL_TEST_LIVE_SETUP"):
+LIVE_SETUP = os.environ.get("INSTALL_TEST_LIVE_SETUP")
+if LIVE_SETUP:
     sh.run("mkdir -p /mnt/x; mount -t 9p -o trans=virtio xfer /mnt/x 2>/dev/null; true")
     log("live setup: " + sh.run(os.environ["INSTALL_TEST_LIVE_SETUP"], 1200)[-400:])
 
@@ -219,6 +220,17 @@ if MODE == "alongside":
     check('"usable": true' in probe, "the installer finds Windows and can put RoninOS next to it")
 if FREE:
     check('"freeUsable": true' in probe and '"Linux"' in probe, "the installer sees the other Linux and offers the free space next to it")
+check('"broadcomWl": false' in probe, "the installer sees no Broadcom WiFi card needing wl here")
+# Broadcom's wl driver: off on a PC without one of its cards, built for this kernel, loaded for one.
+if not LIVE_SETUP:   # an older ISO's live system set up for a backend test has no wl yet
+    check(sh.run("systemctl is-active roninos-broadcom-wifi.service") == "active" and
+          sh.run("lsmod | awk '$1 == \"wl\"' | wc -l") == "0", "Broadcom's wl driver stays off on a PC without its card")
+    wl = sh.run("f=/tmp/bcm; mkdir -p $f/sys/bus/pci/devices/0000:09:00.0 && echo 0x14e4 > $f/sys/bus/pci/devices/0000:09:00.0/vendor && "
+                "echo 0x43a0 > $f/sys/bus/pci/devices/0000:09:00.0/device && RONINOS_SYSFS=$f/sys RONINOS_RUN=$f/run "
+                "/usr/lib/roninos/broadcom-wifi; lsmod | awk '$1 == \"wl\"' | wc -l; grep -c '^blacklist' $f/run/modprobe.d/roninos-broadcom-wifi.conf; "
+                "modprobe -r wl", 120)
+    LOG.write(wl + "\n")
+    check(wl.split()[:2] == ["1", "7"], "Broadcom's wl driver is built for the RoninOS kernel and loads for a card that needs it")
 
 if UI:
     # Through the installer's own screens, with the keyboard, as a person would.

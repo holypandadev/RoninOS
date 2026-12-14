@@ -1,0 +1,73 @@
+--- a/debian/broadcom-sta-dkms.modprobe
++++ b/debian/broadcom-sta-dkms.modprobe
+@@ -1,8 +1,4 @@
+-# wl module from Broadcom conflicts with the following modules:
+-blacklist b43
+-blacklist b43legacy
+-blacklist b44
+-blacklist bcma
+-blacklist brcm80211
+-blacklist brcmsmac
+-blacklist ssb
++# RoninOS: wl's own table matches every WiFi card of any maker, so it never loads on its own.
++# roninos-broadcom-wifi loads it at boot for the cards listed in /usr/share/broadcom-sta/broadcom-sta.ids
++# only, and only then keeps the free drivers it conflicts with away.
++blacklist wl
+--- a/debian/control
++++ b/debian/control
+@@ -14,19 +14,6 @@
+ Vcs-Browser: https://salsa.debian.org/broadcom-sta-team/broadcom-sta
+ Testsuite: autopkgtest-pkg-dkms
+ 
+-Package: broadcom-sta-common
+-Architecture: amd64 i386
+-Depends: ${misc:Depends}
+-Recommends: broadcom-sta-source
+-Description: Common files for the Broadcom STA Wireless driver
+- Broadcom STA is a binary-only device driver to support the following IEEE
+- 802.11a/b/g/n wireless network cards: BCM4311-, BCM4312-, BCM4313-,
+- BCM4321-, BCM4322-, BCM43142-, BCM43224-, BCM43225-, BCM43227-, BCM43228-,
+- BCM4331-, BCM4360-, and BCM4352-based hardware.
+- .
+- This package contains the common files and it should not be installed manually
+- (it will be installed automatically as needed).
+-
+ Package: broadcom-sta-dkms
+ Architecture: amd64 i386
+ Depends: ${misc:Depends}
+@@ -46,24 +33,3 @@
+  .
+  The wireless-tools package is also required in order to make use of these
+  modules. Kernel source or headers are required to compile these modules.
+-
+-Package: broadcom-sta-source
+-Architecture: amd64 i386
+-Depends:
+- ${misc:Depends},
+- debhelper-compat (= 13),
+- make,
+- xz-utils
+-Description: Source for the Broadcom STA Wireless driver
+- Broadcom STA is a binary-only device driver to support the following IEEE
+- 802.11a/b/g/n wireless network cards: BCM4311-, BCM4312-, BCM4313-,
+- BCM4321-, BCM4322-, BCM43142-, BCM43224-, BCM43225-, BCM43227-, BCM43228-,
+- BCM4331-, BCM4360-, and BCM4352-based hardware.
+- .
+- This package provides the source code for the wl kernel modules. It makes use
+- of kernel-package or module-assistant build systems. The alternative
+- broadcom-sta-dkms package can be installed instead and might be easier to use
+- with simple system configurations.
+- .
+- The wireless-tools package is also required in order to make use of these
+- modules.  Kernel source or headers are required to compile these modules.
+--- a/debian/rules
++++ b/debian/rules
+@@ -52,7 +52,7 @@
+ 	# Make suitable tarball for module-assisant and kernel-package
+ 	cd debian/$(source_package)/usr/src && tar cfJ $(source_name).tar.xz modules && rm -rf modules
+ 
+-override_dh_install: install-dkms install-source
++override_dh_install: install-dkms
+ 
+ override_dh_dkms:
+ 	dh_dkms -V $(version)

@@ -41,6 +41,10 @@ of them follows. `tests/third-party.bats` checks the rules that a machine can ch
 | `pkg.fnm` | fnm, Node.js version manager (developer tools) | same |
 | `pkg.roninos-go` | the Go toolchain (developer tools) | same |
 
+Broadcom's wl WiFi driver (`deb.broadcom-sta`) is Debian's non-free `broadcom-sta`, rebuilt here: its
+core is an object file Broadcom built, linked into a module for our kernel on the PC itself (DKMS). It
+loads only on PCs with one of the older Broadcom cards that no free driver handles.
+
 The Nvidia driver comes from NVIDIA's own apt repository, signed by NVIDIA, with its versions pinned in
 `packages/roninos-nvidia*/mirror.list`.
 
