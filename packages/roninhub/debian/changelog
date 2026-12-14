@@ -1,3 +1,12 @@
+roninhub (0.1.13) trixie; urgency=medium
+
+  * A welcome the first time RoninHub opens (roninos-session opens it at the
+    first login): the RoninOS logo, "Welcome to RoninOS", one line on what
+    RoninHub is for, and Continue. Only Continue is remembered; closing the
+    window instead shows the welcome again the next time RoninHub opens.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 14 Dec 2026 17:10:00 -0400
+
 roninhub (0.1.12) trixie; urgency=medium
 
   * Updates works like Discover: Applications, then System Software, with
