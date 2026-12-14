@@ -263,7 +263,18 @@ else:
         # and uses the room as it is (audit 2026-12-13).
         write_answers()
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
-        out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
+        # Started the way the app starts it (no input, its own session), in the background, so a
+        # try that never ends is caught with what was still running instead of stalling the shell.
+        sh.run("rm -f /tmp/try.out; setsid sh -c '/usr/lib/roninos-installer/roninos-install --config /tmp/answers"
+               " </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &")
+        end = time.time() + 600
+        while time.time() < end and "RC=" not in sh.run("cat /tmp/try.out", 10):
+            time.sleep(5)
+        out = sh.run("cat /tmp/try.out", 10)
+        if "RC=" not in out:
+            log("the failed try is still running after 10 minutes:\n"
+                + sh.run("ps -eo pid,ppid,stat,wchan:24,args --forest | grep -v ' \\[' | tail -n 40", 30)
+                + "\n" + sh.run("tail -n 30 /var/log/roninos-install.log", 10))
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m.real\" \"$m\"")
         check("RC=1" in out and "FAILED" in out, "a try that fails after shrinking Windows says it failed")
         check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "it takes RoninOS's partition away again")
@@ -271,7 +282,7 @@ else:
         check('"usable": true' in again, "the next try is offered next to Windows again")
     write_answers()
     t0 = time.time()
-    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers; echo RC=$?", 1800)
+    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800)
     took = time.time() - t0
     log(f"install took {took:.0f} s")
     log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
