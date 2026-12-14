@@ -159,5 +159,5 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -q 'ref: ${{ needs.detect.outputs.branch }}' "$BATS_TEST_TMPDIR/tests-job"
   grep -q 'needs: \[detect, iso, tests\]' $w
   grep -q '^  install-test:' .github/workflows/iso.yml
-  grep -q 'mode: \[whole, alongside\]' .github/workflows/iso.yml
+  grep -q 'mode: \[whole, alongside, free, free-new-esp\]' .github/workflows/iso.yml
 }
