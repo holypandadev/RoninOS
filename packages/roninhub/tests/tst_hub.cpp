@@ -1413,6 +1413,48 @@ private slots:
         hub->removeSource("/etc/apt/sources.list.d/vscode.sources");
         QCOMPARE(debs->calls, QStringList{"remove-source /etc/apt/sources.list.d/vscode.sources"});
     }
+
+    // The welcome: shown until Continue, per user; a run closed without Continue shows it again.
+    void the_welcome_shows_until_continue()
+    {
+        const QString seen = stateDir.path() + "/welcome/seen";
+        QFile::remove(seen);
+        QSignalSpy changed(hub, &Hub::welcomeChanged);
+        hub->setWelcomeState(seen);
+        QVERIFY(!hub->welcomeSeen());
+        make();                                  // closed without Continue
+        hub->setWelcomeState(seen);
+        QVERIFY(!hub->welcomeSeen());
+        QSignalSpy changed2(hub, &Hub::welcomeChanged);
+        hub->finishWelcome();
+        QVERIFY(hub->welcomeSeen());
+        QCOMPARE(changed2.size(), 1);
+        QVERIFY(QFile::exists(seen));
+        make();                                  // every later open goes straight to the hub
+        hub->setWelcomeState(seen);
+        QVERIFY(hub->welcomeSeen());
+    }
+
+    // Without a state file set (tests, screenshots) there is no welcome.
+    void no_welcome_without_a_state_file()
+    {
+        QVERIFY(hub->welcomeSeen());
+    }
+
+    // If the flag can't be saved, Continue still lets you in (for this run).
+    void continue_works_when_the_flag_cannot_be_saved()
+    {
+        QFile blocker(stateDir.path() + "/not-a-dir");
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        const QString seen = stateDir.path() + "/not-a-dir/roninhub/welcome-seen";
+        hub->setWelcomeState(seen);
+        QVERIFY(!hub->welcomeSeen());
+        hub->finishWelcome();
+        QVERIFY(hub->welcomeSeen());
+        QVERIFY(!QFile::exists(seen));
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TstHub)

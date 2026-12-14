@@ -54,6 +54,7 @@ class Hub : public QObject
     // The Drivers card: one map per graphics card (title, detail, state, recommended, status, percent).
     Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
     Q_PROPERTY(QString restartReason READ restartReason NOTIFY restartChanged)
+    Q_PROPERTY(bool welcomeSeen READ welcomeSeen NOTIFY welcomeChanged)
 public:
     using Loader = std::function<bool(Catalog &)>;
     // Takes ownership of the backends.
@@ -93,6 +94,10 @@ public:
     void setCommands(ICommands *commands);  // takes ownership
     void setRebootRequiredPath(const QString &path) { m_rebootRequired = path; }
     void setRestartState(const QString &file, const QString &bootId);
+    // The welcome on the first open: due until Continue writes <file>. No file set: no welcome.
+    void setWelcomeState(const QString &file);
+    bool welcomeSeen() const { return m_welcomeSeen; }
+    Q_INVOKABLE void finishWelcome();
     // The offline update's result (root's file) and where this user keeps which one was said.
     // background: the timer's check, with no window: the result is said as a notification.
     void setOfflineResult(const QString &resultFile, const QString &seenFile, bool background = false);
@@ -168,6 +173,7 @@ public:
 
 signals:
     void restartChanged();
+    void welcomeChanged();
     void restartAsked(const QString &reason);  // ask in the app: Restart now or Later
     void jobChanged(const QString &id, int percent, const QString &phase, const QString &status);
     void jobFinished(const QString &id, bool ok, const QString &message);
@@ -291,6 +297,8 @@ private:
     ICommands *m_commands = nullptr;
     QString m_rebootRequired = QStringLiteral("/run/reboot-required");
     QString m_restartFile, m_bootId, m_restartReason;
+    QString m_welcomeFile;
+    bool m_welcomeSeen = true;
     QHash<QString, bool> m_driverAvailable;  // driver package -> some apt source has it
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"

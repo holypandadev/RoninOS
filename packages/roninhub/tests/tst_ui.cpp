@@ -28,6 +28,8 @@ class TstUi : public QObject
     DesktopSettings *desktop = nullptr;
     PcSettings *pc = nullptr;
     QTemporaryDir *home = nullptr;
+    QString welcomeFile;   // set before open() to have a first run with the welcome
+    QTemporaryDir welcomeDir;
 
     void open(bool emptyCatalogue, const QString &lspci = {})
     {
@@ -55,6 +57,8 @@ class TstUi : public QObject
         pc->setSystemConfigDirs({});
         pc->setDebs(debs);
         pc->addStartupApp("com.discordapp.Discord");
+        if (!welcomeFile.isEmpty())
+            hub->setWelcomeState(welcomeFile);
         registerHub(hub, desktop, pc);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
@@ -149,9 +153,22 @@ class TstUi : public QObject
         return nullptr;
     }
 
+    void openUpdates()
+    {
+        open(false);
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}, {"libfoo1", "1.0", "2.0", 5000}};
+        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QVERIFY(done.wait(5000));
+        window->setProperty("page", QStringLiteral("updates"));
+        QCoreApplication::processEvents();
+    }
+
 private slots:
     void cleanup()
     {
+        welcomeFile.clear();
         delete engine;
         delete hub;
         engine = nullptr;
@@ -446,17 +463,6 @@ private slots:
         }
         return texts;
     }
-    void openUpdates()
-    {
-        open(false);
-        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}, {"libfoo1", "1.0", "2.0", 5000}};
-        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
-        QSignalSpy done(hub, &Hub::updatesRefreshed);
-        hub->refreshUpdateList();
-        QVERIFY(done.wait(5000));
-        window->setProperty("page", QStringLiteral("updates"));
-        QCoreApplication::processEvents();
-    }
     QVariant propOf(const QString &name, const char *prop) const
     {
         QQuickItem *i = find(name);
@@ -610,6 +616,46 @@ private slots:
         QVERIFY2(b.contains(m), qPrintable(QString("bar %1,%2 %3x%4 text %5,%6 %7x%8").arg(b.x()).arg(b.y()).arg(b.width()).arg(b.height())
                                                .arg(m.x()).arg(m.y()).arg(m.width()).arg(m.height())));
         QVERIFY(b.left() >= 0 && b.right() <= window->width());
+    }
+
+    // First open: the welcome covers the window (logo, title, one line, Continue); nothing else is reachable.
+    void the_first_open_shows_the_welcome()
+    {
+        welcomeFile = welcomeDir.path() + "/" + QTest::currentTestFunction() + "/roninhub/welcome-seen";
+        open(false);
+        QTRY_VERIFY(shown(find("welcomePage")));
+        const QStringList texts = textsIn(find("welcomePage"));
+        QVERIFY2(texts.contains("Welcome to RoninOS"), qPrintable(texts.join(" | ")));
+        QVERIFY2(texts.contains("Install apps and keep your system up to date, all in one place."), qPrintable(texts.join(" | ")));
+        QVERIFY(shown(find("welcomeLogo")));
+        QVERIFY(shown(find("welcomeContinue")));
+        QQuickItem *page = find("welcomePage");
+        QCOMPARE(page->width(), window->width());
+        QVERIFY(page->z() > find("sidebar")->z());
+    }
+
+    // Continue opens the normal hub, on the page it was asked for, and is remembered.
+    void continue_opens_the_hub()
+    {
+        welcomeFile = welcomeDir.path() + "/" + QTest::currentTestFunction() + "/roninhub/welcome-seen";
+        open(false);
+        window->setProperty("page", QStringLiteral("updates"));
+        QTRY_VERIFY(shown(find("welcomePage")));
+        QVERIFY(click("welcomeContinue"));
+        QTRY_VERIFY(!shown(find("welcomePage")));
+        QCOMPARE(window->property("page").toString(), QStringLiteral("updates"));
+        QVERIFY(QFile::exists(welcomeFile));
+    }
+
+    // Once seen, RoninHub opens straight to the hub.
+    void a_later_open_skips_the_welcome()
+    {
+        welcomeFile = welcomeDir.path() + "/" + QTest::currentTestFunction() + "/roninhub/welcome-seen";
+        open(false);
+        QVERIFY(click("welcomeContinue"));
+        open(false);
+        QVERIFY(!shown(find("welcomePage")));
+        QVERIFY(shown(find("sidebar")));
     }
 
     // While it updates, each row says how far it is: Waiting, a percent, then Ready at restart.
