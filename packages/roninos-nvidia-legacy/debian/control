@@ -17,6 +17,10 @@ Description: Nvidia driver for GeForce GTX 900 and 10 cards (Maxwell to Volta)
  across suspend, and the variables Hyprland needs. RoninHub installs it for
  the cards it detects. Secure Boot must be off: DKMS modules are not signed
  by a key the firmware trusts.
+ .
+ To switch to it with apt instead (apt can't do it in one step):
+ "sudo apt purge roninos-nvidia", then "sudo apt install roninos-nvidia-legacy-pin",
+ then "sudo apt install roninos-nvidia-legacy".
 
 Package: roninos-nvidia-legacy-pin
 Architecture: all
@@ -26,3 +30,7 @@ Description: keep Nvidia's driver at the 580 branch (Maxwell to Volta)
  names. This pin makes apt pick 580, the last branch for GeForce GTX 900 and
  10 cards, for installs and upgrades alike. RoninHub installs it right before
  roninos-nvidia-legacy, which depends on it.
+ .
+ Removing roninos-nvidia-legacy leaves this pin: remove it too
+ ("sudo apt purge roninos-nvidia-legacy roninos-nvidia-legacy-pin") before
+ installing roninos-nvidia, or apt can't find that driver's versions.

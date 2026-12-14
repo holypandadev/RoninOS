@@ -17,3 +17,7 @@ Description: Nvidia driver for GeForce GTX 16 and RTX cards (Turing and newer)
  across suspend, and the variables Hyprland needs. RoninHub installs it for
  the cards it detects. Secure Boot must be off: DKMS modules are not signed
  by a key the firmware trusts.
+ .
+ To switch to it from the 580 driver with apt instead (apt can't do it in one
+ step): "sudo apt purge roninos-nvidia-legacy roninos-nvidia-legacy-pin", then
+ "sudo apt install roninos-nvidia".
