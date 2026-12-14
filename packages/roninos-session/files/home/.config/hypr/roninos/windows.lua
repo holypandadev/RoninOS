@@ -9,6 +9,12 @@ else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
 end
 
+-- Three desktops are always there, as in KDE, even with no windows on them (Hyprland otherwise keeps
+-- only the ones in use). More are made as you go to them.
+for i = 1, 3 do
+    hl.workspace_rule({ workspace = tostring(i), persistent = true })
+end
+
 -- A window that asks for more than the screen holds (on a small or scaled screen) opens at 90% of
 -- the free area instead, placed so that its title bar (drawn above the window) stays below the top bar.
 local TITLE_BAR = 30 -- bar_height in titlebars.lua
