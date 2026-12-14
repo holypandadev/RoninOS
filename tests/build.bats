@@ -473,3 +473,10 @@ make_dsc() {
   run tools/fetch-pinned "https://example.invalid/x.deb" "$OUT/c.deb"     # not Debian's pool: no second place to look
   [ "$status" -ne 0 ]
 }
+
+@test "a negated check in a test can fail: bats ignores '! cmd' except as a test's last line" {
+  # audit 2026-12-13: nvidia.bats checked '! grep' mid-test, which could never fail
+  run grep -nE '^\s*! ' tests/*.bats
+  bad=$(grep -vE '\|\|' <<<"$output" || true)
+  [ -z "$bad" ] || { echo "add '|| false':"; echo "$bad"; false; }
+}

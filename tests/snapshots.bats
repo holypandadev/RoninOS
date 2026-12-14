@@ -236,12 +236,12 @@ SH
   [ "$status" -eq 0 ]; [ ! -e "$W/deleted" ]
   grep -q 'DPkg::Pre-Invoke { "if \[ -x /usr/lib/roninos-snapshots/make-room \]; then /usr/lib/roninos-snapshots/make-room || true; fi"; };' \
     packages/roninos-snapshots/files/79roninos-snapshots-room
-  ! grep -qE '^(SPACE|FREE)_LIMIT=' packages/roninos-snapshots/files/snapper-root.conf
+  ! grep -qE '^(SPACE|FREE)_LIMIT=' packages/roninos-snapshots/files/snapper-root.conf || false
 }
 
 @test "the notice says what Keep this version keeps: the home folder, not the system's later changes" {
   grep -q 'Your home folder is as you left it; changes made to the system since then are undone.' packages/roninos-snapshots/files/notice
-  ! grep -q 'Your files are as you left them' packages/roninos-snapshots/files/notice
+  ! grep -q 'Your files are as you left them' packages/roninos-snapshots/files/notice || false
 }
 
 @test "the notice only runs after starting an earlier version, and keeping asks for the password" {

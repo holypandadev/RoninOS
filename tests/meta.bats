@@ -50,7 +50,7 @@
 
 @test "the daily check looks for newer versions even when a pinned file is gone (the new version is the fix)" {
   grep -qE '^ +run: MIRROR_MISSING_OK=1 tools/build-all.sh' .github/workflows/watch.yml
-  ! grep -rn 'MIRROR_MISSING_OK' .github/workflows --include='*.yml' | grep -v 'watch.yml'
+  ! grep -rn 'MIRROR_MISSING_OK' .github/workflows --include='*.yml' | grep -v 'watch.yml' || false
 }
 
 @test "apps start dark for every user: GTK through dconf, Qt through the KDE platform theme" {

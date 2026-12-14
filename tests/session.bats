@@ -33,7 +33,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(jq -r '.dark.primary' "$x/usr/share/roninos/dms/roninos-theme.json")" = "#cc1822" ]
   [ "$(jq -r .wallpaperPath "$home/.local/state/dms/session.json")" = /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png ]
   [ -f "$home/.config/dms/.changelog-2.1" ]
-  ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms"
+  ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms" || false
 }
 
 @test "the dock starts with Helium, RoninHub, Terminal, Files and Settings pinned" {
@@ -73,7 +73,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   rm -f "$home/.config/qt6ct/qt6ct.conf"; run_setup
   echo '# RoninOS fix 3' >> "$d/home/.config/qt6ct/qt6ct.conf"; run_setup
   tail -n 1 "$home/.config/qt6ct/qt6ct.conf" | grep -qx '# RoninOS fix 3'
-  ! grep -q '@HOME@' "$home/.config/qt6ct/qt6ct.conf"
+  ! grep -q '@HOME@' "$home/.config/qt6ct/qt6ct.conf" || false
 }
 
 @test "Hyprland starts the session target that starts DMS, with Hatter icons and the Bibata cursor" {
@@ -330,7 +330,7 @@ PY
   c="$home/.config/qt6ct/qt6ct.conf"
   grep -qx 'custom_palette=true' "$c"
   grep -qx "color_scheme_path=$home/.config/qt6ct/colors/matugen.conf" "$c"
-  ! grep -q '@HOME@' "$c"
+  ! grep -q '@HOME@' "$c" || false
 }
 
 @test "the desktop types in the keyboard chosen when installing (/etc/default/keyboard)" {
