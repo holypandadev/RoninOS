@@ -200,6 +200,15 @@ class Model:
         return bool(self.windows) and not self.alongside_problem
 
     @property
+    def free_allowed(self) -> bool:
+        """RoninOS fits in the disk's free space, next to what is on it."""
+        return bool(self.disk) and self.disk.free_usable
+
+    @property
+    def free_space(self) -> int:
+        return self.disk.free_space if self.disk else 0
+
+    @property
     def bounds(self) -> pr.SplitBounds:
         return pr.split_bounds(self.windows, self.probe_result.min_ronin) if self.windows else pr.SplitBounds()
 
@@ -208,7 +217,8 @@ class Model:
         return self.bounds.ronin_for(self.windows_size)
 
     def _reset_disk_choice(self):
-        self.mode = "alongside" if self.alongside_allowed else "whole"
+        # The free space changes nothing on the disk, so it comes first; then shrinking Windows.
+        self.mode = "free" if self.free_allowed else "alongside" if self.alongside_allowed else "whole"
         b = self.bounds
         self.windows_size = b.suggested if b.possible else 0
 
@@ -244,7 +254,7 @@ class Model:
             self._reset_disk_choice()
 
     def choose_mode(self, mode):
-        if mode == "whole" or (mode == "alongside" and self.alongside_allowed):
+        if mode == "whole" or (mode == "alongside" and self.alongside_allowed) or (mode == "free" and self.free_allowed):
             self.mode = mode
 
     def set_windows_size(self, size):
@@ -311,7 +321,7 @@ class Model:
         if s == DISK:
             if self.probing or not self.disk:
                 return None
-            if self.windows:
+            if self.windows or self.free_allowed:
                 return HOW
             self.mode = "whole"
             return CONFIRM
@@ -326,7 +336,7 @@ class Model:
         if s == CONFIRM:
             if self.mode == "alongside":
                 return SPLIT
-            return HOW if self.windows else DISK
+            return HOW if self.windows or self.free_allowed else DISK
         if s == SECURE_BOOT:
             return self._secure_boot_from
         return {KEYBOARD: LANGUAGE, TIMEZONE: KEYBOARD, ACCOUNT: TIMEZONE, SUMMARY: ACCOUNT, DISK: SUMMARY,

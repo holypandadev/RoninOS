@@ -80,16 +80,29 @@ swapoff -a 2>/dev/null || true
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" installed=""
+new_part="" new_esp="" installed=""
 cleanup() {
   for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
   umount -q "$T" 2>/dev/null || true
-  if [ -z "$installed" ] && [ -n "$new_part" ]; then
-    echo "--- taking RoninOS's partition $new_part away again"
-    wipefs -a "$new_part" >/dev/null 2>&1 || true
-    sgdisk -d "$(partnum "$new_part")" "$disk" && { partprobe "$disk" || true; udevadm settle; } || true
+  if [ -z "$installed" ]; then
+    for p in $new_part $new_esp; do
+      echo "--- taking RoninOS's partition $p away again"
+      wipefs -a "$p" >/dev/null 2>&1 || true
+      sgdisk -d "$(partnum "$p")" "$disk" && { partprobe "$disk" || true; udevadm settle; } || true
+    done
   fi
 }
+
+# A new partition in the biggest free part of the disk; its device is left in $made.
+new_partition() {   # <size: +1G, or 0 for all of it> <type> <name>
+  local before
+  before=$(lsblk -lnpo NAME "$disk" | tail -n +2 | sort)
+  sgdisk -n "0:0:$1" -t "0:$2" -c "0:$3" "$disk"
+  partprobe "$disk" || true; udevadm settle
+  made=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
+  [ -b "$made" ] || fail "There was no room left for RoninOS."
+}
+first_esp() { lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}'; }
 trap cleanup EXIT
 
 progress 2 "Preparing the disk"
@@ -108,7 +121,7 @@ case $mode in
     want=${A[WINDOWS_SIZE]:-}
     [[ $want =~ ^[0-9]+$ ]] || fail "The size for Windows is missing."
     win=$(lsblk -lnpo NAME,FSTYPE,PARTTYPE,SIZE -b "$disk" | awk 'tolower($3) == "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" && $2 == "ntfs" {print $4, $1}' | sort -n | tail -n 1 | cut -d" " -f2)
-    esp=$(lsblk -lnpo NAME,PARTTYPE "$disk" | awk 'toupper($2) == "'$ESP_TYPE'" {print $1; exit}')
+    esp=$(first_esp)
     [ -b "$win" ] && [ -b "$esp" ] || fail "Windows was not found on this disk any more."
     mdir -b -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi >/dev/null || fail "Windows was not found on this disk any more."
     want=$(( (want + MiB - 1) / MiB * MiB ))
@@ -137,13 +150,24 @@ case $mode in
       partprobe "$disk" || true; udevadm settle
       ntfsfix -n "$win" >/dev/null 2>&1 || true
     fi
-    before=$(lsblk -lnpo NAME "$disk" | tail -n +2 | sort)
-    sgdisk -n 0:0:0 -t 0:8304 -c 0:RoninOS "$disk"
-    partprobe "$disk" || true; udevadm settle
-    root=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
-    [ -b "$root" ] || fail "There was no room left for RoninOS."
-    new_part=$root
+    new_partition 0 8304 RoninOS; root=$made; new_part=$root
     [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There was not enough room left for RoninOS."
+    ;;
+  free)
+    # Next to whatever is on the disk (another Linux, data): only its free space is used, and
+    # the EFI partition already there is shared (one is made in the free space when there is none).
+    [ "$(parted -m -s "$disk" print 2>/dev/null | awk -F: -v d="$disk" '$1 == d {print $6}')" = gpt ] \
+      || fail "RoninOS can only go next to what is on this disk when the disk uses GPT."
+    biggest=$(parted -m -s "$disk" unit B print free | awk -F: '$5 ~ /^free/ {b = $4 + 0; if (b > m) m = b} END {printf "%.0f\n", m}')
+    esp=$(first_esp)
+    need=$MIN_RONINOS; [ -n "$esp" ] || need=$((need + GiB))
+    [ "$biggest" -ge "$need" ] || fail "There isn't enough free space on this disk for RoninOS."
+    if [ -z "$esp" ]; then
+      new_partition +1G ef00 "EFI system"; esp=$made; new_esp=$esp
+      mkfs.fat -F 32 -n EFI "$esp"
+    fi
+    new_partition 0 8304 RoninOS; root=$made; new_part=$root
+    [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There isn't enough free space on this disk for RoninOS."
     ;;
   *) fail "Unknown way to use the disk." ;;
 esac
@@ -275,9 +299,9 @@ EOF
 inroot chown -R greeter:greeter /var/cache/dms-greeter
 
 progress 88 "Installing the boot loader"
-if [ "$mode" = alongside ]; then
+if [ "$mode" != whole ]; then
   cat > "$T/etc/default/grub.d/roninos-dual-boot.cfg" <<'EOF'
-# RoninOS next to Windows: show the menu for 5 seconds, RoninOS first.
+# RoninOS next to another system: show the menu for 5 seconds, RoninOS first.
 GRUB_DISABLE_OS_PROBER=false
 GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
@@ -285,7 +309,8 @@ EOF
 fi
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
-[ "$mode" = whole ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+# So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
+[ "$mode" = whole ] || [ -n "$new_esp" ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
 # A snapshot of the system before every update; earlier versions in the boot menu.
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
