@@ -11,6 +11,7 @@ qt_add_qml_module(roninhub-ui
         components/Header.qml components/TitleBar.qml components/ResizeEdges.qml
         DesktopPage.qml DriversPage.qml SettingsPage.qml
         components/Toggle.qml components/SelectBox.qml components/SettingsRow.qml components/LookCard.qml
+        components/CheckMark.qml
     RESOURCES
         components/logo-3d.png
 )

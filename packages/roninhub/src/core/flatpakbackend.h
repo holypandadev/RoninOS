@@ -45,6 +45,7 @@ public:
     Job *install(const QString &ref, const QString &remote, const QString &name);
     Job *remove(const QString &ref, const QString &name);
     Job *updateAll();
+    Job *update(const QString &ref, bool user);  // one app; flatpak updates its runtime with it when needed
     Job *removeUnused();
     Job *refreshAppstream();
     Job *installBundle(const QString &path, const QString &name);

@@ -3,9 +3,12 @@ import QtQuick.Controls.Basic
 import RoninHub
 import RoninHub.Core
 
-// System and app updates: check, then Update all.
+// System and app updates, like Discover: Applications, then System Software; every row has a
+// checkbox (all chosen after each check), Select All / Select None below, and the button updates
+// only what is chosen.
 Item {
     id: root
+    readonly property bool idle: Hub.updatesState === "" || Hub.updatesState === "done"
 
     Column {
         id: top
@@ -22,16 +25,18 @@ Item {
                 objectName: "checkButton"
                 iconName: "restart"
                 text: "Check now"
-                enabled: Hub.updatesState === "" || Hub.updatesState === "done"
+                enabled: root.idle
                 onClicked: Hub.checkUpdates()
             }
             PillButton {
-                objectName: "updateAllButton"
+                objectName: "updateButton"
                 kind: "primary"
-                text: Hub.updatesState === "updating" ? "Updating..." : "Update all"
+                text: Hub.updatesState === "updating" ? "Updating..."
+                    : Hub.selectedUpdateCount > 0 ? "Update " + Hub.selectedUpdateCount + " selected"
+                    : "Update selected"
                 visible: Hub.updateCount > 0
-                enabled: Hub.updatesState === "" || Hub.updatesState === "done"
-                onClicked: Hub.updateAll()
+                enabled: root.idle && Hub.selectedUpdateCount > 0
+                onClicked: Hub.updateSelected()
             }
         }
         Rectangle {
@@ -82,7 +87,6 @@ Item {
         }
     }
 
-    // One card per group: RoninOS (installs at restart), Drivers, then Apps (right away).
     Flickable {
         objectName: "updatesList"
         anchors.top: top.bottom
@@ -113,12 +117,15 @@ Item {
                     }
                 }
             }
+            // One card per group, in Discover's order; a card without rows hides.
             Repeater {
                 model: [
-                    { group: "system", title: "RoninOS", note: "Installs the next time you restart" }
+                    { group: "apps", title: "Applications", note: "Update right away, no restart" },
+                    { group: "system", title: "System Software", note: "Installs the next time you restart" }
                 ]
                 delegate: Card {
                     required property var modelData
+                    readonly property string group: modelData.group
                     objectName: "updates-" + modelData.group
                     width: groups.width
                     padding: 0
@@ -143,15 +150,19 @@ Item {
                         Repeater {
                             model: Hub.updates
                             delegate: Item {
+                                id: row
                                 required property string appId
+                                required property string key
                                 required property string name
                                 required property string icon
+                                required property string kind
                                 required property string detail
                                 required property string version
                                 required property double size
                                 required property string status
                                 required property int percent
                                 required property string group
+                                required property bool selected
                                 readonly property bool mine: group === modelData.group
                                 visible: mine
                                 width: rows.width
@@ -160,31 +171,34 @@ Item {
                                 Row {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 14
+                                    // the checkbox; while a row updates, its progress shows on the right instead
+                                    Item {
+                                        width: 22; height: 22
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        CheckMark {
+                                            objectName: row.mine ? "updateCheck-" + row.key : ""
+                                            visible: row.status === ""
+                                            enabled: root.idle
+                                            checked: row.selected
+                                            Accessible.name: row.name
+                                            onClicked: Hub.setUpdateSelected(row.key, !row.selected)
+                                        }
+                                    }
                                     Item {
                                         width: 46; height: 46
                                         anchors.verticalCenter: parent.verticalCenter
                                         Rectangle {
-                                            visible: appId === "system"
+                                            visible: row.kind === "system"
                                             anchors.fill: parent; radius: 12; color: Theme.accentTint
                                             Logo { anchors.centerIn: parent; size: 26 }
                                         }
-                                        AppIcon { visible: appId !== "system"; appId: parent.parent.parent.appId; name: parent.parent.parent.name; source: parent.parent.parent.icon; size: 46 }
+                                        AppIcon { visible: row.kind !== "system"; appId: row.appId; name: row.name; source: row.icon; size: 46 }
                                     }
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 3
-                                        Row {
-                                            spacing: 8
-                                            Text { textFormat: Text.PlainText; text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                            Rectangle {
-                                                visible: group === "system"
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: restartLabel.implicitWidth + 16; height: 20; radius: 10
-                                                color: Theme.warnTint
-                                                Text { textFormat: Text.PlainText; id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
-                                            }
-                                        }
-                                        Text { textFormat: Text.PlainText; text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                                        Text { textFormat: Text.PlainText; text: row.name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                        Text { textFormat: Text.PlainText; text: row.detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
                                     }
                                 }
                                 Row {
@@ -194,19 +208,20 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: status === "staged" ? "Ready at restart"
-                                            : status === "waiting" ? "Waiting"
-                                            : status === "running" ? percent + "%"
-                                            : version
-                                        color: status === "staged" ? Theme.warn : status !== "" ? Theme.accentText : Theme.meta
-                                        font.family: Theme.font; font.pixelSize: 12; font.weight: status !== "" ? Font.Medium : Font.Normal
+                                        text: row.status === "staged" ? "Ready at restart"
+                                            : row.status === "waiting" ? "Waiting"
+                                            : row.status === "running" ? row.percent + "%"
+                                            : row.status === "updated" ? "Updated"
+                                            : row.version
+                                        color: row.status === "staged" ? Theme.warn : row.status === "updated" ? Theme.ok : row.status !== "" ? Theme.accentText : Theme.meta
+                                        font.family: Theme.font; font.pixelSize: 12; font.weight: row.status !== "" ? Font.Medium : Font.Normal
                                     }
                                     Text {
                                         textFormat: Text.PlainText
                                         width: 64
                                         horizontalAlignment: Text.AlignRight
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: Theme.size(size)
+                                        text: row.size > 0 ? Theme.size(row.size) : ""
                                         color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
                                     }
                                 }
@@ -215,107 +230,118 @@ Item {
                     }
                 }
             }
-            Repeater {
-                model: [
-                    { group: "apps", title: "Apps", note: "Update right away, no restart" }
-                ]
-                delegate: Card {
-                    required property var modelData
-                    objectName: "updates-" + modelData.group
-                    width: groups.width
-                    padding: 0
-                    visible: Hub.updateCount, Hub.updateRowsIn(modelData.group) > 0
-                    implicitHeight: rows.height + 8
-                    Column {
-                        id: rows
-                        x: 20
-                        width: parent.width - 40
-                        Item {
-                            width: parent.width
-                            height: 52
-                            SectionTitle { text: modelData.title; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                textFormat: Text.PlainText
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.note
-                                color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
-                            }
-                        }
-                        Repeater {
-                            model: Hub.updates
-                            delegate: Item {
-                                required property string appId
-                                required property string name
-                                required property string icon
-                                required property string detail
-                                required property string version
-                                required property double size
-                                required property string status
-                                required property int percent
-                                required property string group
-                                readonly property bool mine: group === modelData.group
-                                visible: mine
-                                width: rows.width
-                                height: mine ? 70 : 0
-                                Rectangle { width: parent.width; height: 1; color: Theme.line }
-                                Row {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 14
-                                    Item {
-                                        width: 46; height: 46
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Rectangle {
-                                            visible: appId === "system"
-                                            anchors.fill: parent; radius: 12; color: Theme.accentTint
-                                            Logo { anchors.centerIn: parent; size: 26 }
-                                        }
-                                        AppIcon { visible: appId !== "system"; appId: parent.parent.parent.appId; name: parent.parent.parent.name; source: parent.parent.parent.icon; size: 46 }
-                                    }
-                                    Column {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 3
-                                        Row {
-                                            spacing: 8
-                                            Text { textFormat: Text.PlainText; text: name; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                            Rectangle {
-                                                visible: group === "system"
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: restartLabel.implicitWidth + 16; height: 20; radius: 10
-                                                color: Theme.warnTint
-                                                Text { textFormat: Text.PlainText; id: restartLabel; anchors.centerIn: parent; text: "Restart"; color: Theme.warn; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
-                                            }
-                                        }
-                                        Text { textFormat: Text.PlainText; text: detail; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
-                                    }
-                                }
-                                Row {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 18
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: status === "staged" ? "Ready at restart"
-                                            : status === "waiting" ? "Waiting"
-                                            : status === "running" ? percent + "%"
-                                            : version
-                                        color: status === "staged" ? Theme.warn : status !== "" ? Theme.accentText : Theme.meta
-                                        font.family: Theme.font; font.pixelSize: 12; font.weight: status !== "" ? Font.Medium : Font.Normal
-                                    }
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        width: 64
-                                        horizontalAlignment: Text.AlignRight
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: Theme.size(size)
-                                        color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
-                                    }
-                                }
-                            }
-                        }
-                    }
+            Row {
+                visible: Hub.updateCount > 0
+                spacing: 8
+                PillButton {
+                    objectName: "selectAllButton"
+                    small: true
+                    text: "Select All"
+                    enabled: root.idle
+                    onClicked: Hub.selectAllUpdates()
                 }
+                PillButton {
+                    objectName: "selectNoneButton"
+                    small: true
+                    text: "Select None"
+                    enabled: root.idle
+                    onClicked: Hub.selectNoUpdates()
+                }
+            }
+        }
+    }
+
+    // Asked before anything runs: a chosen system update needs a newer version of one left out.
+    Connections {
+        target: Hub
+        function onUpdatesChanged() {
+            if (Hub.dependencyPrompt.length > 0) dependencyAsk.open(); else dependencyAsk.close()
+            if (Hub.selectionProblem !== "") selectionProblemAsk.open(); else selectionProblemAsk.close()
+        }
+    }
+    Popup {
+        id: dependencyAsk
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 420
+        padding: 22
+        closePolicy: Popup.CloseOnEscape
+        onClosed: if (Hub.dependencyPrompt.length > 0) Hub.answerDependencies(false)
+        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        contentItem: Column {
+            objectName: "dependencyAsk"
+            spacing: 8
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WordWrap
+                text: Hub.dependencyPrompt.length === 1 ? "Update " + Hub.dependencyPrompt[0] + " too?" : "Update these too?"
+                color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WordWrap
+                text: "What you chose needs a newer version of " + (Hub.dependencyPrompt.length === 1 ? "it" : "these") + ", so RoninOS updates "
+                      + (Hub.dependencyPrompt.length === 1 ? "it" : "them") + " at the same restart."
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
+            Text {
+                objectName: "dependencyNames"
+                visible: Hub.dependencyPrompt.length > 1
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WordWrap
+                text: Hub.dependencyPrompt.join(", ")
+                color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+            }
+            Item { width: 1; height: 10 }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+                PillButton { objectName: "dependencyCancel"; small: true; text: "Cancel"; onClicked: Hub.answerDependencies(false) }
+                PillButton {
+                    objectName: "dependencyConfirm"
+                    small: true
+                    kind: "primary"
+                    text: Hub.dependencyPrompt.length === 1 ? "Update it too" : "Update them too"
+                    onClicked: Hub.answerDependencies(true)
+                }
+            }
+        }
+    }
+    // A choice apt can't install on its own: why, and nothing runs.
+    Popup {
+        id: selectionProblemAsk
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 420
+        padding: 22
+        closePolicy: Popup.CloseOnEscape
+        onClosed: if (Hub.selectionProblem !== "") Hub.dismissSelectionProblem()
+        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        contentItem: Column {
+            objectName: "selectionProblemAsk"
+            spacing: 8
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WordWrap
+                text: "Nothing was updated"
+                color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WordWrap
+                text: Hub.selectionProblem
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
+            Item { width: 1; height: 10 }
+            PillButton {
+                objectName: "selectionProblemOk"
+                anchors.right: parent.right
+                small: true
+                kind: "primary"
+                text: "OK"
+                onClicked: Hub.dismissSelectionProblem()
             }
         }
     }

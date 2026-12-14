@@ -1,5 +1,6 @@
 #pragma once
 #include <QFutureWatcher>
+#include <QSet>
 #include <QObject>
 #include <QVariantMap>
 #include <functional>
@@ -44,6 +45,11 @@ class Hub : public QObject
     Q_PROPERTY(int installedAddons READ installedAddons NOTIFY installedChanged)
     Q_PROPERTY(QVariantMap file READ file NOTIFY fileChanged)
     Q_PROPERTY(QStringList skippedSources READ skippedSources NOTIFY updatesChanged)
+    // Choosing updates: how many rows are chosen; the packages a choice also needs (asked before
+    // anything runs); why a choice can't be installed.
+    Q_PROPERTY(int selectedUpdateCount READ selectedUpdateCount NOTIFY updatesChanged)
+    Q_PROPERTY(QStringList dependencyPrompt READ dependencyPrompt NOTIFY updatesChanged)
+    Q_PROPERTY(QString selectionProblem READ selectionProblem NOTIFY updatesChanged)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY installedChanged)
     // The Drivers card: one map per graphics card (title, detail, state, recommended, status, percent).
     Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
@@ -136,7 +142,18 @@ public:
     void afterFlatpakRemoval(bool ok);
     Q_INVOKABLE bool open(const QString &id, const QString &kind);
     Q_INVOKABLE void checkUpdates();
-    Q_INVOKABLE void updateAll();
+    Q_INVOKABLE void updateAll();       // chooses every row first (the CLI)
+    // Updates only the chosen rows (Updates page). A partial choice of system packages asks apt
+    // first what it needs: a package left out that it needs is asked about (dependencyPrompt).
+    Q_INVOKABLE void updateSelected();
+    Q_INVOKABLE void setUpdateSelected(const QString &key, bool selected);
+    Q_INVOKABLE void selectAllUpdates();
+    Q_INVOKABLE void selectNoUpdates();
+    Q_INVOKABLE void answerDependencies(bool yes);  // yes: choose them too and go on; no: nothing runs
+    Q_INVOKABLE void dismissSelectionProblem();
+    int selectedUpdateCount() const;
+    QStringList dependencyPrompt() const { return m_dependencyPrompt; }
+    QString selectionProblem() const { return m_selectionProblem; }
     Q_INVOKABLE void refreshUpdateList();  // in the background; updatesRefreshed() when done
     // Lets background work started here (the update check, reading a file) end, with the event
     // loop running; call before the program exits.
@@ -202,6 +219,32 @@ private:
         QString systemError;  // the system list could not be read
     };
     void applyUpdates(const UpdateLists &lists);
+    void rebuildUpdateRows();
+    // What one press of Update runs: the chosen apps, and the system packages to stage.
+    struct Choice {
+        QList<InstalledFlatpak> apps;
+        bool everyApp = false;      // no Flatpak row left out: the sweep for runtimes runs too
+        QStringList appImages;
+        QStringList system;         // packages to stage, with what already waits
+        bool wholeBatch = false;    // every system package: the whole batch, as before
+    };
+    Choice currentChoice() const;
+    void planThenRun(const Choice &choice);
+    void runChoice(const Choice &choice);
+    QList<InstalledFlatpak> m_appUpdates;
+    QSet<QString> m_unchecked;      // row keys left out; a new check chooses everything again
+    QSet<QString> m_systemJobRows;  // row keys the running system download is for
+    QSet<QString> m_runKeys;        // row keys in the update that runs now: not chosen again meanwhile
+    QStringList m_staged;           // packages in the staged batch
+    QStringList m_dependencyPrompt;
+    QString m_selectionProblem;
+    Choice m_pendingChoice;
+    QStringList m_pendingExtra;
+    struct PlanResult {
+        QList<UpgradeInfo> plan;
+        QString error;
+    };
+    QFutureWatcher<PlanResult> *m_planWatcher = nullptr;
     QFutureWatcher<UpdateLists> *m_updatesWatcher = nullptr;
     bool m_refreshAgain = false;
     // The catalogue is read on a worker thread: Flathub's data takes seconds to parse.

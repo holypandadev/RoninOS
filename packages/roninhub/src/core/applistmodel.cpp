@@ -21,6 +21,8 @@ QVariant AppListModel::data(const QModelIndex &index, int role) const
     case PercentRole: return r.percent;
     case AddonRole: return r.addon;
     case GroupRole: return r.group;
+    case KeyRole: return r.key;
+    case SelectedRole: return r.selected;
     }
     return {};
 }
@@ -29,7 +31,8 @@ QHash<int, QByteArray> AppListModel::roleNames() const
 {
     return {{AppIdRole, "appId"}, {NameRole, "name"}, {SummaryRole, "summary"}, {IconRole, "icon"}, {InstalledRole, "installed"},
             {KindsRole, "kinds"}, {KindRole, "kind"}, {VersionRole, "version"}, {DetailRole, "detail"}, {SizeRole, "size"},
-            {StatusRole, "status"}, {PercentRole, "percent"}, {AddonRole, "addon"}, {GroupRole, "group"}};
+            {StatusRole, "status"}, {PercentRole, "percent"}, {AddonRole, "addon"}, {GroupRole, "group"},
+            {KeyRole, "key"}, {SelectedRole, "selected"}};
 }
 
 void AppListModel::setRows(const QList<Row> &rows)
@@ -45,9 +48,18 @@ void AppListModel::setRows(const QList<Row> &rows)
 void AppListModel::setJob(const QString &appId, const QString &status, int percent)
 {
     for (int i = 0; i < m_rows.size(); ++i)
-        if (m_rows[i].appId == appId && (m_rows[i].status != status || m_rows[i].percent != percent)) {
+        if ((m_rows[i].jobKey.isEmpty() ? m_rows[i].appId : m_rows[i].jobKey) == appId && (m_rows[i].status != status || m_rows[i].percent != percent)) {
             m_rows[i].status = status;
             m_rows[i].percent = percent;
             emit dataChanged(index(i), index(i), {StatusRole, PercentRole});
+        }
+}
+
+void AppListModel::setSelected(const QString &key, bool selected)
+{
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (m_rows[i].key == key && m_rows[i].selected != selected) {
+            m_rows[i].selected = selected;
+            emit dataChanged(index(i), index(i), {SelectedRole});
         }
 }
