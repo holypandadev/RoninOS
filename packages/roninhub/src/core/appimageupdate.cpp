@@ -106,7 +106,7 @@ ZsyncHeader parseZsyncHeader(const QByteArray &data)
         else if (key == QLatin1String("Length"))
             h.length = value.toLongLong();
     }
-    static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{40}$"));
+    static const QRegularExpression hex(QStringLiteral("\\A[0-9a-f]{40}\\z"));
     if (!hex.match(h.sha1).hasMatch())
         h.sha1.clear();
     return h;

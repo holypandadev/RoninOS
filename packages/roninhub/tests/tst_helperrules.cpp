@@ -51,13 +51,14 @@ private slots:
     void greetd_autologin_refuses_odd_user_names()
     {
         QVERIFY(greetdWithAutologin("", "ana\"\ncommand = \"x", true).isNull());
+        QVERIFY(greetdWithAutologin("", "ana\n", true).isNull());  // '$' alone allowed a last newline
     }
 
     void rejects_hostile_names()
     {
         for (const QString &n : {QStringLiteral("-o=APT::x"), QStringLiteral("foo;rm"), QStringLiteral("../x"), QStringLiteral("Foo"),
                                  QStringLiteral(""), QString(300, QLatin1Char('a')), QStringLiteral("foo bar"), QStringLiteral("foo\nbar"),
-                                 QStringLiteral("foo/bar"), QStringLiteral("foo=1.0")})
+                                 QStringLiteral("foo/bar"), QStringLiteral("foo=1.0"), QStringLiteral("bash\n")})
             QVERIFY2(!validPackageName(n), qPrintable(n));
     }
     void accepts_debian_names()
