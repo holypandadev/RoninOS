@@ -37,7 +37,7 @@ jobs:
       - name: Build tool tests
         run: tools/build/run.sh bats tests/build.bats tests/apt-repo.bats tests/tuning.bats
       - name: Installer disk probe tests
-        run: tools/dev/run.sh bats tests/installer-probe.bats
+        run: tools/dev/run.sh bats tests/installer-probe.bats tests/third-party.bats
 
   packages:
     runs-on: ubuntu-latest
