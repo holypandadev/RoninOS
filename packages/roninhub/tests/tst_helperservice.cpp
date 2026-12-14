@@ -323,6 +323,9 @@ private slots:
         polkit.answerWaiting(true);
         QTRY_VERIFY(started.isFinished());
         QCOMPARE(started.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        // it says what would go, and that leaving that update out lets the rest through
+        QVERIFY2(started.error().message().contains("would remove firefox"), qPrintable(started.error().message()));
+        QVERIFY2(started.error().message().contains("Leave out"), qPrintable(started.error().message()));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }
@@ -385,6 +388,8 @@ private slots:
         QDBusPendingCallWatcher removes(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"foo"}), 20000));
         QTRY_VERIFY_WITH_TIMEOUT(removes.isFinished(), 20000);
         QCOMPARE(removes.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        QVERIFY2(removes.error().message().contains("would remove bar"), qPrintable(removes.error().message()));
+        QVERIFY2(!removes.error().message().contains("Choose all"), qPrintable(removes.error().message()));
         const QString apt = fakeApt("x");
         QFile broken(apt);
         QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -393,6 +398,27 @@ private slots:
         QDBusPendingCallWatcher fails(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"foo"}), 20000));
         QTRY_VERIFY_WITH_TIMEOUT(fails.isFinished(), 20000);
         QCOMPARE(fails.error().name(), QStringLiteral("org.roninos.Hub1.Error.CantSplit"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // With --no-remove apt only says it can't; asked again without it, apt shows what the choice would
+    // remove. That is said by name, never "choose all" (the whole batch would remove it too).
+    void plan_names_what_a_choice_would_remove()
+    {
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        const QString apt = fakeApt("x");
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\n"
+                     "case \"$*\" in *--no-remove*) echo 'E: Packages need to be removed but remove is disabled.'; exit 100;; esac\n"
+                     "printf 'Inst breaker [1.0] (1.1 Debian:13 [all])\\nRemv solo-tool [1.0]\\nRemv other-tool [2.0]\\n'\n");
+        script.close();
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"breaker"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        QVERIFY2(w.error().message().contains("would remove solo-tool and other-tool"), qPrintable(w.error().message()));
+        QVERIFY2(!w.error().message().contains("Choose all"), qPrintable(w.error().message()));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }
