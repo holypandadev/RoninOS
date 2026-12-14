@@ -1,0 +1,4 @@
+// roninos-snapshots: before snapper's snapshot of an apt run (80snapper), room on the disk: the
+// oldest earlier versions go while less than a fifth of it is free. Stays after removal until
+// purge, and does nothing then.
+DPkg::Pre-Invoke { "if [ -x /usr/lib/roninos-snapshots/make-room ]; then /usr/lib/roninos-snapshots/make-room || true; fi"; };
