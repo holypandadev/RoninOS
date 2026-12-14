@@ -186,6 +186,32 @@ QStringList chosenCommand(const QStringList &packages)
     return QStringList{QStringLiteral("--no-remove")} + batchOptions() + QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
 }
 
+// The packages a simulation removes ("Remv name [version]").
+QStringList removedIn(const QString &simulation)
+{
+    static const QRegularExpression remv(QStringLiteral("^Remv (\\S+)"), QRegularExpression::MultilineOption);
+    QStringList out;
+    for (auto it = remv.globalMatch(simulation); it.hasNext();)
+        out << it.next().captured(1);
+    return out;
+}
+
+// "a", "a and b", "a, b and c".
+QString nameList(const QStringList &names)
+{
+    if (names.size() < 2)
+        return names.join(QString());
+    return QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")) + QStringLiteral(" and ") + names.last();
+}
+
+// Said for the whole batch and for a choice alike: what would go, and that leaving out the update
+// that needs it lets the others through.
+QString wouldRemoveMessage(const QStringList &removed)
+{
+    return QStringLiteral("These updates would remove %1, so RoninHub won't install them on their own. "
+                          "Leave out the update that needs this and try again.").arg(nameList(removed));
+}
+
 QString run(const QString &program, const QStringList &args, int *exitCode = nullptr)
 {
     QProcess p;
@@ -694,11 +720,17 @@ bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out)
             return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), false;
     int rc = 0;
     const QString sim = AptRunner::simulate(chosenCommand(packages), &rc);
-    static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
-    if (rc == 0 && remv.match(sim).hasMatch())
-        return reject(QStringLiteral("WouldRemove"), QStringLiteral("These updates would remove programs, so RoninHub won't install them on their own. Choose all system updates, or none.")), false;
-    if (rc != 0)
+    if (rc == 0 && !removedIn(sim).isEmpty())
+        return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removedIn(sim))), false;
+    if (rc != 0) {
+        // --no-remove only makes apt say it can't; asked without it, apt shows what would go.
+        QStringList command = chosenCommand(packages);
+        command.removeAll(QStringLiteral("--no-remove"));
+        const QStringList removed = removedIn(AptRunner::simulate(command));
+        if (!removed.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), false;
         return reject(QStringLiteral("CantSplit"), QStringLiteral("These system updates can't be installed without the others. Choose all system updates, or none.")), false;
+    }
     *out = installsIn(sim);
     return true;
 }
@@ -770,9 +802,11 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
         m_upgradesStamp.clear();
     // The restart installs upgrades only: a batch that would remove a program is never staged.
     // (A choice of updates is checked the same way by plan() below.)
-    static const QRegularExpression remv(QStringLiteral("^Remv "), QRegularExpression::MultilineOption);
-    if (packages.isEmpty() && remv.match(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")})).hasMatch())
-        return reject(QStringLiteral("WouldRemove"), QStringLiteral("This update would remove programs, so RoninHub won't install it on its own.")), QString();
+    if (packages.isEmpty()) {
+        const QStringList removed = removedIn(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}));
+        if (!removed.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), QString();
+    }
     // The whole batch, or only the chosen updates and what apt says they need.
     QList<UpgradeInfo> batch;
     QStringList command;
