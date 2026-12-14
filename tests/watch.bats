@@ -91,6 +91,8 @@ upstream_fake() { # <dir> [WATCH_ONLY]
   (cd "$1" && env WATCH_ONLY="${2:-}" python3 -I -c "
 import sys; sys.path.insert(0, '$src/tools/watch'); import upstream
 upstream.github_latest = lambda url: '999.0.0'
+upstream.codeberg_latest = lambda url: '999.0'
+upstream.gnome_latest = lambda url: '999.0'
 upstream.sid_version = lambda source: '999.0-1'
 upstream.sha256 = lambda url: 'f' * 64
 upstream.registry_digest = lambda: 'sha256:' + 'e' * 64
@@ -103,6 +105,14 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   run sort "$d/out/watch-parts"
   [[ "$output" == *uv* && "$output" == *zed* && "$output" == *libinput* && "$output" == *base-image* ]]
   ! grep -qx hyprland "$d/out/watch-parts" || false     # the desktop is only listed for a person
+  # watched since the audit of 2026-12-13: themes, the controller rules, the installer's pictures
+  for p in adw-gtk3 darkly python3-textual-image game-devices-udev; do
+    grep -qx "$p" "$d/out/watch-parts" || { echo "$p is not watched"; false; }
+  done
+  grep -q 'game-devices-udev/archive/999.0.tar.gz' "$d/versions.toml"
+  # a GNOME app needs GNOME libraries newer than Debian stable's: listed for a person to try
+  grep -q '^- decibels: 48.0 → 999.0$' "$d/out/upstream-report.md"
+  ! grep -qx decibels "$d/out/watch-parts" || false
 }
 
 @test "WATCH_ONLY: upstream.py moves only the named part" {
