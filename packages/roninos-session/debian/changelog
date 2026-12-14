@@ -1,3 +1,12 @@
+roninos-session (0.1.8) trixie; urgency=medium
+
+  * Accounts made before 0.1.7 get the new defaults too, for every file
+    still as an earlier RoninOS copied it.
+  * The USB stick's live session never locks (its password is told to
+    nobody); the screen still turns off.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 13 Dec 2026 20:32:53 -0400
+
 roninos-session (0.1.7) trixie; urgency=medium
 
   * The desktop types in the keyboard chosen when installing (read from

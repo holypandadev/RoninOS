@@ -1,3 +1,9 @@
+roninos-nvidia (620.70.10+2) trixie; urgency=medium
+
+  * apt show says how to switch to this driver with apt.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 13 Dec 2026 20:32:53 -0400
+
 roninos-nvidia (620.70.10+1) trixie; urgency=medium
 
   * When the Nvidia driver did not load, the session keeps Mesa for GL

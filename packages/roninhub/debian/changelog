@@ -1,3 +1,22 @@
+roninhub (0.1.10) trixie; urgency=medium
+
+  * A failed change of NVIDIA driver branch puts back the driver you had,
+    and says so; if it can't, it says how to get it back from the boot menu.
+  * A slow system job is waited for ("Taking longer than usual"), never said
+    to be stopped while apt still runs.
+  * A failed update check says so; it no longer reads "Everything is up to
+    date", and the last list is kept.
+  * How an update at restart went is said by a notification, even if
+    RoninHub is not opened.
+  * Every text RoninHub shows is plain text.
+  * A .deb holding a launcher or icon twice has neither read.
+  * Helper: a file approved while another job runs is refused as busy; a
+    restart that can't be asked for is said and the update is not left
+    waiting; names no longer accept a last newline; programs run by full
+    path; a .deb saved in /tmp can be installed.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 13 Dec 2026 20:32:53 -0400
+
 roninhub (0.1.9) trixie; urgency=medium
 
   * Security: only someone at the computer can list the available updates
