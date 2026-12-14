@@ -101,23 +101,13 @@ jobs:
     with:
       ref: ${{ needs.detect.outputs.branch }}
 
+  # the whole CI on the candidate (the upgrade from the published packages included)
   tests:
     needs: detect
     if: needs.detect.outputs.branch != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.detect.outputs.branch }}
-          persist-credentials: false
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
-      - name: Build all packages
-        run: tools/build-all.sh >/dev/null
-      - name: The system installs whole, with nothing removed or downgraded
-        run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
-      - name: Both Nvidia drivers install and build their modules for the new kernel
-        run: tools/build/run.sh env DEBS=out/debs NVDEBS=out/debs bats tests/nvidia.bats
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.detect.outputs.branch }}
 
   release:
     needs: [detect, iso, tests]

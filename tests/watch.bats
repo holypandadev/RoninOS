@@ -136,3 +136,18 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -q 'tools/watch/next-part.sh' .github/workflows/watch.yml
   grep -q 'gh workflow run watch.yml' .github/workflows/watch.yml
 }
+
+@test "a candidate is published only after the whole CI passed on it (upgrade test included), and the installer test" {
+  # audit 2026-12-13: the daily check ran only meta.bats, nvidia.bats, the ISO and the boot test
+  w=.github/workflows/watch.yml ci=.github/workflows/ci.yml
+  grep -q '^  workflow_call:' $ci
+  # every checkout in ci.yml takes the ref it is given
+  [ "$(grep -c 'actions/checkout@' $ci)" -eq "$(grep -c 'ref: ${{ inputs.ref }}' $ci)" ]
+  grep -B1 'bats tests/upgrade.bats' $ci | grep -q "if: github.event_name != 'pull_request'"
+  awk '/^  tests:/{t=1} t && /^  [a-z]/ && !/^  tests:/{t=0} t' $w > "$BATS_TEST_TMPDIR/tests-job"
+  grep -q 'uses: ./.github/workflows/ci.yml' "$BATS_TEST_TMPDIR/tests-job"
+  grep -q 'ref: ${{ needs.detect.outputs.branch }}' "$BATS_TEST_TMPDIR/tests-job"
+  grep -q 'needs: \[detect, iso, tests\]' $w
+  grep -q '^  install-test:' .github/workflows/iso.yml
+  grep -q 'mode: \[whole, alongside\]' .github/workflows/iso.yml
+}
