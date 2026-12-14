@@ -1,7 +1,7 @@
 -- Runs the RoninOS Hyprland config outside Hyprland and prints what Hyprland would get:
 -- the merged hl.config values, the hyprbars buttons and the windows without a hyprbars bar.
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
-local cfg, buttons, nobar, floats, tiles, events, env, binds = {}, {}, {}, {}, {}, {}, {}, {}
+local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local function merge(dst, src) for k, v in pairs(src) do if type(v) == "table" and type(dst[k]) == "table" then merge(dst[k], v) else dst[k] = v end end end
 local function proxy() return setmetatable({}, { __index = function() return proxy() end, __call = function() return proxy() end }) end
 hl = setmetatable({
@@ -11,6 +11,7 @@ hl = setmetatable({
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
     if r.tile then tiles[#tiles + 1] = r.match.class end
   end,
+  workspace_rule = function(r) if r.persistent then persistent[#persistent + 1] = r.workspace end end,
   on = function(ev) events[#events + 1] = ev; return proxy() end,
   env = function(k, v) env[#env + 1] = k .. "=" .. v end,
   bind = function(keys, _, opts) binds[#binds + 1] = keys .. ((opts and opts.release) and " release" or "") end,
@@ -38,6 +39,7 @@ print("background_color=" .. tostring((cfg.misc or {}).background_color))
 print("float=" .. table.concat(floats, " "))
 print("tile=" .. table.concat(tiles, " "))
 print("events=" .. table.concat(events, " "))
+print("persistent=" .. table.concat(persistent, " "))
 for _, e in ipairs(env) do print("env " .. e) end
 print("no_bar=" .. table.concat(nobar, " "))
 print("resize_on_border=" .. tostring(g.resize_on_border))

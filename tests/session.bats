@@ -138,6 +138,13 @@ hyprdump() {
   (cd "$home/.config/hypr" && lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-dump.lua" hyprland.lua)
 }
 
+@test "three desktops are always there, as in KDE, even with no windows on them" {
+  # owner 2026-12-14: "siempre hay solo uno ... en kubuntu siempre tengo 3"
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'persistent=1 2 3' <<<"$out"
+}
+
 @test "windows have no border; the active one is opaque, the others slightly see-through" {
   setup_home
   out=$(hyprdump); echo "$out"
