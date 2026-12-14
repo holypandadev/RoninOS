@@ -55,8 +55,13 @@ class Shell:
             except OSError: time.sleep(0.5)
         self.s.settimeout(1); self.n = int(time.time())
 
-    def run(self, cmd, t=300):
-        self.n += 1; tag = f"QEND{self.n}"; buf = b""
+    # systemd resets the serial console now and then (after the install, for one): it throws away
+    # output not yet sent, the end tag too, and turns echo back on. A command that only reads is
+    # then set up again and run once more; one that changes things (the installer) never is.
+    RESET = b"\x1b[!p"
+
+    def run(self, cmd, t=300, again=True):
+        self.n += 1; tag = f"QEND{self.n}"; buf = b""; reset_at = None
         data = (cmd + f"; echo QE''{tag[2:]}\n").encode()    # typed split, so the echoed line never matches
         for i in range(0, len(data), 32):      # the emulated serial port drops bytes of long bursts
             self.s.sendall(data[i:i + 32]); time.sleep(0.03)
@@ -68,8 +73,12 @@ class Shell:
             except socket.timeout: pass
             except OSError: break
             if tag.encode() in buf: break
+            if again and reset_at is None and self.RESET in buf: reset_at = time.time()
+            if reset_at is not None and time.time() > reset_at + 5:
+                LOG.write(f"$ {cmd}\n(the console was reset; again)\n")
+                self.up(); return self.run(cmd, t, again=False)
         out = buf.decode(errors="replace").split(f"echo QE''{tag[2:]}", 1)[-1].replace(tag, "")
-        out = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out)
+        out = re.sub(r"\x1b\[[0-9;?!]*[a-zA-Z]|\x1b\][0-9]*\x07", "", out)
         out = "\n".join(l for l in out.splitlines() if not re.match(r"^\S+@\S+:.*[#$]\s*$", l.strip())).strip()   # no prompts
         LOG.write(f"$ {cmd}\n{out}\n"); LOG.flush()
         return out
@@ -167,6 +176,7 @@ if MODE == "alongside":
                  "-n3:0:0 -t3:0700 -c3:'Basic data partition' /dev/vda >/dev/null; udevadm settle; "
                  "mkfs.fat -F 32 /dev/vda1 >/dev/null; mmd -i /dev/vda1 ::/EFI ::/EFI/Microsoft ::/EFI/Microsoft/Boot; "
                  "head -c 1500000 /dev/urandom > /tmp/bootmgfw.efi; mcopy -i /dev/vda1 /tmp/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw.efi; "
+                 "head -c 32768 /dev/urandom > /tmp/BCD; mcopy -i /dev/vda1 /tmp/BCD ::/EFI/Microsoft/Boot/BCD; "
                  "mkntfs -Q -L Windows /dev/vda3 >/dev/null; mkdir -p /mnt/w; mount -t ntfs-3g /dev/vda3 /mnt/w; "
                  "mkdir -p /mnt/w/Data/Documents /mnt/w/Windows/System32; "
                  "for i in 1 2 3 4 5 6 7 8; do head -c 400M /dev/urandom > /mnt/w/Data/Documents/file$i.bin; done; "
@@ -215,6 +225,7 @@ if UI:
             if i == 6: qmp.shot("ui-3-installing")
         elif seen_backend:
             took = time.time() - t0
+            sh.up()   # the install resets the serial console (echo back on, 80 columns)
             time.sleep(2); qmp.shot("ui-4-done")
             log(f"install took {took:.0f} s (through the screens)")
             log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
@@ -266,10 +277,11 @@ else:
         # Started the way the app starts it (no input, its own session), in the background, so a
         # try that never ends is caught with what was still running instead of stalling the shell.
         sh.run("rm -f /tmp/try.out; (setsid sh -c '/usr/lib/roninos-installer/roninos-install --config /tmp/answers"
-               " </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &)")
+               " </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &)", again=False)
         end = time.time() + 600
         while time.time() < end and "RC=" not in sh.run("cat /tmp/try.out", 10):
             time.sleep(5)
+        sh.up()
         out = sh.run("cat /tmp/try.out", 10)
         if "RC=" not in out:
             log("the failed try is still running after 10 minutes:\n"
@@ -282,8 +294,9 @@ else:
         check('"usable": true' in again, "the next try is offered next to Windows again")
     write_answers()
     t0 = time.time()
-    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800)
+    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800, again=False)
     took = time.time() - t0
+    sh.up()   # the install resets the serial console (echo back on, 80 columns)
     log(f"install took {took:.0f} s")
     log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
     LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
@@ -293,6 +306,14 @@ else:
     check(re.findall(r"PROGRESS (\d+)", out) == sorted(re.findall(r"PROGRESS (\d+)", out), key=int), "progress only goes up")
     check("No such file" in sh.run("ls /tmp/answers 2>&1"), "the answers file (with the password) is deleted")
     check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
+
+# The firmware's boot entries the install left (next to Windows, the RoninOS entry is the only way in).
+entries = sh.run("efibootmgr -v 2>&1 | cut -c1-160", 30)
+log("boot entries after the install:\n" + entries)
+if MODE == "alongside":
+    first = re.search(r"BootOrder: ([0-9A-F]{4})", entries)
+    check(bool(first) and re.search(rf"Boot{first.group(1)}\* RoninOS\s+HD\(1,GPT,.*\\EFI\\RoninOS\\shimx64\.efi", entries) is not None,
+          "the firmware starts RoninOS first (its boot entry, on the Windows EFI partition)")
 
 # What is on the disk now (mounted read-only from the live system).
 sh.run("mkdir -p /mnt/t; mount -o ro,subvol=@ LABEL=RoninOS /mnt/t; mount -o ro,subvol=@home LABEL=RoninOS /mnt/t/home")
@@ -337,6 +358,13 @@ sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/ef
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "echo 'GRUB_TERMINAL_INPUT=console; GRUB_TERMINAL_OUTPUT=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
+if MODE == "alongside":
+    # The VM's firmware (OVMF under QEMU) drops the RoninOS boot entry on its next start (a PC
+    # keeps it; checked above), and this disk has no default boot file. Test only: put RoninOS's
+    # shim + GRUB at the default path so phase 2 starts the same boot loader the entry points to.
+    sh.run("mkdir -p /mnt/e; mount /dev/vda1 /mnt/e; mkdir -p /mnt/e/EFI/BOOT; "
+           "cp /mnt/e/EFI/RoninOS/shimx64.efi /mnt/e/EFI/BOOT/BOOTX64.EFI; "
+           "cp /mnt/e/EFI/RoninOS/grubx64.efi /mnt/e/EFI/RoninOS/mmx64.efi /mnt/e/EFI/RoninOS/grub.cfg /mnt/e/EFI/BOOT/; umount /mnt/e")
 stop(q, sh)
 
 # ---- phase 2: the installed system, from its own disk ---------------------------------------
