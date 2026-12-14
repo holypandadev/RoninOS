@@ -25,6 +25,10 @@ mount -o subvolid=5 "$dev" "$top"
 btrfs subvolume snapshot "$top/@snapshots/$n/snapshot" "$top/@restored" >/dev/null
 mkdir -p "$top/@restored/var/lib/roninos-snapshots"
 echo "$n" > "$top/@restored/var/lib/roninos-snapshots/restored"   # the next good start tidies up
+# the snapshot was taken during the update, while RoninHub's batch was still staged: without this,
+# Restart now would install the update this version goes back from
+rm -rf "$top/@restored/var/lib/roninhub/staged" "$top/@restored/var/lib/roninhub/staged-size" \
+       "$top/@restored/var/lib/roninhub/staged-lists" "$top/@restored/var/lib/roninhub/staged-options"
 [ ! -e "$top/@previous" ] || btrfs subvolume delete -R "$top/@previous" >/dev/null
 mv "$top/@" "$top/@previous"
 mv "$top/@restored" "$top/@"

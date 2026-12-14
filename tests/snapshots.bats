@@ -202,6 +202,14 @@ menu() {
   grep -q 'files/carry-subvolumes' packages/roninos-snapshots/debian/rules
 }
 
+@test "Keep this version drops the update that was waiting in that earlier version: Restart now would put it back" {
+  # audit 2026-12-13: the snapshot is taken during the update, while RoninHub's batch is still staged
+  r=packages/roninos-snapshots/files/roninos-restore
+  grep -q 'rm -rf "$top/@restored/var/lib/roninhub/staged" "$top/@restored/var/lib/roninhub/staged-size"' $r
+  grep -q '"$top/@restored/var/lib/roninhub/staged-lists" "$top/@restored/var/lib/roninhub/staged-options"' $r
+  [ "$(grep -n 'var/lib/roninhub/staged' $r | head -n1 | cut -d: -f1)" -lt "$(grep -n 'mv "$top/@restored" "$top/@"' $r | cut -d: -f1)" ]
+}
+
 @test "the notice says what Keep this version keeps: the home folder, not the system's later changes" {
   grep -q 'Your home folder is as you left it; changes made to the system since then are undone.' packages/roninos-snapshots/files/notice
   ! grep -q 'Your files are as you left them' packages/roninos-snapshots/files/notice
