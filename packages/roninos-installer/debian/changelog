@@ -1,3 +1,14 @@
+roninos-installer (0.1.1) trixie; urgency=medium
+
+  * No going past the disk step while disks are looked for again.
+  * A disk with Linux, encrypted data or BitLocker is no longer called
+    empty; each disk shows its device name.
+  * A failed install next to Windows can be tried again next to Windows:
+    RoninOS's new partition is taken away again, and Windows already at
+    the chosen size is not shrunk again.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 13 Dec 2026 20:32:53 -0400
+
 roninos-installer (0.1.0) trixie; urgency=medium
 
   * New package: the RoninOS installer (whole disk or next to Windows, offline),
