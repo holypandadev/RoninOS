@@ -26,6 +26,42 @@ teardown_file() {
   . /etc/os-release; [ "$ID" = roninos ]
 }
 
+@test "a batch's index says until when apt may trust it: 30 days after it was signed" {
+  rel="$SITE/latest/Release"
+  signed=$(date -d "$(sed -n 's/^Date: //p' "$rel")" +%s)
+  until=$(date -d "$(sed -n 's/^Valid-Until: //p' "$rel")" +%s)
+  [ $((until - signed)) -eq $((30 * 86400)) ]
+}
+
+@test "re-signing a batch moves its date on and changes nothing else; apt still trusts it" {
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-9
+  [ "$status" -eq 0 ]
+  cp "$SITE/batch-20261208-9/Release" "$WORK/Release.before"
+  sleep 2
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh --resign batch-20261208-9
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  after="$SITE/batch-20261208-9/Release"
+  diff <(grep -vE '^(Date|Valid-Until):' "$WORK/Release.before") <(grep -vE '^(Date|Valid-Until):' "$after")
+  [ "$(date -d "$(sed -n 's/^Date: //p' "$after")" +%s)" -gt "$(date -d "$(sed -n 's/^Date: //p' "$WORK/Release.before")" +%s)" ]
+  gpgv --keyring "$WORK/test-keyring.pgp" "$SITE/batch-20261208-9/InRelease"
+  gpgv --keyring "$WORK/test-keyring.pgp" "$SITE/batch-20261208-9/Release.gpg" "$after"
+  [ "$(readlink "$SITE/latest")" = batch-20261208-9 ]
+  rm -f /var/lib/apt/lists/127.0.0.1*
+  apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any
+}
+
+@test "re-signing refuses a batch that is not there" {
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh --resign batch-20990101-1
+  [ "$status" -ne 0 ]
+}
+
+@test "a workflow re-signs the latest batch every week with the key from the secrets" {
+  w=.github/workflows/resign-apt.yml
+  grep -qE "cron: '[^']+'" "$w"
+  grep -q 'tools/publish-apt.sh --resign latest' "$w"
+  grep -q 'secrets.APT_SIGNING_KEY' "$w"
+}
+
 @test "the signing key never lands in the published files" {
   ! grep -rq "PRIVATE KEY" "$SITE" || false
 }

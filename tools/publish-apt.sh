@@ -2,6 +2,11 @@
 # Publish a batch of .deb files as a signed flat apt repository.
 #
 #   APT_SIGNING_KEY=<armored secret key> tools/publish-apt.sh <debs-dir> <batch-tag>
+#   APT_SIGNING_KEY=<armored secret key> tools/publish-apt.sh --resign <batch-tag>|latest
+#
+# apt trusts a batch for 30 days after it was signed (Valid-Until), so a stolen old batch can't be
+# served forever; --resign signs a published batch again with today's date (its packages and
+# indexes stay as they are). The resign-apt workflow does that every week.
 #
 # APT_PUBLISH selects the target:
 #   github (default)  new release <batch-tag> in $APT_GITHUB_REPO (default holypandadev/RoninOS),
@@ -12,12 +17,25 @@
 set -euo pipefail
 
 die() { echo "publish-apt: $*" >&2; exit 1; }
-[ $# -eq 2 ] || { echo "usage: $0 <debs-dir> <batch-tag>" >&2; exit 64; }
-debs=$1 tag=$2
-[[ $tag =~ ^batch-[0-9]{8}-[0-9]+$ ]] || die "batch tag must look like batch-YYYYMMDD-N"
-[ -n "${APT_SIGNING_KEY:-}" ] || die "APT_SIGNING_KEY is not set"
-compgen -G "$debs/*.deb" >/dev/null || die "no .deb files in $debs"
+[ $# -eq 2 ] || { echo "usage: $0 <debs-dir> <batch-tag> | --resign <batch-tag>|latest" >&2; exit 64; }
+VALID_SECONDS=$((30 * 86400))
 target=${APT_PUBLISH:-github}
+gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
+resign=""
+if [ "$1" = --resign ]; then
+  resign=1 tag=$2
+  if [ "$tag" = latest ]; then
+    case $target in
+      local:*) tag=$(readlink "${target#local:}/latest" || true) ;;
+      github) tag=$(gh release view -R "$gh_repo" --json tagName -q .tagName || true) ;;
+    esac
+  fi
+else
+  debs=$1 tag=$2
+  compgen -G "$debs/*.deb" >/dev/null || die "no .deb files in $debs"
+fi
+[[ $tag =~ ^batch-[0-9]{8}-[0-9]+$ ]] || die "batch tag must look like batch-YYYYMMDD-N (got '$tag')"
+[ -n "${APT_SIGNING_KEY:-}" ] || die "APT_SIGNING_KEY is not set"
 
 tmpbase=/dev/shm; [ -w $tmpbase ] || tmpbase=${TMPDIR:-/tmp}
 # the packages are unpacked on disk (they outgrow a container's 64 MB /dev/shm); only the key stays in memory
@@ -26,6 +44,55 @@ gnupg=$(mktemp -d "$tmpbase/roninos-gnupg.XXXXXX"); chmod 700 "$gnupg"
 trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" "$gnupg"' EXIT
 
 repo="$work/$tag"; mkdir "$repo"
+
+# The Release file lists the indexes with their checksums and the dates apt checks; signed twice
+# (InRelease, and Release + Release.gpg for older clients).
+sign_batch() {
+  (
+    cd "$repo"
+    rm -f Release InRelease Release.gpg
+    apt-ftparchive \
+      -o APT::FTPArchive::Release::Origin=RoninOS \
+      -o APT::FTPArchive::Release::Label=RoninOS \
+      -o APT::FTPArchive::Release::Suite=trixie \
+      -o APT::FTPArchive::Release::Codename=trixie \
+      -o APT::FTPArchive::Release::Description="RoninOS packages, $tag" \
+      -o APT::FTPArchive::Release::ValidTime=$VALID_SECONDS \
+      -o 'APT::FTPArchive::Release::Patterns::=Components-*.xml*' \
+      release . > "$work/Release"
+    mv "$work/Release" Release
+  )
+  printf '%s\n' "$APT_SIGNING_KEY" | gpg --homedir "$gnupg" --batch --quiet --import 2>/dev/null || die "cannot import the signing key"
+  gpg --homedir "$gnupg" --batch --yes --clearsign -o "$repo/InRelease" "$repo/Release"
+  gpg --homedir "$gnupg" --batch --yes -abs -o "$repo/Release.gpg" "$repo/Release"
+  grep -rqs "PRIVATE KEY" "$repo" && die "refusing to publish: key material in the batch"
+  return 0
+}
+
+if [ -n "$resign" ]; then
+  # Only the indexes are fetched (never the packages); the Release made from them is the same
+  # but for its dates, then it replaces the old one in place.
+  case $target in
+    local:*)
+      site=${target#local:}
+      [ -d "$site/$tag" ] || die "no batch $tag in $site"
+      find "$site/$tag" -maxdepth 1 -type f ! -name '*.deb' ! -name 'Release' ! -name 'InRelease' ! -name 'Release.gpg' -exec cp -t "$repo" {} +
+      ;;
+    github)
+      gh release download "$tag" -R "$gh_repo" -D "$repo" -p 'Packages*' -p 'Components-*' -p 'icons-*' \
+        || die "no batch $tag in $gh_repo"
+      ;;
+    *) die "unknown APT_PUBLISH target: $target" ;;
+  esac
+  [ -f "$repo/Packages" ] || die "batch $tag has no package index"
+  sign_batch
+  case $target in
+    local:*) cp "$repo/Release" "$repo/InRelease" "$repo/Release.gpg" "$site/$tag/" ;;
+    github) gh release upload "$tag" -R "$gh_repo" --clobber "$repo/Release" "$repo/Release.gpg" "$repo/InRelease" ;;
+  esac
+  echo "re-signed $tag on $target, valid until $(sed -n 's/^Valid-Until: //p' "$repo/Release")"
+  exit 0
+fi
 # Each file under the name GitHub keeps for a release asset (it turns ~ and % into .); the index is
 # written from these names, so apt asks for what GitHub serves. Versions inside stay as they are.
 for deb in "$debs"/*.deb; do
@@ -69,19 +136,8 @@ compose_catalogue "$repo"
   cd "$repo"
   apt-ftparchive packages . > Packages
   xz -k -9 Packages
-  apt-ftparchive \
-    -o APT::FTPArchive::Release::Origin=RoninOS \
-    -o APT::FTPArchive::Release::Label=RoninOS \
-    -o APT::FTPArchive::Release::Suite=trixie \
-    -o APT::FTPArchive::Release::Codename=trixie \
-    -o APT::FTPArchive::Release::Description="RoninOS packages, $tag" \
-    -o 'APT::FTPArchive::Release::Patterns::=Components-*.xml*' \
-    release . > Release
 )
-printf '%s\n' "$APT_SIGNING_KEY" | gpg --homedir "$gnupg" --batch --quiet --import 2>/dev/null || die "cannot import the signing key"
-gpg --homedir "$gnupg" --batch --yes --clearsign -o "$repo/InRelease" "$repo/Release"
-gpg --homedir "$gnupg" --batch --yes -abs -o "$repo/Release.gpg" "$repo/Release"
-grep -rqs "PRIVATE KEY" "$repo" && die "refusing to publish: key material in the batch"
+sign_batch
 
 case $target in
   local:*)
@@ -90,7 +146,6 @@ case $target in
     ln -sfn "$tag" "$site/.latest.new" && mv -T "$site/.latest.new" "$site/latest"
     ;;
   github)
-    gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
       --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/*
     gh release edit "$tag" -R "$gh_repo" --latest
