@@ -46,7 +46,7 @@ Rectangle {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: "Install apps and keep your system up to date, all in one place."
+            text: "With RoninHub you can install apps and keep your system up to date, all in one place."
             color: Theme.muted
             font.family: Theme.font
             font.pixelSize: 16
