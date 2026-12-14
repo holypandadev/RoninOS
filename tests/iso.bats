@@ -199,7 +199,9 @@ teardown() { rm -rf "${W:-}"; }
     etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service >/dev/null
   [ "$(grep -v '^#' "$W/bcm/etc/modprobe.d/broadcom-sta-dkms.conf")" = "blacklist wl" ]
   [ -s "$W/bcm/usr/share/broadcom-sta/broadcom-sta.ids" ]
-  [ -e "$W/bcm/etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service" ]
+  # an absolute link into /usr/lib: outside the image it dangles, so check the link itself
+  [ "$(readlink "$W/bcm/etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service")" = /usr/lib/systemd/system/roninos-broadcom-wifi.service ]
+  unsquashfs -q -l "$W/fs.squashfs" | grep -qx 'squashfs-root/usr/lib/systemd/system/roninos-broadcom-wifi.service'
 }
 
 @test "OBS's virtual camera is built for the ISO's kernel" {
