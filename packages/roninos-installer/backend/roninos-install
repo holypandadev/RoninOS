@@ -77,6 +77,21 @@ partnum() { cat "/sys/class/block/$(basename "$1")/partition"; }
 for m in $(lsblk -lnpo NAME "$disk" | tail -n +2); do umount -q "$m" 2>/dev/null || true; done
 swapoff -a 2>/dev/null || true
 
+# On the way out: nothing left mounted. An install next to Windows that fails after making
+# RoninOS's partition takes that partition away again, so the room stays free for the next try
+# (and the installer offers "next to Windows" again instead of only the whole disk).
+new_part="" installed=""
+cleanup() {
+  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
+  umount -q "$T" 2>/dev/null || true
+  if [ -z "$installed" ] && [ -n "$new_part" ]; then
+    echo "--- taking RoninOS's partition $new_part away again"
+    wipefs -a "$new_part" >/dev/null 2>&1 || true
+    sgdisk -d "$(partnum "$new_part")" "$disk" && { partprobe "$disk" || true; udevadm settle; } || true
+  fi
+}
+trap cleanup EXIT
+
 progress 2 "Preparing the disk"
 case $mode in
   whole)
@@ -105,24 +120,29 @@ case $mode in
     [ -n "$least" ] && [ "$want" -ge $((least + 10 * GiB)) ] || fail "Windows needs more space than that."
     n=$(partnum "$win")
     first=$(sgdisk -i "$n" "$disk" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')
-    [ "$(( $(lsblk -bdno SIZE "$win") ))" -gt "$want" ] || fail "Windows already uses that much space."
-    progress 4 "Making room next to Windows"
-    ntfsresize --no-action --force --no-progress-bar -s "$want" "$win"
-    ntfsresize --force --no-progress-bar -s "$want" "$win" </dev/null
-    # Shrink the partition to match: same start, type, partition GUID, name and attributes.
-    typeguid=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition GUID code: \([0-9A-F-]*\).*/\1/p')
-    uniq=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
-    name=$(sgdisk -i "$n" "$disk" | sed -n "s/^Partition name: '\(.*\)'$/\1/p")
-    attrs=$(sgdisk -i "$n" "$disk" | sed -n 's/^Attribute flags: \([0-9a-f]*\).*/\1/p')
-    last=$(( first + want / 512 - 1 ))
-    sgdisk -d "$n" -n "$n:$first:$last" -t "$n:$typeguid" -u "$n:$uniq" -c "$n:$name" -A "$n:=:$attrs" "$disk"
-    partprobe "$disk" || true; udevadm settle
-    ntfsfix -n "$win" >/dev/null 2>&1 || true
+    have=$(lsblk -bdno SIZE "$win")
+    [ "$have" -ge "$want" ] || fail "Windows can't be made bigger."
+    # Already that size (an earlier try shrank it, then failed): the room after it is used as it is.
+    if [ "$have" -gt "$want" ]; then
+      progress 4 "Making room next to Windows"
+      ntfsresize --no-action --force --no-progress-bar -s "$want" "$win"
+      ntfsresize --force --no-progress-bar -s "$want" "$win" </dev/null
+      # Shrink the partition to match: same start, type, partition GUID, name and attributes.
+      typeguid=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition GUID code: \([0-9A-F-]*\).*/\1/p')
+      uniq=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
+      name=$(sgdisk -i "$n" "$disk" | sed -n "s/^Partition name: '\(.*\)'$/\1/p")
+      attrs=$(sgdisk -i "$n" "$disk" | sed -n 's/^Attribute flags: \([0-9a-f]*\).*/\1/p')
+      last=$(( first + want / 512 - 1 ))
+      sgdisk -d "$n" -n "$n:$first:$last" -t "$n:$typeguid" -u "$n:$uniq" -c "$n:$name" -A "$n:=:$attrs" "$disk"
+      partprobe "$disk" || true; udevadm settle
+      ntfsfix -n "$win" >/dev/null 2>&1 || true
+    fi
     before=$(lsblk -lnpo NAME "$disk" | tail -n +2 | sort)
     sgdisk -n 0:0:0 -t 0:8304 -c 0:RoninOS "$disk"
     partprobe "$disk" || true; udevadm settle
     root=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
     [ -b "$root" ] || fail "There was no room left for RoninOS."
+    new_part=$root
     [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There was not enough room left for RoninOS."
     ;;
   *) fail "Unknown way to use the disk." ;;
@@ -149,11 +169,6 @@ mount -o "subvol=@home,$opts" "$root" "$T/home"
 mount -o "subvol=@flatpak,$opts" "$root" "$T/var/lib/flatpak"
 mount -o "subvol=@log,$opts" "$root" "$T/var/log"
 mount "$esp" "$T/boot/efi"
-cleanup() {
-  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
-  umount -q "$T" 2>/dev/null || true
-}
-trap cleanup EXIT
 
 # ---- copy the system --------------------------------------------------------------------------
 progress 10 "Copying the system"
@@ -289,6 +304,7 @@ mark update-grub
 inroot update-grub
 sync
 
+installed=1
 progress 100 "Done"
 echo DONE >&3
 echo "=== done $(date -Is)"

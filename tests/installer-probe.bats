@@ -102,6 +102,16 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
   [ "$(disk /dev/nvme0n1 | jq -r .windows.freeAfter)" = $((10 * G)) ]   # the app draws the split from it
 }
 
+@test "after a try that shrank Windows and failed: the slider never offers Windows more than it has" {
+  # nvme0n1p3 shrunk to 300 GB, 690 GB free after it: Windows can't grow, the install takes that room
+  sed -i "s/\"size\":$((990 * G)),\"fstype\":\"ntfs\"/\"size\":$((300 * G)),\"fstype\":\"ntfs\"/" "$fake/lsblk.json"
+  printf '#!/bin/sh\necho "BYT;"\necho "1:%sB:%sB:%sB:free;"\n' $((239616 * 512 + 300 * G)) $((1000 * G)) $((690 * G)) > "$fake/parted"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r .windows.size)" = $((300 * G)) ]
+  [ "$(disk /dev/nvme0n1 | jq -r .windows.maxSize)" = $((300 * G)) ]
+  [ "$(disk /dev/nvme0n1 | jq -r .windows.usable)" = true ]
+}
+
 @test "the keyboard switch accepts only layout names, never code" {
   run "$probe" --keyboard 'us"});os.execute("x' ''
   [ "$status" -ne 0 ]

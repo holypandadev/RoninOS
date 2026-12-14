@@ -105,7 +105,7 @@ def windows_on(disk, parts):
     min_size = -(-min_size // (1024 * 1024)) * 1024 * 1024
     after = free_after(disk, int(part["start"]) * 512 + size)
     room = size + after
-    max_size = room - MIN_RONINOS
+    max_size = min(size, room - MIN_RONINOS)   # Windows never grows (after a try that shrank it)
     usable = not hibernated and smallest is not None and max_size >= min_size
     return {
         "name": "Windows",
