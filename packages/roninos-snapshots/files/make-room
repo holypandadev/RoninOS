@@ -1,0 +1,18 @@
+#!/bin/sh
+# roninos-snapshots: before an apt run (and its snapshot), keep a fifth of the disk free: while
+# less is free, the oldest earlier version goes (its snapshot before and after an update). snapper's
+# own SPACE_LIMIT and FREE_LIMIT need btrfs quotas, which RoninOS leaves off (they slow every
+# snapshot deletion down).
+set -u
+config=${RONINOS_SNAPPER_CONFIG:-/etc/snapper/configs/root}
+[ -e "$config" ] || exit 0
+free_pct() { df -P / | awk 'NR == 2 && $3 + $4 > 0 { print int($4 * 100 / ($3 + $4)) }'; }
+while [ "$(free_pct)" -lt 20 ] 2>/dev/null; do
+    list=$(snapper --csvout -c root list --columns number,pre-number 2>/dev/null) || break
+    oldest=$(printf '%s\n' "$list" | awk -F, 'NR > 1 && $1 > 0 { print $1; exit }')
+    [ -n "$oldest" ] || break
+    pair=$(printf '%s\n' "$list" | awk -F, -v n="$oldest" 'NR > 1 && ($1 == n || $2 == n) { printf "%s ", $1 }')
+    # shellcheck disable=SC2086 # the numbers, one argument each
+    snapper -c root delete --sync $pair || break
+done
+exit 0

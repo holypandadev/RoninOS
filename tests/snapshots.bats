@@ -35,7 +35,8 @@ menu() {
 @test "the package holds the menu scripts, start-up overlay, restore tool and services" {
   for f in /etc/grub.d/05_roninos_bootcheck /etc/grub.d/15_roninos_snapshots /usr/sbin/roninos-restore \
            /usr/share/initramfs-tools/scripts/local-bottom/roninos-snapshot /usr/share/initramfs-tools/hooks/roninos-snapshot \
-           /usr/lib/roninos-snapshots/setup /usr/lib/roninos-snapshots/refresh-boot-menu /usr/lib/roninos-snapshots/boot-ok; do
+           /usr/lib/roninos-snapshots/setup /usr/lib/roninos-snapshots/refresh-boot-menu /usr/lib/roninos-snapshots/boot-ok \
+           /usr/lib/roninos-snapshots/carry-subvolumes /usr/lib/roninos-snapshots/make-room; do
     [ -x "$f" ] || { echo "missing $f"; false; }
   done
   [ -f /usr/lib/systemd/system/roninos-boot-ok.service ]
@@ -43,6 +44,7 @@ menu() {
   [ -L /usr/lib/systemd/user/graphical-session.target.wants/roninos-snapshot-notice.service ]
   [ -f /etc/apt/apt.conf.d/80snapper ]                 # snapper's own hook takes the snapshots
   [ /etc/apt/apt.conf.d/81roninos-snapshots \> /etc/apt/apt.conf.d/80snapper ]   # ours runs after it
+  [ /etc/apt/apt.conf.d/79roninos-snapshots-room \< /etc/apt/apt.conf.d/80snapper ]   # room before its snapshot
   systemctl is-enabled roninos-boot-ok.service
   grep -q 'TIMELINE_CREATE="no"' /usr/share/roninos-snapshots/snapper-root.conf
   grep -q 'NUMBER_LIMIT="10"' /usr/share/roninos-snapshots/snapper-root.conf
@@ -208,6 +210,33 @@ menu() {
   grep -q 'rm -rf "$top/@restored/var/lib/roninhub/staged" "$top/@restored/var/lib/roninhub/staged-size"' $r
   grep -q '"$top/@restored/var/lib/roninhub/staged-lists" "$top/@restored/var/lib/roninhub/staged-options"' $r
   [ "$(grep -n 'var/lib/roninhub/staged' $r | head -n1 | cut -d: -f1)" -lt "$(grep -n 'mv "$top/@restored" "$top/@"' $r | cut -d: -f1)" ]
+}
+
+@test "before an update, the oldest earlier versions go while less than a fifth of the disk is free" {
+  # audit 2026-12-13: snapper's SPACE_LIMIT and FREE_LIMIT do nothing without btrfs quotas (QGROUP="")
+  m=packages/roninos-snapshots/files/make-room
+  b=$W/bin; mkdir -p "$b"; echo 3 > "$W/left"
+  # 100 GB disk; each deletion frees 10 GB; 15 GB free at first
+  printf '#!/bin/sh\nfree=$((15 + 10 * (3 - $(cat %s/left))))\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 100 $((100 - free)) $free x /"\n' "$W" > "$b/df"
+  cat > "$b/snapper" <<SH
+#!/bin/sh
+case "\$*" in
+  *" list "*) printf 'number,pre-number\n0,\n3,\n4,3\n5,\n6,5\n' ;;
+  *" delete "*) echo "\$*" >> "$W/deleted"; echo \$((\$(cat "$W/left") - 1)) > "$W/left" ;;
+esac
+SH
+  chmod +x "$b"/*
+  touch "$W/root"
+  run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/root" "$m"
+  [ "$status" -eq 0 ]
+  cat "$W/deleted"
+  [ "$(cat "$W/deleted")" = "-c root delete --sync 3 4" ]      # one update's pair: 25 GB free, enough
+  # no snapper config (snapshots off): nothing happens
+  rm "$W/deleted"; run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/none" "$m"
+  [ "$status" -eq 0 ]; [ ! -e "$W/deleted" ]
+  grep -q 'DPkg::Pre-Invoke { "if \[ -x /usr/lib/roninos-snapshots/make-room \]; then /usr/lib/roninos-snapshots/make-room || true; fi"; };' \
+    packages/roninos-snapshots/files/79roninos-snapshots-room
+  ! grep -qE '^(SPACE|FREE)_LIMIT=' packages/roninos-snapshots/files/snapper-root.conf
 }
 
 @test "the notice says what Keep this version keeps: the home folder, not the system's later changes" {
