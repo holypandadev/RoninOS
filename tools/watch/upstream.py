@@ -18,8 +18,11 @@ Network errors skip an entry, never fail the check.
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.helium-bin", "mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.wayland-protocols"}
-REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "files.matugen"}
+        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.wayland-protocols",
+        "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
+# decibels: a new GNOME version wants GNOME libraries newer than Debian stable's
+REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "files.matugen",
+          "pkg.decibels"}
 
 
 def get(url, accept=None):
@@ -50,6 +53,30 @@ def github_latest(url):
         return None
     rel = json.loads(get(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/releases/latest", "application/vnd.github+json"))
     return rel["tag_name"].removeprefix("v")
+
+
+def codeberg_latest(url):
+    """The highest version tag of a Codeberg project (its archive URLs name the tag)."""
+    m = re.match(r"https://codeberg\.org/([^/]+)/([^/]+)/", url)
+    tags = [t["name"].removeprefix("v") for t in json.loads(get(f"https://codeberg.org/api/v1/repos/{m.group(1)}/{m.group(2)}/tags?limit=50"))]
+    tags = [t for t in tags if re.fullmatch(r"[0-9]+(\.[0-9]+)*", t)]
+    return max(tags, key=vkey) if tags else None
+
+
+def gnome_latest(url):
+    """The newest stable release on download.gnome.org (odd minor numbers and .alpha/.beta/.rc are not)."""
+    name = url.split("/sources/", 1)[1].split("/", 1)[0]
+    versions = json.loads(get(f"https://download.gnome.org/sources/{name}/cache.json"))[2][name]
+    stable = [v for v in versions if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", v)]
+    return max(stable, key=vkey) if stable else None
+
+
+def latest(url):
+    if url.startswith("https://codeberg.org/"):
+        return codeberg_latest(url)
+    if url.startswith("https://download.gnome.org/"):
+        return gnome_latest(url)
+    return github_latest(url)
 
 
 def sid_version(source):
@@ -168,7 +195,7 @@ def main():
                     cands = [r["version"].removeprefix("go") for r in rel if r["version"].removeprefix("go").startswith(minor + ".")]
                     want = max(cands, key=vkey) if cands else have
                 else:
-                    want = github_latest(url)
+                    want = latest(url)
                 is_newer = want and newer(want, have)
                 line = f"{name}: {have} → {want}"
                 if is_newer and header in MOVE:
