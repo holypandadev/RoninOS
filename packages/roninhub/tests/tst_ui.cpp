@@ -626,7 +626,7 @@ private slots:
         QTRY_VERIFY(shown(find("welcomePage")));
         const QStringList texts = textsIn(find("welcomePage"));
         QVERIFY2(texts.contains("Welcome to RoninOS"), qPrintable(texts.join(" | ")));
-        QVERIFY2(texts.contains("Install apps and keep your system up to date, all in one place."), qPrintable(texts.join(" | ")));
+        QVERIFY2(texts.contains("With RoninHub you can install apps and keep your system up to date, all in one place."), qPrintable(texts.join(" | ")));
         QVERIFY(shown(find("welcomeLogo")));
         QVERIFY(shown(find("welcomeContinue")));
         QQuickItem *page = find("welcomePage");
