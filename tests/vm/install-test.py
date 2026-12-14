@@ -78,7 +78,7 @@ class Shell:
                 LOG.write(f"$ {cmd}\n(the console was reset; again)\n")
                 self.up(); return self.run(cmd, t, again=False)
         out = buf.decode(errors="replace").split(f"echo QE''{tag[2:]}", 1)[-1].replace(tag, "")
-        out = re.sub(r"\x1b\[[0-9;?!]*[a-zA-Z]|\x1b\][0-9]*\x07", "", out)
+        out = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]?|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b", "", out)   # every CSI/OSC, even cut short
         out = "\n".join(l for l in out.splitlines() if not re.match(r"^\S+@\S+:.*[#$]\s*$", l.strip())).strip()   # no prompts
         LOG.write(f"$ {cmd}\n{out}\n"); LOG.flush()
         return out
