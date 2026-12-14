@@ -400,7 +400,7 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib >/dev/null 2>&1 || true
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib breaker solo-tool >/dev/null 2>&1 || true
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
   rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.1*
   HELPER_UP=
@@ -845,11 +845,12 @@ roninos_publish_dummy_11() {
   APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-2 >/dev/null
 }
 
-# chain_deb <dir> <package> <version> [depends]: a small package for the choice tests.
+# chain_deb <dir> <package> <version> [depends] [control line]: a small package for the choice tests.
 chain_deb() {
   local d; d=$(mktemp -d); mkdir -p "$d/DEBIAN"
   printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>\n' "$2" "$3" > "$d/DEBIAN/control"
   [ -z "${4:-}" ] || printf 'Depends: %s\n' "$4" >> "$d/DEBIAN/control"
+  [ -z "${5:-}" ] || printf '%s\n' "$5" >> "$d/DEBIAN/control"
   printf 'Description: choice test\n Test fixture.\n' >> "$d/DEBIAN/control"
   dpkg-deb --root-owner-group -b "$d" "$1/$2_$3_all.deb" >/dev/null; rm -rf "$d"
 }
@@ -892,6 +893,36 @@ chain_deb() {
   [ "$(cat /var/lib/roninhub/offline-result)" = ok ]
   grep -qx 'systemctl reboot' "$WORK/stub.log"
   [ ! -e /var/lib/roninhub/staged ] && [ ! -e /var/lib/roninhub/staged-command ]
+}
+
+# breaker 1.1 conflicts with solo-tool: choosing it alone is refused, naming what it would remove,
+# and nothing is staged; the whole batch is refused the same way; the other updates still go alone.
+@test "a chosen update that would remove a program is refused by name, and the rest still go" {
+  helper_setup
+  chain_deb "$WORK/debs" solo-tool 1.0; chain_deb "$WORK/debs" breaker 1.0
+  chain_deb "$WORK/debs" chain-lib 1.0; chain_deb "$WORK/debs" chain-app 1.0 "chain-lib (>= 1.0)"
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-3 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-get install -y -qq solo-tool breaker chain-app >/dev/null
+  rm "$WORK"/debs/breaker_*.deb "$WORK"/debs/chain-*.deb
+  chain_deb "$WORK/debs" breaker 1.1 "" "Conflicts: solo-tool"
+  chain_deb "$WORK/debs" chain-lib 1.1; chain_deb "$WORK/debs" chain-app 1.1 "chain-lib (>= 1.1)"
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-4 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  hub ListUpgrades | grep -q '"breaker" "1.0" "1.1"'
+  run hub PlanUpgrades as 1 breaker
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"would remove solo-tool"* && "$output" == *"Leave out"* ]]
+  run hub DownloadUpgrades as 1 breaker
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"would remove solo-tool"* ]]
+  run hub DownloadUpgrades as 0
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"would remove solo-tool"* ]]
+  [ ! -e /var/lib/roninhub/staged ]
+  j=$(hub DownloadUpgrades as 1 chain-app | jobid); [[ $(wait_job "$j") == "true "* ]]
+  [ "$(sort /var/lib/roninhub/staged)" = "$(printf 'chain-app 1.1\nchain-lib 1.1')" ]
+  dpkg -s solo-tool | grep -q '^Status: install ok installed'
 }
 
 # Nothing chosen beyond what apt says is fine: choosing the whole list stages the whole batch.
