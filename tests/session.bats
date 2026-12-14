@@ -265,6 +265,26 @@ hyprdump() {
   jq -e '.barConfigs[0].rightWidgets | map(if type == "object" then .id else . end) | index("battery")' "$home/.config/dms/settings.json"
 }
 
+@test "the top bar has no clipboard, keep-awake or DMS updater button: the user adds them in settings" {
+  # owner 2026-12-14. Updates are RoninHub's: it notifies them, and DMS's updater would run apt
+  # around RoninHub's restart-time system updates.
+  setup_home
+  ids=$(jq -r '.barConfigs[0] | (.leftWidgets + .centerWidgets + .rightWidgets)[] | if type == "object" then .id else . end' "$home/.config/dms/settings.json")
+  echo "$ids"
+  for w in clipboard idleInhibitor systemUpdate; do ! grep -qx "$w" <<<"$ids" || false; done
+  for w in notificationButton controlCenterButton powerMenuButton battery workspaceSwitcher clock; do grep -qx "$w" <<<"$ids"; done
+}
+
+@test "RoninHub's looks with a top bar (Ronin, Focus, Frame) have the same buttons as the default bar" {
+  # owner 2026-12-14: applying a look must not bring back the buttons taken off the bar
+  ids() { jq -c "$1 | [(.leftWidgets + .centerWidgets + .rightWidgets)[] | if type == \"object\" then .id else . end]" "$2"; }
+  want=$(ids '.barConfigs[0]' packages/roninos-session/files/home/.config/dms/settings.json)
+  for l in ronin focus frame; do
+    got=$(ids '.keys["barConfigs/default"]' "packages/roninhub/data/looks/$l/look.json")
+    [ "$got" = "$want" ] || { echo "$l: $got"; echo "want: $want"; false; }
+  done
+}
+
 @test "RoninHub's Hyprland settings (~/.config/hypr/roninos/user.lua) load last and win" {
   setup_home
   printf 'hl.config({ decoration = { inactive_opacity = 1.0 } })\n' > "$home/.config/hypr/roninos/user.lua"
