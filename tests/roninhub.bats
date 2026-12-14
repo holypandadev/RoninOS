@@ -400,7 +400,7 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy >/dev/null 2>&1 || true
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib >/dev/null 2>&1 || true
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
   rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.1*
   HELPER_UP=
@@ -509,7 +509,7 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-2 >/dev/null
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
   hub ListUpgrades | grep -q '"app-dummy" "1.0" "1.1"'
-  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
   grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
   dpkg -s app-dummy | grep -q '^Version: 1.0$'
   dpkg --purge app-dummy >/dev/null
@@ -845,6 +845,67 @@ roninos_publish_dummy_11() {
   APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-2 >/dev/null
 }
 
+# chain_deb <dir> <package> <version> [depends]: a small package for the choice tests.
+chain_deb() {
+  local d; d=$(mktemp -d); mkdir -p "$d/DEBIAN"
+  printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>\n' "$2" "$3" > "$d/DEBIAN/control"
+  [ -z "${4:-}" ] || printf 'Depends: %s\n' "$4" >> "$d/DEBIAN/control"
+  printf 'Description: choice test\n Test fixture.\n' >> "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$1/$2_$3_all.deb" >/dev/null; rm -rf "$d"
+}
+
+# Updates chosen in RoninHub, with real apt: chain-app 1.1 needs chain-lib 1.1. Choosing chain-app
+# alone plans and stages chain-lib with it and nothing else; the restart's install changes only
+# those two, and chain-lib stays marked automatic.
+@test "a chosen system update brings what it needs, and the restart installs only that" {
+  helper_setup
+  chain_deb "$WORK/debs" chain-lib 1.0; chain_deb "$WORK/debs" chain-app 1.0 "chain-lib (>= 1.0)"
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-1 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-get install -y -qq chain-app app-dummy >/dev/null   # part of the system, as apt installs it
+  apt-mark showauto chain-lib | grep -qx chain-lib
+  rm "$WORK"/debs/chain-*.deb
+  chain_deb "$WORK/debs" chain-lib 1.1; chain_deb "$WORK/debs" chain-app 1.1 "chain-lib (>= 1.1)"
+  roninos_publish_dummy_11   # also publishes the chain packages in $WORK/debs
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  hub ListUpgrades | grep -q '"chain-app" "1.0" "1.1"'
+  plan=$(hub PlanUpgrades as 1 chain-app)
+  [[ "$plan" == *'"chain-lib" "1.0" "1.1"'* && "$plan" == *'"chain-app" "1.0" "1.1"'* ]]
+  [[ "$plan" != *app-dummy* ]]
+  [[ "$(hub PlanUpgrades as 1 app-dummy)" != *chain* ]]
+  run hub PlanUpgrades as 1 "-oAPT::x=1"
+  [ "$status" -ne 0 ]
+  j=$(hub DownloadUpgrades as 1 chain-app | jobid); [[ $(wait_job "$j") == "true "* ]]
+  [ "$(sort /var/lib/roninhub/staged)" = "$(printf 'chain-app 1.1\nchain-lib 1.1')" ]
+  [ "$(cat /var/lib/roninhub/staged-command)" = install ]
+  dpkg -s chain-app | grep -q '^Version: 1.0$'   # downloaded only
+  # the restart's install, for real; systemctl is a stub here, so nothing reboots
+  mkdir -p "$WORK/stub" "$WORK/power"
+  printf '#!/bin/sh\necho "systemctl $*" >> %s/stub.log\n' "$WORK" > "$WORK/stub/systemctl"; chmod 755 "$WORK/stub/systemctl"
+  ln -s /var/lib/roninhub "$WORK/system-update"
+  PATH=$WORK/stub:$PATH RONINHUB_SYSTEM_UPDATE=$WORK/system-update RONINHUB_POWER_DIR=$WORK/power /usr/libexec/roninhub-offline-update
+  dpkg -s chain-app | grep -q '^Version: 1.1$'
+  dpkg -s chain-lib | grep -q '^Version: 1.1$'
+  dpkg -s app-dummy | grep -q '^Version: 1.0$'   # left out: not touched
+  apt-mark showauto chain-lib | grep -qx chain-lib
+  apt-mark showmanual chain-app | grep -qx chain-app
+  [ "$(cat /var/lib/roninhub/offline-result)" = ok ]
+  grep -qx 'systemctl reboot' "$WORK/stub.log"
+  [ ! -e /var/lib/roninhub/staged ] && [ ! -e /var/lib/roninhub/staged-command ]
+}
+
+# Nothing chosen beyond what apt says is fine: choosing the whole list stages the whole batch.
+@test "choosing nothing stages the whole batch, as before" {
+  helper_setup
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninos_publish_dummy_11
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
+  [ "$(cat /var/lib/roninhub/staged-command)" = full-upgrade ]
+}
+
 @test "a downloaded .deb's own source is recorded and its updates are staged with the system" {
   helper_setup; ext_repo
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
@@ -856,7 +917,7 @@ roninos_publish_dummy_11() {
   hub ListUpgrades | grep -q '"ext-app" "1.0" "1.1"'
   roninhub --cli updates | grep -qP '^ext-app\tdeb\tFrom its own source · installs at restart$'
   ! roninhub --cli library | grep -q "^ext-app.*developer's website" || false
-  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
   grep -qx 'ext-app 1.1' /var/lib/roninhub/staged
   dpkg -s ext-app | grep -q '^Version: 1.0$'                  # installs at restart, not now
 }
@@ -881,7 +942,7 @@ roninos_publish_dummy_11() {
   grep -qxP "/etc/apt/sources.list.d/bad.list\tits signature isn't valid" /var/lib/roninhub/skipped
   ! grep -q roninos-test /var/lib/roninhub/skipped || false
   hub ListUpgrades | grep -q '"app-dummy" "1.0" "1.1"'
-  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
   grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
   run --separate-stderr roninhub --cli updates
   [[ "$output" == *"Skipped updates from ext-app (127.0.0.2): its source couldn't be reached."* ]]
@@ -902,7 +963,7 @@ roninos_publish_dummy_11() {
   rm "$WORK"/ext/repo/*.deb; ext_publish 1.2 libdoesnotexist1; cp "$WORK/ext/ext-app_1.2_all.deb" "$WORK/ext/repo/"
   APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-12 >/dev/null
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
-  j=$(hub DownloadUpgrades | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
   grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
   ! grep -q ext-app /var/lib/roninhub/staged || false
   grep -qxP "/etc/apt/sources.list.d/ext-app.list\tits updates conflict with the rest of the system" /var/lib/roninhub/skipped
