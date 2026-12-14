@@ -14,6 +14,7 @@ http://deb.debian.org/debian/pool/main/h/hyprland-guiutils/hyprland-guiutils_0.2
 http://deb.debian.org/debian/pool/main/h/hyprlang/libhyprlang-dev_0.6.8-4%7ebpo13%2b2_amd64.deb bbfd2a27627e7d973a8bdbce1b4529c37ca1cfc0647b786decafe5e6f4b8c1d8 0.6.8-4~bpo13+2
 http://deb.debian.org/debian/pool/main/h/hyprlang/libhyprlang2_0.6.8-4%7ebpo13%2b2_amd64.deb 585049f20330e83e81b766275ebd307faf603af48ac503263a8203009321e6bf 0.6.8-4~bpo13+2
 http://deb.debian.org/debian/pool/main/h/hyprtoolkit/libhyprtoolkit5_0.5.3-1%7ebpo13%2b1_amd64.deb 499092020d099c8e7d16a1d0bbc5cc05084c26e33d3223d01dc0130f18e176db 0.5.3-1~bpo13+1
+http://deb.debian.org/debian/pool/main/h/hyprtoolkit/libhyprtoolkit-dev_0.5.3-1%7ebpo13%2b1_amd64.deb 983d6e8c00a8e1448b1fe53155d78f64dd490c66b5da32788612685f1a70554b 0.5.3-1~bpo13+1
 http://deb.debian.org/debian/pool/main/h/hyprutils/libhyprutils-dev_0.14.4-2%7ebpo13%2b1_amd64.deb 6e8c1c2e8ae6e21adf0dc508b8170fe0120720941f5b5d5e2b1a9ef5591a7cfc 0.14.4-2~bpo13+1
 http://deb.debian.org/debian/pool/main/h/hyprutils/libhyprutils10_0.11.1-1%7ebpo13%2b1_amd64.deb 3b19469c5565653a6847063ced9691d6744c228c77a3e00f4cba0d88ff295c92 0.11.1-1~bpo13+1
 http://deb.debian.org/debian/pool/main/h/hyprutils/libhyprutils12_0.13.1-2%7ebpo13%2b1_amd64.deb 5d6b145146e2c733bc95468c282673cab87c9977e8c707dceff2808f4f0dbe1d 0.13.1-2~bpo13+1
@@ -37,6 +38,7 @@ http://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_7.3.4-1%7ebpo13%2b
 http://deb.debian.org/debian/pool/main/l/linux/linux-modules-7.3.4%2bdeb13-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb b3ea01922c9f133767a83cf6891c19b3693858ded617bf22d1e34f95382c08ea 7.3.4-1~bpo13+1
 http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1%7ebpo13%2b1_amd64.deb a28bbbbcfdeb31df5cf3bcb9bd6ae1b1289ef9c7a9bdb84b02e8dae4fe589154 1.13.1-1~bpo13+1
 http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon-x11-0_1.13.1-1%7ebpo13%2b1_amd64.deb 9640dcdbd1c6e225992e0fff78b504276cf51376e2a15ae0133f02592943966e 1.13.1-1~bpo13+1
+http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon-x11-dev_1.13.1-1%7ebpo13%2b1_amd64.deb 65d2974aa4717b8ef8521ec058348eccd0180d6e57930c14cd69f20f3b2f3d07 1.13.1-1~bpo13+1
 http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1%7ebpo13%2b1_amd64.deb 55c94c70edbf695e26de90841c39af2a4c47f0796fdb25a461cdb2017540f3cd 1.13.1-1~bpo13+1
 http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1%7ebpo13%2b1_i386.deb 780a13caeb8efb1edf13a63515fc20d4673530954fe073d0be9d44aa0f209793 1.13.1-1~bpo13+1
 http://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbregistry-dev_1.13.1-1%7ebpo13%2b1_amd64.deb 29eb7d573c9b09927ebd353f3c37db6586ca20dae2f32bbfd2a561fe8c74291d 1.13.1-1~bpo13+1
@@ -70,6 +72,7 @@ http://deb.debian.org/debian/pool/main/w/wayland/libwayland-cursor0_1.26.0-1%7eb
 http://deb.debian.org/debian/pool/main/w/wayland/libwayland-dev_1.26.0-1%7ebpo13%2b1_amd64.deb c953c84be93e433eb12ad369a64c4dd1afd9f4fc613f5005eba59b832ed4c1fc 1.26.0-1~bpo13+1
 http://deb.debian.org/debian/pool/main/w/wayland/libwayland-egl1_1.26.0-1%7ebpo13%2b1_amd64.deb fe16fe578991a3022a8fbf4c7e4865b35034651c299ecb37057c59107a67d8c5 1.26.0-1~bpo13+1
 http://deb.debian.org/debian/pool/main/w/wayland/libwayland-egl1_1.26.0-1%7ebpo13%2b1_i386.deb b4b2ac73c9f6df3767d7afada3a1605d856fc56967e529a7b90dc449abe725c7 1.26.0-1~bpo13+1
+http://deb.debian.org/debian/pool/main/w/wayland/libwayland-egl-backend-dev_1.26.0-1%7ebpo13%2b1_amd64.deb b66818834858902b270d1c989a5e98d0f5c3adf63ae78884a7954c157f36752a 1.26.0-1~bpo13+1
 http://deb.debian.org/debian/pool/main/w/wayland/libwayland-server0_1.26.0-1%7ebpo13%2b1_amd64.deb 7101739c9ec2315a8ce07623e99de913d7d2d749c687f9b04cbfc8b0a2d1ad95 1.26.0-1~bpo13+1
 http://deb.debian.org/debian/pool/main/x/xdg-desktop-portal-hyprland/xdg-desktop-portal-hyprland_1.4.1-1%7ebpo13%2b1_amd64.deb d7941051e2fd114467707bd29d5faf60ed2e3417ffab6bd717fea60fbc1f731d 1.4.1-1~bpo13+1
 http://deb.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/firmware-amd-graphics_20260916-1%7ebpo13%2b1_all.deb 82d5a5c35305962afec49867759df464f5745ba08931a2e1306f6ea23295bdd2 20260916-1~bpo13+1

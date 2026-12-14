@@ -127,6 +127,20 @@ repo_setup() {
   sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | grep -qx 'Pin-Priority: -1'
 }
 
+@test "every development package the backports gate pins is served, so it can be installed" {
+  # audit 2026-12-13: libhyprtoolkit-dev, libxkbcommon-x11-dev and libwayland-egl-backend-dev were
+  # pinned to a version only RoninOS's repository may give, and it did not have them.
+  # Not served on purpose: the kernel's own tools (cpupower, bpf), which RoninOS does not build against.
+  f=packages/roninos-branding/files/preferences.d/roninos
+  served=$(grep -v '^#' mirror/backports.list | awk '{n=$1; sub(/.*\//, "", n); sub(/_.*/, "", n); print n}' | sort -u)
+  missing=""
+  for p in $(sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | sed -n 's/^Package: //p' | tr ' ' '\n' | grep -- '-dev$' | sort -u); do
+    case $p in libcpupower-dev|linux-bpf-dev) continue ;; esac
+    grep -qx -- "$p" <<<"$served" || missing="$missing $p"
+  done
+  [ -z "$missing" ] || { echo "pinned, not served:$missing"; false; }
+}
+
 @test "32-bit games and Windows apps install: Wine and the 32-bit graphics stack follow the same versions as 64-bit" {
   repo_setup
   dpkg --add-architecture i386; apt-get update -qq
@@ -210,4 +224,10 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   run unattended-upgrade --dry-run --debug
   echo "$output" | grep -E 'Allowed origins' 
   ! grep -E 'Allowed origins.*(roninos|backports|o=Debian,a=stable,|label=Debian,)' <<<"$output" || false
+}
+
+@test "an install from apt alone gets the login screen: roninos-desktop pulls in dms-greeter" {
+  # audit 2026-12-13: only the ISO's package list had it; greetd came without its greeter
+  dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *dms-greeter'
+  dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *greetd'
 }
