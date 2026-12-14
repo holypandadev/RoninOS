@@ -1,7 +1,13 @@
 #!/usr/bin/env bats
-# roninos-themes: Hatter KDE icon themes and the Bibata Modern Classic cursors. Needs THEMES_DEB=<built .deb>.
+# roninos-themes: Hatter KDE icon themes and the Bibata Modern Classic cursors.
+# Needs DEBS=<dir with built .debs> (as CI runs it) or THEMES_DEB=<built .deb>.
 
-setup() { [ -n "${THEMES_DEB:-}" ] && [ -f "$THEMES_DEB" ] || skip "THEMES_DEB not set"; }
+setup() {
+  # CI sets DEBS only: this file was skipped whole until 2026-12-13 (audit)
+  [ -n "${THEMES_DEB:-}" ] || [ -z "${DEBS:-}" ] || THEMES_DEB=$(ls "$DEBS"/roninos-themes_*_all.deb 2>/dev/null | head -n 1)
+  [ -n "${THEMES_DEB:-}" ] || [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
+  [ -f "$THEMES_DEB" ] || { echo "no roninos-themes package in $DEBS"; false; }
+}
 
 @test "the package holds the Hatter KDE icon themes" {
   list=$(dpkg-deb -c "$THEMES_DEB")

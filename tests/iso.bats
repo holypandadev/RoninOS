@@ -202,7 +202,7 @@ teardown() { rm -rf "${W:-}"; }
   # 2026-12-12 audit: DKMS made /var/lib/dkms/mok.key while the ISO was built, so every RoninOS PC
   # shared one private key, published with the ISO; a PC that enrolled it would trust any module signed with it
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
-  ! unsquashfs -q -l "$W/fs.squashfs" | grep -E '/var/lib/dkms/mok\.(key|pub)$|/var/lib/shim-signed/mok/'
+  ! unsquashfs -q -l "$W/fs.squashfs" | grep -E '/var/lib/dkms/mok\.(key|pub)$|/var/lib/shim-signed/mok/' || false
 }
 
 @test "the installer is on the live system with everything it puts on the disk, offline" {
@@ -219,7 +219,7 @@ teardown() { rm -rf "${W:-}"; }
   done
   grep -q '^squashfs-root/usr/share/roninos-installer/debs/grub-efi-amd64_.*\.deb$' "$W/list"
   # GRUB's EFI package is kept for the new system, not installed in the live one
-  ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list"
+  ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list" || false
 }
 
 @test "the USB stick opens the installer first; the desktop comes after it" {

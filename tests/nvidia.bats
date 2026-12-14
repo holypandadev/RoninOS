@@ -48,7 +48,7 @@ all_at() { # list: each package at the version the list gives
   grep -qx 'Pin: version 580.\*' "$x/etc/apt/preferences.d/roninos-nvidia-legacy.pref"
   # names, not regular expressions: a pattern at priority 1001 slowed every apt run by ~28 s (audit 2026-12-12)
   pref="$x/etc/apt/preferences.d/roninos-nvidia-legacy.pref"
-  ! grep -q '^Package: */' "$pref"
+  ! grep -q '^Package: */' "$pref" || false
   while read -r url _sha _v; do case $url in \#*|"") continue ;; esac
     f=${url##*/}; n=${f%%_*}; a=${f##*_}; a=${a%.deb}; [ "$a" = i386 ] && n=$n:i386
     grep -Eq "^Package:(.* )?$n( |\$)" "$pref" || { echo "$n is not pinned"; false; }

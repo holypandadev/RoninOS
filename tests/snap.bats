@@ -38,7 +38,7 @@ setup() {
   # 2026-12-11: debhelper also installed it as a system unit (never enabled, but it does not belong there)
   [ ! -e "$x/usr/lib/systemd/system/roninos-snap.service" ]
   c=$(mktemp -d); dpkg-deb -e "$deb" "$c"
-  ! grep -qs 'deb-systemd-invoke' "$c"/preinst "$c"/prerm "$c"/postinst "$c"/postrm
+  ! grep -qs 'deb-systemd-invoke' "$c"/preinst "$c"/prerm "$c"/postinst "$c"/postrm || false
 }
 
 @test "the overlay offers Windows 11's snap layouts and the window picker" {
