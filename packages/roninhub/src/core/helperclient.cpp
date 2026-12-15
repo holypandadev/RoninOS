@@ -110,6 +110,12 @@ QStringList HelperClient::stagedPackages() const
 
 QList<UpgradeInfo> HelperClient::upgrades(QString *error)
 {
+    // No system bus at all is no RoninOS system (a build or test container): nothing to update
+    // there. A helper that is there and fails is a failed check.
+    if (!m_bus.isConnected()) {
+        error->clear();
+        return {};
+    }
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("ListUpgrades"));
     QDBusReply<QList<UpgradeInfo>> reply = m_bus.call(msg, QDBus::Block, 120000);
     if (!reply.isValid()) {
