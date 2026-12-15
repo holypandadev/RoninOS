@@ -5,9 +5,6 @@ disk through the UEFI firmware and check it: login screen, password login, deskt
   tests/vm/install-test.py <iso> whole|alongside|free|free-new-esp [--out DIR]
 
 whole      a blank 64 GB disk
-
-In every layout the installed system then boots with Secure Boot ON (Microsoft keys), through the
-firmware's default path (shim -> GRUB -> kernel).
 alongside  a 100 GB disk prepared like a Windows PC (EFI partition with Windows' boot loader,
            an NTFS partition full of files); Windows shrinks to 30 GB, its files must be intact,
            and the boot menu must offer Windows.
@@ -16,6 +13,9 @@ free       a 100 GB disk with another Linux on part of it (its EFI partition, an
            Linux's files must be intact, and the boot menu must offer it.
 free-new-esp  the same with no EFI partition on the disk: RoninOS makes its own in the free space,
            and the firmware's default path on it starts RoninOS.
+
+In every layout the installed system then boots with Secure Boot ON (Microsoft keys), from the
+RoninOS boot entry the install left in the firmware (shim -> GRUB -> kernel).
 
 Phase 1 runs the live system from the ISO's kernel (the installer's backend is driven from a root
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
@@ -28,7 +28,7 @@ stick opened the installer first and that it restarts the PC when done.
 Development only: INSTALL_TEST_XFER=<dir> shares a folder as /mnt/x in the live system and
 INSTALL_TEST_LIVE_SETUP=<shell command> runs there first (to try a new backend on an older ISO).
 """
-import os, re, shutil, socket, subprocess, sys, time
+import json, os, re, shutil, socket, subprocess, sys, time
 
 ISO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 2 else sys.exit(__doc__)
 MODE = sys.argv[2]
@@ -500,20 +500,19 @@ sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/ef
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "echo 'GRUB_TERMINAL_INPUT=console; GRUB_TERMINAL_OUTPUT=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
-if MODE != "whole" and not NEW_ESP:   # with its own EFI partition, RoninOS is on the default path already
-    # The VM's firmware (OVMF under QEMU) drops the RoninOS boot entry on its next start (a PC
-    # keeps it; checked above), and this disk has no default boot file. Test only: put RoninOS's
-    # shim + GRUB at the default path so phase 2 starts the same boot loader the entry points to.
-    sh.run("mkdir -p /mnt/e; mount /dev/vda1 /mnt/e; mkdir -p /mnt/e/EFI/BOOT; "
-           "cp /mnt/e/EFI/RoninOS/shimx64.efi /mnt/e/EFI/BOOT/BOOTX64.EFI; "
-           "cp /mnt/e/EFI/RoninOS/grubx64.efi /mnt/e/EFI/RoninOS/mmx64.efi /mnt/e/EFI/RoninOS/grub.cfg /mnt/e/EFI/BOOT/; umount /mnt/e")
 stop(q, sh)
 
 # ---- phase 2: the installed system, from its own disk ---------------------------------------
-# Every layout starts with Secure Boot on (audit 2026-12-15: only "whole" did): Microsoft's keys and
-# no boot entries, so the firmware starts the default boot file, RoninOS's signed shim and GRUB.
+# Every layout starts with Secure Boot on (audit 2026-12-15: only "whole" did): Microsoft's keys,
+# and the boot entries the install left in the firmware (fifth audit: the test used to copy shim to
+# the default path itself), so it starts the way a PC does, from the RoninOS entry.
 code, vars2 = f"{OVMF}/OVMF_CODE_4M.ms.fd", f"{OUT}/vars-sb.fd"
-shutil.copy(f"{OVMF}/OVMF_VARS_4M.ms.fd", vars2)
+subprocess.run(["virt-fw-vars", "-i", vars1, "--output-json", f"{OUT}/vars-install.json"], capture_output=True, check=True)
+boot = json.load(open(f"{OUT}/vars-install.json"))
+boot["variables"] = [v for v in boot["variables"] if re.fullmatch(r"Boot[0-9A-F]{4}|BootOrder", v["name"])]
+json.dump(boot, open(f"{OUT}/vars-boot.json", "w"))
+subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.ms.fd", "-o", vars2, "--set-json", f"{OUT}/vars-boot.json"],
+               capture_output=True, check=True)
 log("phase 2: boot from the disk with Secure Boot")
 q = qemu("installed", code, vars2, [])
 qmp = Qmp(f"{OUT}/qmp.sock")
@@ -527,6 +526,9 @@ check(sh.up(), "the installed system starts from its disk")
 check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | awk '{print $NF}'") == "1",
       "Secure Boot is on")
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")
+current = sh.run("efibootmgr | sed -n 's/^BootCurrent: //p'")
+check(bool(current) and re.search(rf"^Boot{current}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None,
+      "it started from the RoninOS boot entry the install made")
 time.sleep(25)
 check("dms-greeter" in sh.run("ps -eo args | grep -v grep | grep -m1 dms-greeter || true"), "the login screen runs")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))

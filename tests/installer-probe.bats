@@ -342,6 +342,45 @@ EOF2
   grep -qx 'efibootmgr -q -o 0005,0000' "$fake/calls"
 }
 
+@test "after a failed install, another RoninOS with its EFI partition on another disk gets its boot entry back there" {
+  # audit 2026-12-15 (fifth): the entry was only rebuilt on the EFI partition of this install
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+d=$(dirname "$0"); echo "efibootmgr $*" >> "$d/calls"
+case "$*" in
+  "") printf 'BootOrder: 0004,0000\nBoot0000* Windows Boot Manager\tHD(1)\n'
+      [ -e "$d/deleted" ] || printf 'Boot0004* RoninOS\tHD(1)\n'
+      [ ! -e "$d/created" ] || printf 'Boot0005* RoninOS\tHD(1)/File(\\EFI\\RoninOS\\shimx64.efi)\n' ;;
+  "-q -b 0004 -B") touch "$d/deleted" ;;
+  *" -c "*) touch "$d/created" ;;
+esac
+EOF2
+  printf '#!/bin/sh\necho /dev/nvme0n1p1\n' > "$fake/findmnt"
+  cat > "$fake/lsblk" <<'EOF2'
+#!/bin/sh
+case "$*" in
+  *PARTUUID*) printf '/dev/nvme0n1p1 11111111-2222-3333-4444-555555555555\n/dev/sdb1 0a0b0c0d-1111-2222-3333-444455556666\n' ;;
+  *PKNAME*/dev/sdb1*) echo sdb ;;  *PARTN*/dev/sdb1*) echo 1 ;;
+  *PKNAME*) echo nvme0n1 ;;  *PARTN*) echo 1 ;;
+esac
+EOF2
+  chmod +x "$fake/efibootmgr" "$fake/findmnt" "$fake/lsblk"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo new > "$esp/EFI/RoninOS/grubx64.efi"
+  entries=$(mktemp)
+  printf 'BootOrder: 0002,0000\nBoot0000* Windows Boot Manager\tHD(1,GPT,11111111-2222-3333-4444-555555555555,0x800,0x32000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\nBoot0002* RoninOS\tHD(1,GPT,0A0B0C0D-1111-2222-3333-444455556666,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n      dp: 04 01 2a 00\n' > "$entries"
+  # this install's EFI partition had no EFI/RoninOS before: nothing kept
+  run undo "$esp" "0002,0000" "0000 0002" "" "$entries"
+  echo "$output"; cat "$fake/calls"; [ "$status" -eq 0 ]
+  [ ! -e "$esp/EFI/RoninOS" ]
+  grep -q -- '-c -d /dev/sdb -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$fake/calls"
+  grep -qx 'efibootmgr -q -o 0005,0000' "$fake/calls"
+}
+
+@test "the install keeps the firmware's boot entries with their full paths for the undo" {
+  grep -q 'efibootmgr -v' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q '/run/roninos-install-efi/entries' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+}
+
 @test "the install calls the undo when it fails after the boot loader went onto a shared EFI partition" {
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q 'roninos-install-undo-boot' "$f"

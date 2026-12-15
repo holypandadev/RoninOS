@@ -398,10 +398,11 @@ SH
 
 @test "Keep this version never deletes a system kept from last time while something of the person's is still in it" {
   # audit 2026-12-15: an earlier @previous was deleted whole (btrfs subvolume delete -R), with any
-  # subvolume carry-subvolumes could not move out of it
+  # subvolume carry-subvolumes could not move out of it. Fifth audit: it stopped and asked the
+  # person to move them by hand, without saying how; now it moves them itself.
   r=packages/roninos-snapshots/files/roninos-restore
   t=$W/top; mkdir -p "$t/@snapshots/4/snapshot/usr" "$t/@/usr" "$t/@previous/srv/data"
-  echo mine > "$t/@previous/srv/data/f"
+  echo mine > "$t/@previous/srv/data/f"; touch "$t/@/usr/now"
   b=$W/bin; mkdir -p "$b"
   cat > "$b/btrfs" <<SH
 #!/bin/sh
@@ -416,11 +417,34 @@ SH
   echo "root=UUID=x ro roninos.snapshot=4" > "$W/cmdline"
   run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
   echo "$output"
-  [ "$status" -eq 1 ]; [[ "$output" == *"/srv/data"* ]]
-  [ "$(cat "$t/@previous/srv/data/f")" = mine ]; [ -d "$t/@/usr" ]; [ ! -e "$t/@restored" ]
-  # once nothing of the person's is left in it, it goes and the earlier version becomes the system
-  rm -rf "$t/@previous/srv"; touch "$t/@/usr/now"
+  [ "$status" -eq 0 ]
+  # the person's subvolume came along into the version kept now; the system replaced now is @previous
+  [ "$(cat "$t/@/srv/data/f")" = mine ]
+  [ -e "$t/@previous/usr/now" ]; [ ! -e "$t/@/usr/now" ]; [ ! -e "$t/@restored" ]
+}
+
+@test "Keep this version: what cannot be moved out of the system kept from last time stops it, deletes nothing, and says how to move it" {
+  r=packages/roninos-snapshots/files/roninos-restore
+  t=$W/top; mkdir -p "$t/@snapshots/4/snapshot/usr" "$t/@/usr" "$t/@previous/srv"
+  touch "$t/@/usr/now"
+  b=$W/bin; mkdir -p "$b"
+  # a subvolume that is listed but cannot be moved
+  cat > "$b/btrfs" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+  "subvolume list") [ "\$4" = "$t/@previous" ] && echo "ID 262 gen 9 top level 256 path @previous/srv/stuck"; exit 0 ;;
+  "subvolume snapshot") cp -a "\$3" "\$4" ;;
+  "subvolume delete") for a; do :; done; rm -rf "\$a" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod 755 "$b/btrfs"
+  echo "root=UUID=x ro roninos.snapshot=4" > "$W/cmdline"
   run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
   echo "$output"
-  [ "$status" -eq 0 ]; [ -e "$t/@previous/usr/now" ]; [ ! -e "$t/@/usr/now" ]
+  [ "$status" -eq 1 ]
+  [[ $output == *"/srv/stuck"* ]]
+  [[ $output == *"sudo mount -o subvolid=5 "* ]]
+  [[ $output == *"sudo mv '/mnt/roninos/@previous/srv/stuck' '/mnt/roninos/@home/kept-srv-stuck'"* ]]
+  [ -d "$t/@previous/srv" ]; [ -e "$t/@/usr/now" ]; [ ! -e "$t/@restored" ]
 }

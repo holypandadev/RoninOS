@@ -25,6 +25,21 @@ fi
 [ -d "$top/@snapshots/$n/snapshot" ] || { say "earlier version $n is gone"; exit 1; }
 [ -d "$top/@" ] || { say "no subvolume @ on $dev"; exit 1; }
 
+# the system replaced last time goes first. Anything of the person's still in it (a container, a
+# machine) moves to the system kept now (@), which carries it on into the version kept below.
+/usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @ || true
+/usr/lib/roninos-snapshots/drop-previous "$top"
+if [ -e "$top/@previous" ]; then
+    left=$(btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous//p')
+    say "nothing was changed: the system replaced last time is still kept, because these could not be moved out of it:"
+    while IFS= read -r p; do say "  $p"; done <<<"$left"
+    say "To keep them in your personal folder, run these, then try again:"
+    say "  sudo mkdir -p /mnt/roninos && sudo mount -o subvolid=5 ${dev:-<the RoninOS partition>} /mnt/roninos"
+    while IFS= read -r p; do say "  sudo mv '/mnt/roninos/@previous$p' '/mnt/roninos/@home/kept$(tr '/ ' '--' <<<"$p")'"; done <<<"$left"
+    say "  sudo umount /mnt/roninos"
+    say "Or, if you do not need them: sudo btrfs subvolume delete /mnt/roninos/@previous<path> for each, after the mount above."
+    exit 1
+fi
 [ ! -e "$top/@restored" ] || btrfs subvolume delete -R "$top/@restored" >/dev/null
 btrfs subvolume snapshot "$top/@snapshots/$n/snapshot" "$top/@restored" >/dev/null
 mkdir -p "$top/@restored/var/lib/roninos-snapshots"
@@ -33,14 +48,6 @@ echo "$n" > "$top/@restored/var/lib/roninos-snapshots/restored"   # the next goo
 # Restart now would install the update this version goes back from
 rm -rf "$top/@restored/var/lib/roninhub/staged" "$top/@restored/var/lib/roninhub/staged-size" \
        "$top/@restored/var/lib/roninhub/staged-lists" "$top/@restored/var/lib/roninhub/staged-options"
-# the system replaced last time goes only when nothing of the person's is left in it
-/usr/lib/roninos-snapshots/drop-previous "$top"
-if [ -e "$top/@previous" ]; then
-    btrfs subvolume delete "$top/@restored" >/dev/null
-    say "the system replaced last time is still kept, because it holds$(btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous/ /p' | tr -d '\n')."
-    say "Move those out of @previous on the RoninOS disk, then try again."
-    exit 1
-fi
 mv "$top/@" "$top/@previous"
 mv "$top/@restored" "$top/@"
 /usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @

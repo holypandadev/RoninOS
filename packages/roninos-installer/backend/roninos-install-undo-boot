@@ -1,31 +1,53 @@
 #!/bin/bash
 # After an install next to another system failed late: its EFI partition and the firmware's boot entries
 # go back to how they were, so the PC starts that system again (not a GRUB with nothing behind it).
-#   roninos-install-undo-boot <EFI partition mount> <BootOrder before> <boot entry numbers before> <copy of EFI/RoninOS from before, if there was one>
+#   roninos-install-undo-boot <EFI partition mount> <BootOrder before> <boot entry numbers before>
+#                             <copy of EFI/RoninOS from before, if there was one> [<file with `efibootmgr -v` from before>]
 # Never fails: it runs while cleaning up after a failure.
-esp=$1 order=$2 before=" $3 " kept=$4
+esp=$1 order=$2 before=" $3 " kept=$4 entries=${5:-}
 roninos() { efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? +RoninOS([[:space:]].*)?$/\1/p'; }
 for n in $(roninos); do
   [[ $before == *" $n "* ]] || efibootmgr -q -b "$n" -B || true
 done
 if [ -n "$kept" ] && [ -d "$kept" ]; then
-  # another RoninOS was here: its boot loader comes back as it was ...
+  # another RoninOS was here: its boot loader comes back as it was
   rm -rf "${esp:?}/EFI/RoninOS"; cp -a "$kept" "$esp/EFI/RoninOS" || true
-  # ... and its boot entry, which grub-install replaced (same name): a new one, in the old one's place
-  now=" $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ') "
-  gone=""
-  for n in $before; do [[ $now == *" $n "* ]] || gone="$gone $n"; done
-  if [ -n "$gone" ] && [ -z "$(roninos)" ]; then
-    dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null)
-    disk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1); part=$(lsblk -no PARTN "$dev" 2>/dev/null | head -n1)
-    loader='\EFI\RoninOS\grubx64.efi'; [ ! -e "$esp/EFI/RoninOS/shimx64.efi" ] || loader='\EFI\RoninOS\shimx64.efi'
-    if [ -n "$disk" ] && [ -n "$part" ] && efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
-      new=$(roninos | head -n1)
-      for n in $gone; do order=$(sed -E "s/(^|,)$n(,|$)/\1$new\2/" <<<"$order"); done
-    fi
-  fi
 else
   rm -rf "${esp:?}/EFI/RoninOS"
+fi
+# Another RoninOS's boot entry, which grub-install replaced (same name): a new one in the old one's
+# place in the order, on the EFI partition it pointed to (found by its PARTUUID, on any disk).
+now=" $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ') "
+gone=""
+for n in $before; do [[ $now == *" $n "* ]] || gone="$gone $n"; done
+if [ -n "$gone" ] && [ -z "$(roninos)" ]; then
+  for n in $gone; do
+    line="" dev="" loader=""
+    if [ -n "$entries" ] && [ -r "$entries" ]; then
+      line=$(grep -m1 -E "^Boot$n\*? +RoninOS[[:space:]]" "$entries" || true)
+      [ -n "$line" ] || continue                       # not a RoninOS entry: not ours to bring back
+      if [[ $line =~ HD\([0-9]+,GPT,([0-9A-Fa-f-]+), ]]; then
+        uuid=${BASH_REMATCH[1],,}
+        dev=$(lsblk -rno PATH,PARTUUID 2>/dev/null | awk -v u="$uuid" 'tolower($2) == u { print $1; exit }')
+      fi
+      # efibootmgr 18 (trixie) writes HD(...)/\EFI\...; older ones HD(...)/File(\EFI\...)
+      if [[ $line =~ File\(([^\)]+)\) ]]; then loader=${BASH_REMATCH[1]}
+      elif [[ $line =~ \)/(\\[^[:space:]]+) ]]; then loader=${BASH_REMATCH[1]}; fi
+    elif [ -n "$kept" ] && [ -d "$kept" ]; then
+      dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null)
+    fi
+    [ -n "$dev" ] || continue
+    if [ -z "$loader" ]; then
+      loader='\EFI\RoninOS\grubx64.efi'; [ ! -e "$esp/EFI/RoninOS/shimx64.efi" ] || loader='\EFI\RoninOS\shimx64.efi'
+    fi
+    disk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1); part=$(lsblk -no PARTN "$dev" 2>/dev/null | head -n1)
+    had=" $(roninos | tr '\n' ' ') "
+    if [ -n "$disk" ] && [ -n "$part" ] && efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
+      new=""
+      for m in $(roninos); do [[ $had == *" $m "* ]] || new=$m; done
+      [ -z "$new" ] || order=$(sed -E "s/(^|,)$n(,|$)/\1$new\2/" <<<"$order")
+    fi
+  done
 fi
 [ -z "$order" ] || efibootmgr -q -o "$order" || true
 exit 0
