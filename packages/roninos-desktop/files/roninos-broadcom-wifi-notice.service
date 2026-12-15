@@ -1,7 +1,8 @@
 [Unit]
 Description=Say why Broadcom's WiFi driver did not load
 ConditionPathExists=/run/roninos/broadcom-wifi.failed
-After=graphical-session.target
+# after the shell (dms.service): its notification service shows this
+After=graphical-session.target dms.service
 
 [Service]
 Type=oneshot

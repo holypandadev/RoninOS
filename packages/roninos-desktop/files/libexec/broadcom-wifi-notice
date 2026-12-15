@@ -1,5 +1,11 @@
 #!/bin/sh
 # At login: when Broadcom's wl WiFi driver did not load at boot (broadcom-wifi), say why.
+# The desktop's notification service may still be starting: ask again for a while.
 f=${RONINOS_RUN:-/run}/roninos/broadcom-wifi.failed
 [ -s "$f" ] || exit 0
-exec notify-send -u critical -a RoninOS "WiFi is off" "$(cat "$f")"
+i=0
+until notify-send -u critical -a RoninOS "WiFi is off" "$(cat "$f")"; do
+    i=$((i + 1))
+    [ "$i" -lt "${RONINOS_NOTICE_TRIES:-15}" ] || exit 1
+    sleep "${RONINOS_NOTICE_WAIT:-2}"
+done

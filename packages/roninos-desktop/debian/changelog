@@ -1,3 +1,10 @@
+roninos-desktop (0.7.10) trixie; urgency=medium
+
+  * The notice that says why Broadcom's WiFi driver did not load waits for
+    the desktop's notifications, so it is not lost at login.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 08:55:58 -0400
+
 roninos-desktop (0.7.9) trixie; urgency=medium
 
   * When Broadcom's WiFi driver does not load, the reason is the real one

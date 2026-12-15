@@ -510,6 +510,15 @@ make_dsc() {
   rm "$w/notified" "$w/run/roninos/broadcom-wifi.failed"
   run env PATH="$w/bin:$PATH" RONINOS_RUN="$w/run" sh "$n"
   [ "$status" -eq 0 ]; [ ! -e "$w/notified" ]
+  # review 2026-12-15: it ran before the shell's notification service was up, and was lost
+  printf '#!/bin/sh\necho try >> %s/tries\n[ "$(wc -l < %s/tries)" -ge 3 ] || exit 1\nprintf "%%s|" "$@" > %s/notified\n' "$w" "$w" "$w" > "$w/bin/notify-send"
+  echo "Secure Boot refused it" > "$w/run/roninos/broadcom-wifi.failed"
+  run env PATH="$w/bin:$PATH" RONINOS_RUN="$w/run" RONINOS_NOTICE_WAIT=0 sh "$n"
+  [ "$status" -eq 0 ]; [ "$(wc -l < "$w/tries")" -eq 3 ]; grep -q "Secure Boot refused it" "$w/notified"
+  printf '#!/bin/sh\nexit 1\n' > "$w/bin/notify-send"
+  run env PATH="$w/bin:$PATH" RONINOS_RUN="$w/run" RONINOS_NOTICE_WAIT=0 RONINOS_NOTICE_TRIES=3 sh "$n"
+  [ "$status" -eq 1 ]
+  grep -qx 'After=graphical-session.target dms.service' "$x/usr/lib/systemd/user/roninos-broadcom-wifi-notice.service"
   [ -L "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-broadcom-wifi-notice.service" ]
   grep -qx 'ExecStart=/usr/lib/roninos/broadcom-wifi-notice' "$x/usr/lib/systemd/user/roninos-broadcom-wifi-notice.service"
   grep -qw libnotify-bin <<<"$deps"
