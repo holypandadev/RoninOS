@@ -1,3 +1,10 @@
+roninos-installer (0.1.6) trixie; urgency=medium
+
+  * When an install next to another RoninOS fails late, that RoninOS's
+    boot loader (EFI/RoninOS) and its boot entry are put back as they were.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 11:00:00 -0400
+
 roninos-installer (0.1.5) trixie; urgency=medium
 
   * Looking for a hibernated Windows reads only the start of hiberfil.sys,
