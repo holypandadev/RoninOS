@@ -105,8 +105,22 @@ cleanup() {
     echo "--- putting the other system's boot back as it was"
     "$(dirname "$0")/roninos-install-undo-boot" "$T/boot/efi" "${boot_undo[@]}"
   fi
+  # anything still running inside the new system (an agent a package started) keeps it busy, and
+  # its partition could not be taken away (VM test 2026-12-15: "the kernel is still using the old
+  # partition table", and the next try found no room)
+  local p
+  for p in /proc/[0-9]*; do
+    if [ "$(readlink "$p/root" 2>/dev/null)" = "$T" ]; then
+      echo "--- stopping $(cat "$p/comm" 2>/dev/null), left running in the new system"
+      kill -9 "${p#/proc/}" 2>/dev/null || true
+    fi
+  done
   for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
   umount -q "$T" 2>/dev/null || true
+  if findmnt -R "$T" >/dev/null 2>&1; then
+    echo "--- still mounted:"; findmnt -R "$T" || true
+    umount -R "$T" 2>/dev/null || umount -R -l "$T" 2>/dev/null || true
+  fi
   if [ -z "$installed" ]; then
     for p in $new_part $new_esp; do
       echo "--- taking RoninOS's partition $p away again"

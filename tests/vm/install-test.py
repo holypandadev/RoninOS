@@ -386,7 +386,10 @@ else:
             time.sleep(5)
         sh.up()
         # short answers only: the serial console drops lines of a long output
-        out = sh.run("grep -c '^FAILED' /tmp/try.out; grep -c '^RC=1' /tmp/try.out; "
+        # from the install's log: the console resets while the keyboard is set up, and /tmp/try.out
+        # was found holding only RC=1 afterwards (2026-12-15)
+        out = sh.run("grep -c '^RC=1' /tmp/try.out; "
+                     "grep -a -A1 'failing here, as RONINOS_INSTALL_FAIL_AT asks' /var/log/roninos-install.log | grep -c '^FAILED: '; "
                      "grep -c 'failing here, as RONINOS_INSTALL_FAIL_AT asks' /var/log/roninos-install.log", 30)
         said = [l.strip() for l in out.strip().splitlines()][-3:] == ["1", "1", "1"]
         if not said:
