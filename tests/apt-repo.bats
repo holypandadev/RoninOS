@@ -50,6 +50,29 @@ teardown_file() {
   apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/roninos-test.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any
 }
 
+@test "re-signing refuses a batch whose indexes changed since it was signed, and keeps the old signature" {
+  # audit 2026-12-15: re-signing signed whatever the batch held, without checking it against before
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-5
+  [ "$status" -eq 0 ]
+  cp "$SITE/batch-20261208-5/InRelease" "$WORK/InRelease.before"
+  printf '\nPackage: evil\nVersion: 1\nArchitecture: all\nFilename: ./evil.deb\n' >> "$SITE/batch-20261208-5/Packages"
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh --resign batch-20261208-5
+  echo "$output"; [ "$status" -ne 0 ]
+  grep -q 'changed since' <<<"$output"
+  cmp "$WORK/InRelease.before" "$SITE/batch-20261208-5/InRelease"
+}
+
+@test "re-signing refuses a batch whose old signature does not check out" {
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh "$WORK/debs" batch-20261208-6
+  [ "$status" -eq 0 ]
+  cp "$SITE/batch-20261208-6/InRelease" "$WORK/InRelease.good"
+  sed -i 's/^Label: RoninOS$/Label: Other/' "$SITE/batch-20261208-6/InRelease"
+  APT_PUBLISH="local:$SITE" run tools/publish-apt.sh --resign batch-20261208-6
+  echo "$output"; cp "$WORK/InRelease.good" "$SITE/batch-20261208-6/InRelease"   # later tests use it
+  [ "$status" -ne 0 ]
+  grep -q 'does not check out' <<<"$output"
+}
+
 @test "re-signing refuses a batch that is not there" {
   APT_PUBLISH="local:$SITE" run tools/publish-apt.sh --resign batch-20990101-1
   [ "$status" -ne 0 ]
