@@ -18,7 +18,8 @@ def test_parse_probe_fixture():
     w = r.disks[0].windows
     assert w.name == "Windows 11" and w.min_size == 322000000000 and w.free_after == 0
     assert r.disks[1].windows is None
-    assert p.disk_title(r.disks[2]) == "Unnamed disk (256 GB)"
+    # the device name too, so two disks of the same model are told apart (audit 2026-12-15)
+    assert p.disk_title(r.disks[2]) == "Unnamed disk (256 GB, sdb)"
     assert p.disk_detail(r.disks[0]) == "Fast SSD · nvme0n1 · has Windows 11"
     assert p.disk_detail(r.disks[1]) == "Hard disk · sda · has Linux, encrypted data"
     assert p.disk_detail(r.disks[2]) == "Fast SSD · sdb · empty"

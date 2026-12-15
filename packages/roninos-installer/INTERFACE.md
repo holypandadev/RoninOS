@@ -86,7 +86,7 @@ FAILED Plain words for the person
 
 ## 3. Rules the app enforces before step 5
 
-- Username: `^[a-z_][a-z0-9_-]{0,31}$`, not `root`, `ronin`, or any name in `/etc/passwd`.
-- Password: at least 1 character; confirm must match.
+- Username: `^[a-z_][a-z0-9_-]{0,31}$`, not `root`, `ronin`, or any name in `/etc/passwd` or `/etc/group` (the install checks both again before it touches a disk).
+- Password: at least 6 characters; confirm must match.
 - Computer name: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`; suggested as `<username>-pc` until the person edits it.
 - Restart at the end: `systemctl reboot`.

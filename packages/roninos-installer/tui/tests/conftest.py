@@ -35,6 +35,7 @@ def fake_env(tmp_path, monkeypatch):
         "RONINOS_ZONE_TAB": str(APP_FIXTURES / "zone1970.tab"),
         "RONINOS_ISO3166_TAB": str(FIXTURES / "iso3166.tab"),
         "RONINOS_PASSWD": str(APP_FIXTURES / "passwd"),
+        "RONINOS_GROUP": str(APP_FIXTURES / "group"),
         "XDG_RUNTIME_DIR": str(runtime),
         "FAKE_CALLS": str(calls),
         "FAKE_PROBE_JSON": str(FIXTURES / "probe.json"),

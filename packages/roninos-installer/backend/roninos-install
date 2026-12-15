@@ -27,12 +27,24 @@ LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-syste
 
 exec 3>&1 >>"$LOG" 2>&1          # fd 3: the app; stdout/stderr: the log
 echo "=== roninos-install $(date -Is)"
-progress() { echo "PROGRESS $1 $2" >&3; echo "--- ${SECONDS}s $1% $2"; }
-mark() { echo "--- ${SECONDS}s $*"; }   # timings in the log, to keep the install fast
-fail() { echo "FAILED $*" >&3; echo "FAILED: $*"; exit 1; }
+# Closing the installer's window ends the app, not the install: a half-made system is worse than a
+# finished one. Writing to the app once it is gone fails quietly; the log still says everything.
+trap '' HUP PIPE
+say() { { echo "$*" >&3; } 2>/dev/null || true; }
+progress() { say "PROGRESS $1 $2"; echo "--- ${SECONDS}s $1% $2"; }
+mark() {   # timings in the log, to keep the install fast
+  echo "--- ${SECONDS}s $*"
+  # the VM test makes an install fail at a given step, to see what a late failure leaves behind
+  # (an if, not "a || { ...; false; }": a command in a || list ends the script without the ERR trap)
+  if [ "${RONINOS_INSTALL_FAIL_AT:-}" = "$1" ]; then echo "failing here, as RONINOS_INSTALL_FAIL_AT asks"; false; fi
+}
+fail() { say "FAILED $*"; echo "FAILED: $*"; exit 1; }
 trap 'fail "Something went wrong while installing (line $LINENO). Nothing was changed outside the chosen disk."' ERR
 
 [ -d "$LIVE_MEDIUM" ] || fail "The installer runs only from the RoninOS USB stick."
+# one install at a time (the window closed and the installer opened again, say)
+exec 9>"${RONINOS_INSTALL_LOCK:-/run/roninos-install.lock}"
+flock -n 9 || fail "An install is already running."
 
 # ---- read the answers ------------------------------------------------------------------------
 [ "${1:-}" = --config ] && [ -n "${2:-}" ] || fail "The installer was started the wrong way."
@@ -53,7 +65,13 @@ disk=${A[DISK]:-}; mode=${A[MODE]:-}; user=${A[USERNAME]:-}; host=${A[HOSTNAME]:
 locale=${A[LOCALE]:-en_US.UTF-8}; kb=${A[KEYBOARD_LAYOUT]:-us}; kbv=${A[KEYBOARD_VARIANT]:-}
 tz=${A[TIMEZONE]:-UTC}
 [ -n "${A[PASSWORD]:-}" ] || fail "The password is empty."
+[ "${#A[PASSWORD]}" -ge 6 ] || fail "Use a password of at least 6 characters."
 [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$user" != root ] || fail "That user name can't be used."
+# a user or group of the system's own (the installed system has the same ones as this live system):
+# useradd would stop the install halfway, after the disk was changed
+if getent passwd "$user" >/dev/null || getent group "$user" >/dev/null; then
+  fail "That user name is already used by the system."
+fi
 [[ $host =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || fail "That computer name can't be used."
 [[ $kb =~ ^[a-z0-9_()-]+$ && $kbv =~ ^[a-zA-Z0-9_()-]*$ ]] || fail "That keyboard can't be used."
 [[ $tz =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$tz" ] || fail "That time zone can't be used."
@@ -80,8 +98,13 @@ swapoff -a 2>/dev/null || true
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" new_esp="" installed=""
+new_part="" new_esp="" installed="" boot_undo=()
 cleanup() {
+  # the boot loader already went onto an EFI partition shared with another system: undo that first
+  if [ -z "$installed" ] && [ ${#boot_undo[@]} -gt 0 ]; then
+    echo "--- putting the other system's boot back as it was"
+    "$(dirname "$0")/roninos-install-undo-boot" "$T/boot/efi" "${boot_undo[@]}"
+  fi
   for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
   umount -q "$T" 2>/dev/null || true
   if [ -z "$installed" ]; then
@@ -94,13 +117,22 @@ cleanup() {
 }
 
 # A new partition in the biggest free part of the disk; its device is left in $made.
-new_partition() {   # <size: +1G, or 0 for all of it> <type> <name>
-  local before
+new_partition() {   # <size: +1G, or 0 for all of it> <type> <name> [first sector: the free part starting there]
+  local before span="0:$1"
   before=$(lsblk -lnpo NAME "$disk" | tail -n +2 | sort)
-  sgdisk -n "0:0:$1" -t "0:$2" -c "0:$3" "$disk"
+  # with a start, the end must be given too: sgdisk's default end is the biggest free part's
+  [ -z "${4:-}" ] || span="$4:$(free_end "$4")"
+  sgdisk -n "0:$span" -t "0:$2" -c "0:$3" "$disk"
   partprobe "$disk" || true; udevadm settle
   made=$(comm -13 <(echo "$before") <(lsblk -lnpo NAME "$disk" | tail -n +2 | sort) | head -n 1)
   [ -b "$made" ] || fail "There was no room left for RoninOS."
+}
+# The last sector of the free part of the disk that starts at <sector>: before the next partition, or
+# the disk's last usable sector.
+free_end() {
+  local next
+  next=$(sgdisk -p "$disk" | awk -v s="$1" '$1 ~ /^[0-9]+$/ && $2 > s {print $2}' | sort -n | head -n 1)
+  if [ -n "$next" ]; then echo $((next - 1)); else sgdisk -p "$disk" | sed -n 's/.*last usable sector is \([0-9]*\).*/\1/p'; fi
 }
 # The disk's first EFI system partition, read from the partition table itself: lsblk's PARTTYPE comes
 # from udev's database, which can still be empty for a partition just after the table changed (CI
@@ -140,7 +172,10 @@ case $mode in
     mdir -b -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi >/dev/null || fail "Windows was not found on this disk any more."
     want=$(( (want + MiB - 1) / MiB * MiB ))
     info=$(ntfsresize --info --force --no-progress-bar "$win" 2>&1) || true
-    if grep -qiE 'hibernat|unclean|not cleanly|Fast Restart' <<<"$info"; then
+    # hiberfil.sys itself: Windows writes hibr/wake/rstr at its start when it hibernates or stops with
+    # Fast Startup; ntfsresize --force may not say so (ntfs-3g skips that check when forced)
+    sig=$(ntfscat -f "$win" /hiberfil.sys 2>/dev/null | head -c 4 | tr -d '\0' | tr 'A-Z' 'a-z' || true)
+    if grep -qiE 'hibernat|unclean|not cleanly|Fast Restart' <<<"$info" || [[ $sig =~ ^(hibr|wake|rstr)$ ]]; then
       fail "Windows is not fully shut down. Start Windows, turn off Fast Startup, and shut it down, then try again."
     fi
     least=$(sed -n 's/.*You might resize at \([0-9]*\) bytes.*/\1/p' <<<"$info")
@@ -159,12 +194,16 @@ case $mode in
       uniq=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
       name=$(sgdisk -i "$n" "$disk" | sed -n "s/^Partition name: '\(.*\)'$/\1/p")
       attrs=$(sgdisk -i "$n" "$disk" | sed -n 's/^Attribute flags: \([0-9a-f]*\).*/\1/p')
-      last=$(( first + want / 512 - 1 ))
+      ss=$(blockdev --getss "$disk")   # sgdisk counts in the disk's own sectors: 512 or 4096 bytes
+      last=$(( first + want / ss - 1 ))
       sgdisk -d "$n" -n "$n:$first:$last" -t "$n:$typeguid" -u "$n:$uniq" -c "$n:$name" -A "$n:=:$attrs" "$disk"
       partprobe "$disk" || true; udevadm settle
       ntfsfix -n "$win" >/dev/null 2>&1 || true
     fi
-    new_partition 0 8304 RoninOS; root=$made; new_part=$root
+    # right after Windows, in the room just made (not in the biggest free part elsewhere on the disk:
+    # the sizes the person confirmed are about this room)
+    winlast=$(sgdisk -i "$n" "$disk" | sed -n 's/^Last sector: \([0-9]*\).*/\1/p')
+    new_partition 0 8304 RoninOS "$((winlast + 1))"; root=$made; new_part=$root
     [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There was not enough room left for RoninOS."
     ;;
   free)
@@ -252,7 +291,7 @@ cat > "$T/etc/hosts" <<EOF
 ff02::1		ip6-allnodes
 ff02::2		ip6-allrouters
 EOF
-groups=$(for g in sudo lpadmin adm cdrom dip plugdev netdev audio video render input bluetooth users; do inroot getent group "$g" >/dev/null && echo -n "$g,"; done)
+groups=$(for g in sudo lpadmin adm cdrom dip plugdev netdev audio video render bluetooth users; do inroot getent group "$g" >/dev/null && echo -n "$g,"; done)
 inroot useradd -m -s /bin/bash -G "${groups%,}" "$user"
 printf '%s:%s\n' "$user" "${A[PASSWORD]}" | inroot chpasswd
 unset 'A[PASSWORD]'
@@ -321,6 +360,12 @@ GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 EOF
 fi
+if [ "$mode" != whole ] && [ -z "$new_esp" ]; then   # the EFI partition is another system's too
+  # (each part may come out empty, never failing: set -e would stop the install here)
+  boot_undo=("$( { efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')"
+             "$( { efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')"
+             "$(if [ -e "$T/boot/efi/EFI/RoninOS" ]; then echo yes; fi)")
+fi
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
@@ -345,5 +390,5 @@ sync
 
 installed=1
 progress 100 "Done"
-echo DONE >&3
+say DONE
 echo "=== done $(date -Is)"

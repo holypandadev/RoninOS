@@ -18,8 +18,11 @@ def test_username_rules():
 
 def test_password_rules():
     assert v.password_problem("") == "Choose a password."
-    assert v.password_problem("a") == ""
-    assert v.password_problem("a b ü") == ""
+    # at least 6 characters, as the install itself checks (audit 2026-12-15: one was enough)
+    assert v.password_problem("a") == "Use at least 6 characters."
+    assert v.password_problem("abcde") == "Use at least 6 characters."
+    assert v.password_problem("abcdef") == ""
+    assert v.password_problem("a b üc") == ""
     assert v.password_problem("a\nb") == "The password can't contain a line break."
     assert v.password_problem("a\rb") != ""
     assert v.passwords_match("abc", "abc")
@@ -54,3 +57,13 @@ def test_names_in_passwd(tmp_path):
     p.write_text("root:x:0:0::/root:/bin/bash\nalex:x:1000:1000::/home/alex:/bin/bash\n\n")
     assert v.names_in_passwd(str(p)) == ["root", "alex"]
     assert v.names_in_passwd(str(tmp_path / "missing")) == []
+
+
+def test_group_names_are_taken_too(tmp_path):
+    # a name the system has as a group (audio, video, ...) stops useradd halfway through the install
+    g = tmp_path / "group"
+    g.write_text("root:x:0:\naudio:x:29:pulse\n")
+    assert v.names_in_passwd(str(g)) == ["root", "audio"]
+    from roninos_installer_tui.paths import Paths
+    assert Paths().group == "/etc/group"
+    assert Paths.from_environment({"RONINOS_GROUP": str(g)}).group == str(g)

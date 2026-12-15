@@ -38,6 +38,8 @@ EOF
   printf '#!/bin/sh\ncase "$*" in *bootmgfw*) [ "$3" = /dev/nvme0n1p1 ] ;; *) exit 1 ;; esac\n' > "$fake/mdir"
   # 312 GB in use; 0 free after Windows' partition
   printf '#!/bin/sh\necho "You might resize at %s bytes or 312000 MB (freeing 678000 MB)."\n' $((312*G)) > "$fake/ntfsresize"
+  # no hiberfil.sys: Windows was shut down fully
+  printf '#!/bin/sh\nexit 1\n' > "$fake/ntfscat"
   printf '#!/bin/sh\necho "BYT;"\n' > "$fake/parted"
   chmod +x "$fake"/*
 }
@@ -87,6 +89,29 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
   printf '#!/bin/sh\necho "You might resize at %s bytes."\necho "Windows is hibernated, refused to resize."\nexit 1\n' $((312 * G)) > "$fake/ntfsresize"
   run "$probe"
   [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'true\nfalse' ]
+}
+
+@test "Windows hibernated by Fast Startup is caught from hiberfil.sys, even when ntfsresize says nothing" {
+  # audit 2026-12-15: ntfs-3g skips its hibernation check when opened read-only or forced, so
+  # ntfsresize --info --force may never mention it; Windows writes HIBR at the start of hiberfil.sys
+  printf '#!/bin/sh\ncase "$*" in *hiberfil.sys*) printf "HIBR"; head -c 4092 /dev/zero ;; *) exit 1 ;; esac\n' > "$fake/ntfscat"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'true\nfalse' ]
+  for sig in hibr WAKE wake RSTR rstr; do
+    printf '#!/bin/sh\nprintf "%s"; head -c 4092 /dev/zero\n' "$sig" > "$fake/ntfscat"
+    run "$probe"
+    [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated')" = true ] || { echo "$sig"; false; }
+  done
+}
+
+@test "Windows shut down fully (hiberfil.sys zeroed) can be shrunk" {
+  printf '#!/bin/sh\nhead -c 4096 /dev/zero\n' > "$fake/ntfscat"
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'false\ntrue' ]
+}
+
+@test "the install itself checks hiberfil.sys again before it shrinks Windows" {
+  grep -q 'ntfscat -f "$win" /hiberfil.sys' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
 }
 
 @test "Windows with too little free space for RoninOS: alongside is not usable" {
@@ -213,4 +238,100 @@ fake_bcm_ids() {  # the Broadcom wl driver's list, as /usr/share/broadcom-sta/br
   [ "$status" -eq 0 ]
   [ "$(jq -c '.broadcomWl' <<<"$output")" = 'false' ]
   rm -rf "$sys"
+}
+
+@test "a disk formatted whole, with no partition table, is not called empty" {
+  # audit 2026-12-15: ext4, LUKS or btrfs straight on the disk showed as "empty"
+  G=$((1024 ** 3))
+  cat > "$fake/lsblk.json" <<EOF2
+{"blockdevices":[
+ {"name":"vdf","path":"/dev/vdf","type":"disk","size":$((100*G)),"model":"Ext4 disk","rota":false,"rm":false,"fstype":"ext4"},
+ {"name":"vdg","path":"/dev/vdg","type":"disk","size":$((100*G)),"model":"Locked disk","rota":false,"rm":false,"fstype":"crypto_LUKS"},
+ {"name":"vdh","path":"/dev/vdh","type":"disk","size":$((100*G)),"model":"Blank disk","rota":false,"rm":false,"fstype":null}]}
+EOF2
+  run "$probe"
+  [ "$(disk /dev/vdf | jq -c .contents)" = '["Linux"]' ]
+  [ "$(disk /dev/vdg | jq -c .contents)" = '["encrypted data"]' ]
+  [ "$(disk /dev/vdh | jq -c .contents)" = '[]' ]
+}
+
+# --- a failed install next to another system leaves that system's boot as it was
+undo() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-undo-boot" "$@"; }
+fake_efibootmgr() { # entries now (Boot0003 RoninOS added by the failed install), order now
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+echo "efibootmgr $*" >> "$(dirname "$0")/calls"
+case "$*" in
+  "") printf 'BootCurrent: 0001\nBootOrder: 0003,0000,0001\nBoot0000* Windows Boot Manager\tHD(1)\nBoot0001* UEFI USB\tPci()\nBoot0003* RoninOS\tHD(1)/File(\\EFI\\RoninOS\\shimx64.efi)\n' ;;
+esac
+EOF2
+  chmod +x "$fake/efibootmgr"
+}
+
+@test "a failed install next to Windows takes its boot entry and boot loader away, and puts the boot order back" {
+  # audit 2026-12-15: GRUB stayed first in the shared EFI partition and the PC started a dead grub>
+  fake_efibootmgr
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS" "$esp/EFI/Microsoft/Boot"; touch "$esp/EFI/RoninOS/grubx64.efi"
+  run undo "$esp" "0000,0001" "0000 0001" ""
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -qx 'efibootmgr -q -b 0003 -B' "$fake/calls"
+  grep -qx 'efibootmgr -q -o 0000,0001' "$fake/calls"
+  [ ! -e "$esp/EFI/RoninOS" ]; [ -d "$esp/EFI/Microsoft/Boot" ]
+}
+
+@test "an EFI/RoninOS folder that was there before the install is left alone" {
+  fake_efibootmgr
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/old"
+  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "yes"
+  [ "$status" -eq 0 ]
+  [ -e "$esp/EFI/RoninOS/old" ]
+  ! grep -q -- '-B' "$fake/calls" || false
+}
+
+@test "the install calls the undo when it fails after the boot loader went onto a shared EFI partition" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'roninos-install-undo-boot' "$f"
+  grep -q 'roninos-install-undo-boot' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+}
+
+# The install's own checks of the answers, before it touches any disk (audit 2026-12-15).
+answers() {   # answers USERNAME PASSWORD
+  BACKEND="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  W=$(mktemp -d); mkdir -p "$W/live"; export W
+  printf 'DISK=/dev/nonexistent\nMODE=whole\nUSERNAME=%s\nPASSWORD=%s\nHOSTNAME=pc\nLOCALE=en_US.UTF-8\nKEYBOARD_LAYOUT=us\nKEYBOARD_VARIANT=\nTIMEZONE=UTC\n' "$1" "$2" > "$W/cfg"
+  chmod 600 "$W/cfg"
+}
+install_env() { env RONINOS_LIVE_MEDIUM="$W/live" RONINOS_INSTALL_LOG="$W/log" RONINOS_INSTALL_LOCK="$W/lock" "$@"; }
+export -f install_env
+
+@test "the install refuses a password under 6 characters, and a user name the system has as a group" {
+  answers alex abc
+  run install_env bash "$BACKEND" --config "$W/cfg"
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED Use a password of at least 6 characters."* ]]
+  answers audio s3cret-pw
+  run install_env bash "$BACKEND" --config "$W/cfg"
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED That user name is already used by the system."* ]]
+  grep -qx 'audio:.*' /etc/group     # (it is a group here, not a user)
+}
+
+@test "an install already running is not started twice" {
+  answers alex s3cret-pw
+  exec 8>"$W/lock"; flock 8
+  run install_env bash "$BACKEND" --config "$W/cfg"
+  exec 8>&-
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED An install is already running."* ]]
+}
+
+@test "closing the installer's window does not kill the install: it goes on and logs how it ends" {
+  # the app reads the install's output; with the app gone, writing to it must not stop the install
+  answers alex abc
+  run bash -c '{ sleep 1; install_env bash "$0" --config "$1"; echo "rc=$?" > "$2/rc"; } | true' "$BACKEND" "$W/cfg" "$W"
+  for i in $(seq 50); do [ -e "$W/rc" ] && break; sleep 0.1; done
+  [ "$(cat "$W/rc")" = rc=1 ]
+  grep -q "FAILED: Use a password of at least 6 characters." "$W/log"
+}
+
+@test "next to Windows, the shrunk partition's end is counted in the disk's own sectors (4096-byte disks too)" {
+  grep -q 'ss=$(blockdev --getss "$disk")' packages/roninos-installer/backend/roninos-install
+  grep -q 'last=$(( first + want / ss - 1 ))' packages/roninos-installer/backend/roninos-install
 }

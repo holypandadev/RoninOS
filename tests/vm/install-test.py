@@ -54,6 +54,18 @@ def check(ok, what):
     if not ok: failures.append(what)
 
 
+def settles(cmd, want, t=90):
+    """Asks again until the answer is want (or t seconds pass): for questions that change nothing.
+    The serial console now and then loses part of an answer (daily checks 2026-12-14: "r" for
+    "active", nothing for "1"), and a state a moment away is not a failure either."""
+    end = time.time() + t
+    while True:
+        got = sh.run(cmd, 30).strip()
+        if got == want or time.time() > end:
+            return got == want
+        time.sleep(3)
+
+
 class Shell:
     def __init__(self, path):
         self.s = socket.socket(socket.AF_UNIX)
@@ -168,7 +180,7 @@ def stop(q, sh=None):
 
 XFER = ["-virtfs", f"local,path={os.environ['INSTALL_TEST_XFER']},mount_tag=xfer,security_model=none"] if os.environ.get("INSTALL_TEST_XFER") else []
 OVMF = "/usr/share/OVMF"
-subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", DISK, "64G" if MODE == "whole" else "100G"], check=True)
+subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", DISK, {"whole": "64G", "alongside": "160G"}.get(MODE, "100G")], check=True)
 vars1 = f"{OUT}/vars-install.fd"; shutil.copy(f"{OVMF}/OVMF_VARS_4M.fd", vars1)
 
 # ---- phase 1: live system, install ----------------------------------------------------------
@@ -188,10 +200,13 @@ if LIVE_SETUP:
     log("live setup: " + sh.run(os.environ["INSTALL_TEST_LIVE_SETUP"], 1200)[-400:])
 
 if MODE == "alongside":
-    # A Windows-like disk: EFI partition with Windows' boot loader, Microsoft reserved, NTFS with files.
+    # A Windows-like disk: EFI partition with Windows' boot loader, Microsoft reserved, NTFS with files,
+    # Windows' recovery partition after it, and more room left free at the end of the disk than
+    # shrinking Windows makes: RoninOS must go in the room made right after Windows (audit 2026-12-15).
     out = sh.run("set -e; sgdisk --zap-all /dev/vda >/dev/null; "
                  "sgdisk -n1:0:+300M -t1:ef00 -c1:'EFI system partition' -n2:0:+16M -t2:0c01 -c2:'Microsoft reserved partition' "
-                 "-n3:0:0 -t3:0700 -c3:'Basic data partition' /dev/vda >/dev/null; udevadm settle; "
+                 "-n3:0:+90G -t3:0700 -c3:'Basic data partition' -n4:0:+1G -t4:2700 -c4:'Windows recovery' /dev/vda >/dev/null; "
+                 "udevadm settle; "
                  "mkfs.fat -F 32 /dev/vda1 >/dev/null; mmd -i /dev/vda1 ::/EFI ::/EFI/Microsoft ::/EFI/Microsoft/Boot; "
                  "head -c 1500000 /dev/urandom > /tmp/bootmgfw.efi; mcopy -i /dev/vda1 /tmp/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw.efi; "
                  "head -c 32768 /dev/urandom > /tmp/BCD; mcopy -i /dev/vda1 /tmp/BCD ::/EFI/Microsoft/Boot/BCD; "
@@ -228,6 +243,16 @@ check('"path": "/dev/vda"' in probe, "the installer offers the VM's disk")
 check("/dev/sr0" not in probe, "the installer does not offer the ISO itself")
 if MODE == "alongside":
     check('"usable": true' in probe, "the installer finds Windows and can put RoninOS next to it")
+    # Fast Startup (audit 2026-12-15): Windows writes HIBR at the start of hiberfil.sys on the real NTFS
+    sh.run("mount -t ntfs-3g /dev/vda3 /mnt/w && { printf HIBR; head -c 1048572 /dev/zero; } > /mnt/w/hiberfil.sys; umount /mnt/w")
+    hib = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe")
+    check('"hibernated": true' in hib and '"usable": false' in hib,
+          "Windows stopped by Fast Startup is caught (hiberfil.sys), and not offered for shrinking")
+    check("hibernat" in sh.run("mount -t ntfs-3g /dev/vda3 /mnt/w 2>&1; umount /mnt/w 2>/dev/null; true").lower(),
+          "ntfs-3g agrees: it refuses to open that Windows for writing")
+    sh.run("mount -t ntfs-3g -o remove_hiberfile /dev/vda3 /mnt/w && umount /mnt/w")
+    probe = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe")
+    check('"hibernated": false' in probe and '"usable": true' in probe, "once Windows is fully shut down, it can be shrunk again")
 if FREE:
     check('"freeUsable": true' in probe and '"Linux"' in probe, "the installer sees the other Linux and offers the free space next to it")
 check('"broadcomWl": false' in probe, "the installer sees no Broadcom WiFi card needing wl here")
@@ -343,13 +368,38 @@ else:
                 + "\n" + sh.run("tail -n 30 /var/log/roninos-install.log", 10))
         sh.run("m=$(command -v mkfs.btrfs); mv \"$m.real\" \"$m\"")
         check("RC=1" in out and "FAILED" in out, "a try that fails after making RoninOS's partition says it failed")
-        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "3", "free": "2"}.get(MODE, "1"),
+        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "4", "free": "2"}.get(MODE, "1"),
               "it takes RoninOS's partitions away again")
         again = sh.run("RONINOS_PROBE_NO_SUDO=1 /usr/lib/roninos-installer/roninos-install-probe", 120)
         if MODE == "alongside":
             check('"usable": true' in again, "the next try is offered next to Windows again")
         else:
             check('"freeUsable": true' in again, "the next try is offered the free space again")
+        # A try that fails late, once RoninOS's boot loader is on the EFI partition (audit 2026-12-15:
+        # it stayed there, first in the boot order, and the PC started a GRUB with nothing behind it).
+        order = sh.run("efibootmgr | sed -n 's/^BootOrder: //p'").strip()
+        write_answers()
+        sh.run("rm -f /tmp/try.out; (setsid sh -c 'RONINOS_INSTALL_FAIL_AT=update-grub /usr/lib/roninos-installer/roninos-install"
+               " --config /tmp/answers </dev/null >/tmp/try.out 2>&1; echo RC=$? >>/tmp/try.out' </dev/null >/dev/null 2>&1 &)", again=False)
+        end = time.time() + 1200
+        while time.time() < end and "RC=" not in sh.run("cat /tmp/try.out", 10):
+            time.sleep(5)
+        sh.up()
+        # short answers only: the serial console drops lines of a long output
+        out = sh.run("grep -c '^FAILED' /tmp/try.out; grep -c '^RC=1' /tmp/try.out; "
+                     "grep -c 'failing here, as RONINOS_INSTALL_FAIL_AT asks' /var/log/roninos-install.log", 30)
+        said = [l.strip() for l in out.strip().splitlines()][-3:] == ["1", "1", "1"]
+        if not said:
+            log("what that try said:\n" + sh.run("tail -n 4 /tmp/try.out", 10) + "\n"
+                + sh.run("grep -a -A4 'failing here' /var/log/roninos-install.log | tail -n 6", 10))
+        check(said, "a try that fails after the boot loader is installed says it failed")
+        boot = sh.run("efibootmgr")
+        check("RoninOS" not in boot and ("BootOrder: " + order) in boot, "the firmware's boot entries and order are as before")
+        if MODE in ("alongside", "free"):
+            check("RoninOS" not in sh.run("mkdir -p /mnt/e; mount -o ro /dev/vda1 /mnt/e && ls /mnt/e/EFI; umount /mnt/e"),
+                  "RoninOS's boot loader is taken off the shared EFI partition again")
+        check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "4", "free": "2"}.get(MODE, "1"),
+              "and its partitions are taken away again")
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
@@ -414,7 +464,7 @@ elif FREE:
         check("/EFI/BOOT/BOOTX64.EFI" in efi or "/EFI/BOOT/bootx64.efi" in efi, "the firmware's default path on it starts RoninOS")
     else:
         check("/EFI/other/grubx64.efi" in efi, "the other Linux's boot loader is still there")
-        check(sh.run("lsblk -lno PARTTYPE /dev/vda | grep -ci c12a7328-f81f-11d2-ba4b-00a0c93ec93b").strip() == "1",
+        check(settles("lsblk -lno PARTTYPE /dev/vda | grep -ci c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "1"),
               "the EFI partition already there is shared (no second one)")
         check(not re.search(r"/EFI/BOOT/BOOTX64\.EFI", efi, re.I), "the other Linux's default boot path is left alone")
     check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "RoninOS added only its own partitions, in the free space")
@@ -427,6 +477,9 @@ else:
     check("Windows" in grubcfg, "the boot menu offers Windows")
     sizes = sh.run("blockdev --getsize64 /dev/vda3; ntfsresize --info --force --no-progress-bar /dev/vda3 | grep -i 'Current volume size'")
     check(str(30 * GiB) in sizes, "Windows' partition is now 30 GB")
+    check(settles("w=$(sgdisk -i 3 /dev/vda | sed -n 's/^Last sector: \\([0-9]*\\).*/\\1/p'); "
+                  "r=$(sgdisk -p /dev/vda | awk '$NF == \"RoninOS\" {print $2}'); [ \"$r\" = $((w + 1)) ] && echo RIGHT-AFTER", "RIGHT-AFTER", 30),
+          "RoninOS is in the room made right after Windows, not in the bigger free part at the end")
     sh.run("mount -t ntfs-3g -o ro /dev/vda3 /mnt/w")
     check(sh.run("cd /mnt/w && sha256sum -c --quiet /tmp/win.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every Windows file is intact")
     sh.run("umount /mnt/w")
@@ -473,7 +526,9 @@ check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "no servi
 # What the person chose works in the running system, not only in its files.
 check(sh.run("timedatectl show -p Timezone --value") == "Europe/Madrid", "the clock uses the chosen time zone")
 check(sh.run("hostname") == f"{USER}-pc", "the computer has the chosen name")
-check("sudo" in sh.run(f"id -nG {USER}").split(), "the account can run admin tasks (sudo group)")
+groups = sh.run(f"id -nG {USER}").split()
+check("sudo" in groups, "the account can run admin tasks (sudo group)")
+check("input" not in groups, "the account is not in the input group (it would let any program read every keyboard)")
 check(sh.run(f"echo {PASSWORD} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
       "the chosen password works for admin tasks")
 qmp.shot("11-login-screen")
@@ -586,7 +641,7 @@ if MODE == "whole":
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
-    check(sh.run(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1") == "active",
+    check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active"),
           "the notice asks whether to keep this version")
     qmp.shot("18-keep-this-version")
     # Keep this version (what the notice's button runs, after the password).

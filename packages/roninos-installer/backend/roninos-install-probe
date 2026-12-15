@@ -109,11 +109,27 @@ def largest_free(disk):
     return max([int(f[3].rstrip("B")) for f in rows if len(f) >= 5 and f[4] == "free"] or [0])
 
 
+# What Windows writes at the start of hiberfil.sys when it hibernates, or shuts down with Fast Startup
+# (a fully shut down Windows leaves it zeroed, or has none). ntfs-3g checks the same signatures, but
+# skips that check when a volume is opened read-only or forced, as ntfsresize --info --force does.
+HIBERNATED_SIGNATURES = (b"hibr", b"wake", b"rstr")
+
+
+def hiberfile_hibernated(part):
+    """Windows on this NTFS is hibernated (or stopped by Fast Startup), from hiberfil.sys itself."""
+    try:
+        r = subprocess.run(["ntfscat", "-f", part, "/hiberfil.sys"], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.stdout[:4].lower() in HIBERNATED_SIGNATURES
+
+
 def ntfs_info(part):
     """(smallest size the NTFS can shrink to in bytes, Windows not fully shut down)."""
     r = run("ntfsresize", "--info", "--force", "--no-progress-bar", part, check=False)
     text = r.stdout + r.stderr
-    hibernated = bool(re.search(r"hibernat|unclean|Fast Restart|not cleanly|inconsistent", text, re.I))
+    hibernated = bool(re.search(r"hibernat|unclean|Fast Restart|not cleanly|inconsistent", text, re.I)) \
+        or hiberfile_hibernated(part)
     m = re.search(r"You might resize at (\d+) bytes", text)
     return (int(m.group(1)) if m else None), hibernated
 
@@ -201,7 +217,8 @@ def disks():
             "size": int(d["size"]),
             "ssd": not d.get("rota"),
             "used": used,
-            "contents": contents(parts, win),
+            # a disk formatted whole (no partition table) holds its file system itself
+            "contents": contents(parts or ([d] if d.get("fstype") else []), win),
             "windows": win,
             "freeSpace": free,
             "freeUsable": free >= need,

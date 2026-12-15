@@ -13,6 +13,7 @@ class Paths:
     zone_tab: str = "/usr/share/zoneinfo/zone1970.tab"
     iso3166_tab: str = ""   # empty: iso3166.tab next to zone_tab
     passwd: str = "/etc/passwd"
+    group: str = "/etc/group"     # a user name can't be a group's either: useradd would refuse it
     probe: str = "/usr/lib/roninos-installer/roninos-install-probe"
     backend: str = "/usr/lib/roninos-installer/roninos-install"
     no_pkexec: bool = False
@@ -27,7 +28,7 @@ class Paths:
     def from_environment(cls, env=None) -> "Paths":
         """Same switches as the Qt app: RONINOS_INSTALL_PROBE, RONINOS_INSTALL_BACKEND,
         RONINOS_INSTALL_NO_PKEXEC=1, RONINOS_INSTALL_LOG, RONINOS_REBOOT_COMMAND, RONINOS_FIRMWARE_SETUP_COMMAND, RONINOS_I18N_SUPPORTED,
-        RONINOS_XKB_RULES, RONINOS_ZONE_TAB, RONINOS_PASSWD, RONINOS_INSTALLER_LOGO, XDG_RUNTIME_DIR; plus RONINOS_I18N_LOCALES
+        RONINOS_XKB_RULES, RONINOS_ZONE_TAB, RONINOS_PASSWD, RONINOS_GROUP, RONINOS_INSTALLER_LOGO, XDG_RUNTIME_DIR; plus RONINOS_I18N_LOCALES
         and RONINOS_ISO3166_TAB for the language and country names."""
         env = os.environ if env is None else env
         p = cls()
@@ -35,7 +36,8 @@ class Paths:
                           ("RONINOS_INSTALL_LOG", "log"), ("RONINOS_I18N_SUPPORTED", "supported"),
                           ("RONINOS_I18N_LOCALES", "locales"), ("RONINOS_XKB_RULES", "xkb_rules"),
                           ("RONINOS_ZONE_TAB", "zone_tab"), ("RONINOS_ISO3166_TAB", "iso3166_tab"),
-                          ("RONINOS_PASSWD", "passwd"), ("RONINOS_INSTALLER_LOGO", "logo")):
+                          ("RONINOS_PASSWD", "passwd"), ("RONINOS_GROUP", "group"),
+                          ("RONINOS_INSTALLER_LOGO", "logo")):
             if env.get(var):
                 setattr(p, attr, env[var])
         p.no_pkexec = env.get("RONINOS_INSTALL_NO_PKEXEC") == "1"
