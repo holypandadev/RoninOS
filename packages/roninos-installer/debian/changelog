@@ -2,6 +2,8 @@ roninos-installer (0.1.6) trixie; urgency=medium
 
   * When an install next to another RoninOS fails late, that RoninOS's
     boot loader (EFI/RoninOS) and its boot entry are put back as they were.
+  * A partition of a failed install that the kernel keeps a moment longer
+    is tried again for up to 30 seconds, and the log says what holds it.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 11:00:00 -0400
 
