@@ -155,10 +155,10 @@ new_partition() {   # <size: +1G, or 0 for all of it> <type> <name> [first secto
   [ -b "$made" ] || fail "There was no room left for RoninOS."
 }
 # The last sector of the free part of the disk that starts at <sector>: before the next partition, or
-# the disk's last usable sector.
+# the disk's last usable sector. Below <sector> when a partition starts right there (no free part).
 free_end() {
   local next
-  next=$(sgdisk -p "$disk" | awk -v s="$1" '$1 ~ /^[0-9]+$/ && $2 > s {print $2}' | sort -n | head -n 1)
+  next=$(sgdisk -p "$disk" | awk -v s="$1" '$1 ~ /^[0-9]+$/ && $2 >= s {print $2}' | sort -n | head -n 1)
   if [ -n "$next" ]; then echo $((next - 1)); else sgdisk -p "$disk" | sed -n 's/.*last usable sector is \([0-9]*\).*/\1/p'; fi
 }
 # The disk's first EFI system partition, read from the partition table itself: lsblk's PARTTYPE comes
@@ -230,6 +230,8 @@ case $mode in
     # right after Windows, in the room just made (not in the biggest free part elsewhere on the disk:
     # the sizes the person confirmed are about this room)
     winlast=$(sgdisk -i "$n" "$disk" | sed -n 's/^Last sector: \([0-9]*\).*/\1/p')
+    [ "$(free_end "$((winlast + 1))")" -gt "$((winlast + 1))" ] ||
+      fail "There is no free room right after Windows. Choose a smaller size for Windows, or install on the whole disk."
     new_partition 0 8304 RoninOS "$((winlast + 1))"; root=$made; new_part=$root
     [ "$(lsblk -bdno SIZE "$root")" -ge "$MIN_RONINOS" ] || fail "There was not enough room left for RoninOS."
     ;;

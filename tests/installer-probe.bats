@@ -335,3 +335,17 @@ export -f install_env
   grep -q 'ss=$(blockdev --getss "$disk")' packages/roninos-installer/backend/roninos-install
   grep -q 'last=$(( first + want / ss - 1 ))' packages/roninos-installer/backend/roninos-install
 }
+
+@test "next to Windows, no free room right after it is said plainly (not a failure with a line number)" {
+  # review 2026-12-15: Windows already at the chosen size with its recovery partition right after it
+  img=$BATS_TEST_TMPDIR/disk.img; truncate -s 300M "$img"
+  sgdisk -n1:2048:+100M -n2:0:+20M "$img" >/dev/null
+  eval "$(sed -n '/^free_end() {/,/^}/p' packages/roninos-installer/backend/roninos-install)"
+  disk=$img
+  winlast=$(sgdisk -i 1 "$img" | sed -n 's/^Last sector: \([0-9]*\).*/\1/p')
+  [ "$(free_end $((winlast + 1)))" -lt $((winlast + 1)) ]
+  # with room after Windows, it ends where the next partition starts
+  sgdisk -d 2 -n2:$((winlast + 1 + 40960)):+20M "$img" >/dev/null
+  [ "$(free_end $((winlast + 1)))" -eq $((winlast + 40960)) ]
+  grep -q 'There is no free room right after Windows' packages/roninos-installer/backend/roninos-install
+}
