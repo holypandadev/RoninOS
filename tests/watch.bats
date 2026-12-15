@@ -265,7 +265,31 @@ u = "https://github.com/zed-industries/zed/releases/download/v2/zed-linux-x86_64
 upstream.get = fake("sha256:" + good); assert upstream.sha256(u) == good
 upstream.get = fake(None, f"{good}  zed-linux-x86_64.tar.gz\n"); assert upstream.sha256(u) == good
 upstream.get = fake(None); assert upstream.sha256(u) == good          # nothing published to check against
-for bad in (fake("sha256:" + "0" * 64), fake(None, "0" * 64 + "  zed-linux-x86_64.tar.gz\n")):
+# a checksums file that is another file's, or names another file, says nothing about this one
+def others(url, accept=None):
+    if url.startswith("https://api.github.com/"):
+        return json.dumps({"assets": [
+            {"name": "zed-linux-x86_64.tar.gz", "digest": "sha256:" + good, "browser_download_url": u},
+            {"name": "zed-linux-aarch64.tar.gz", "browser_download_url": "https://github.com/x/arm"},
+            {"name": "zed-linux-aarch64.tar.gz.sha256", "browser_download_url": "https://github.com/x/arm.sha256"},
+            {"name": "zed-linux-x86_64.tar.gz.sha256", "browser_download_url": "https://github.com/x/own.sha256"}]}).encode()
+    if url == "https://github.com/x/arm.sha256":
+        return ("1" * 64 + "\n").encode()
+    if url == "https://github.com/x/own.sha256":
+        return (own + "\n").encode()
+    return blob
+u = "https://github.com/zed-industries/zed/releases/download/v2/zed-linux-x86_64.tar.gz"
+upstream.get = others
+own = good; assert upstream.sha256(u) == good                        # <file>.sha256 with the checksum alone
+own = "2" * 64
+try:
+    upstream.sha256(u); print("mismatch with the file's own .sha256 not caught"); sys.exit(1)
+except upstream.ChecksumMismatch:
+    pass
+# review 2026-12-15: GitHub's digest is made from the downloaded file itself, so it always matched and
+# the authors' own checksums file was never read
+for bad in (fake("sha256:" + "0" * 64), fake(None, "0" * 64 + "  zed-linux-x86_64.tar.gz\n"),
+            fake("sha256:" + good, "0" * 64 + "  zed-linux-x86_64.tar.gz\n")):
     upstream.get = bad
     try:
         upstream.sha256(u); print("mismatch not caught"); sys.exit(1)

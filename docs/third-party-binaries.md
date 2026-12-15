@@ -16,9 +16,10 @@ of them follows. `tests/third-party.bats` checks the rules that a machine can ch
    without trouble, that is used instead. Each prebuilt program says why below.
 5. **Updates go through the daily check** (`tools/watch/upstream.py`), never by hand:
    - apps and tools (`MOVE` there) move to a new version on their own, so security fixes reach people
-     fast. Before it moves, each new file must match the sha256 its authors publish for it (GitHub's
-     digest of the release file, or the release's checksums file); a mismatch holds it back and is
-     reported. The new version is published only if every test passes: packages, the ISO started in a
+     fast. Before it moves, each new file must match the sha256 its authors publish in the release's
+     checksums file; a mismatch holds it back and is reported. A release without one is checked only
+     against GitHub's digest of the file, which catches a broken download and nothing else: whoever
+     can replace a release's files can replace its checksums too. The new version is published only if every test passes: packages, the ISO started in a
      VM, and the installed system;
    - the desktop itself and what it is made of (`REPORT` there: the shell, its login screen, matugen,
      Decibels) are only reported; a person updates them after trying them.

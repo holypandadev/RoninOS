@@ -96,27 +96,38 @@ class ChecksumMismatch(Exception):
 
 
 def published_sha256(url):
-    """The sha256 the authors publish for a file of a GitHub release: the asset's digest, or its line in
-    a checksums file of the same release. None when they publish none."""
+    """The sha256 published for a file of a GitHub release. First the one its authors wrote: the file's
+    line in a checksums file of the same release (SHA256SUMS, checksums.txt, <file>.sha256). Only when
+    they wrote none, GitHub's own digest of the release file: that one is made from the very file being
+    downloaded, so it catches a broken download and nothing else. None when there is neither."""
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/([^/]+)$", url)
     if not m:
         return None
     owner, repo, tag, name = m.groups()
     rel = json.loads(get(f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}", "application/vnd.github+json"))
-    for a in rel.get("assets", []):
+    assets = rel.get("assets", [])
+    names = {a.get("name", "") for a in assets}
+    for a in assets:
+        n = a.get("name", "")
+        if not re.search(r"(sha256|checksum)", n, re.I):
+            continue
+        own = n.startswith(name + ".")        # <file>.sha256: may hold the checksum alone
+        if not own and any(o and o != n and n.startswith(o + ".") for o in names):
+            continue                          # another file's own checksum
+        for line in get(a["browser_download_url"]).decode(errors="replace").splitlines():
+            f = line.split()
+            if not f or not re.fullmatch(r"[0-9a-fA-F]{64}", f[0]):
+                continue
+            if (len(f) >= 2 and f[-1].lstrip("*").split("/")[-1] == name) or (own and len(f) == 1):
+                return f[0].lower()
+    for a in assets:
         if a.get("name") == name and re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest") or ""):
             return a["digest"].split(":", 1)[1]
-    for a in rel.get("assets", []):
-        if re.search(r"(sha256|checksum)", a.get("name", ""), re.I):
-            for line in get(a["browser_download_url"]).decode(errors="replace").splitlines():
-                f = line.split()
-                if len(f) >= 2 and re.fullmatch(r"[0-9a-fA-F]{64}", f[0]) and f[-1].lstrip("*").split("/")[-1] == name:
-                    return f[0].lower()
     return None
 
 
 def sha256(url):
-    """The file's sha256; it must match the one its authors publish, when they publish one."""
+    """The file's sha256; it must match the one published with its release (published_sha256)."""
     got = hashlib.sha256(get(url)).hexdigest()
     want = published_sha256(url)
     if want and want != got:
