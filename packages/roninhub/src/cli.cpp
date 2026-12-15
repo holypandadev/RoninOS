@@ -13,6 +13,8 @@
 namespace {
 
 void out(const QString &s) { std::fputs(qPrintable(s + QLatin1Char('\n')), stdout); }
+const QString kListFailed = QStringLiteral("Couldn't check RoninOS for updates. Try again later.");
+
 int fail(const QString &s)
 {
     std::fputs(qPrintable(s + QLatin1Char('\n')), stderr);
@@ -170,7 +172,8 @@ int runCli(int argc, char *argv[])
             out(r.appId + QLatin1Char('\t') + r.kind + QLatin1Char('\t') + r.detail);
         for (const QString &s : hub->skippedSources())
             out(s);
-        return 0;
+        // a list that couldn't be read is not "no updates"
+        return hub->listFailed() ? fail(kListFailed) : 0;
     }
     if (cmd == QLatin1String("sources")) {
         for (const QVariant &v : hub->sources()) {
@@ -186,8 +189,9 @@ int runCli(int argc, char *argv[])
     }
     if (cmd == QLatin1String("update-all")) {
         loadUpdates(hub);
-        hub->updateAll();
-        return waitIdle(hub);
+        hub->updateAll();   // what could be read still updates
+        const int rc = waitIdle(hub);
+        return hub->listFailed() ? fail(kListFailed) : rc;
     }
     if (cmd == QLatin1String("remove")
         && (args.value(2) == QLatin1String("appimage") || ((args.value(2) == QLatin1String("deb") || args.value(2) == QLatin1String("flatpak")) && !cat.find(arg)))) {
