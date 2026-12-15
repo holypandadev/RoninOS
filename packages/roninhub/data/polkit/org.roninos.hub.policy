@@ -31,6 +31,11 @@
     <message>Authentication is required to download updates</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
   </action>
+  <action id="org.roninos.hub.driver">
+    <description>Install or change a graphics driver</description>
+    <message>Authentication is required to change the graphics driver</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  </action>
   <action id="org.roninos.hub.install-file">
     <description>Install a downloaded package</description>
     <message>Authentication is required to install software that doesn't come from RoninOS</message>

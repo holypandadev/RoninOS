@@ -3,6 +3,7 @@
 #include <cerrno>
 
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -130,28 +131,48 @@ QString checkCallerFile(const CallerFile &file, uint callerUid)
     return {};
 }
 
-QList<QStringList> driverSteps(const QString &driver)
+QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580)
 {
     // Installs never remove packages, so the other branch's meta packages (and the 580 pin, which
-    // would keep apt off 620) go first, in a run of their own; the driver's own packages stay until
-    // the new branch replaces them.
+    // would keep apt off 620) go in a run of their own; the driver's own packages stay until the new
+    // branch replaces them. Before that removal, the new branch is downloaded: a download that fails
+    // (no internet) has removed nothing, and the installs after it need no network.
     // purge, not remove: the 580 pin is a configuration file, which remove leaves in place
     const QStringList remove{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--")};
     if (driver == QLatin1String("nvidia"))
-        // 580's closed kernel modules conflict with 620's open ones: they go in the same run.
-        return {remove + QStringList{QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy-pin"),
+        // 580's closed kernel modules conflict with 620's open ones: they go in the same run. The
+        // download plans as apt will once the pin is gone, so without it.
+        return {{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("-o"), QStringLiteral("Dir::Etc::PreferencesParts=") + prefsWithout580,
+                 QStringLiteral("install"), QStringLiteral("--"), QStringLiteral("roninos-nvidia")},
+                remove + QStringList{QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy-pin"),
                                      QStringLiteral("nvidia-kernel-dkms")},
                 aptInstallArgs(QStringLiteral("roninos-nvidia"))};
     // apt picks the older branch only once the pin package is installed: pin first; from 620 that
     // is a downgrade.
     if (driver == QLatin1String("nvidia-legacy"))
         // likewise 620's open kernel modules and its power daemon, which 580 lacks
-        return {remove + QStringList{QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"),
+        return {aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
+                {QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("install"), QStringLiteral("--allow-downgrades"),
+                 QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")},
+                remove + QStringList{QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"),
                                      QStringLiteral("nvidia-powerd")},
-                aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
                 {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")}};
     return {};
+}
+
+bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir)
+{
+    QDir(outDir).removeRecursively();
+    if (!QDir().mkpath(outDir))
+        return false;
+    for (const QFileInfo &f : QDir(etcDir).entryInfoList(QDir::Files | QDir::System | QDir::NoDotAndDotDot)) {
+        if (f.fileName() == QLatin1String("roninos-nvidia-legacy.pref"))
+            continue;
+        if (!QFile::copy(f.absoluteFilePath(), outDir + QLatin1Char('/') + f.fileName()))
+            return false;
+    }
+    return true;
 }
 
 QString greetdWithAutologin(const QString &config, const QString &user, bool on)

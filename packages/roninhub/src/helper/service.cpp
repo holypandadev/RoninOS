@@ -483,15 +483,24 @@ QString HubService::InstallDeb(const QString &name)
     });
 }
 
+// apt's preference files without the 580 pin, made fresh for each driver change.
+static QString prefsWithout580Dir()
+{
+    return stateDir() + QStringLiteral("/preferences-without-580");
+}
+
 QString HubService::InstallDriver(const QString &driver)
 {
     touch();
-    const QList<QStringList> steps = driverSteps(driver);
+    const QList<QStringList> steps = driverSteps(driver, prefsWithout580Dir());
     if (steps.isEmpty())
         return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
-    return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
+    // a kernel driver: always the admin password, never the store's no-password rule
+    return authorize(QStringLiteral("org.roninos.hub.driver"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+    if (!preferencesWithout580Pin(qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")), prefsWithout580Dir()))
+        return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't install the NVIDIA driver. Try again later.")), QString();
     const QString id = jobId(helperInstance(), m_next++);
     m_jobs.insert(id, HelperJob{});
     m_current = id;
@@ -520,7 +529,7 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
         if (!ok && !puttingBack && canPutBack && step > 0) {
             const QString old = driver == QLatin1String("nvidia") ? QStringLiteral("nvidia-legacy") : QStringLiteral("nvidia");
-            QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old), 0, true, false); });
+            QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old, prefsWithout580Dir()), 0, true, false); });
             return;
         }
         HelperJob &j = m_jobs[id];

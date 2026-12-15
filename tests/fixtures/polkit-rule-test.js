@@ -12,6 +12,7 @@ const cases = {
   'admin-install': run('org.roninos.hub.install', subject({})),
   'admin-install-file': run('org.roninos.hub.install-file', subject({})),
   'admin-settings': run('org.roninos.hub.settings', subject({})),
+  'admin-driver': run('org.roninos.hub.driver', subject({})),
   'admin-flatpak-install': run('org.freedesktop.Flatpak.app-install', subject({})),
   'admin-flatpak-appstream': run('org.freedesktop.Flatpak.appstream-update', subject({})),
   'admin-reboot': run('org.freedesktop.login1.reboot', subject({})),
