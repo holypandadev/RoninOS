@@ -117,6 +117,7 @@ jobs:
       contents: write
       actions: write
       issues: write
+      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,6 +134,12 @@ jobs:
           git fetch -q "$remote" "refs/heads/$BRANCH"
           # only forward: if main moved meanwhile, this stops and tomorrow's check starts again from it
           git merge -q --ff-only FETCH_HEAD
+          # main takes only commits whose CI passed; this run's own CI jobs (tests / leaks ...) did
+          for c in leaks tool-tests packages; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success \
+              -f context="$c" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              -f description="Passed in the daily check" >/dev/null
+          done
           git push -q "$remote" HEAD:refs/heads/main
           git push -q "$remote" --delete "refs/heads/$BRANCH"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -149,16 +156,39 @@ jobs:
     permissions:
       contents: write
       actions: read
+      issues: write
     secrets:
       APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+
+  # the published index must be signed again before it expires (resign-apt.yml, weekly)
+  signature:
+    if: github.repository == 'holypandadev/RoninOS' && inputs.only == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: The published packages' signature has time left
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/watch/check-signature.sh "$GITHUB_REPOSITORY"
 
   hold:
     needs: [detect, iso, tests]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Hold the update back and say why
         env:
           GH_TOKEN: ${{ github.token }}
@@ -168,18 +198,7 @@ jobs:
           TESTS: ${{ needs.tests.result }}
           PARTS: ${{ needs.detect.outputs.parts }}
           ONLY: ${{ inputs.only }}
-        run: |
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body="Nothing was published: people keep the versions tested before.
-
-          - Held back: ${ONLY:-${PARTS:-the whole candidate}}$([ -z "$ONLY" ] && [[ $PARTS == *,* ]] && echo " (each part is now tried on its own)")
-          - Install and Nvidia tests: $TESTS
-          - ISO build and boot: $ISO
-          - Candidate branch: \`$BRANCH\`
-          - Run: $run"
-          n=$(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[0].number')
-          if [ -n "$n" ]; then gh issue comment "$n" -b "$body"
-          else gh issue create -t "Update held back: a new version failed the daily check" -b "$body"; fi
+        run: tools/watch/hold.sh
 
   # After a failed candidate with several parts, or after a part's own run: the next part alone.
   next:

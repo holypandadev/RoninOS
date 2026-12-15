@@ -161,3 +161,72 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -q '^  install-test:' .github/workflows/iso.yml
   grep -q 'mode: \[whole, alongside, free, free-new-esp\]' .github/workflows/iso.yml
 }
+
+fake_gh_issues() { # <open issue number or empty>
+  printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\ncase "$*" in *"issue list"*) echo "%s" ;; esac\nexit 0\n' "$b" "$1" > "$b/gh"; chmod +x "$b/gh"
+}
+
+@test "a part tried on its own that fails is held back and said so (audit 2026-12-15: the step died first)" {
+  fake_gh_issues ""
+  run env PATH="$b:$PATH" ONLY=backports PARTS=backports ISO=failure TESTS=success BRANCH=watch/x \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -q 'issue create -t Update held back' "$b/gh-calls"
+  grep -q 'Held back: backports' "$b/gh-calls"
+}
+
+@test "a failed candidate of several parts comments on the open issue and says each part is tried alone" {
+  fake_gh_issues 27
+  run env PATH="$b:$PATH" ONLY= PARTS=backports,darkly ISO=success TESTS=failure BRANCH=watch/x \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
+  [ "$status" -eq 0 ]
+  grep -q 'issue comment 27' "$b/gh-calls"
+  grep -q 'each part is now tried on its own' "$b/gh-calls"
+}
+
+@test "the daily check's hold step runs tools/watch/hold.sh" {
+  grep -q 'run: tools/watch/hold.sh' .github/workflows/watch.yml
+}
+
+@test "the daily check marks the checks main requires as passed on the commit it moves main to" {
+  # owner 2026-12-15: main only takes commits with the CI green; the daily check runs that same CI first
+  f=.github/workflows/watch.yml
+  sed -n '/^  release:/,/^  publish:/p' "$f" > "$b/release"
+  grep -q 'statuses: write' "$b/release"
+  for c in leaks tool-tests packages; do grep -q "$c" "$b/release"; done
+  # before main moves
+  [ "$(grep -n 'statuses/' "$b/release" | head -n1 | cut -d: -f1)" -lt "$(grep -n 'HEAD:refs/heads/main' "$b/release" | cut -d: -f1)" ]
+}
+
+@test "a failed publish opens an issue, since main has already moved" {
+  f=.github/workflows/publish.yml
+  grep -q "needs.publish.result == 'failure'" "$f"
+  grep -q 'issue create' "$f"
+  grep -q 'issues: write' "$f"
+}
+
+mkrelease() { # <seconds from now the signature is valid until>
+  printf 'Date: %s\nValid-Until: %s\n' "$(date -u -R)" "$(date -u -R -d "@$(( $(date +%s) + $1 ))")" > "$b/InRelease"
+  printf '#!/bin/sh\ncat "%s/InRelease"\n' "$b" > "$b/curl"; chmod +x "$b/curl"
+}
+
+@test "the daily check warns when the published packages' signature has under 14 days left" {
+  # audit 2026-12-15: if the weekly re-signing stopped, every PC would see "Release expired" after 30 days
+  fake_gh_issues ""
+  mkrelease $((10 * 86400))
+  run env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -q 'issue create' "$b/gh-calls"
+}
+
+@test "with weeks of signature left, nothing is said" {
+  fake_gh_issues ""
+  mkrelease $((25 * 86400))
+  run env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  [ "$status" -eq 0 ]
+  [ ! -e "$b/gh-calls" ] || ! grep -q 'issue create' "$b/gh-calls"
+}
+
+@test "the daily check runs the signature check" {
+  grep -q 'tools/watch/check-signature.sh' .github/workflows/watch.yml
+}
