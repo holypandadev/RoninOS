@@ -87,3 +87,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-sources.sh
+
+  # main has already moved to what this was publishing: a failure here must not go unseen
+  alert:
+    needs: publish
+    if: always() && needs.publish.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Say that publishing failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue create -t "Publishing the packages failed" -b "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run"
