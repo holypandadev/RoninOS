@@ -378,3 +378,14 @@ SH
   [ "$(cat "$W/calls")" = "$W/env set roninos_boot=ok" ]
   [ -L /etc/systemd/system/system-update.target.wants/roninos-boot-ok.service ]
 }
+
+@test "an update's start counts as good even after RoninHub took /system-update away" {
+  # review 2026-12-15: roninhub-offline-update removes /system-update first thing; boot-ok may start
+  # after that. systemd's generator pointed this start at system-update.target, and that stays.
+  mkdir -p "$W/bin" "$W/gen"; printf '#!/bin/sh\necho "$*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"; chmod 755 "$W/bin/grub-editenv"
+  ln -s /usr/lib/systemd/system/system-update.target "$W/gen/default.target"
+  run timeout 20 env PATH="$W/bin:$PATH" RONINOS_SYSTEM_UPDATE="$W/no-such-link" RONINOS_GENERATOR_DEFAULT="$W/gen/default.target" \
+    RONINOS_BOOT_ENV="$W/env" /usr/lib/roninos-snapshots/boot-ok
+  [ "$status" -eq 0 ]
+  [ "$(cat "$W/calls")" = "$W/env set roninos_boot=ok" ]
+}

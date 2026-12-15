@@ -7,7 +7,8 @@ roninos-snapshots (0.1.2) trixie; urgency=medium
   * "Keep this version": a subvolume the kept system already filled is kept
     beside it as NAME.earlier, and the replaced system is only deleted when
     nothing is left in it.
-  * The start that installs an update counts as good: no boot menu after it.
+  * The start that installs an update counts as good: no boot menu after it
+    (also once RoninHub has taken /system-update away).
   * An update's snapshots are marked important, so a few installs or
     removals never push the version before the updates out.
 

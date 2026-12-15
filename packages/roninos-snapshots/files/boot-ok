@@ -3,8 +3,10 @@
 # seconds, so the next start needs no boot menu.
 env=${RONINOS_BOOT_ENV:-/boot/efi/EFI/RoninOS/roninos.env}
 # The start that installs an update (RoninHub's, system-update.target) never reaches the login
-# screen: it started, which is all the next start needs to know.
-if [ -L "${RONINOS_SYSTEM_UPDATE:-/system-update}" ]; then
+# screen: it started, which is all the next start needs to know. RoninHub takes /system-update away
+# first thing; systemd's generator pointed this start at system-update.target, and that link stays.
+gen=${RONINOS_GENERATOR_DEFAULT:-/run/systemd/generator.early/default.target}
+if [ -L "${RONINOS_SYSTEM_UPDATE:-/system-update}" ] || [ "$(basename "$(readlink "$gen" 2>/dev/null)")" = system-update.target ]; then
     exec grub-editenv "$env" set roninos_boot=ok
 fi
 up=0
