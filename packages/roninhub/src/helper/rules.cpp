@@ -14,6 +14,27 @@ bool validPackageName(const QString &name)
     return re.match(name).hasMatch();
 }
 
+bool validUpgradeName(const QString &name)
+{
+    // dpkg's architecture names: lower-case letters and digits, joined by single hyphens (i386, armhf, x32)
+    static const QRegularExpression arch(QStringLiteral("\\A[a-z0-9]+(-[a-z0-9]+)*\\z"));
+    const qsizetype colon = name.indexOf(QLatin1Char(':'));
+    if (colon < 0)
+        return validPackageName(name);
+    const QString a = name.mid(colon + 1);
+    return validPackageName(name.left(colon)) && a.size() <= 16 && arch.match(a).hasMatch();
+}
+
+QString chosenUpdatesProblem(const QStringList &names)
+{
+    if (names.size() > kMaxChosenUpdates)
+        return QStringLiteral("Too many updates were chosen.");
+    for (const QString &name : names)
+        if (!validUpgradeName(name))
+            return QStringLiteral("%1 is not a valid package name.").arg(name);
+    return {};
+}
+
 QSet<QString> protectedPackages()
 {
     return {
