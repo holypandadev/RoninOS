@@ -818,11 +818,28 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
 
 @test "a downloaded .deb needs the admin password" {
   helper_setup; file_debs
-  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin_keep</allow_active>'
+  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   # no polkit agent to ask for the password: refused, nothing installed
   run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallFile s "$WORK/files/thirdparty-app_1.0_all.deb"
   [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
   ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed' || false
+}
+
+# audit 2026-12-15 (fifth): only the driver asked every time; removing, updating and installing a
+# downloaded file kept the password for a few minutes. Now all four ask every time (the active
+# administrator's no-password rule still covers removing and updating).
+@test "the installed policy asks the password every time to remove, update, install a file or change the driver" {
+  p=$(mktemp -d); dpkg-deb -x "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" "$p"
+  run python3 - "$p/usr/share/polkit-1/actions/org.roninos.hub.policy" <<'PY'
+import sys, xml.etree.ElementTree as ET
+actions = {a.get("id"): a.findtext("defaults/allow_active") for a in ET.parse(sys.argv[1]).getroot().iter("action")}
+for name in ("remove", "update", "install-file", "driver"):
+    print(name, actions["org.roninos.hub." + name])
+PY
+  echo "$output"; rm -rf "$p"
+  [ "$status" -eq 0 ]
+  for a in remove update install-file driver; do grep -qx "$a auth_admin" <<< "$output"; done
+  ! [[ "$output" == *auth_admin_keep* ]] || false
 }
 
 @test "a downloaded .deb that needs downloads fails plainly offline" {
@@ -844,6 +861,9 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
   [[ "$output" == *"admin-driver none"* ]]        # a kernel driver: always the password
+  # fifth audit: removing asks too; updating (signed packages from the configured sources) doesn't
+  [[ "$output" == *"admin-remove none"* ]]
+  [[ "$output" == *"admin-update yes"* ]]
   # every time: polkit keeps no "remembered for a few minutes" for it (audit 2026-12-15)
   grep -A3 '<action id="org.roninos.hub.driver">' packages/roninhub/data/polkit/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   [[ "$output" == *"admin-flatpak-install yes"* ]]

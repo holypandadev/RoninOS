@@ -148,6 +148,22 @@ JS
   grep -q 'wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);' "$f"
 }
 
+# audit 2026-12-15: a failed check showed a problem, but "hide when idle" hid it like "up to date"
+# (fifth audit), and a state nobody refreshed (no system bus) stayed "up to date" for ever.
+@test "the bar's updates icon: a failed or old check shows a problem, also with hide when idle" {
+  apt-get install -y -qq nodejs >/dev/null
+  run node tests/fixtures/updates-state-test.js "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/roninos-updates-state.js"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fresh-none icon=check_circle hidden=true shown=true"* ]]
+  [[ "$output" == *"fresh-two icon=system_update_alt hidden=false"* ]]
+  [[ "$output" == *"failed icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"old icon=sync_problem hidden=false"* ]]      # no check for over a day
+  [[ "$output" == *"never icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"missing icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"restart icon=restart_alt hidden=false"* ]]
+}
+
 @test "DMS opens none of its own windows or notices: no welcome, no What's New, no updater (RoninHub updates the system)" {
   # owner 2026-12-11: "desactiva cualquiera de esas ventanas de dux shell, como What's New o cualquier cosa que no sea nuestra"
   q="$x/usr/share/quickshell/dms"
@@ -160,8 +176,10 @@ JS
   grep -q 'roninhub/updates.json' "$w"
   grep -q '"roninhub", "--page", "updates"' "$w"
   ! grep -q 'SystemUpdateService' "$w" || false
-  # audit 2026-12-15: a check that couldn't read the list ("failed": true) shows a problem, not a tick
-  grep -q 'root.checkFailed = s.failed === true;' "$w"
-  grep -q 'checkFailed ? "sync_problem"' "$w"
+  # its state, icon and hiding come from roninos-updates-state.js, tested on its own below
+  grep -q '^import "roninos-updates-state.js" as UpdatesState$' "$w"
+  grep -q 'UpdatesState.barState(text, Date.now() / 1000)' "$w"
+  grep -q 'UpdatesState.hidden(root.barState, root.hideWhenIdle)' "$w"
+  grep -q 'UpdatesState.iconName(root.barState)' "$w"
   sed -n '/"id": "updater",/,/}/p' "$q/Common/SettingsTabs.qml" | grep -q '"hidden": true'
 }

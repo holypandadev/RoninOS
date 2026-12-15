@@ -57,6 +57,7 @@ override_dh_auto_install:
 	# The bar's updates icon stays and shows RoninHub's updates; a click opens RoninHub's Updates page.
 	test -f $(Q)/Modules/DBar/Widgets/SystemUpdate.qml
 	install -m644 debian/roninos-SystemUpdate.qml $(Q)/Modules/DBar/Widgets/SystemUpdate.qml
+	install -m644 debian/roninos-updates-state.js $(Q)/Modules/DBar/Widgets/roninos-updates-state.js
 	sed -i 's/^                "enabled": SystemUpdateService.sysupdateAvailable,$$/                "enabled": true,/; s/^                "warning": SystemUpdateService.sysupdateAvailable ? undefined : .*$$/                "warning": undefined/' $(Q)/Modules/Settings/WidgetsTab.qml
 	! grep -q 'SystemUpdateService.sysupdateAvailable' $(Q)/Modules/Settings/WidgetsTab.qml
 	sed -i '/^                    "id": "updater",$$/a\                    "hidden": true,' $(Q)/Common/SettingsTabs.qml

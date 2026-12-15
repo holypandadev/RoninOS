@@ -618,7 +618,7 @@ private:
     QStringList lastAsked;  // what polkit was asked during the last driverRuns()
 private slots:
     QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {},
-                           bool modulesBuild = true)
+                           bool modulesBuild = true, const QStringList &installs = {})
     {
         fakeModules(modulesBuild);
         const QString log = state.path() + "/apt-rb.log", apt = state.path() + "/apt-get-rb";
@@ -632,8 +632,13 @@ private slots:
         QFile::remove(log);
         QFile script(apt);
         script.open(QIODevice::WriteOnly | QIODevice::Truncate);
-        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in %2) exit 100;; esac\nexit 0\n")
-                         .arg(log, failOn).toUtf8());
+        // the install run adds `installs` to dpkg's status, also when it then fails (half done)
+        QString added;
+        for (const QString &p : installs)
+            added += QStringLiteral("Package: %1\\nStatus: install ok installed\\nVersion: 1\\n\\n").arg(p);
+        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in *install\\ --no-remove*) printf '%3' >> %4;; esac\n"
+                                    "case \"$*\" in %2) exit 100;; esac\nexit 0\n")
+                         .arg(log, failOn, added, status).toUtf8());
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
@@ -753,6 +758,47 @@ private slots:
         runs = driverRuns(QStringLiteral("nothing"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"), false);
         QVERIFY2(runs.size() == 7 && runs[6].endsWith("roninos-nvidia-legacy"), qPrintable(runs.join('|')));
         QVERIFY(!ok);
+    }
+
+    // audit 2026-12-15 (fifth): a first driver whose modules didn't build stayed installed, and the
+    // page asked for a restart with no way to try again. What the change installed comes out again.
+    void a_first_driver_that_did_not_build_is_taken_out_again()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        const QStringList runs = driverRuns(QStringLiteral("nothing"), QStringLiteral("nvidia"), &ok, &message, {}, false,
+                                            {"roninos-nvidia", "nvidia-driver"});
+        QCOMPARE(runs.size(), 4);   // download, purge, install; then what it installed comes out
+        QVERIFY2(runs[3].endsWith("purge -- nvidia-driver roninos-nvidia"), qPrintable(runs[3]));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so it was taken out again. "
+                                         "Try again after the next update."));
+    }
+    void a_first_driver_that_stopped_halfway_is_taken_out_again()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message, {}, true,
+                                            {"roninos-nvidia"});
+        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs[3].endsWith("purge -- roninos-nvidia"), qPrintable(runs[3]));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver, so what it had installed was taken out again. "
+                                         "Check your internet connection and try again."));
+    }
+    void a_first_driver_that_cannot_be_taken_out_says_so()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        const QStringList runs = driverRuns(QStringLiteral("*purge\\ --\\ roninos-nvidia"), QStringLiteral("nvidia"), &ok, &message, {}, false,
+                                            {"roninos-nvidia"});
+        QCOMPARE(runs.size(), 4);
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, and RoninHub couldn't take it out "
+                                         "again. Try installing it again after the next update."));
     }
 
     // The removal fails (apt or dpkg stops): nothing is installed after it, and the person is told

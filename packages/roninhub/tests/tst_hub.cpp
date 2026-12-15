@@ -594,7 +594,7 @@ private slots:
         debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}, {"libfoo1", "1", "2", 5}};
         fp->updateList = {blenderUpdate()};
         hub->load();
-        refreshUpdates();
+        checkNow();
         QJsonObject j = readStatus(status);
         QCOMPARE(j.value("count").toInt(), 3);  // one row per system package, and Blender
         QCOMPARE(j.value("restart").toBool(), false);
@@ -623,7 +623,7 @@ private slots:
         hub->setStatusFile(status);
         debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}, {"libfoo1", "1", "2", 5}};
         hub->load();
-        refreshUpdates();
+        checkNow();
         QJsonObject good = readStatus(status);
         QCOMPARE(good.value("count").toInt(), 2);
         QCOMPARE(good.value("failed").toBool(), false);
@@ -647,7 +647,7 @@ private slots:
         // and the next good check clears it
         debs->upgradeError.clear();
         debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
-        refreshUpdates();
+        checkNow();
         QCOMPARE(readStatus(status).value("failed").toBool(), false);
         QCOMPARE(readStatus(status).value("count").toInt(), 1);
     }
@@ -675,6 +675,48 @@ private slots:
         hub->checkUpdates();
         finish(debs->jobs.last());
         QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
+    }
+
+    // audit 2026-12-15 (fifth): opening RoninHub reads the list apt already has, without checking:
+    // that is no check, so the bar keeps what the last check said and when.
+    void opening_roninhub_without_a_check_keeps_what_the_last_check_said()
+    {
+        const QString status = stateDir.path() + "/open/updates.json";
+        QDir().mkpath(QFileInfo(status).absolutePath());
+        for (const QByteArray &before : {QByteArray("{\"checked\":1000,\"count\":2,\"failed\":true,\"restart\":false}\n"),
+                                         QByteArray("{\"checked\":1000,\"count\":0,\"failed\":false,\"restart\":false}\n")}) {
+            {
+                QFile f(status);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                f.write(before);
+            }
+            make();
+            hub->setStatusFile(status);
+            QSignalSpy listed(hub, &Hub::updatesRefreshed);
+            hub->load();
+            hub->refreshUpdateList();
+            QTRY_COMPARE(listed.size(), 1);
+            const QJsonObject before_ = QJsonDocument::fromJson(before).object();
+            QCOMPARE(readStatus(status).value("checked").toInteger(), 1000);
+            QCOMPARE(readStatus(status).value("failed").toBool(), before_.value("failed").toBool());
+        }
+    }
+
+    // The timer's check runs with nobody at the computer: it asks the helper only to refresh (polkit
+    // without a dialog) and reads lists, never an action that can ask for a password (fifth audit).
+    void the_background_check_asks_the_helper_only_to_refresh()
+    {
+        const QString status = stateDir.path() + "/bg/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
+        hub->load();
+        debs->calls.clear();
+        QSignalSpy checked(hub, &Hub::checked);
+        hub->checkInBackground();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(checked.size(), 1);
+        QCOMPARE(debs->calls, QStringList{"refresh"});
     }
 
     // With no system bus at all a check has looked at nothing: it writes neither "up to date" nor
@@ -816,6 +858,14 @@ private slots:
         QSignalSpy done(hub, &Hub::updatesRefreshed);
         hub->refreshUpdateList();
         QVERIFY(done.wait(5000));
+    }
+    // a check: the refresh (which works), then the list read
+    void checkNow()
+    {
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_VERIFY_WITH_TIMEOUT(done.size() > 0, 5000);
     }
 
     void external_deb_updates_have_their_own_rows()
@@ -1023,6 +1073,28 @@ private slots:
     {
         QCOMPARE(DesktopNotifier::actions(QStringLiteral("Restart now")),
                  (QStringList{"restart", "Restart now", "later", "Later"}));
+    }
+    // audit 2026-12-15 (fifth): a driver install that failed left its packages in, and the row said
+    // "restart" with no button. A failed install says so and can be tried again.
+    void a_driver_that_failed_can_be_installed_again()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        debs->installedList.insert("roninos-nvidia", "1");   // what the helper couldn't take out again
+        finish(debs->jobs.last(), false, "The NVIDIA driver couldn't be built for this system's kernel.");
+        QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("failed").toBool(), true);
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Couldn't install it. Try again."));
+        QCOMPARE(hub->restartReason(), QString());
+        const int jobs = debs->jobs.size();
+        hub->installDriver(0);
+        QCOMPARE(debs->jobs.size(), jobs + 1);
+        finish(debs->jobs.last());
+        QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("failed").toBool(), false);
     }
     void driver_install_asks_for_a_restart()
     {

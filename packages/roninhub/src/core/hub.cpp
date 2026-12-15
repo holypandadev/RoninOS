@@ -674,6 +674,7 @@ void Hub::checkUpdates()
     emit updatesChanged();
     enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool ok) {
         m_refreshFailed = !ok;
+        m_checkPending = true;
         m_updatesState.clear();
         refreshUpdateList();
     }});
@@ -700,8 +701,11 @@ void Hub::refreshUpdateList()
             timingMark(QStringLiteral("updates: list in"));
             // a list that couldn't be read is no check: the bar must not show it as up to date
             // nor is one whose refresh failed (no internet): the list is the old one
-            m_listFailed = m_refreshFailed || !m_updatesWatcher->result().systemError.isEmpty();
-            if (!m_listFailed)
+            // nor one read with no refresh at all (RoninHub opening): the bar keeps the last check's word
+            const bool unreadable = !m_updatesWatcher->result().systemError.isEmpty();
+            m_listFailed = unreadable || (m_runIsCheck && m_refreshFailed);
+            m_listChecked = m_runIsCheck || unreadable;
+            if (m_runIsCheck && !m_listFailed)
                 m_checkedAt = QDateTime::currentSecsSinceEpoch();
             writeStatus();
             if (std::exchange(m_refreshAgain, false)) {
@@ -715,6 +719,7 @@ void Hub::refreshUpdateList()
             }
         });
     }
+    m_runIsCheck = std::exchange(m_checkPending, false);
     IFlatpak *fp = m_flatpak;
     IDebs *debs = m_debs;
     IFiles *files = m_files;
@@ -1209,7 +1214,11 @@ QVariantList Hub::drivers() const
         } else if (g.vendor == QLatin1String("nvidia") && !g.flavour.isEmpty()) {
             title = QStringLiteral("NVIDIA driver");
             recommended = true;
-            if (m_driverPackages.contains(driverPackage(g.flavour))) {
+            if (m_driverFailed.contains(driverPackage(g.flavour)) && m_driverAvailable.value(driverPackage(g.flavour))) {
+                // the install failed: never "restart to finish"; it can be tried again
+                state = QStringLiteral("install");
+                detail = QStringLiteral("Couldn't install it. Try again.");
+            } else if (m_driverPackages.contains(driverPackage(g.flavour))) {
                 state = QStringLiteral("restart");
                 detail = QStringLiteral("Restart your PC to finish installing it");
             } else if (!m_driverAvailable.value(driverPackage(g.flavour))) {
@@ -1232,7 +1241,8 @@ QVariantList Hub::drivers() const
         out << QVariantMap{{QStringLiteral("title"), title},         {QStringLiteral("detail"), detail},
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
-                           {QStringLiteral("percent"), job.second}};
+                           {QStringLiteral("percent"), job.second},
+                           {QStringLiteral("failed"), !g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour))}};
     }
     return out;
 }
@@ -1242,7 +1252,11 @@ void Hub::installDriver(int index)
     if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
         return;
     const QString flavour = m_gpus[index].flavour;
-    enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this](bool ok) {
+    enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
+        if (ok)
+            m_driverFailed.remove(driverPackage(flavour));
+        else
+            m_driverFailed.insert(driverPackage(flavour));
         refreshInstalled();
         if (ok)
             needRestart(QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
@@ -1564,13 +1578,18 @@ void Hub::writeStatus()
     const bool restart = !m_restartReason.isEmpty() || m_systemStaged || (!m_rebootRequired.isEmpty() && QFileInfo::exists(m_rebootRequired));
     int count = int(m_updates->rows().size());
     qint64 checked = m_checkedAt;
-    if (m_listFailed) {
-        // what the last check that worked said stays, marked as failed since
+    bool failed = m_listFailed;
+    if (m_listFailed || !m_listChecked) {
+        // failed: what the last check that worked said stays, marked as failed since
+        // no check (a list read without a refresh): the last check's time and word stay
         QFile old(m_statusFile);
         if (old.open(QIODevice::ReadOnly)) {
             const QJsonObject before = QJsonDocument::fromJson(old.readAll()).object();
+            if (!m_listChecked)
+                failed = before.value(QStringLiteral("failed")).toBool();
             if (before.contains(QStringLiteral("count"))) {
-                count = before.value(QStringLiteral("count")).toInt();
+                if (failed)
+                    count = before.value(QStringLiteral("count")).toInt();
                 checked = before.value(QStringLiteral("checked")).toInteger();
             }
         }
@@ -1578,7 +1597,7 @@ void Hub::writeStatus()
     const QJsonObject status{{QStringLiteral("count"), count},
                              {QStringLiteral("restart"), restart},
                              {QStringLiteral("checked"), checked},
-                             {QStringLiteral("failed"), m_listFailed}};
+                             {QStringLiteral("failed"), failed}};
     QDir().mkpath(QFileInfo(m_statusFile).absolutePath());
     QSaveFile f(m_statusFile);  // a temporary file, renamed over the old one
     if (f.open(QIODevice::WriteOnly)) {

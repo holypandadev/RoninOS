@@ -47,7 +47,9 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
 // modulesDir: /lib/modules. True when the newest kernel there with headers (the one DKMS builds for
 // and the next boot uses) has the NVIDIA driver's four modules.
-bool nvidiaModulesBuilt(const QString &modulesDir);
+// DKMS built the NVIDIA driver's four modules for every kernel that has headers, and for the one
+// running now if it is installed; false when there is none of them.
+bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel = {});
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);
