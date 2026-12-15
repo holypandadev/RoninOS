@@ -230,3 +230,13 @@ mkrelease() { # <seconds from now the signature is valid until>
 @test "the daily check runs the signature check" {
   grep -q 'tools/watch/check-signature.sh' .github/workflows/watch.yml
 }
+
+@test "a backports list that only changes order is no update (audit 2026-12-15: 3 hours a day on a reorder)" {
+  printf '# h\nhttp://x/a_1_all.deb s1 1\nhttp://x/b_2_all.deb s2 2\n' > "$b/old"
+  printf '# h\nhttp://x/b_2_all.deb s2 2\nhttp://x/a_1_all.deb s1 1\n' > "$b/new"
+  tools/watch/same-list.sh "$b/old" "$b/new"
+  printf '# h\nhttp://x/b_3_all.deb s3 3\nhttp://x/a_1_all.deb s1 1\n' > "$b/new"
+  run tools/watch/same-list.sh "$b/old" "$b/new"
+  [ "$status" -eq 1 ]
+  grep -q 'tools/watch/same-list.sh "$old" mirror/backports.list' tools/watch/update.sh
+}
