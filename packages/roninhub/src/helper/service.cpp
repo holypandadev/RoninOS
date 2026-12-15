@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSysInfo>
 
 #include <memory>
 
@@ -554,7 +555,9 @@ QString HubService::InstallDriver(const QString &driver)
     m_idle.stop();
     // the branch this PC had, put back if the change fails; none: nothing to put back
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
-    runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
+    const auto before = installedDebs(statusFile());
+    m_driverBefore = QSet<QString>(before.keyBegin(), before.keyEnd());
+    runDriverStep(id, driver, steps, 0, false, before.contains(had));
     return id;
     });
 }
@@ -576,7 +579,8 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         if (!ok)
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
         // apt can finish even when DKMS built no module (audit 2026-12-15): without them, no driver
-        const bool built = !ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")));
+        const bool built = !ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")),
+                                                     qEnvironmentVariable("RONINHUB_RUNNING_KERNEL", QSysInfo::kernelVersion()));
         if (!built) {
             qWarning("apt finished, but the NVIDIA driver's kernel modules weren't built");
             ok = false;
@@ -588,25 +592,70 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old, prefsWithout580Dir()), 0, true, false); });
             return;
         }
-        HelperJob &j = m_jobs[id];
-        j.finished = true;
-        j.ok = ok && !puttingBack;
+        // a first driver (nothing to put back): what this change installed comes out again, so the
+        // PC is as before and the driver can be tried again (audit 2026-12-15, fifth)
+        if (!ok && !puttingBack && !canPutBack) {
+            const auto now = installedDebs(statusFile());
+            QStringList added;
+            for (auto it = now.keyBegin(); it != now.keyEnd(); ++it)
+                if (!m_driverBefore.contains(*it))
+                    added << *it;
+            if (!added.isEmpty()) {
+                added.sort();
+                QTimer::singleShot(0, this, [=, this] { takeOutDriver(id, added, built); });
+                return;
+            }
+        }
+        QString message;
         if (!puttingBack)
-            j.message = ok       ? QString()
+            message = ok       ? QString()
                         : built ? QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.")
                                 : QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel. Try again after the next update.");
         else if (ok)
-            j.message = m_driverNotBuilt ? QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so the one you had was put back.")
-                                         : QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
-                                                          "Check your internet connection and try again.");
+            message = m_driverNotBuilt ? QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so the one you had was put back.")
+                                       : QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
+                                                        "Check your internet connection and try again.");
         else
-            j.message = QStringLiteral("Couldn't install the NVIDIA driver, nor put back the one you had. "
-                                       "To get it back, restart and choose the version from before this change in the boot menu.");
-        m_current.clear();
-        emit Finished(id, j.ok, j.message);
-        touch();
+            message = QStringLiteral("Couldn't install the NVIDIA driver, nor put back the one you had. "
+                                     "To get it back, restart and choose the version from before this change in the boot menu.");
+        finishDriverJob(id, ok && !puttingBack, message);
     });
     m_apt.start(steps.at(step), AptMode::Install);
+}
+
+// A first driver that failed: one purge of what the change installed. `built`: apt went through,
+// and only DKMS's build failed.
+void HubService::takeOutDriver(const QString &id, const QStringList &packages, bool built)
+{
+    disconnect(&m_apt, &AptRunner::finished, this, nullptr);
+    connect(&m_apt, &AptRunner::finished, this, [=, this](bool ok, const QString &output) {
+        if (!ok)
+            qWarning("apt couldn't take the NVIDIA driver out again:\n%s", qPrintable(output.right(2000)));
+        QString message;
+        if (ok)
+            message = built ? QStringLiteral("Couldn't install the NVIDIA driver, so what it had installed was taken out again. "
+                                             "Check your internet connection and try again.")
+                            : QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so it was taken out again. "
+                                             "Try again after the next update.");
+        else
+            message = built ? QStringLiteral("Couldn't install the NVIDIA driver, and RoninHub couldn't take out what it had installed. "
+                                             "Try installing it again.")
+                            : QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, and RoninHub couldn't take it out "
+                                             "again. Try installing it again after the next update.");
+        finishDriverJob(id, false, message);
+    });
+    m_apt.start(QStringList{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--")} + packages, AptMode::Remove);
+}
+
+void HubService::finishDriverJob(const QString &id, bool ok, const QString &message)
+{
+    HelperJob &j = m_jobs[id];
+    j.finished = true;
+    j.ok = ok;
+    j.message = message;
+    m_current.clear();
+    emit Finished(id, j.ok, j.message);
+    touch();
 }
 
 QString HubService::RemoveDeb(const QString &name)

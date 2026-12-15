@@ -8,7 +8,6 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStringList>
-#include <QVersionNumber>
 
 bool validPackageName(const QString &name)
 {
@@ -209,22 +208,21 @@ QString copyFailureMessage(int error)
     return QStringLiteral("RoninHub couldn't read this file.");
 }
 
-bool nvidiaModulesBuilt(const QString &modulesDir)
+bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel)
 {
-    // "7.10.2+deb13-amd64": by its version numbers first, then by the rest
-    auto newer = [](const QString &a, const QString &b) {
-        const int c = QVersionNumber::compare(QVersionNumber::fromString(a), QVersionNumber::fromString(b));
-        return c != 0 ? c > 0 : a > b;
-    };
-    QString newest;
+    // every kernel DKMS can build for (it has headers), and the one running now if it is installed:
+    // the boot menu can start any of them
+    QStringList kernels;
     for (const QString &k : QDir(modulesDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-        if (QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build")) && (newest.isEmpty() || newer(k, newest)))
-            newest = k;
-    if (newest.isEmpty())
+        if (QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build")) || k == runningKernel)
+            kernels << k;
+    if (kernels.isEmpty())
         return false;
-    const QDir dkms(modulesDir + QLatin1Char('/') + newest + QStringLiteral("/updates/dkms"));
-    for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"})
-        if (dkms.entryList({QLatin1String(m) + QStringLiteral(".ko*")}, QDir::Files).isEmpty())
-            return false;
+    for (const QString &k : std::as_const(kernels)) {
+        const QDir dkms(modulesDir + QLatin1Char('/') + k + QStringLiteral("/updates/dkms"));
+        for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"})
+            if (dkms.entryList({QLatin1String(m) + QStringLiteral(".ko*")}, QDir::Files).isEmpty())
+                return false;
+    }
     return true;
 }

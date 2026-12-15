@@ -1,7 +1,9 @@
 // RoninOS: the bar's updates icon shows RoninHub's updates (owner 2026-12-11), in place of DMS's own
 // updater, which RoninOS turns off. RoninHub writes ~/.local/state/roninhub/updates.json:
 // {"count": <rows on its Updates page>, "restart": <something waits for a restart>,
-//  "failed": <the last check couldn't read the list: count is from the one before>}.
+//  "failed": <the last check couldn't read the list: count is from the one before>,
+//  "checked": <when the last check that worked ran, in seconds>}.
+// What it shows comes from roninos-updates-state.js: a failed or old check shows a problem.
 // A click opens RoninHub on its Updates page. Installed over DMS's SystemUpdate.qml by debian/rules.
 import QtCore
 import QtQuick
@@ -12,6 +14,7 @@ import qs.Modules.DBar
 import qs.Modules.Plugins
 import qs.Services
 import qs.DCommon.Widgets
+import "roninos-updates-state.js" as UpdatesState
 
 BasePill {
     id: root
@@ -19,13 +22,13 @@ BasePill {
     property var widgetData: null
     property bool isActive: false
 
-    property int updateCount: 0
-    property bool restartNeeded: false
-    property bool checkFailed: false
+    property var barState: UpdatesState.barState("", Date.now() / 1000)
+    readonly property int updateCount: barState.count
+    readonly property bool restartNeeded: barState.restart
     readonly property bool hasUpdates: updateCount > 0
     readonly property bool hideWhenIdle: widgetData?.hideWhenIdle === true
-    readonly property bool shouldHide: hideWhenIdle && !hasUpdates && !restartNeeded
-    readonly property string iconName: restartNeeded ? "restart_alt" : (hasUpdates ? "system_update_alt" : (checkFailed ? "sync_problem" : "check_circle"))
+    readonly property bool shouldHide: UpdatesState.hidden(root.barState, root.hideWhenIdle)
+    readonly property string iconName: UpdatesState.iconName(root.barState)
     readonly property color iconColor: (hasUpdates || restartNeeded) ? Theme.primary : (isActive ? Theme.primary : Theme.surfaceText)
 
     width: shouldHide ? 0 : (isVerticalOrientation ? barThickness : visualWidth)
@@ -33,17 +36,11 @@ BasePill {
     visible: !shouldHide
     opacity: shouldHide ? 0 : 1
 
+    property string stateText: ""
+
     function readState(text) {
-        try {
-            const s = JSON.parse(text);
-            root.updateCount = Math.max(0, parseInt(s.count) || 0);
-            root.restartNeeded = s.restart === true;
-            root.checkFailed = s.failed === true;
-        } catch (e) {
-            root.updateCount = 0;
-            root.restartNeeded = false;
-            root.checkFailed = false;
-        }
+        root.stateText = text;
+        root.barState = UpdatesState.barState(text, Date.now() / 1000);
     }
 
     FileView {
@@ -57,12 +54,16 @@ BasePill {
         onLoadFailed: root.readState("{}")
     }
 
-    // The watch cannot see a file that does not exist yet: look again now and then.
+    // The watch cannot see a file that does not exist yet: look again now and then. The same state
+    // also grows old with time: weigh it again against the clock.
     Timer {
         interval: 60000
         running: true
         repeat: true
-        onTriggered: stateFile.reload()
+        onTriggered: {
+            root.readState(root.stateText);
+            stateFile.reload();
+        }
     }
 
     content: Component {

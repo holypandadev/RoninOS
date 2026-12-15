@@ -86,7 +86,7 @@ Flickable {
                                     width: parent.width
                                     elide: Text.ElideRight
                                     text: modelData.detail
-                                    color: modelData.state === "secure-boot" || modelData.state === "restart" ? Theme.warn : Theme.muted
+                                    color: modelData.state === "secure-boot" || modelData.state === "restart" || modelData.failed ? Theme.warn : Theme.muted
                                     font.family: Theme.font; font.pixelSize: 13
                                 }
                             }
@@ -101,7 +101,7 @@ Flickable {
                                 visible: modelData.state === "install" && modelData.status === ""
                                 small: true
                                 kind: "primary"
-                                text: "Install"
+                                text: modelData.failed ? "Try again" : "Install"
                                 onClicked: Hub.installDriver(index)
                             }
                             Text {

@@ -151,6 +151,30 @@ private slots:
         kernel("7.10.2+deb13-amd64", true, all);
         QVERIFY(nvidiaModulesBuilt(root.path()));
     }
+    // audit 2026-12-15 (fifth): every kernel with headers, and the one running now, needs the driver,
+    // not only the newest: the boot menu can start any of them.
+    void nvidia_modules_are_checked_on_every_kernel_with_headers_and_the_running_one()
+    {
+        QTemporaryDir root;
+        auto kernel = [&](const QString &k, bool headers, bool built) {
+            QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
+            if (headers)
+                QDir().mkpath(root.path() + "/" + k + "/build");
+            if (built)
+                for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
+                    QFile f(root.path() + "/" + k + "/updates/dkms/" + m + ".ko.xz");
+                    QVERIFY(f.open(QIODevice::WriteOnly));
+                }
+        };
+        kernel("7.10.2+deb13-amd64", true, true);
+        kernel("7.3.4+deb13-amd64", true, false);   // older, with headers, no build: it can still boot
+        QVERIFY(!nvidiaModulesBuilt(root.path(), "7.10.2+deb13-amd64"));
+        kernel("7.3.4+deb13-amd64", true, true);
+        QVERIFY(nvidiaModulesBuilt(root.path(), "7.10.2+deb13-amd64"));
+        kernel("7.1.0+deb13-amd64", false, false);  // running now, without headers: no driver after a restart into it
+        QVERIFY(!nvidiaModulesBuilt(root.path(), "7.1.0+deb13-amd64"));
+        QVERIFY(nvidiaModulesBuilt(root.path(), "6.0.0-other"));   // a kernel that isn't installed here (a container's)
+    }
     // apt's preference files without the 580 pin, for the run that plans 620 while 580 is still in.
     void preferences_without_the_580_pin()
     {

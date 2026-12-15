@@ -1,5 +1,6 @@
 #pragma once
 #include <QProcess>
+#include <QSet>
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusMessage>
@@ -81,6 +82,8 @@ private:
     bool allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now);
     bool reject(const QString &error, const QString &message);
     void runDriverStep(const QString &id, const QString &driver, const QList<QStringList> &steps, int step, bool puttingBack, bool canPutBack);
+    void takeOutDriver(const QString &id, const QStringList &packages, bool built);
+    void finishDriverJob(const QString &id, bool ok, const QString &message);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
     uint callerUid();
@@ -98,6 +101,7 @@ private:
     QList<UpgradeInfo> m_upgrades;
     QTimer m_idle;
     bool m_driverNotBuilt = false;  // the last driver change failed because DKMS built no module
+    QSet<QString> m_driverBefore;   // the packages installed when the driver change started
     int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {

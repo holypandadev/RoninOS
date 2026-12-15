@@ -156,3 +156,34 @@ all_at() { # list: each package at the version the list gives
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   built_for_kernel NVIDIA
 }
+
+# audit 2026-12-15 (fifth): a removal that fails, for real, through RoninHub's helper. dpkg stops
+# while it takes 580 out (its DKMS package's prerm fails), part of 580 may be gone already; the
+# helper puts 580 back whole, and the PC keeps the driver it had.
+@test "a PC on the 580 driver whose removal fails keeps 580 whole: RoninHub's helper puts it back" {
+  repo
+  dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 6 left 580 in
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
+  prerm=/var/lib/dpkg/info/nvidia-kernel-dkms.prerm
+  cp "$prerm" "$BATS_TEST_TMPDIR/prerm"
+  printf '#!/bin/sh\necho "test: this removal fails" >&2\nexit 1\n' > "$prerm"
+  mkdir -p /run/dbus; rm -f /run/dbus/pid; dbus-daemon --system --fork 3>&-
+  r=$(busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallDriver s nvidia)
+  j=$(echo "$r" | sed -E 's/^s "(.*)"$/\1/')
+  for _ in $(seq 1800); do
+    r=$(busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 JobStatus s "$j")
+    case $r in "bbs true "*) break ;; esac
+    sleep 1
+  done
+  cp "$BATS_TEST_TMPDIR/prerm" "$prerm"
+  kill "$(cat /run/dbus/pid)" 2>/dev/null || true
+  echo "$r"
+  [[ $r == "bbs true false "* ]]
+  [[ $r == *"the one you had was put back"* ]]
+  run dpkg -l 'roninos-nvidia*' 'nvidia-kernel*'; echo "$output"
+  # the removal really stopped: the driver change got no further than the step that removes 580
+  ! dpkg-query -W -f='${Status}' roninos-nvidia 2>/dev/null | grep -q 'install ok installed' || false
+  run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  dpkg-query -W -f='${Status}' roninos-nvidia-legacy-pin | grep -q 'install ok installed'
+  built_for_kernel NVIDIA
+}

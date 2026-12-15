@@ -213,6 +213,11 @@ private:
     bool m_listKnown = false;
     qint64 m_checkedAt = 0;
     bool m_listFailed = false;  // the last check couldn't read the system's list
+    // the list on screen came from a check (a refresh first): only then does the bar get a new time
+    // or "up to date"; a list read without one (RoninHub opening) keeps what the last check said
+    bool m_listChecked = false;
+    bool m_checkPending = false;  // a refresh ended: the next list read is that check's
+    bool m_runIsCheck = false;    // the list read running now is a check's
     void enqueue(const Pending &p);
     void runNext();
     void setJob(const QString &key, const QString &status, int percent, const QString &phase = {});
@@ -275,6 +280,7 @@ private:
     QList<Gpu> m_gpus;          // read once per load()
     bool m_secureBoot = false;
     QSet<QString> m_driverPackages;  // RoninOS driver packages installed
+    QSet<QString> m_driverFailed;    // driver packages whose install failed: the row offers it again
     FileInfo m_fileInfo;
     QString m_fileState;  // "", "checking", "ready", "error"
     bool m_fileInstalled = false;

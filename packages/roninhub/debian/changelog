@@ -1,3 +1,22 @@
+roninhub (0.1.15) trixie; urgency=medium
+
+  * Opening RoninHub without a connection no longer tells the bar "up to
+    date": only a check (a refresh first) gives the bar a new time and word;
+    reading the list apt already has keeps what the last check said.
+  * A first NVIDIA driver that fails (DKMS built no module, or apt stopped)
+    is taken out again, so the PC is as before; the Drivers page says it
+    failed and offers to try again instead of asking for a restart.
+  * The NVIDIA driver must be built for every kernel with headers and for the
+    one running now, not only the newest.
+  * Removing a RoninOS app, installing a downloaded file and changing the
+    NVIDIA driver now ask for the password every time, also for an
+    administrator at the computer; none is remembered for a few minutes.
+    Updating asks for it every time too, except for an administrator at the
+    computer (signed packages from the configured sources only). The timer's
+    update check never asks.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 15:24:47 -0400
+
 roninhub (0.1.14) trixie; urgency=medium
 
   * Choosing updates works with 32-bit packages (name:i386), whose download
