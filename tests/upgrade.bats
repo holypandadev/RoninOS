@@ -28,6 +28,9 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   # the candidate packages, served like the published ones
   R=$(mktemp -d); chmod 755 "$R"; cp "$DEBS"/*.deb "$R"/
   (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
+  # with the published repository's Origin and Label: the backports pins of roninos-branding let
+  # a newer kernel or firmware in only from o=RoninOS, so a repository without them keeps the old one
+  (cd "$R" && apt-ftparchive -o APT::FTPArchive::Release::Origin=RoninOS -o APT::FTPArchive::Release::Label=RoninOS release . > Release)
   echo "deb [trusted=yes] file:$R ./" > /etc/apt/sources.list.d/candidate.list
   rm /etc/apt/sources.list.d/roninos.sources
   apt-get update -qq
