@@ -44,11 +44,17 @@ private slots:
         QDBusConnection bus = QDBusConnection::connectToBus(QStringLiteral("unix:path=/nonexistent/bus"), "no-bus");
         QVERIFY(!bus.isConnected());
         HelperClient client(bus);
-        Job *job = client.refresh();
+        Job *job = client.install("helium", "Helium");
         QSignalSpy done(job, &Job::finished);
         QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 2000);
         QCOMPARE(done.at(0).at(0).toBool(), false);
         QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
+        // no system bus at all is no RoninOS system (a container): like the list, nothing to refresh,
+        // so a check there is not written as failed (audit 2026-12-15)
+        Job *refresh = client.refresh();
+        QSignalSpy refreshed(refresh, &Job::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(refreshed.count(), 1, 2000);
+        QCOMPARE(refreshed.at(0).at(0).toBool(), true);
         QDBusConnection::disconnectFromBus("no-bus");
     }
 };
