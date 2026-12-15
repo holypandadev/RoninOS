@@ -214,6 +214,24 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   ! grep -q 'release edit' "$BATS_TEST_TMPDIR/calls" || false
 }
 
+@test "pruning old batches never deletes the one just published, whatever its number" {
+  # audit 2026-12-15: the daily check published batch-20261215-9 after Publish packages' -22, and the
+  # pruning, keeping the two highest numbers, deleted the batch it had just marked latest
+  fake_gh batch-20261215-9 batch-20261215-9 batch-20261215-22 batch-20261215-21 sources
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/prune-batches.sh holypandadev/RoninOS batch-20261215-9
+  echo "$output"; [ "$status" -eq 0 ]
+  ! grep -q 'delete batch-20261215-9 ' "$BATS_TEST_TMPDIR/calls" || false
+  ! grep -q 'delete batch-20261215-22 ' "$BATS_TEST_TMPDIR/calls" || false
+  grep -q 'release delete batch-20261215-21 ' "$BATS_TEST_TMPDIR/calls"
+  ! grep -q 'delete sources' "$BATS_TEST_TMPDIR/calls" || false
+}
+
+@test "batches are named by the UTC time they are published, so a later one always sorts after" {
+  grep -q 'tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"' .github/workflows/publish.yml
+  ! grep -q 'GITHUB_RUN_NUMBER' .github/workflows/publish.yml || false
+  grep -q '"$here/prune-batches.sh" "$gh_repo" "$tag"' tools/publish-apt.sh
+}
+
 @test "a workflow runs that check whenever a release is published or changed" {
   f=.github/workflows/keep-latest.yml
   grep -q 'release:' "$f"

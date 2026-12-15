@@ -11,10 +11,11 @@
 # APT_PUBLISH selects the target:
 #   github (default)  new release <batch-tag> in $APT_GITHUB_REPO (default holypandadev/RoninOS),
 #                     marked "latest" only after every file is uploaded; older batches than the
-#                     previous one are deleted. Users follow .../releases/latest/download/
+#                     previous one are deleted (never this one). Users follow .../releases/latest/download/
 #   local:<dir>       <dir>/<batch-tag>/ plus an atomic <dir>/latest symlink (used by tests)
 # The key only ever lives in a temporary GnuPG home in memory and is wiped on exit.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 
 die() { echo "publish-apt: $*" >&2; exit 1; }
 [ $# -eq 2 ] || { echo "usage: $0 <debs-dir> <batch-tag> | --resign <batch-tag>|latest" >&2; exit 64; }
@@ -149,10 +150,7 @@ case $target in
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
       --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/*
     gh release edit "$tag" -R "$gh_repo" --latest
-    # keep this batch and the previous one
-    gh release list -R "$gh_repo" --limit 200 --json tagName -q '.[].tagName' \
-      | grep -E '^batch-[0-9]{8}-[0-9]+$' | sort -t- -k2,2n -k3,3n | head -n -2 \
-      | while read -r old; do gh release delete "$old" -R "$gh_repo" --yes --cleanup-tag; done
+    "$here/prune-batches.sh" "$gh_repo" "$tag"
     ;;
   *) die "unknown APT_PUBLISH target: $target" ;;
 esac
