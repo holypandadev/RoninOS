@@ -1,12 +1,31 @@
 #!/bin/bash
 # After an install next to another system failed late: its EFI partition and the firmware's boot entries
 # go back to how they were, so the PC starts that system again (not a GRUB with nothing behind it).
-#   roninos-install-undo-boot <EFI partition mount> <BootOrder before> <boot entry numbers before> <yes if EFI/RoninOS was there before>
+#   roninos-install-undo-boot <EFI partition mount> <BootOrder before> <boot entry numbers before> <copy of EFI/RoninOS from before, if there was one>
 # Never fails: it runs while cleaning up after a failure.
-esp=$1 order=$2 before=" $3 " had=$4
-efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? +RoninOS([[:space:]].*)?$/\1/p' | while read -r n; do
+esp=$1 order=$2 before=" $3 " kept=$4
+roninos() { efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? +RoninOS([[:space:]].*)?$/\1/p'; }
+for n in $(roninos); do
   [[ $before == *" $n "* ]] || efibootmgr -q -b "$n" -B || true
 done
+if [ -n "$kept" ] && [ -d "$kept" ]; then
+  # another RoninOS was here: its boot loader comes back as it was ...
+  rm -rf "${esp:?}/EFI/RoninOS"; cp -a "$kept" "$esp/EFI/RoninOS" || true
+  # ... and its boot entry, which grub-install replaced (same name): a new one, in the old one's place
+  now=" $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ') "
+  gone=""
+  for n in $before; do [[ $now == *" $n "* ]] || gone="$gone $n"; done
+  if [ -n "$gone" ] && [ -z "$(roninos)" ]; then
+    dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null)
+    disk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1); part=$(lsblk -no PARTN "$dev" 2>/dev/null | head -n1)
+    loader='\EFI\RoninOS\grubx64.efi'; [ ! -e "$esp/EFI/RoninOS/shimx64.efi" ] || loader='\EFI\RoninOS\shimx64.efi'
+    if [ -n "$disk" ] && [ -n "$part" ] && efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
+      new=$(roninos | head -n1)
+      for n in $gone; do order=$(sed -E "s/(^|,)$n(,|$)/\1$new\2/" <<<"$order"); done
+    fi
+  fi
+else
+  rm -rf "${esp:?}/EFI/RoninOS"
+fi
 [ -z "$order" ] || efibootmgr -q -o "$order" || true
-[ "$had" = yes ] || rm -rf "${esp:?}/EFI/RoninOS"
 exit 0

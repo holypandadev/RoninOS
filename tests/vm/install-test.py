@@ -4,8 +4,10 @@ disk through the UEFI firmware and check it: login screen, password login, deskt
 
   tests/vm/install-test.py <iso> whole|alongside|free|free-new-esp [--out DIR]
 
-whole      a blank 64 GB disk; the installed system then boots with Secure Boot ON
-           (Microsoft keys), through the firmware's default path (shim -> GRUB -> kernel).
+whole      a blank 64 GB disk
+
+In every layout the installed system then boots with Secure Boot ON (Microsoft keys), through the
+firmware's default path (shim -> GRUB -> kernel).
 alongside  a 100 GB disk prepared like a Windows PC (EFI partition with Windows' boot loader,
            an NTFS partition full of files); Windows shrinks to 30 GB, its files must be intact,
            and the boot menu must offer Windows.
@@ -508,21 +510,19 @@ if MODE != "whole" and not NEW_ESP:   # with its own EFI partition, RoninOS is o
 stop(q, sh)
 
 # ---- phase 2: the installed system, from its own disk ---------------------------------------
-if MODE == "whole":
-    code, vars2 = f"{OVMF}/OVMF_CODE_4M.ms.fd", f"{OUT}/vars-sb.fd"
-    shutil.copy(f"{OVMF}/OVMF_VARS_4M.ms.fd", vars2)        # Secure Boot on, Microsoft keys, no boot entries
-else:
-    code, vars2 = f"{OVMF}/OVMF_CODE_4M.fd", vars1          # the boot entry the installer wrote
-log("phase 2: boot from the disk" + (" with Secure Boot" if MODE == "whole" else ""))
+# Every layout starts with Secure Boot on (audit 2026-12-15: only "whole" did): Microsoft's keys and
+# no boot entries, so the firmware starts the default boot file, RoninOS's signed shim and GRUB.
+code, vars2 = f"{OVMF}/OVMF_CODE_4M.ms.fd", f"{OUT}/vars-sb.fd"
+shutil.copy(f"{OVMF}/OVMF_VARS_4M.ms.fd", vars2)
+log("phase 2: boot from the disk with Secure Boot")
 q = qemu("installed", code, vars2, [])
 qmp = Qmp(f"{OUT}/qmp.sock")
 if MODE != "whole":
     time.sleep(6); qmp.shot("10-boot-menu")
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")
-if MODE == "whole":
-    check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | awk '{print $NF}'") == "1",
-          "Secure Boot is on")
+check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | awk '{print $NF}'") == "1",
+      "Secure Boot is on")
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")
 time.sleep(25)
 check("dms-greeter" in sh.run("ps -eo args | grep -v grep | grep -m1 dms-greeter || true"), "the login screen runs")
