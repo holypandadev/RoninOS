@@ -22,4 +22,4 @@ private:
     FlatpakBackend *m_flatpak;
 };
 
-FileInfo inspectDeb(const QString &path);
+FileInfo inspectDeb(const QString &path, int timeoutMs = 120000);

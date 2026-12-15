@@ -1,18 +1,20 @@
 #!/bin/bash
-# make-appimage.sh <file> [--no-squashfs|--type1] [--version V] [--update-info TEXT]
+# make-appimage.sh <file> [--no-squashfs|--type1] [--version V] [--update-info TEXT] [--bomb]
 # A small type-2 AppImage for RoninHub's tests: an ELF "runtime" (a copy of /usr/bin/true marked
 # AI\x02, with a .upd_info section when --update-info is given, as appimagetool writes it) followed
 # by a squashfs holding AppRun, cool-app.desktop, cool-app.png, .DirIcon -> cool-app.png and 1 MiB
 # of fixed data (so an update has parts that didn't change). AppRun only leaves a marker in
-# /tmp/appimage-ran, so a test can tell whether anything ran it.
+# /tmp/appimage-ran, so a test can tell whether anything ran it. --bomb adds 40 more launchers of
+# 4 MiB each, compressed: a small file that unpacks to 160 MiB.
 set -euo pipefail
 out=$1; shift
-mode= version=2.1 updinfo=
+mode= version=2.1 updinfo= bomb=
 while [ $# -gt 0 ]; do
   case $1 in
     --no-squashfs|--type1) mode=$1 ;;
     --version) version=$2; shift ;;
     --update-info) updinfo=$2; shift ;;
+    --bomb) bomb=1 ;;
     *) echo "make-appimage: unknown option $1" >&2; exit 64 ;;
   esac
   shift
@@ -36,6 +38,9 @@ ln -s cool-app.png "$app/.DirIcon"
 mkdir -p "$app/usr/share/cool-app"
 # the same bytes in every version; mksquashfs is told not to compress, so they stay the same on disk
 head -c 1048576 /dev/zero | tr '\0' 'r' > "$app/usr/share/cool-app/data"
+if [ -n "$bomb" ]; then
+  for i in $(seq 40); do head -c 4194304 /dev/zero > "$app/extra-$i.desktop"; done
+fi
 cp /usr/bin/true "$work/runtime"
 if [ -n "$updinfo" ]; then
   printf '%s' "$updinfo" > "$work/upd"; truncate -s 1024 "$work/upd"
@@ -47,7 +52,9 @@ else printf 'AI\002' | dd of="$work/runtime" bs=1 seek=8 conv=notrunc status=non
 if [ "$mode" = --no-squashfs ]; then
   cp "$work/runtime" "$out"
 else
-  mksquashfs "$app" "$work/fs.squashfs" -root-owned -noappend -quiet -noI -noD -noF -noX -mkfs-time 0 -all-time 0 >/dev/null
+  nocomp="-noI -noD -noF -noX"; [ -z "$bomb" ] || nocomp=
+  # shellcheck disable=SC2086
+  mksquashfs "$app" "$work/fs.squashfs" -root-owned -noappend -quiet $nocomp -mkfs-time 0 -all-time 0 >/dev/null
   cat "$work/runtime" "$work/fs.squashfs" > "$out"
 fi
 chmod 644 "$out"

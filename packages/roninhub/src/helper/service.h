@@ -4,6 +4,8 @@
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <functional>
+#include <vector>
+#include <sys/types.h>
 #include <QHash>
 #include <QObject>
 #include <QTimer>
@@ -19,6 +21,22 @@ struct HelperJob {
 };
 
 // org.roninos.Hub1 on the system bus: RoninHub's fixed apt actions.
+// The caller's file permissions on this thread while it lives (see service.cpp).
+class CallerFiles
+{
+public:
+    explicit CallerFiles(uint uid);
+    ~CallerFiles();
+    CallerFiles(const CallerFiles &) = delete;
+    CallerFiles &operator=(const CallerFiles &) = delete;
+    bool ok() const { return m_ok; }
+
+private:
+    bool m_ok = false;
+    bool m_changed = false;
+    std::vector<gid_t> m_groups;   // the helper's own, put back after
+};
+
 class HubService : public QObject, protected QDBusContext
 {
     Q_OBJECT
