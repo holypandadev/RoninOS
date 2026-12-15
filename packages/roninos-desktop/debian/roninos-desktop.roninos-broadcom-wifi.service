@@ -1,7 +1,9 @@
 [Unit]
+# Needs only the root file system (mounted by the initramfs) and /run. Never wait for other disks:
+# they appear once udev runs, and udev waits for this.
 Description=Broadcom's wl WiFi driver, for the cards that need it
 DefaultDependencies=no
-After=systemd-modules-load.service local-fs.target
+After=systemd-modules-load.service
 Before=systemd-udev-trigger.service NetworkManager.service sysinit.target
 
 [Service]
