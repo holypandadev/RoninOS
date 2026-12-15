@@ -11,6 +11,7 @@ files/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf etc/ld.so.conf.d/
 files/libexec/virtual-camera usr/lib/roninos/
 files/libexec/broadcom-wifi usr/lib/roninos/
 files/libexec/broadcom-wifi-notice usr/lib/roninos/
+files/libexec/keyring-pam usr/lib/roninos/
 files/roninos-broadcom-wifi-notice.service usr/lib/systemd/user/
 files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/
 files/apt/52roninos-security-updates etc/apt/apt.conf.d/

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Logging in unlocks the keyring (apps keep their saved passwords there): greetd's PAM file gets
+# gnome-keyring's lines, as newer greetd packages ship them. trixie-backports' greetd has only the
+# common-* includes. "-" skips a module that is not installed. Once; a file that has them is left alone.
+set -eu
+f=${RONINOS_PAM_GREETD:-/etc/pam.d/greetd}
+[ -f "$f" ] || exit 0
+! grep -q pam_gnome_keyring "$f" || exit 0
+awk '{ print }
+     /^@include[[:space:]]+(common-auth|login)$/ && !a { print "-auth        optional        pam_gnome_keyring.so"; a = 1 }
+     END { if (!a) print "-auth        optional        pam_gnome_keyring.so"
+           print "-session     optional        pam_gnome_keyring.so auto_start" }' "$f" > "$f.roninos-new"
+chmod --reference="$f" "$f.roninos-new" 2>/dev/null || chmod 644 "$f.roninos-new"
+mv "$f.roninos-new" "$f"
