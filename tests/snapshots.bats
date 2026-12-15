@@ -43,8 +43,14 @@ menu() {
   [ -f /usr/lib/systemd/system/roninos-after-restore.service ]
   [ -L /usr/lib/systemd/user/graphical-session.target.wants/roninos-snapshot-notice.service ]
   [ -f /etc/apt/apt.conf.d/80snapper ]                 # snapper's own hook takes the snapshots
-  [ /etc/apt/apt.conf.d/81roninos-snapshots \> /etc/apt/apt.conf.d/80snapper ]   # ours runs after it
-  [ /etc/apt/apt.conf.d/79roninos-snapshots-room \< /etc/apt/apt.conf.d/80snapper ]   # room before its snapshot
+  # the order apt really runs them in (audit 2026-12-15: comparing the two names proved nothing):
+  # room is made before snapper's snapshot, and the snapshot is labelled after snapper's post one
+  pre=$(apt-config dump DPkg::Pre-Invoke | grep -n 'make-room\|snapper create' | cut -d: -f1 | tr '\n' ' ')
+  post=$(apt-config dump DPkg::Post-Invoke | grep -n 'snapper create\|label-snapshot' | cut -d: -f1 | tr '\n' ' ')
+  read -r room snap <<<"$pre"; [ -n "$snap" ]
+  [ "$(apt-config dump DPkg::Pre-Invoke | sed -n "${room}p" | grep -c make-room)" -eq 1 ]
+  read -r snap2 label <<<"$post"; [ -n "$label" ]
+  [ "$(apt-config dump DPkg::Post-Invoke | sed -n "${label}p" | grep -c label-snapshot)" -eq 1 ]
   systemctl is-enabled roninos-boot-ok.service
   # the values as snapper reads them (a shell-style file), not the text of one line
   ( . /usr/share/roninos-snapshots/snapper-root.conf
@@ -388,4 +394,33 @@ SH
     RONINOS_BOOT_ENV="$W/env" /usr/lib/roninos-snapshots/boot-ok
   [ "$status" -eq 0 ]
   [ "$(cat "$W/calls")" = "$W/env set roninos_boot=ok" ]
+}
+
+@test "Keep this version never deletes a system kept from last time while something of the person's is still in it" {
+  # audit 2026-12-15: an earlier @previous was deleted whole (btrfs subvolume delete -R), with any
+  # subvolume carry-subvolumes could not move out of it
+  r=packages/roninos-snapshots/files/roninos-restore
+  t=$W/top; mkdir -p "$t/@snapshots/4/snapshot/usr" "$t/@/usr" "$t/@previous/srv/data"
+  echo mine > "$t/@previous/srv/data/f"
+  b=$W/bin; mkdir -p "$b"
+  cat > "$b/btrfs" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+  "subvolume list") [ "\$4" = "$t/@previous" ] && [ -e "$t/@previous/srv/data" ] && echo "ID 262 gen 9 top level 256 path @previous/srv/data"; exit 0 ;;
+  "subvolume snapshot") cp -a "\$3" "\$4" ;;
+  "subvolume delete") for a; do :; done; rm -rf "\$a" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod 755 "$b/btrfs"
+  echo "root=UUID=x ro roninos.snapshot=4" > "$W/cmdline"
+  run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
+  echo "$output"
+  [ "$status" -eq 1 ]; [[ "$output" == *"/srv/data"* ]]
+  [ "$(cat "$t/@previous/srv/data/f")" = mine ]; [ -d "$t/@/usr" ]; [ ! -e "$t/@restored" ]
+  # once nothing of the person's is left in it, it goes and the earlier version becomes the system
+  rm -rf "$t/@previous/srv"; touch "$t/@/usr/now"
+  run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
+  echo "$output"
+  [ "$status" -eq 0 ]; [ -e "$t/@previous/usr/now" ]; [ ! -e "$t/@/usr/now" ]
 }
