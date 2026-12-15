@@ -1,0 +1,13 @@
+#!/bin/sh
+# roninos-snapshots: drop-previous TOP. After "Keep this version", the first good start deletes the
+# replaced system (@previous under the btrfs top level TOP, mounted), unless a subvolume is still in
+# it (carry-subvolumes could not move it): then it stays, and is said.
+set -eu
+top=$1
+[ -e "$top/@previous" ] || exit 0
+left=$(btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous//p')
+if [ -n "$left" ]; then
+    echo "roninos-snapshots: the replaced system stays in @previous: it still holds $(echo "$left" | tr '\n' ' ')" >&2
+    exit 0
+fi
+btrfs subvolume delete -R "$top/@previous" >/dev/null

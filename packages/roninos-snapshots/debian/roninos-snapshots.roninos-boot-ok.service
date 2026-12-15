@@ -9,4 +9,4 @@ Type=oneshot
 ExecStart=/usr/lib/roninos-snapshots/boot-ok
 
 [Install]
-WantedBy=graphical.target
+WantedBy=graphical.target system-update.target

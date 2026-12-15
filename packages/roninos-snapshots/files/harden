@@ -1,0 +1,28 @@
+#!/bin/sh
+# roninos-snapshots: the earlier versions in /.snapshots are root's only (750), and their programs
+# run with no setuid and no devices (nosuid, nodev). The installer does this from the start; an
+# update does it on PCs installed before. Nothing happens while snapshots are off.
+set -eu
+[ -e "${RONINOS_SNAPPER_CONFIG:-/etc/snapper/configs/root}" ] || exit 0
+fstab=${RONINOS_FSTAB:-/etc/fstab}
+at=${RONINOS_SNAPSHOTS_AT:-/.snapshots}
+[ -d "$at" ] || exit 0
+chmod 750 "$at"
+[ -f "$fstab" ] || exit 0
+awk 'BEGIN { OFS = " " }
+     $2 == "/.snapshots" && $3 == "btrfs" && $0 !~ /^[[:space:]]*#/ {
+         o = $4
+         if (("," o ",") !~ /,nosuid,/) o = o ",nosuid"
+         if (("," o ",") !~ /,nodev,/) o = o ",nodev"
+         if (o != $4) { $4 = o; changed = 1 }
+     }
+     { print }
+     END { exit changed ? 0 : 3 }' "$fstab" > "$fstab.roninos-new" && status=0 || status=$?
+if [ "$status" -eq 0 ]; then
+    chmod --reference="$fstab" "$fstab.roninos-new" 2>/dev/null || true
+    mv "$fstab.roninos-new" "$fstab"
+else
+    rm -f "$fstab.roninos-new"
+    [ "$status" -eq 3 ] || exit 1
+fi
+if mountpoint -q "$at"; then mount -o remount,nosuid,nodev "$at" || true; fi

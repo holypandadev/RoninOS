@@ -8,7 +8,7 @@ mark=/var/lib/roninos-snapshots/restored
 dev=$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')
 top=$(mktemp -d /run/roninos-tidy.XXXXXX)
 if mount -o subvolid=5 "$dev" "$top"; then
-    [ ! -e "$top/@previous" ] || btrfs subvolume delete -R "$top/@previous" >/dev/null
+    /usr/lib/roninos-snapshots/drop-previous "$top" || true
     umount "$top"
 fi
 rmdir "$top"

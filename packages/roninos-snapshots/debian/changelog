@@ -1,3 +1,18 @@
+roninos-snapshots (0.1.2) trixie; urgency=medium
+
+  * An update fixes /.snapshots (root's only, nosuid, nodev) on PCs installed
+    before the installer did it.
+  * Making room never removes a snapshot made by hand nor the newest earlier
+    version, and does nothing while an earlier version is running.
+  * "Keep this version": a subvolume the kept system already filled is kept
+    beside it as NAME.earlier, and the replaced system is only deleted when
+    nothing is left in it.
+  * The start that installs an update counts as good: no boot menu after it.
+  * An update's snapshots are marked important, so a few installs or
+    removals never push the version before the updates out.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 03:11:09 -0400
+
 roninos-snapshots (0.1.1) trixie; urgency=medium
 
   * /.snapshots is readable by root only and mounted nosuid,nodev: earlier
