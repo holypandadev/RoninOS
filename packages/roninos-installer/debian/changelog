@@ -16,6 +16,8 @@ roninos-installer (0.1.4) trixie; urgency=medium
   * The account is no longer in the input group.
   * Next to Windows on a disk with 4096-byte sectors, the shrunk partition's
     end is counted in the disk's own sectors.
+  * Next to Windows, with no free room right after it, the installer says so
+    plainly.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 03:11:09 -0400
 
