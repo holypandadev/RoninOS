@@ -1,3 +1,26 @@
+roninhub (0.1.14) trixie; urgency=medium
+
+  * Choosing updates works with 32-bit packages (name:i386), and a choice has
+    a size limit.
+  * Changing the NVIDIA driver branch downloads the new branch before anything
+    is removed, and always asks for the password.
+  * A downloaded file the person can't reach gets the same answer as one that
+    doesn't exist: the helper looks at it with the person's own permissions.
+  * Light/dark mode and "Back to RoninOS default" never say they worked when
+    the change failed.
+  * A check that can't read the system's list is reported as failed: the bar
+    keeps the last count and shows a problem, and --cli updates/update-all
+    exit with an error.
+  * Notifications and tooltips never read names from outside as markup.
+  * Restart now waits until running installs and updates are done.
+  * Messages show above the welcome.
+  * Looking inside a downloaded .deb or AppImage has limits: every program it
+    runs has a time limit and an output cap, install scripts are read one by
+    one instead of unpacking the whole control part, and an AppImage's
+    launchers and icons are taken out only up to 16 MiB and 64 files in all.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 03:33:30 -0400
+
 roninhub (0.1.13) trixie; urgency=medium
 
   * A welcome the first time RoninHub opens (roninos-session opens it at the
