@@ -52,6 +52,7 @@ def log(s):
 def check(ok, what):
     log(("ok   " if ok else "FAIL ") + what)
     if not ok: failures.append(what)
+    return ok
 
 
 def settles(cmd, want, t=90):
@@ -473,7 +474,9 @@ elif FREE:
     check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == "3", "RoninOS added only its own partitions, in the free space")
     check("Other Linux" in grubcfg, "the boot menu offers the other Linux")
     sh.run(f"mount -o ro {OTHER} /mnt/o")
-    check(sh.run("cd /mnt/o && sha256sum -c --quiet /tmp/other.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every file of the other Linux is intact")
+    if not check(sh.run("cd /mnt/o && sha256sum -c --quiet /tmp/other.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every file of the other Linux is intact"):
+        log("what the live system's /tmp holds: " + sh.run("ls -la /tmp | head -n 20; findmnt /tmp; findmnt | wc -l; "
+                                                          "journalctl -b --no-pager | grep -iE 'tmp\\.mount|Unmount' | tail -n 15", 60))
     sh.run("umount /mnt/o")
 else:
     check("/EFI/Microsoft/Boot/bootmgfw.efi" in efi, "Windows' boot loader is still there")
@@ -484,7 +487,9 @@ else:
                   "r=$(sgdisk -p /dev/vda | awk '$NF == \"RoninOS\" {print $2}'); [ \"$r\" = $((w + 1)) ] && echo RIGHT-AFTER", "RIGHT-AFTER", 30),
           "RoninOS is in the room made right after Windows, not in the bigger free part at the end")
     sh.run("mount -t ntfs-3g -o ro /dev/vda3 /mnt/w")
-    check(sh.run("cd /mnt/w && sha256sum -c --quiet /tmp/win.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every Windows file is intact")
+    if not check(sh.run("cd /mnt/w && sha256sum -c --quiet /tmp/win.sums && echo SUMS-OK", 600).endswith("SUMS-OK"), "every Windows file is intact"):
+        log("what the live system's /tmp holds: " + sh.run("ls -la /tmp | head -n 20; findmnt /tmp; findmnt | wc -l; "
+                                                          "journalctl -b --no-pager | grep -iE 'tmp\\.mount|Unmount' | tail -n 15", 60))
     sh.run("umount /mnt/w")
 
 # Phase 2 needs a console to check from: a test-only GRUB line adds the serial shell.
