@@ -1,7 +1,12 @@
 #!/bin/sh
 # roninos-snapshots: this start reached the login screen (or a desktop) and stayed up for 10
 # seconds, so the next start needs no boot menu.
-env=/boot/efi/EFI/RoninOS/roninos.env
+env=${RONINOS_BOOT_ENV:-/boot/efi/EFI/RoninOS/roninos.env}
+# The start that installs an update (RoninHub's, system-update.target) never reaches the login
+# screen: it started, which is all the next start needs to know.
+if [ -L "${RONINOS_SYSTEM_UPDATE:-/system-update}" ]; then
+    exec grub-editenv "$env" set roninos_boot=ok
+fi
 up=0
 for i in $(seq 120); do
     if pgrep -u greeter >/dev/null 2>&1 || loginctl list-sessions --no-legend 2>/dev/null | grep -q .; then

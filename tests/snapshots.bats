@@ -46,8 +46,9 @@ menu() {
   [ /etc/apt/apt.conf.d/81roninos-snapshots \> /etc/apt/apt.conf.d/80snapper ]   # ours runs after it
   [ /etc/apt/apt.conf.d/79roninos-snapshots-room \< /etc/apt/apt.conf.d/80snapper ]   # room before its snapshot
   systemctl is-enabled roninos-boot-ok.service
-  grep -q 'TIMELINE_CREATE="no"' /usr/share/roninos-snapshots/snapper-root.conf
-  grep -q 'NUMBER_LIMIT="10"' /usr/share/roninos-snapshots/snapper-root.conf
+  # the values as snapper reads them (a shell-style file), not the text of one line
+  ( . /usr/share/roninos-snapshots/snapper-root.conf
+    [ "$TIMELINE_CREATE" = no ] && [ "$NUMBER_LIMIT" = 10 ] && [ "$NUMBER_LIMIT_IMPORTANT" = 4 ] && [ -z "$QGROUP" ] )
 }
 
 @test "the boot menu lists the last five updates, newest first, each with its own kernel and a readable date" {
@@ -91,6 +92,14 @@ menu() {
   PATH=$W/bin:$PATH RONINOS_SNAPSHOTS_RUN=$run RONINOS_SNAPSHOTS_DIR=$W/s /usr/lib/roninos-snapshots/label-snapshot
   [ "$(cat "$W/snapper.log")" = "-c root modify -d apt:install 5" ]
   [ ! -e "$run/change" ]
+  # an update's pair is marked important: installing or removing five things never pushes the
+  # version before the last updates out (snapper keeps NUMBER_LIMIT_IMPORTANT of them apart)
+  rm "$W/snapper.log"; rm -r "$W/s"
+  snapshot 7 pre apt "2026-12-12 09:00:00"; snapshot 8 post apt "2026-12-12 09:01:00"
+  sed -i 's|<num>8</num>|<num>8</num>\n  <pre_num>7</pre_num>|' "$W/s/8/info.xml"
+  echo update > "$run/change"
+  PATH=$W/bin:$PATH RONINOS_SNAPSHOTS_RUN=$run RONINOS_SNAPSHOTS_DIR=$W/s /usr/lib/roninos-snapshots/label-snapshot
+  [ "$(cat "$W/snapper.log")" = "$(printf -- '-c root modify -d apt:update -u important=yes 7\n-c root modify -u important=yes 8')" ]
   grep -q 'Pre-Install-Pkgs { "/usr/lib/roninos-snapshots/what-changes 2>/dev/null || cat >/dev/null"; }' /etc/apt/apt.conf.d/81roninos-snapshots
   # whatever happens to it, it never stops apt
   printf 'garbage' | RONINOS_SNAPSHOTS_RUN=/proc/nope /usr/lib/roninos-snapshots/what-changes
@@ -146,11 +155,16 @@ menu() {
 }
 
 @test "the start check shows the menu for 15 seconds when the last start did not reach the login screen" {
-  # The GRUB code itself: load the mark, show the menu if "started", then mark this start.
-  grep -q 'load_env -f (\\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot' /etc/grub.d/05_roninos_bootcheck
-  grep -q 'if \[ "\\${roninos_boot}" = "started" \]' /etc/grub.d/05_roninos_bootcheck
-  grep -q 'set timeout=15' /etc/grub.d/05_roninos_bootcheck
-  grep -q 'save_env -f' /etc/grub.d/05_roninos_bootcheck
+  # The GRUB code it writes, made for a PC whose EFI partition is 1234-ABCD: valid GRUB script that
+  # loads the mark, shows the menu when it says "started", then marks this start.
+  [ -f /boot/efi/EFI/RoninOS/roninos.env ] || { mkdir -p /boot/efi/EFI/RoninOS; grub-editenv /boot/efi/EFI/RoninOS/roninos.env create; made=1; }
+  mkdir -p "$W/bin"; printf '#!/bin/sh\necho 1234-ABCD\n' > "$W/bin/findmnt"; chmod 755 "$W/bin/findmnt"
+  PATH=$W/bin:$PATH /etc/grub.d/05_roninos_bootcheck > "$W/out"
+  [ -z "${made:-}" ] || rm -r /boot/efi/EFI/RoninOS
+  cat "$W/out"
+  grub-script-check "$W/out"
+  code=$(tr -s ' \n' ' ' < "$W/out")
+  [[ $code == *"search --no-floppy --fs-uuid --set=roninos_esp 1234-ABCD; then load_env -f (\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot if [ \"\${roninos_boot}\" = \"started\" ]; then set timeout_style=menu set timeout=15 fi set roninos_boot=started save_env -f (\$roninos_esp)/EFI/RoninOS/roninos.env roninos_boot fi"* ]]
   # 05 comes after 00_header, which sets the hidden menu: GRUB uses the last value.
   [ "05_roninos_bootcheck" \> "00_header" ]
 }
@@ -198,10 +212,37 @@ menu() {
   [ "$status" -eq 0 ]
   [ "$(cat "$t/@/var/lib/machines/m1/f")" = mine ]
   [ -d "$t/@/var/lib/docker/btrfs" ]
-  [ "$(cat "$t/@/srv/data/f")" = kept ]; [ "$(cat "$t/@previous/srv/data/f")" = old ]
-  [[ "$output" == *"/srv/data"* ]]
+  # one the kept system has filled: the earlier one goes beside it, never left in @previous, which
+  # the next start deletes (audit 2026-12-15)
+  [ "$(cat "$t/@/srv/data/f")" = kept ]; [ "$(cat "$t/@/srv/data.earlier/f")" = old ]; [ ! -e "$t/@previous/srv/data" ]
+  [[ "$output" == *"/srv/data.earlier"* ]]
   grep -q '/usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @' packages/roninos-snapshots/files/roninos-restore
   grep -q 'files/carry-subvolumes' packages/roninos-snapshots/debian/rules
+}
+
+@test "after Keep this version, the replaced system goes only when nothing of the person's is left in it" {
+  d=packages/roninos-snapshots/files/drop-previous
+  t=$W/top; mkdir -p "$t/@previous/usr" "$t/@/usr"
+  b=$W/bin; mkdir -p "$b"
+  cat > "$b/btrfs" <<SH
+#!/bin/sh
+case "\$*" in
+  "subvolume list -o $t/@previous") cat "$W/inside" ;;
+  "subvolume delete -R $t/@previous") echo "\$*" >> "$W/deleted" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod 755 "$b/btrfs"
+  : > "$W/inside"
+  run env PATH="$b:$PATH" "$d" "$t"
+  [ "$status" -eq 0 ]; [ "$(cat "$W/deleted")" = "subvolume delete -R $t/@previous" ]
+  rm "$W/deleted"
+  echo "ID 262 gen 9 top level 256 path @previous/srv/data" > "$W/inside"
+  run env PATH="$b:$PATH" "$d" "$t"
+  echo "$output"
+  [ "$status" -eq 0 ]; [ ! -e "$W/deleted" ]; [[ "$output" == *"/srv/data"* ]]
+  grep -q 'drop-previous "$top"' packages/roninos-snapshots/files/after-restore
+  ! grep -q 'subvolume delete' packages/roninos-snapshots/files/after-restore || false
 }
 
 @test "Keep this version drops the update that was waiting in that earlier version: Restart now would put it back" {
@@ -215,25 +256,40 @@ menu() {
 @test "before an update, the oldest earlier versions go while less than a fifth of the disk is free" {
   # audit 2026-12-13: snapper's SPACE_LIMIT and FREE_LIMIT do nothing without btrfs quotas (QGROUP="")
   m=packages/roninos-snapshots/files/make-room
-  b=$W/bin; mkdir -p "$b"; echo 3 > "$W/left"
-  # 100 GB disk; each deletion frees 10 GB; 15 GB free at first
-  printf '#!/bin/sh\nfree=$((15 + 10 * (3 - $(cat %s/left))))\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 100 $((100 - free)) $free x /"\n' "$W" > "$b/df"
+  b=$W/bin; mkdir -p "$b"
+  # 100 GB disk; each deletion frees $W/step GB from 15 GB free
+  printf '#!/bin/sh\nfree=$((15 + $(cat %s/step) * $(wc -l < %s/deleted)))\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 100 $((100 - free)) $free x /"\n' "$W" "$W" > "$b/df"
+  # snapshot 1 was made by hand (no clean-up); 3/4 and 5/6 are two updates
   cat > "$b/snapper" <<SH
 #!/bin/sh
 case "\$*" in
-  *" list "*) printf 'number,pre-number\n0,\n3,\n4,3\n5,\n6,5\n' ;;
-  *" delete "*) echo "\$*" >> "$W/deleted"; echo \$((\$(cat "$W/left") - 1)) > "$W/left" ;;
+  *" list "*"--columns number,pre-number,cleanup"*) echo number,pre-number,cleanup; cat "$W/list" ;;
+  *" delete "*) echo "\$*" >> "$W/deleted"; shift 4; for n; do grep -v "^\$n," "$W/list" > "$W/l2"; mv "$W/l2" "$W/list"; done ;;
+  *) exit 1 ;;
 esac
 SH
+  printf '#!/bin/sh\necho "${FAKE_ROOT_FS:-btrfs}"\n' > "$b/findmnt"
   chmod +x "$b"/*
+  fresh() { printf '0,,\n1,,\n3,,number\n4,3,number\n5,,number\n6,5,number\n' > "$W/list"; : > "$W/deleted"; echo "$1" > "$W/step"; }
   touch "$W/root"
+  fresh 10
   run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/root" "$m"
   [ "$status" -eq 0 ]
-  cat "$W/deleted"
   [ "$(cat "$W/deleted")" = "-c root delete --sync 3 4" ]      # one update's pair: 25 GB free, enough
+  # the disk stays full (personal files): the newest earlier version and the one made by hand stay
+  # (audit 2026-12-15: every earlier version went, on every apt run)
+  fresh 0
+  run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/root" "$m"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$W/deleted")" = "-c root delete --sync 3 4" ]
+  # started from an earlier version: / is a RAM overlay, says nothing of the disk, and a snapshot is in use
+  fresh 10
+  run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/root" FAKE_ROOT_FS=overlay "$m"
+  [ "$status" -eq 0 ]; [ ! -s "$W/deleted" ]
   # no snapper config (snapshots off): nothing happens
-  rm "$W/deleted"; run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/none" "$m"
-  [ "$status" -eq 0 ]; [ ! -e "$W/deleted" ]
+  fresh 10
+  run env PATH="$b:$PATH" RONINOS_SNAPPER_CONFIG="$W/none" "$m"
+  [ "$status" -eq 0 ]; [ ! -s "$W/deleted" ]
   grep -q 'DPkg::Pre-Invoke { "if \[ -x /usr/lib/roninos-snapshots/make-room \]; then /usr/lib/roninos-snapshots/make-room || true; fi"; };' \
     packages/roninos-snapshots/files/79roninos-snapshots-room
   ! grep -qE '^(SPACE|FREE)_LIMIT=' packages/roninos-snapshots/files/snapper-root.conf || false
@@ -286,4 +342,39 @@ SH
     [ "$(grep -n "subvol=@$sv,\$opts\" \"\$root\" \"\$T$at\"" $b | cut -d: -f1)" -lt "$(grep -n '^unsquashfs' $b | cut -d: -f1)" ]
   done
   ! grep -q '/var/cache .*subvol' $b || false     # debconf's database lives in /var/cache: it goes back with the system
+}
+
+@test "an update fixes /.snapshots on PCs installed before: root's only, nosuid and nodev" {
+  # audit 2026-12-15: only the installer did it
+  h=packages/roninos-snapshots/files/harden
+  mkdir -p "$W/snaps" "$W/bin"; chmod 755 "$W/snaps"; touch "$W/root.conf"
+  printf '%s\n' '# RoninOS' 'UUID=1 /         btrfs subvol=@,compress=zstd:1,noatime     0 0' \
+    'UUID=1 /.snapshots btrfs subvol=@snapshots,compress=zstd:1,noatime 0 0' 'UUID=2 /boot/efi vfat umask=0077 0 1' > "$W/fstab"
+  printf '#!/bin/sh\necho "$*" >> %s/calls\n' "$W" > "$W/bin/mount"; cp "$W/bin/mount" "$W/bin/mountpoint"; chmod 755 "$W/bin"/*
+  e() { env PATH="$W/bin:$PATH" RONINOS_SNAPPER_CONFIG="$W/root.conf" RONINOS_FSTAB="$W/fstab" RONINOS_SNAPSHOTS_AT="$W/snaps" "$h"; }
+  run e
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$W/snaps")" = 750 ]
+  grep -qx 'UUID=1 /.snapshots btrfs subvol=@snapshots,compress=zstd:1,noatime,nosuid,nodev 0 0' "$W/fstab"
+  grep -qx 'UUID=1 /         btrfs subvol=@,compress=zstd:1,noatime     0 0' "$W/fstab"
+  grep -qx -- "-o remount,nosuid,nodev $W/snaps" "$W/calls"
+  # twice changes nothing more
+  cp "$W/fstab" "$W/fstab.1"; run e; [ "$status" -eq 0 ]; cmp "$W/fstab" "$W/fstab.1"
+  # snapshots off (no snapper config): nothing is touched
+  sed -i 's/,nosuid,nodev//' "$W/fstab"; cp "$W/fstab" "$W/fstab.2"
+  run env PATH="$W/bin:$PATH" RONINOS_SNAPPER_CONFIG="$W/none" RONINOS_FSTAB="$W/fstab" RONINOS_SNAPSHOTS_AT="$W/snaps" "$h"
+  [ "$status" -eq 0 ]; cmp "$W/fstab" "$W/fstab.2"
+  grep -q '/usr/lib/roninos-snapshots/harden' packages/roninos-snapshots/debian/postinst
+  [ -x /usr/lib/roninos-snapshots/harden ]
+}
+
+@test "the start that installs an update counts as good: no failure menu after every update" {
+  # audit 2026-12-15: RoninHub installs updates in a start of their own (system-update.target), which
+  # never reaches the login screen, so the next start showed the menu as if this one had failed
+  mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"; chmod 755 "$W/bin/grub-editenv"
+  ln -s /var/lib/roninhub/staged "$W/system-update"
+  run timeout 20 env PATH="$W/bin:$PATH" RONINOS_SYSTEM_UPDATE="$W/system-update" RONINOS_BOOT_ENV="$W/env" /usr/lib/roninos-snapshots/boot-ok
+  [ "$status" -eq 0 ]
+  [ "$(cat "$W/calls")" = "$W/env set roninos_boot=ok" ]
+  [ -L /etc/systemd/system/system-update.target.wants/roninos-boot-ok.service ]
 }

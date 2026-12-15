@@ -2,16 +2,27 @@
 # roninos-snapshots: before an apt run (and its snapshot), keep a fifth of the disk free: while
 # less is free, the oldest earlier version goes (its snapshot before and after an update). snapper's
 # own SPACE_LIMIT and FREE_LIMIT need btrfs quotas, which RoninOS leaves off (they slow every
-# snapshot deletion down).
+# snapshot deletion down). Only snapshots of apt runs go (snapper's "number" clean-up), never one
+# made by hand, and never the newest earlier version: when the disk is full of other things, that
+# one is what is left to go back to.
 set -u
 config=${RONINOS_SNAPPER_CONFIG:-/etc/snapper/configs/root}
 [ -e "$config" ] || exit 0
+# Started from an earlier version: / is a RAM overlay (its free space says nothing about the disk)
+# and one of the snapshots is the system in use.
+[ "$(findmnt -no FSTYPE / 2>/dev/null)" != overlay ] || exit 0
 free_pct() { df -P / | awk 'NR == 2 && $3 + $4 > 0 { print int($4 * 100 / ($3 + $4)) }'; }
 while [ "$(free_pct)" -lt 20 ] 2>/dev/null; do
-    list=$(snapper --csvout -c root list --columns number,pre-number 2>/dev/null) || break
-    oldest=$(printf '%s\n' "$list" | awk -F, 'NR > 1 && $1 > 0 { print $1; exit }')
-    [ -n "$oldest" ] || break
-    pair=$(printf '%s\n' "$list" | awk -F, -v n="$oldest" 'NR > 1 && ($1 == n || $2 == n) { printf "%s ", $1 }')
+    list=$(snapper --csvout -c root list --columns number,pre-number,cleanup 2>/dev/null) || break
+    # one earlier version: a snapshot before an apt run and the one after it (named by the first)
+    pair=$(printf '%s\n' "$list" | awk -F, '
+        NR > 1 && $1 > 0 && $3 == "number" { key = ($2 == "" ? $1 : $2) + 0; n[++i] = $1; k[i] = key
+                                             if (newest == "" || key > newest) newest = key }
+        END { oldest = ""
+              for (j = 1; j <= i; j++) if (k[j] != newest && (oldest == "" || k[j] < oldest)) oldest = k[j]
+              if (oldest == "") exit
+              for (j = 1; j <= i; j++) if (k[j] == oldest) printf "%s ", n[j] }')
+    [ -n "$pair" ] || break
     # shellcheck disable=SC2086 # the numbers, one argument each
     snapper -c root delete --sync $pair || break
 done

@@ -3,7 +3,8 @@
 # (containers, machines): in an earlier version each is an empty folder. "Keep this version" moves
 # every subvolume right under FROM (the replaced system) to the same place under TO (the kept one),
 # before FROM is deleted. TOP is the btrfs top level, mounted. One the kept system has already
-# filled is left in FROM, and said.
+# filled goes beside it, as NAME.earlier (or NAME.earlier.2, ...), and is said: FROM is deleted at
+# the next good start, so nothing may stay in it.
 set -eu
 top=$1 from=$2 to=$3
 btrfs subvolume list -o "$top/$from" | sed -n 's/^.* path //p' | while IFS= read -r path; do
@@ -11,10 +12,13 @@ btrfs subvolume list -o "$top/$from" | sed -n 's/^.* path //p' | while IFS= read
     [ "$rel" != "$path" ] || continue
     dest=$top/$to/$rel
     if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
-        echo "carry-subvolumes: /$rel already holds files in the kept version; the earlier one stays in $from" >&2
-        continue
+        aside=$dest.earlier i=1
+        while [ -e "$aside" ]; do i=$((i + 1)); aside=$dest.earlier.$i; done
+        echo "carry-subvolumes: /$rel already holds files in the kept version; the earlier one is kept at /${aside#"$top/$to/"}" >&2
+        dest=$aside
+    else
+        [ ! -d "$dest" ] || rmdir "$dest"
     fi
-    [ ! -d "$dest" ] || rmdir "$dest"
     mkdir -p "$(dirname "$dest")"
     mv "$top/$path" "$dest"
 done

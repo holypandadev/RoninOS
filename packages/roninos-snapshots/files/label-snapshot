@@ -10,5 +10,15 @@ for n in $(ls "$S" 2>/dev/null | grep -E '^[0-9]+$' | sort -rn); do
     info="$S/$n/info.xml"
     grep -q '<type>pre</type>' "$info" 2>/dev/null || continue
     grep -q '<description>apt</description>' "$info" || exit 0      # newest pre is labelled already
-    exec snapper -c root modify -d "apt:$what" "$n"
+    if [ "$what" != update ]; then exec snapper -c root modify -d "apt:$what" "$n"; fi
+    # An update's pair is important: snapper keeps NUMBER_LIMIT_IMPORTANT of those apart, so
+    # installing or removing a few things never pushes the version before the updates out.
+    snapper -c root modify -d "apt:$what" -u important=yes "$n"
+    for post in $(ls "$S" 2>/dev/null | grep -E '^[0-9]+$' | sort -n); do
+        [ "$post" -gt "$n" ] || continue
+        if grep -q "<pre_num>$n</pre_num>" "$S/$post/info.xml" 2>/dev/null; then
+            exec snapper -c root modify -u important=yes "$post"
+        fi
+    done
+    exit 0
 done

@@ -14,6 +14,8 @@ override_dh_auto_install:
 	install -Dm755 files/after-restore $(L)/after-restore
 	install -Dm755 files/carry-subvolumes $(L)/carry-subvolumes
 	install -Dm755 files/make-room $(L)/make-room
+	install -Dm755 files/drop-previous $(L)/drop-previous
+	install -Dm755 files/harden $(L)/harden
 	install -Dm755 files/notice $(L)/notice
 	install -Dm644 files/snapper-root.conf $(D)/usr/share/roninos-snapshots/snapper-root.conf
 	install -Dm755 files/roninos-restore $(D)/usr/sbin/roninos-restore
