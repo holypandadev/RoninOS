@@ -13,6 +13,16 @@ teardown() { rm -rf "$OUT"; }
   [ ! -e "$d/roninos-write-test" ]
 }
 
+@test "the build container cannot write the hooks git runs from the checkout" {
+  # review 2026-12-15: tools/hooks (core.hooksPath) stayed writable: a build could leave a hook that
+  # runs on the host at the next commit
+  run touch tools/hooks/roninos-write-test
+  [ "$status" -ne 0 ]
+  [ ! -e tools/hooks/roninos-write-test ]
+  run sh -c 'echo "# x" >> tools/hooks/pre-commit'
+  [ "$status" -ne 0 ]
+}
+
 @test "roninos-branding builds and identifies the system as RoninOS" {
   run tools/build-package.sh packages/roninos-branding --out "$OUT"
   [ "$status" -eq 0 ]
