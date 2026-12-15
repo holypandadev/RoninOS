@@ -117,7 +117,8 @@ all_at() { # list: each package at the version the list gives
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   # downloaded, nothing changed yet: 580 and its pin are still in
   dpkg-query -W -f='${Status}\n' roninos-nvidia-legacy roninos-nvidia-legacy-pin | grep -c 'install ok installed' | grep -qx 2
-  ls /var/cache/apt/archives/nvidia-driver_*.deb
+  # the test repository is local (file:), whose packages apt reads in place instead of copying to its cache
+  [[ "$output" == *"download only mode"* ]]
   run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   # the install needs nothing more from the network
