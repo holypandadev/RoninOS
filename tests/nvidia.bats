@@ -121,8 +121,8 @@ all_at() { # list: each package at the version the list gives
   [[ "$output" == *"download only mode"* ]]
   run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  # the install needs nothing more from the network
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --no-download -- roninos-nvidia
+  # (no --no-download here: apt cannot install from a local file: repository with it)
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
 }
@@ -137,7 +137,7 @@ all_at() { # list: each package at the version the list gives
   dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
   run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades --no-download -- roninos-nvidia-legacy
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
 }
