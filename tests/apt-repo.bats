@@ -193,6 +193,32 @@ PY
   [ "$(wc -l < "$d/fetched")" = "$n" ]              # already there: nothing fetched again
 }
 
+@test "publish-upstream.sh keeps a copy of every pinned upstream file, named by its sha256, once" {
+  d=$(mktemp -d)
+  printf '#!/bin/sh\necho "$1" >> %s/fetched\necho "$1" > "$2"\n' "$d" > "$d/fetch"; chmod +x "$d/fetch"
+  UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$d/fetch" run tools/publish-upstream.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  read -r url sum < <(python3 -c 'import tomllib;e=tomllib.load(open("versions.toml","rb"))["pkg"]["game-devices-udev"];print(e["url"],e["sha256"])')
+  grep -qx "$url" "$d/site/$sum"
+  read -r url sum < <(python3 -c 'import tomllib;e=tomllib.load(open("versions.toml","rb"))["files"]["dms"]["fetch"][0];print(e["url"],e["sha256"])')
+  grep -qx "$url" "$d/site/$sum"
+  n=$(wc -l < "$d/fetched")
+  UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$d/fetch" run tools/publish-upstream.sh
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$d/fetched")" = "$n" ]              # already there: nothing fetched again
+  # a site that does not answer stops nothing: the copy is taken on the next publish
+  printf '#!/bin/sh\nexit 1\n' > "$d/fail"; chmod +x "$d/fail"
+  UPSTREAM_PUBLISH="local:$d/other" UPSTREAM_FETCH="$d/fail" run tools/publish-upstream.sh
+  [ "$status" -eq 0 ]; [[ $output == *"not copied"* ]]
+}
+
+@test "the upstream copies are published with each batch and can never become \"latest\"" {
+  grep -q 'tools/publish-upstream.sh' .github/workflows/publish.yml
+  grep -q -- '--latest=false' tools/publish-upstream.sh
+  grep -q -- '--prerelease' tools/publish-upstream.sh
+  grep -q 'releases/download/upstream' tools/fetch-pinned
+}
+
 @test "the source URLs of the pinned versions exist upstream" {
   d=$(mktemp -d)
   printf '#!/usr/bin/python3\nimport sys,urllib.request\nurllib.request.urlopen(urllib.request.Request(sys.argv[1],method="HEAD",headers={"User-Agent":"roninos-build"}),timeout=60)\nopen(sys.argv[2],"w").write(sys.argv[1])\n' > "$d/head"; chmod +x "$d/head"

@@ -39,7 +39,7 @@ for name, e in data.get("mirrorset", {}).items():
 EOF
 while IFS=$'\t' read -r name url sum; do
   f="$tmp/${url##*/}"
-  if ! "$root/tools/fetch-pinned" "$url" "$f"; then
+  if ! "$root/tools/fetch-pinned" "$url" "$f" "$sum"; then
     [ -n "${MIRROR_MISSING_OK:-}" ] || die "cannot download $url"
     echo "mirror: skipped ${url##*/}: nobody has it any more" >&2
     continue

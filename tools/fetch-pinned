@@ -1,11 +1,17 @@
 #!/usr/bin/python3 -I
-"""Downloads a pinned file:  tools/fetch-pinned <url> <out>
+"""Downloads a pinned file:  tools/fetch-pinned <url> <out> [<sha256>]
 
 Debian's pool deletes a version once a newer one replaces it. For a file of Debian's pool
 (deb.debian.org/debian/pool/...) that is gone, this takes the same file from
 snapshot.debian.org, which keeps every file Debian ever published. The caller still checks
 the file against its pinned sha256 (or the .dsc's sums), so a second source changes nothing
 about what is accepted.
+
+With its sha256, a file from any other site that does not answer is taken from RoninOS's own copy:
+the GitHub release "upstream" keeps every pinned upstream file under its sha256
+(tools/publish-upstream.sh), so a site that is down for a day does not stop a build. The copy
+is checked against that sha256 here, before it is saved.
+UPSTREAM_COPIES: where the copies are (default the release "upstream" of $APT_GITHUB_REPO).
 """
 import hashlib, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
@@ -75,8 +81,26 @@ def binary_from_snapshot(name):
     raise FileNotFoundError(f"snapshot.debian.org has no {name}")
 
 
+def from_copy(url, out, sha256, first):
+    """The pinned file from RoninOS's own copy, if it is exactly that file."""
+    repo = os.environ.get("APT_GITHUB_REPO", "holypandadev/RoninOS")
+    base = os.environ.get("UPSTREAM_COPIES", f"https://github.com/{repo}/releases/download/upstream")
+    try:
+        data = get(f"{base.rstrip('/')}/{sha256}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+        print(f"cannot download {url} ({first}), nor RoninOS's copy: {e}", file=sys.stderr)
+        return 1
+    if hashlib.sha256(data).hexdigest() != sha256:
+        print(f"cannot download {url} ({first}), and RoninOS's copy is not the pinned file", file=sys.stderr)
+        return 1
+    save(data, out)
+    print(f"{url.rsplit('/', 1)[-1]}: {url} did not answer, taken from RoninOS's copy")
+    return 0
+
+
 def main():
     url, out = sys.argv[1], sys.argv[2]
+    sha256 = sys.argv[3].lower() if len(sys.argv) > 3 else ""
     try:
         save(get(url), out)
         return 0
@@ -84,6 +108,8 @@ def main():
         first = e
     m = POOL.match(url)
     if not m:
+        if re.fullmatch(r"[0-9a-f]{64}", sha256):
+            return from_copy(url, out, sha256, first)
         print(f"cannot download {url}: {first}", file=sys.stderr)
         return 1
     source, name = m.group(2), urllib.parse.unquote(m.group(3))
