@@ -480,13 +480,40 @@ make_dsc() {
   for m in b43 b43legacy b44 bcma brcm80211 brcmsmac ssb; do grep -qx "blacklist $m" "$w/run/modprobe.d/roninos-broadcom-wifi.conf"; done
   [ "$(tail -n 1 "$w/calls")" = "wl" ]
   grep -qx -- '-r -q b43 b43legacy b44 brcmsmac bcma ssb' "$w/calls"
-  # wl refused (Secure Boot on, key not enrolled): the free drivers are let back, the boot goes on
+  [ ! -e "$w/run/roninos/broadcom-wifi.failed" ]
+  # wl refused (Secure Boot on, key not enrolled): the free drivers are let back, the boot goes on,
+  # and the person is told why when they log in, not only in the journal (audit 2026-12-15)
   rm "$w/calls"
-  printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = wl ] && { echo "modprobe: ERROR: could not insert wl: Key was rejected by service" >&2; exit 1; }\nexit 0\n' "$w" > "$w/bin/modprobe"
+  printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = wl ] && { echo "modprobe: ERROR: could not insert wl: $(cat %s/why)" >&2; exit 1; }\nexit 0\n' "$w" "$w" > "$w/bin/modprobe"
+  printf '#!/bin/sh\nexit $(cat %s/built)\n' "$w" > "$w/bin/modinfo"; chmod +x "$w/bin/modinfo"
+  sb() { mkdir -p "$w/sys/firmware/efi/efivars"; printf '\006\000\000\000'"\\00$1" > "$w/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"; }
+  echo "Key was rejected by service" > "$w/why"; echo 0 > "$w/built"; sb 1
   go
   [ "$status" -eq 0 ]
-  [[ $output == *"Secure Boot"* ]]
   [ ! -e "$w/run/modprobe.d/roninos-broadcom-wifi.conf" ]
+  grep -q "Secure Boot" "$w/run/roninos/broadcom-wifi.failed"; [[ $output == *"Secure Boot"* ]]
+  # Secure Boot off: the real reason, never Secure Boot
+  sb 0; echo "Exec format error" > "$w/why"
+  go
+  [ "$status" -eq 0 ]
+  ! grep -q "Secure Boot" "$w/run/roninos/broadcom-wifi.failed" || false
+  grep -q "Exec format error" "$w/run/roninos/broadcom-wifi.failed"
+  # not built for the running kernel (a DKMS build failed): said so, with how to build it again
+  echo 1 > "$w/built"
+  go
+  [ "$status" -eq 0 ]
+  grep -q "not built for this kernel" "$w/run/roninos/broadcom-wifi.failed"; grep -q "sudo dkms autoinstall" "$w/run/roninos/broadcom-wifi.failed"
+  # the notice at login shows it; with nothing to say it says nothing
+  n="$x/usr/lib/roninos/broadcom-wifi-notice"
+  printf '#!/bin/sh\nprintf "%%s|" "$@" > %s/notified\n' "$w" > "$w/bin/notify-send"; chmod +x "$w/bin/notify-send"
+  run env PATH="$w/bin:$PATH" RONINOS_RUN="$w/run" sh "$n"
+  [ "$status" -eq 0 ]; grep -q "not built for this kernel" "$w/notified"
+  rm "$w/notified" "$w/run/roninos/broadcom-wifi.failed"
+  run env PATH="$w/bin:$PATH" RONINOS_RUN="$w/run" sh "$n"
+  [ "$status" -eq 0 ]; [ ! -e "$w/notified" ]
+  [ -L "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-broadcom-wifi-notice.service" ]
+  grep -qx 'ExecStart=/usr/lib/roninos/broadcom-wifi-notice' "$x/usr/lib/systemd/user/roninos-broadcom-wifi-notice.service"
+  grep -qw libnotify-bin <<<"$deps"
   # the package that builds wl keeps it from loading by itself: its id table matches every WiFi card
   run tools/build-package.sh packages/broadcom-sta --out "$OUT"
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }

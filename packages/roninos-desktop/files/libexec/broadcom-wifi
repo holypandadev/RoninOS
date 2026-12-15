@@ -5,6 +5,12 @@
 # with are kept away for this boot only (/run). On any other PC nothing changes.
 sys=${RONINOS_SYSFS:-/sys} run=${RONINOS_RUN:-/run} ids=${RONINOS_BCM_IDS:-/usr/share/broadcom-sta/broadcom-sta.ids}
 conf=$run/modprobe.d/roninos-broadcom-wifi.conf
+failed=$run/roninos/broadcom-wifi.failed   # why wl did not load: shown at login (broadcom-wifi-notice)
+
+secure_boot_on() {   # the firmware's SecureBoot variable: 4 bytes of attributes, then 1 when on
+    v=$sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    [ -r "$v" ] && [ "$(od -An -t u1 -j 4 -N 1 "$v" | tr -d ' ')" = 1 ]
+}
 
 [ -r "$ids" ] || exit 0
 found=
@@ -19,9 +25,20 @@ mkdir -p "${conf%/*}"
 printf '# %s needs Broadcom'"'"'s wl driver (roninos-broadcom-wifi.service)\n' "${found##*/}" > "$conf"
 for m in b43 b43legacy b44 bcma brcm80211 brcmsmac ssb; do echo "blacklist $m" >> "$conf"; done
 modprobe -r -q b43 b43legacy b44 brcmsmac bcma ssb || true
-if ! modprobe wl; then
-    rm -f "$conf"
-    echo "Broadcom's WiFi driver did not load: with Secure Boot on, enrol the key DKMS signs modules with" \
-         "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK), or turn Secure Boot off." >&2
+if err=$(modprobe wl 2>&1); then
+    rm -f "$failed"
+    exit 0
 fi
+rm -f "$conf"
+kernel=$(uname -r)
+if ! modinfo -k "$kernel" wl >/dev/null 2>&1; then
+    why="Broadcom's WiFi driver is not built for this kernel ($kernel). Connect with a cable, open a terminal and run: sudo dkms autoinstall"
+elif secure_boot_on; then
+    why="Secure Boot refused Broadcom's WiFi driver. Turn Secure Boot off in the firmware settings, or enrol the key DKMS signs drivers with (sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)."
+else
+    why="Broadcom's WiFi driver did not load: ${err:-no reason given}"
+fi
+mkdir -p "${failed%/*}"
+echo "$why" > "$failed"
+echo "$why" >&2
 exit 0
