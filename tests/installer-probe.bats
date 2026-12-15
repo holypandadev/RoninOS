@@ -307,10 +307,39 @@ EOF2
 @test "an EFI/RoninOS folder that was there before the install is left alone" {
   fake_efibootmgr
   esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/old"
-  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "yes"
+  keep=$(mktemp -d); mkdir -p "$keep/RoninOS"; touch "$keep/RoninOS/old"
+  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "$keep/RoninOS"
   [ "$status" -eq 0 ]
   [ -e "$esp/EFI/RoninOS/old" ]
   ! grep -q -- '-B' "$fake/calls" || false
+}
+
+@test "after a failed install next to another RoninOS, that RoninOS's boot loader and boot entry come back" {
+  # audit 2026-12-15: grub-install rewrote the other RoninOS's EFI/RoninOS and replaced its boot
+  # entry (same name), and the undo only left the folder alone: that PC no longer started
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+d=$(dirname "$0"); echo "efibootmgr $*" >> "$d/calls"
+case "$*" in
+  "") printf 'BootOrder: 0004,0000\nBoot0000* Windows Boot Manager\tHD(1)\n'
+      [ -e "$d/deleted" ] || printf 'Boot0004* RoninOS\tHD(1)\n'
+      [ ! -e "$d/created" ] || printf 'Boot0005* RoninOS\tHD(1)/File(\\EFI\\RoninOS\\shimx64.efi)\n' ;;
+  "-q -b 0004 -B") touch "$d/deleted" ;;
+  *" -c "*) touch "$d/created" ;;
+esac
+EOF2
+  printf '#!/bin/sh\necho /dev/nvme0n1p1\n' > "$fake/findmnt"
+  printf '#!/bin/sh\ncase "$*" in *PKNAME*) echo nvme0n1 ;; *PARTN*) echo 1 ;; esac\n' > "$fake/lsblk"
+  chmod +x "$fake/efibootmgr" "$fake/findmnt" "$fake/lsblk"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo new > "$esp/EFI/RoninOS/grubx64.efi"; echo new > "$esp/EFI/RoninOS/only-new"
+  keep=$(mktemp -d); mkdir -p "$keep/RoninOS"; echo old > "$keep/RoninOS/grubx64.efi"; echo old > "$keep/RoninOS/shimx64.efi"
+  # before: its entry was 0002, first in the order
+  run undo "$esp" "0002,0000" "0000 0002" "$keep/RoninOS"
+  echo "$output"; cat "$fake/calls"; [ "$status" -eq 0 ]
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = old ]; [ ! -e "$esp/EFI/RoninOS/only-new" ]
+  grep -qx 'efibootmgr -q -b 0004 -B' "$fake/calls"
+  grep -q -- '-c -d /dev/nvme0n1 -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$fake/calls"
+  grep -qx 'efibootmgr -q -o 0005,0000' "$fake/calls"
 }
 
 @test "the install calls the undo when it fails after the boot loader went onto a shared EFI partition" {

@@ -396,7 +396,10 @@ if [ "$mode" != whole ]; then   # the firmware's boot entries are another system
   # (each part may come out empty, never failing: set -e would stop the install here)
   boot_undo=("$( { efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')"
              "$( { efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')"
-             "$(if [ -e "$T/boot/efi/EFI/RoninOS" ]; then echo yes; fi)")
+             "$(if [ -d "$T/boot/efi/EFI/RoninOS" ]; then echo /run/roninos-install-efi/RoninOS; fi)")
+  # another RoninOS's boot loader, kept off the EFI partition (often small) to put back on failure
+  rm -rf /run/roninos-install-efi
+  if [ -d "$T/boot/efi/EFI/RoninOS" ]; then mkdir -p /run/roninos-install-efi; cp -a "$T/boot/efi/EFI/RoninOS" /run/roninos-install-efi/; fi
 fi
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
