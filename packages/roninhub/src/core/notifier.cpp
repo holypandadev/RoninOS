@@ -6,6 +6,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusReply>
 
 namespace {
 const QString kService = QStringLiteral("org.freedesktop.Notifications");
@@ -27,10 +28,29 @@ QStringList DesktopNotifier::actions(const QString &actionLabel)
     return {QStringLiteral("default"), actionLabel};
 }
 
+// A server that reads markup in the body would draw tags in a name from outside; one that doesn't
+// would show the escapes. The spec's capability says which.
+QString DesktopNotifier::bodyText(const QString &body, const QStringList &capabilities)
+{
+    return capabilities.contains(QLatin1String("body-markup")) ? body.toHtmlEscaped() : body;
+}
+
+QStringList DesktopNotifier::capabilities()
+{
+    if (!m_capabilitiesKnown) {
+        QDBusMessage msg = QDBusMessage::createMethodCall(kService, kPath, kService, QStringLiteral("GetCapabilities"));
+        QDBusReply<QStringList> reply = QDBusConnection::sessionBus().call(msg, QDBus::Block, 2000);
+        m_capabilitiesKnown = reply.isValid();
+        // not known: escaped, so no markup can get through
+        m_capabilities = reply.isValid() ? reply.value() : QStringList{QStringLiteral("body-markup")};
+    }
+    return m_capabilities;
+}
+
 void DesktopNotifier::notify(const QString &title, const QString &body, const QString &actionLabel, std::function<void()> onAction)
 {
     QDBusMessage msg = QDBusMessage::createMethodCall(kService, kPath, kService, QStringLiteral("Notify"));
-    msg << QStringLiteral("RoninHub") << uint(0) << QStringLiteral("org.roninos.Hub") << title << body
+    msg << QStringLiteral("RoninHub") << uint(0) << QStringLiteral("org.roninos.Hub") << title << bodyText(body, capabilities())
         << actions(actionLabel)
         << QVariantMap{{QStringLiteral("desktop-entry"), QStringLiteral("org.roninos.Hub")}, {QStringLiteral("urgency"), QVariant::fromValue(uchar(1))}}
         << int(0);  // stays until the user closes it

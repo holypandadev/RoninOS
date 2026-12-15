@@ -698,7 +698,10 @@ void Hub::refreshUpdateList()
             m_firstListPending = false;  // before applyUpdates says the list changed
             applyUpdates(m_updatesWatcher->result());
             timingMark(QStringLiteral("updates: list in"));
-            m_checkedAt = QDateTime::currentSecsSinceEpoch();
+            // a list that couldn't be read is no check: the bar must not show it as up to date
+            m_listFailed = !m_updatesWatcher->result().systemError.isEmpty();
+            if (!m_listFailed)
+                m_checkedAt = QDateTime::currentSecsSinceEpoch();
             writeStatus();
             if (std::exchange(m_refreshAgain, false)) {
                 refreshUpdateList();
@@ -1098,6 +1101,7 @@ void Hub::setJob(const QString &key, const QString &status, int percent, const Q
 void Hub::enqueue(const Pending &p)
 {
     m_queue << p;
+    emit busyChanged();
     setJob(p.key, QStringLiteral("waiting"), 0);
     if (m_running.isEmpty())
         runNext();
@@ -1108,6 +1112,7 @@ void Hub::runNext()
     if (!m_running.isEmpty())
         return;
     if (m_queue.isEmpty()) {
+        emit busyChanged();
         emit idle();
         return;
     }
@@ -1498,6 +1503,11 @@ void Hub::needRestart(const QString &reason)
 
 void Hub::restartNow()
 {
+    // A restart cuts off whatever is installing or updating.
+    if (busy()) {
+        setMessage(QStringLiteral("RoninHub is still working. Restart when it's done."));
+        return;
+    }
     // A downloaded RoninOS update installs during this restart, with no desktop running.
     if (m_debs && m_debs->staged()) {
         enqueue({QStringLiteral("restart"), [this] { return m_debs->restartToUpdate(); }, [](bool) {}});
@@ -1550,9 +1560,23 @@ void Hub::writeStatus()
     if (m_statusFile.isEmpty())
         return;
     const bool restart = !m_restartReason.isEmpty() || m_systemStaged || (!m_rebootRequired.isEmpty() && QFileInfo::exists(m_rebootRequired));
-    const QJsonObject status{{QStringLiteral("count"), int(m_updates->rows().size())},
+    int count = int(m_updates->rows().size());
+    qint64 checked = m_checkedAt;
+    if (m_listFailed) {
+        // what the last check that worked said stays, marked as failed since
+        QFile old(m_statusFile);
+        if (old.open(QIODevice::ReadOnly)) {
+            const QJsonObject before = QJsonDocument::fromJson(old.readAll()).object();
+            if (before.contains(QStringLiteral("count"))) {
+                count = before.value(QStringLiteral("count")).toInt();
+                checked = before.value(QStringLiteral("checked")).toInteger();
+            }
+        }
+    }
+    const QJsonObject status{{QStringLiteral("count"), count},
                              {QStringLiteral("restart"), restart},
-                             {QStringLiteral("checked"), m_checkedAt}};
+                             {QStringLiteral("checked"), checked},
+                             {QStringLiteral("failed"), m_listFailed}};
     QDir().mkpath(QFileInfo(m_statusFile).absolutePath());
     QSaveFile f(m_statusFile);  // a temporary file, renamed over the old one
     if (f.open(QIODevice::WriteOnly)) {

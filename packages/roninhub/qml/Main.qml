@@ -132,6 +132,7 @@ ApplicationWindow {
     // Plain-language errors from installs, removals and updates.
     Rectangle {
         objectName: "messageBar"
+        z: 9   // above the welcome (8), below the title bar (10)
         visible: Hub.message !== ""
         anchors.horizontalCenter: content.horizontalCenter
         anchors.bottom: parent.bottom
@@ -240,7 +241,7 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
             Icon { name: confirmBar.ok ? "check" : "info"; size: 16; color: confirmBar.ok ? Theme.ok : Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-            Text { textFormat: Text.PlainText; id: confirmText; width: Math.min(implicitWidth, confirmBar.width - 64); elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+            Text { textFormat: Text.PlainText; id: confirmText; objectName: "confirmText"; width: Math.min(implicitWidth, confirmBar.width - 64); elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
         }
         Timer { id: confirmTimer; interval: 2500; onTriggered: confirmBar.visible = false }
     }

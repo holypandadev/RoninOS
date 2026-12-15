@@ -55,6 +55,7 @@ class Hub : public QObject
     Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
     Q_PROPERTY(QString restartReason READ restartReason NOTIFY restartChanged)
     Q_PROPERTY(bool welcomeSeen READ welcomeSeen NOTIFY welcomeChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
     using Loader = std::function<bool(Catalog &)>;
     // Takes ownership of the backends.
@@ -77,6 +78,7 @@ public:
     bool systemStaged() const { return m_systemStaged; }
     // "checking" also while the first list is read: nothing is known yet, so not "up to date"
     QString updatesError() const { return m_updatesError; }
+    bool listFailed() const { return m_listFailed; }  // the last check couldn't read the system's list
     QString updatesState() const { return m_updatesState.isEmpty() && m_firstListPending ? QStringLiteral("checking") : m_updatesState; }
     QString state() const { return m_state; }
     QString message() const { return m_message; }
@@ -173,6 +175,7 @@ public:
 
 signals:
     void restartChanged();
+    void busyChanged();
     void welcomeChanged();
     void restartAsked(const QString &reason);  // ask in the app: Restart now or Later
     void jobChanged(const QString &id, int percent, const QString &phase, const QString &status);
@@ -209,6 +212,7 @@ private:
     bool m_firstListPending = false;
     bool m_listKnown = false;
     qint64 m_checkedAt = 0;
+    bool m_listFailed = false;  // the last check couldn't read the system's list
     void enqueue(const Pending &p);
     void runNext();
     void setJob(const QString &key, const QString &status, int percent, const QString &phase = {});

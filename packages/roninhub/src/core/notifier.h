@@ -19,6 +19,8 @@ public:
     explicit DesktopNotifier(QObject *parent = nullptr);
     void notify(const QString &title, const QString &body, const QString &actionLabel, std::function<void()> onAction) override;
     static QStringList actions(const QString &actionLabel);  // the Notify call's action list
+    // the body as sent to a server with these capabilities
+    static QString bodyText(const QString &body, const QStringList &capabilities);
     // a notice sent here is on its way or still on screen
     bool waiting() const { return m_sending > 0 || !m_actions.isEmpty(); }
 
@@ -32,5 +34,8 @@ private slots:
 private:
     QHash<uint, std::function<void()>> m_actions;
     int m_sending = 0;  // Notify calls not answered yet
+    QStringList m_capabilities;
+    bool m_capabilitiesKnown = false;
+    QStringList capabilities();  // the server's, asked once
     void settleIfDone();
 };

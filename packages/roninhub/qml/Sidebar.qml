@@ -38,9 +38,7 @@ Rectangle {
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
         Accessible.name: modelData.label
-        ToolTip.visible: root.compact && hovered
-        ToolTip.text: modelData.label
-        ToolTip.delay: 400
+        PlainToolTip { visible: root.compact && nav.hovered; text: nav.modelData.label; delay: 400 }
         onClicked: root.navigate(modelData.page)
         background: Rectangle {
             radius: 10
@@ -256,10 +254,8 @@ Rectangle {
                     kind: "primary"
                     iconName: "restart"
                     text: "Restart"
-                    ToolTip.visible: hovered
-                    ToolTip.text: Hub.restartReason
-                    ToolTip.delay: 400
                     onClicked: restartAsk.open()
+                    PlainToolTip { objectName: "restartTip"; visible: parent.hovered; text: Hub.restartReason; delay: 400 }
                 }
             }
         }
@@ -275,9 +271,8 @@ Rectangle {
         hoverEnabled: true
         enabled: Hub.restartReason !== ""
         Accessible.name: Hub.restartReason !== "" ? "Restart" : "This PC"
-        ToolTip.visible: hovered && Hub.restartReason !== ""
-        ToolTip.text: Hub.restartReason
         onClicked: restartAsk.open()
+        PlainToolTip { objectName: "restartTip"; visible: parent.hovered && Hub.restartReason !== ""; text: Hub.restartReason }
         background: Rectangle { radius: 12; color: Hub.restartReason !== "" ? Theme.accentTint : Theme.card; border.color: Theme.line }
         contentItem: Item {
             Icon { visible: Hub.restartReason !== ""; anchors.centerIn: parent; name: "restart"; size: 18; color: Theme.accentText }
@@ -335,6 +330,8 @@ Rectangle {
                     kind: "primary"
                     iconName: "restart"
                     text: "Restart now"
+                    // a restart would cut off an install or update that is running
+                    enabled: !Hub.busy
                     onClicked: { restartAsk.close(); Hub.restartNow() }
                 }
             }
