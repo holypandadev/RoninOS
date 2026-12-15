@@ -58,9 +58,12 @@ mapfile -t picked < <(sed -nE 's/^Inst ([^ ]+) (\[[^]]*\] )?\(([^ ]+) [^)]*Debia
 } > "$list"
 
 # The gate block: every binary package built from the same Debian sources as the list (so a
-# -dev or a new library of Mesa, Wayland, the kernel ... cannot slip in either) is pinned to the
-# version the check tested, from wherever it comes (the RoninOS repository, a local folder, or
-# Debian while it still has it); any other backports version of them is never installed.
+# -dev or a new library of Mesa, Wayland, the kernel ... cannot slip in either) comes from the
+# RoninOS repository, which serves only the version the daily check tested; Debian's own backports
+# copies are never installed. By origin, not by version: a version pin is only read at the start of
+# an apt run, so a new kernel or firmware came in a second update, after the new pins (audit
+# 2026-12-15, N3). A local folder (ISO builds, tests) has no origin and stays at apt's default 500,
+# above Debian stable's older versions.
 # apt takes a version's priority from the first record that matches it, so the gate goes first.
 gate=$(mktemp)
 py=$(mktemp)
@@ -93,9 +96,8 @@ print("# a new version reaches people once the daily check (.github/workflows/wa
 print("# built and tested RoninOS with it and the RoninOS repository serves it.")
 # A bare name pins only the native (64-bit) package: the 32-bit ones (Steam, Wine) are named too.
 both = lambda names: " ".join(sorted(names) + [n + ":i386" for n in sorted(names)])
-for ver in sorted(by_ver):
-    print(f"Package: {both(by_ver[ver])}\nPin: version {ver}\nPin-Priority: 990\n")
 allnames = set().union(*by_ver.values())
+print(f"Package: {both(allnames)}\nPin: release o=RoninOS\nPin-Priority: 990\n")
 print(f"Package: {both(allnames)}\nPin: release o=Debian Backports\nPin-Priority: -1")
 print("# END gate")
 PY

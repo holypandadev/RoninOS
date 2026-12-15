@@ -231,3 +231,29 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *dms-greeter'
   dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *greetd'
 }
+
+@test "a new backports version the RoninOS repository serves is taken in one update, with the pins already installed" {
+  # audit 2026-12-15 (N3): the gate pinned exact versions, so the first update only brought the new
+  # pins and the new kernel or firmware came in a second one; the daily check's upgrade test failed.
+  f=packages/roninos-branding/files/preferences.d/roninos
+  w=$(mktemp -d); mkdir -p "$w/repo" "$w/prefs" "$w/state/lists/partial" "$w/cache/archives/partial"
+  cp "$f" "$w/prefs/roninos"
+  # a package of the gate, at the version the pins name and one newer, from a repository whose
+  # Origin is RoninOS
+  p=libudis86-0
+  mk() { d=$w/b-$1; mkdir -p "$d/DEBIAN"
+    printf 'Package: %s\nVersion: %s\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$1" > "$d/DEBIAN/control"
+    dpkg-deb --root-owner-group -b "$d" "$w/repo/${p}_$1_amd64.deb" >/dev/null; }
+  old=$(awk -v p="$p" '$1=="Package:" { x = (" " $0 " ") ~ (" " p " ") } x && $1=="Pin:" && $2=="version" { print $3; exit }' "$f")
+  [ -z "$old" ] || mk "$old"
+  old=${old:-1.0-1}; [ -e "$w/repo/${p}_${old}_amd64.deb" ] || mk "$old"
+  mk "$old.1"
+  (cd "$w/repo" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null &&
+   apt-ftparchive -o APT::FTPArchive::Release::Origin=RoninOS -o APT::FTPArchive::Release::Label=RoninOS release . > Release)
+  echo "deb [trusted=yes] file:$w/repo ./" > "$w/sources.list"
+  o=(-o Dir::Etc::SourceList="$w/sources.list" -o Dir::Etc::SourceParts=/nonexistent -o Dir::Etc::PreferencesParts="$w/prefs"
+     -o Dir::State::Lists="$w/state/lists" -o Dir::Cache="$w/cache" -o APT::Architecture=amd64 -o APT::Architectures::=amd64)
+  apt-get "${o[@]}" update -qq 2>/dev/null
+  c=$(apt-cache "${o[@]}" policy "$p" | awk '/Candidate:/{print $2}')
+  [ "$c" = "$old.1" ] || { echo "candidate $c, not the newer $old.1 the RoninOS repository serves"; false; }
+}
