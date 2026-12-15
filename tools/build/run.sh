@@ -10,5 +10,5 @@ tty=(); [ -t 0 ] && tty=(-t)
 # checkout's .git: that is mounted at the same path.
 git=(); common=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 if [ "$common" = "$root/.git" ]; then git=(-v "$common:/src/.git:ro"); else git=(-v "$common:$common:ro"); fi
-exec docker run --rm "${tty[@]}" --security-opt no-new-privileges -v "$root:/src" "${git[@]}" -w /src \
+exec docker run --rm "${tty[@]}" -v "$root:/src" "${git[@]}" -w /src \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" roninos-build "$@"

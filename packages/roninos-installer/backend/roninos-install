@@ -108,7 +108,7 @@ cleanup() {
   # anything still running inside the new system (an agent a package started) keeps it busy, and
   # its partition could not be taken away (VM test 2026-12-15: "the kernel is still using the old
   # partition table", and the next try found no room)
-  local p
+  local p n i
   for p in /proc/[0-9]*; do
     if [ "$(readlink "$p/root" 2>/dev/null)" = "$T" ]; then
       echo "--- stopping $(cat "$p/comm" 2>/dev/null), left running in the new system"
@@ -125,7 +125,20 @@ cleanup() {
     for p in $new_part $new_esp; do
       echo "--- taking RoninOS's partition $p away again"
       wipefs -a "$p" >/dev/null 2>&1 || true
-      sgdisk -d "$(partnum "$p")" "$disk" && { partprobe "$disk" || true; udevadm settle; } || true
+      # udev opens the partition to look at it again after wipefs; while it does, the kernel keeps
+      # the old table (CI 2026-12-15: the next try found no room)
+      udevadm settle || true
+      n=$(partnum "$p" 2>/dev/null) || continue
+      sgdisk -d "$n" "$disk" || true
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        partprobe "$disk" 2>/dev/null || true; udevadm settle || true
+        [ -b "$p" ] || break
+        partx -d --nr "$n" "$disk" 2>/dev/null || true
+        sleep 1
+      done
+      if [ -b "$p" ]; then
+        echo "--- the kernel still has $p: held by $(ls "/sys/class/block/${p##*/}/holders" 2>/dev/null | tr '\n' ' ')$(lsblk -no MOUNTPOINTS "$p" 2>/dev/null | tr '\n' ' ')"
+      fi
     done
   fi
 }
@@ -377,7 +390,7 @@ GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 EOF
 fi
-if [ "$mode" != whole ] && [ -z "$new_esp" ]; then   # the EFI partition is another system's too
+if [ "$mode" != whole ]; then   # the firmware's boot entries are another system's too (and maybe its EFI partition)
   # (each part may come out empty, never failing: set -e would stop the install here)
   boot_undo=("$( { efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')"
              "$( { efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')"
