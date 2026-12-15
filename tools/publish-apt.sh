@@ -78,15 +78,24 @@ if [ -n "$resign" ]; then
       site=${target#local:}
       [ -d "$site/$tag" ] || die "no batch $tag in $site"
       find "$site/$tag" -maxdepth 1 -type f ! -name '*.deb' ! -name 'Release' ! -name 'InRelease' ! -name 'Release.gpg' -exec cp -t "$repo" {} +
+      cp "$site/$tag/InRelease" "$work/InRelease.old" 2>/dev/null || true
       ;;
     github)
       gh release download "$tag" -R "$gh_repo" -D "$repo" -p 'Packages*' -p 'Components-*' -p 'icons-*' \
         || die "no batch $tag in $gh_repo"
+      gh release download "$tag" -R "$gh_repo" -D "$work/old" -p InRelease && mv "$work/old/InRelease" "$work/InRelease.old" || true
       ;;
     *) die "unknown APT_PUBLISH target: $target" ;;
   esac
   [ -f "$repo/Packages" ] || die "batch $tag has no package index"
+  [ -f "$work/InRelease.old" ] || die "batch $tag has no InRelease to check against"
   sign_batch
+  # Only what was signed before is signed again: the old index must carry this key's good signature,
+  # and the new one must say the same but for its dates (the same indexes, with the same checksums).
+  gpg --homedir "$gnupg" --batch --quiet --output "$work/Release.old" --decrypt "$work/InRelease.old" 2>/dev/null \
+    || die "the batch's old signature does not check out with the signing key; not re-signing $tag"
+  diff <(grep -vE '^(Date|Valid-Until):' "$work/Release.old") <(grep -vE '^(Date|Valid-Until):' "$repo/Release") >&2 \
+    || die "the indexes of $tag changed since it was signed; not re-signing it"
   case $target in
     local:*) cp "$repo/Release" "$repo/InRelease" "$repo/Release.gpg" "$site/$tag/" ;;
     github) gh release upload "$tag" -R "$gh_repo" --clobber "$repo/Release" "$repo/Release.gpg" "$repo/InRelease" ;;
