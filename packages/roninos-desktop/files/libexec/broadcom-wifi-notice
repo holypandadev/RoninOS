@@ -1,0 +1,5 @@
+#!/bin/sh
+# At login: when Broadcom's wl WiFi driver did not load at boot (broadcom-wifi), say why.
+f=${RONINOS_RUN:-/run}/roninos/broadcom-wifi.failed
+[ -s "$f" ] || exit 0
+exec notify-send -u critical -a RoninOS "WiFi is off" "$(cat "$f")"

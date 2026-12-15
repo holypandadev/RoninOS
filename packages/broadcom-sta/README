@@ -9,3 +9,9 @@ patches/01-roninos-dkms-only-wl-off.patch:
     (b43, bcma, brcmsmac, b44, ssb) on every PC, and broadcom-sta-source is not needed;
   - its modprobe file only says "blacklist wl": wl's id table matches every WiFi card of any maker.
 roninos-desktop's roninos-broadcom-wifi.service loads wl at boot, only for the listed cards.
+
+Kernel updates: DKMS builds wl again for every new kernel, and a failed build makes the kernel's
+package fail to install (dkms autoinstall exits 11). Installed PCs take their kernel only from
+RoninOS's own repository, and a batch is published only after the daily check built the ISO with
+the new kernel and its install test saw wl built for that kernel and loaded for a card that needs
+it (tests/vm/install-test.py). A kernel wl does not build for is held back there, not on the PCs.

@@ -1,0 +1,8 @@
+[Unit]
+Description=Say why Broadcom's WiFi driver did not load
+ConditionPathExists=/run/roninos/broadcom-wifi.failed
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/broadcom-wifi-notice

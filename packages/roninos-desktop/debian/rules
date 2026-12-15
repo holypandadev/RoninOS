@@ -5,3 +5,8 @@
 override_dh_installsystemd:
 	dh_installsystemd --name=roninos-virtual-camera
 	dh_installsystemd --name=roninos-broadcom-wifi
+
+override_dh_link:
+	dh_link
+	mkdir -p debian/roninos-desktop/usr/lib/systemd/user/graphical-session.target.wants
+	ln -sf ../roninos-broadcom-wifi-notice.service debian/roninos-desktop/usr/lib/systemd/user/graphical-session.target.wants/roninos-broadcom-wifi-notice.service
