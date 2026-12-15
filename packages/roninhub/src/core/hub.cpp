@@ -1558,7 +1558,8 @@ void Hub::setOfflineResult(const QString &resultFile, const QString &seenFile, b
 
 void Hub::writeStatus()
 {
-    if (m_statusFile.isEmpty())
+    // no system bus at all: nothing was looked at, so the bar keeps its last state and time
+    if (m_statusFile.isEmpty() || (m_debs && !m_debs->systemAvailable()))
         return;
     const bool restart = !m_restartReason.isEmpty() || m_systemStaged || (!m_rebootRequired.isEmpty() && QFileInfo::exists(m_rebootRequired));
     int count = int(m_updates->rows().size());

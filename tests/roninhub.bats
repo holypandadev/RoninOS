@@ -680,10 +680,17 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [ -f /usr/lib/systemd/user/roninhub-check.timer ] || [ -f /lib/systemd/user/roninhub-check.timer ]
   [ -L /etc/systemd/user/timers.target.wants/roninhub-check.timer ]
   S=$(mktemp -d)
+  # no system bus at all: the check looked at nothing and leaves the bar's last state as it was
+  mkdir -p "$S/roninhub"; echo '{"checked":1000,"count":3,"failed":false,"restart":false}' > "$S/roninhub/updates.json"
+  env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check || true
+  [ "$(cat "$S/roninhub/updates.json")" = '{"checked":1000,"count":3,"failed":false,"restart":false}' ]
+  # with the system's helper there, a check writes what it found, now
+  helper_setup
   run env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check
   echo "$output"
   [ "$status" -eq 0 ]
   cat "$S/roninhub/updates.json"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"] is False, d' "$S/roninhub/updates.json"
   python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); assert isinstance(d["count"], int) and isinstance(d["restart"], bool) and abs(d["checked"]-time.time()) < 300, d' "$S/roninhub/updates.json"
 }
 

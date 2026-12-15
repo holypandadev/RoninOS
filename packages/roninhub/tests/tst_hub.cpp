@@ -677,6 +677,30 @@ private slots:
         QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
     }
 
+    // With no system bus at all a check has looked at nothing: it writes neither "up to date" nor
+    // "failed", and the bar keeps the last state it had, with its time (review 2026-12-15).
+    void a_check_with_no_system_bus_leaves_the_bar_as_it_was()
+    {
+        const QString status = stateDir.path() + "/nobus/updates.json";
+        QDir().mkpath(QFileInfo(status).absolutePath());
+        const QByteArray before = "{\"checked\":1000,\"count\":3,\"failed\":false,\"restart\":false}\n";
+        {
+            QFile f(status);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(before);
+        }
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->systemAvailableFlag = false;
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
+        QTRY_VERIFY(hub->updatesError().size() > 0);
+        QFile f(status);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), before);
+    }
+
     void the_background_check_says_updates_are_available_only_when_there_are_more()
     {
         const QString status = stateDir.path() + "/check/updates.json";

@@ -41,6 +41,8 @@ struct IDebs {
     virtual bool staged() const = 0;  // a downloaded batch waits for the next restart
     // The system helper is running apt right now, for this program or another one.
     virtual bool systemBusy() const { return false; }
+    // There is a system to look at: false with no system bus at all (a build or test container).
+    virtual bool systemAvailable() const { return true; }
     virtual QStringList stagedPackages() const = 0;  // the packages in it
     virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password
     // Packages installed that way, each with the apt source files it added (none: no updates).

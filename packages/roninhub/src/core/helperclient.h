@@ -21,6 +21,7 @@ public:
     QStringList stagedPackages() const override;
     bool staged() const override;
     bool systemBusy() const override;
+    bool systemAvailable() const override;
     Job *restartToUpdate() override;
     Job *installFile(const QString &path, const QString &name) override;
     Job *installDriver(const QString &flavour) override;
