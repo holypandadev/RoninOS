@@ -519,6 +519,9 @@ q = qemu("installed", code, vars2, [])
 qmp = Qmp(f"{OUT}/qmp.sock")
 if MODE != "whole":
     time.sleep(6); qmp.shot("10-boot-menu")
+    # GRUB also reads the serial port here: nothing is typed to it until its countdown is over, or a
+    # letter of a command ("e") opens its editor and the start waits there (CI 2026-12-15, free-new-esp)
+    time.sleep(10)
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")
 check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | awk '{print $NF}'") == "1",
