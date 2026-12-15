@@ -43,6 +43,8 @@ done
 wanted backports || { cat out/watch.md; exit 0; }
 old=$(mktemp); cp mirror/backports.list "$old"
 tools/stack/make-list.sh "$debs" >/dev/null
+# the same packages in another order are no update: keep the committed file as it is
+if tools/watch/same-list.sh "$old" mirror/backports.list; then cp "$old" mirror/backports.list; fi
 if ! cmp -s "$old" mirror/backports.list; then
   diff <(grep -v '^#' "$old" | awk '{n=$1; sub(/.*\//,"",n); sub(/_.*/,"",n); print n, $3}' | sort -u) \
        <(grep -v '^#' mirror/backports.list | awk '{n=$1; sub(/.*\//,"",n); sub(/_.*/,"",n); print n, $3}' | sort -u) \
