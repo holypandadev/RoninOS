@@ -136,11 +136,33 @@ cleanup() {
         partx -d --nr "$n" "$disk" 2>/dev/null || true
         sleep 1
       done
-      if [ -b "$p" ]; then
-        echo "--- the kernel still has $p: held by $(ls "/sys/class/block/${p##*/}/holders" 2>/dev/null | tr '\n' ' ')$(lsblk -no MOUNTPOINTS "$p" 2>/dev/null | tr '\n' ' ')"
-      fi
+    done
+    # one still there may be let go a little later, once the others are gone (CI 2026-12-15: the
+    # kernel kept RoninOS's partition with nothing seen holding it); then say who holds it
+    for p in $new_part $new_esp; do
+      [ -b "$p" ] || continue
+      n=$(partnum "$p" 2>/dev/null) || continue
+      for i in $(seq 30); do
+        partprobe "$disk" 2>/dev/null || true; udevadm settle || true
+        [ -b "$p" ] || break
+        partx -d --nr "$n" "$disk" 2>/dev/null || true
+        sleep 1
+      done
+      [ -b "$p" ] || continue
+      echo "--- the kernel still has $p: held by $(ls "/sys/class/block/${p##*/}/holders" 2>/dev/null | tr '\n' ' ')$(lsblk -no MOUNTPOINTS "$p" 2>/dev/null | tr '\n' ' ')$(held_by "$p")"
     done
   fi
+}
+# held_by /dev/X: the programs that have it open or mounted (in any mount namespace)
+held_by() {
+  local mm q
+  mm=$(lsblk -dno MAJ:MIN "$1" 2>/dev/null | tr -d ' ')
+  for q in /proc/[0-9]*; do
+    if ls -l "$q/fd" 2>/dev/null | grep -q -- "-> $1\$" ||
+       { [ -n "$mm" ] && grep -q " $mm " "$q/mountinfo" 2>/dev/null; }; then
+      printf ' %s(%s)' "$(cat "$q/comm" 2>/dev/null)" "${q#/proc/}"
+    fi
+  done
 }
 
 # A new partition in the biggest free part of the disk; its device is left in $made.
