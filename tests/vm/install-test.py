@@ -233,6 +233,9 @@ if FREE:
 check('"broadcomWl": false' in probe, "the installer sees no Broadcom WiFi card needing wl here")
 # Broadcom's wl driver: off on a PC without one of its cards, built for this kernel, loaded for one.
 if not LIVE_SETUP:   # an older ISO's live system set up for a backend test has no wl yet
+    # the debug shell answers early in boot (CI 2026-12-14: checked 7 s in, before the service ran);
+    # the service runs before sysinit.target, so wait for that first
+    sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep 1; done'", 320)
     check(sh.run("systemctl is-active roninos-broadcom-wifi.service") == "active" and
           sh.run("lsmod | awk '$1 == \"wl\"' | wc -l") == "0", "Broadcom's wl driver stays off on a PC without its card")
     wl = sh.run("f=/tmp/bcm; mkdir -p $f/sys/bus/pci/devices/0000:09:00.0 && echo 0x14e4 > $f/sys/bus/pci/devices/0000:09:00.0/vendor && "

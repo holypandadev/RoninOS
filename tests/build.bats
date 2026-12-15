@@ -448,6 +448,10 @@ make_dsc() {
   grep -qx 'ExecStart=/usr/lib/roninos/broadcom-wifi' "$u"
   # before udev loads drivers, so the free ones wl conflicts with never take the card first
   grep -q '^Before=.*systemd-udev-trigger.service' "$u"; grep -qx 'DefaultDependencies=no' "$u"
+  # never after anything that waits for disks: those only show up once udev runs, which waits for this
+  # (2026-12-14: After=local-fs.target left every installed system in emergency mode)
+  run grep -E '^(After|Requires|Wants)=.*(local-fs|remote-fs|\.mount|\.device|sysinit\.target|basic\.target)' "$u"
+  [ "$status" -eq 1 ] || { echo "waits for disks: $output"; false; }
   [ -L "$x/etc/systemd/system/sysinit.target.wants/roninos-broadcom-wifi.service" ] ||
     dpkg-deb -I "$(ls "$OUT"/roninos-desktop_*_all.deb)" postinst | grep -q 'roninos-broadcom-wifi.service'
   w=$(mktemp -d); mkdir -p "$w/sys/bus/pci/devices" "$w/run" "$w/bin"
