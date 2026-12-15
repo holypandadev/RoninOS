@@ -1,3 +1,12 @@
+roninos-snapshots (0.1.4) trixie; urgency=medium
+
+  * Keep this version moves what is still in the system kept from last
+    time (a container, a machine) into the version kept now, instead of
+    stopping. If something cannot be moved, nothing changes and it gives
+    the exact commands to move it to the personal folder.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 15:11:55 -0400
+
 roninos-snapshots (0.1.3) trixie; urgency=medium
 
   * Keep this version no longer deletes the system kept from the last
