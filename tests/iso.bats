@@ -204,6 +204,16 @@ teardown() { rm -rf "${W:-}"; }
   unsquashfs -q -l "$W/fs.squashfs" | grep -qx 'squashfs-root/usr/lib/systemd/system/roninos-broadcom-wifi.service'
 }
 
+@test "logging in unlocks the keyring: greetd's PAM file asks for pam_gnome_keyring, and it is installed" {
+  # audit 2026-12-15: gnome-keyring's PAM module only came as a recommends, which the ISO leaves out,
+  # so apps asked for the keyring's password after every login
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/pam" "$W/fs.squashfs" etc/pam.d/greetd >/dev/null
+  grep -qE '^-?auth[[:space:]]+optional[[:space:]]+pam_gnome_keyring\.so' "$W/pam/etc/pam.d/greetd"
+  grep -qE '^-?session[[:space:]]+optional[[:space:]]+pam_gnome_keyring\.so[[:space:]]+auto_start' "$W/pam/etc/pam.d/greetd"
+  unsquashfs -q -l "$W/fs.squashfs" | grep -q '/security/pam_gnome_keyring\.so$'
+}
+
 @test "OBS's virtual camera is built for the ISO's kernel" {
   # 2026-12-11: trixie's v4l2loopback 0.15.0 did not build against kernel 7.3 and broke the ISO
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1

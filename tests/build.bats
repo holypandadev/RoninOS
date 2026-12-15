@@ -524,6 +524,26 @@ make_dsc() {
   ls "$b"/usr/src/broadcom-sta-*/lib/wlc_hybrid.o_amd64 >/dev/null
 }
 
+@test "logging in unlocks the keyring: greetd's PAM file gets gnome-keyring's lines once, as newer greetd ships them" {
+  # audit 2026-12-15: trixie-backports' greetd PAM file has only the common-* includes
+  k=packages/roninos-desktop/files/libexec/keyring-pam
+  w=$(mktemp -d)
+  printf '#%%PAM-1.0\n@include common-auth\n@include common-account\n@include common-session\n' > "$w/greetd"
+  RONINOS_PAM_GREETD="$w/greetd" sh "$k"
+  cat "$w/greetd"
+  [ "$(grep -c pam_gnome_keyring "$w/greetd")" -eq 2 ]
+  # auth after common-auth (it needs the password), session after common-session
+  [ "$(grep -n 'auth.*pam_gnome_keyring' "$w/greetd" | cut -d: -f1)" -gt "$(grep -n 'common-auth' "$w/greetd" | cut -d: -f1)" ]
+  grep -qE '^-session[[:space:]]+optional[[:space:]]+pam_gnome_keyring\.so[[:space:]]+auto_start$' "$w/greetd"
+  cp "$w/greetd" "$w/once"; RONINOS_PAM_GREETD="$w/greetd" sh "$k"; cmp "$w/greetd" "$w/once"     # twice: no change
+  # a file that has them already (newer greetd) and no file at all: nothing happens
+  printf '@include login\n-auth optional pam_gnome_keyring.so\n-session optional pam_gnome_keyring.so auto_start\n' > "$w/new"
+  cp "$w/new" "$w/new.1"; RONINOS_PAM_GREETD="$w/new" sh "$k"; cmp "$w/new" "$w/new.1"
+  RONINOS_PAM_GREETD="$w/none" sh "$k"; [ ! -e "$w/none" ]
+  grep -q '/usr/lib/roninos/keyring-pam' packages/roninos-desktop/debian/postinst
+  grep -q 'files/libexec/keyring-pam usr/lib/roninos/' packages/roninos-desktop/debian/install
+}
+
 @test "a pinned Debian file the pool no longer has comes from snapshot.debian.org (package, source, upstream tarball)" {
   [ -z "${OFFLINE:-}" ] || skip "needs the network"
   for f in hello_2.10-4_amd64.deb hello_2.9-2.dsc hello_2.9.orig.tar.gz; do

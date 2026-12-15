@@ -31,4 +31,8 @@ if [ "$1" = configure ] && { [ -z "$2" ] || dpkg --compare-versions "$2" lt 0.7.
     sed -i 's/^ENABLED=no$/ENABLED=yes/' /etc/ufw/ufw.conf
   fi
 fi
+# Logging in unlocks the keyring (greetd's PAM file; see the script).
+if [ "$1" = configure ]; then
+  /usr/lib/roninos/keyring-pam || true
+fi
 #DEBHELPER#
