@@ -119,7 +119,7 @@ cleanup() {
   umount -q "$T" 2>/dev/null || true
   if findmnt -R "$T" >/dev/null 2>&1; then
     echo "--- still mounted:"; findmnt -R "$T" || true
-    umount -R "$T" 2>/dev/null || umount -R -l "$T" 2>/dev/null || true
+    umount -R "$T" || true
   fi
   if [ -z "$installed" ]; then
     for p in $new_part $new_esp; do
@@ -270,8 +270,11 @@ done
 
 # ---- make it an installed system ------------------------------------------------------------
 progress 76 "Setting up your system"
-for m in dev dev/pts proc sys run; do mount --bind "/$m" "$T/$m"; done
-[ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars"
+# slave mounts: what is mounted or unmounted under them never goes back to the live system's own
+for m in dev dev/pts proc sys run; do mount --bind "/$m" "$T/$m"; mount --make-slave "$T/$m"; done
+if [ -d /sys/firmware/efi/efivars ]; then
+  mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars"; mount --make-slave "$T/sys/firmware/efi/efivars"
+fi
 inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 
 uuid() { blkid -s UUID -o value "$1"; }
