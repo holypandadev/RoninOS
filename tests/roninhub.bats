@@ -1097,8 +1097,8 @@ chain_deb() {
   mkdir -p /etc/apt/keyrings; cp "$WORK/key.pgp" /etc/apt/keyrings/other.pgp
   echo "deb [signed-by=/etc/apt/keyrings/other.pgp] http://127.0.0.1:9/other ./" > /etc/apt/sources.list.d/other.list
   roninhub --cli sources | grep -qP '^other\thttp://127.0.0.1:9/other\t/etc/apt/sources.list.d/other.list$'
-  # same password rule as a downloaded .deb
-  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q auth_admin_keep
+  # same password rule as a downloaded .deb: every time (fifth audit)
+  grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 RemoveSource s /etc/apt/sources.list.d/other.list
   [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
   [ -f /etc/apt/sources.list.d/other.list ]
