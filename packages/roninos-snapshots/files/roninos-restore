@@ -13,11 +13,15 @@ case " $(cat "${RONINOS_CMDLINE:-/proc/cmdline}") " in
     *" roninos.snapshot=$n "*) ;;
     *) say "RoninOS was not started from earlier version $n"; exit 1 ;;
 esac
-dev=$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')
-[ -b "$dev" ] || { say "cannot find the RoninOS disk"; exit 1; }
-top=$(mktemp -d /run/roninos-restore.XXXXXX)
-trap 'umount -q "$top" 2>/dev/null || true; rmdir "$top" 2>/dev/null || true' EXIT
-mount -o subvolid=5 "$dev" "$top"
+if [ -n "${RONINOS_RESTORE_TOP:-}" ]; then
+    top=$RONINOS_RESTORE_TOP   # tests: a folder standing for the btrfs top level
+else
+    dev=$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')
+    [ -b "$dev" ] || { say "cannot find the RoninOS disk"; exit 1; }
+    top=$(mktemp -d /run/roninos-restore.XXXXXX)
+    trap 'umount -q "$top" 2>/dev/null || true; rmdir "$top" 2>/dev/null || true' EXIT
+    mount -o subvolid=5 "$dev" "$top"
+fi
 [ -d "$top/@snapshots/$n/snapshot" ] || { say "earlier version $n is gone"; exit 1; }
 [ -d "$top/@" ] || { say "no subvolume @ on $dev"; exit 1; }
 
@@ -29,7 +33,14 @@ echo "$n" > "$top/@restored/var/lib/roninos-snapshots/restored"   # the next goo
 # Restart now would install the update this version goes back from
 rm -rf "$top/@restored/var/lib/roninhub/staged" "$top/@restored/var/lib/roninhub/staged-size" \
        "$top/@restored/var/lib/roninhub/staged-lists" "$top/@restored/var/lib/roninhub/staged-options"
-[ ! -e "$top/@previous" ] || btrfs subvolume delete -R "$top/@previous" >/dev/null
+# the system replaced last time goes only when nothing of the person's is left in it
+/usr/lib/roninos-snapshots/drop-previous "$top"
+if [ -e "$top/@previous" ]; then
+    btrfs subvolume delete "$top/@restored" >/dev/null
+    say "the system replaced last time is still kept, because it holds$(btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous/ /p' | tr -d '\n')."
+    say "Move those out of @previous on the RoninOS disk, then try again."
+    exit 1
+fi
 mv "$top/@" "$top/@previous"
 mv "$top/@restored" "$top/@"
 /usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @
