@@ -82,16 +82,11 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
 
 Job *HelperClient::install(const QString &package, const QString &) { return call(QStringLiteral("InstallDeb"), {package}); }
 Job *HelperClient::remove(const QString &package, const QString &) { return call(QStringLiteral("RemoveDeb"), {package}); }
-Job *HelperClient::refresh()
+Job *HelperClient::refresh() { return call(QStringLiteral("Refresh"), {}); }
+
+bool HelperClient::systemAvailable() const
 {
-    // as for the list: no system bus at all is no RoninOS system (a build or test container), and
-    // there is nothing to refresh; a helper that is there and fails (no internet) is a failed check
-    if (!m_bus.isConnected()) {
-        auto *job = new Job(this);
-        job->finish(true, QString());
-        return job;
-    }
-    return call(QStringLiteral("Refresh"), {});
+    return m_bus.isConnected();
 }
 Job *HelperClient::downloadUpgrades(const QStringList &packages) { return call(QStringLiteral("DownloadUpgrades"), {packages}); }
 

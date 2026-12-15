@@ -39,6 +39,8 @@ struct FakeDebs : IDebs {
     QStringList calls;
     bool stagedFlag = false;
     bool systemBusyFlag = false;  // the helper runs apt for another program
+    bool systemAvailableFlag = true;  // false: no system bus at all
+    bool systemAvailable() const override { return systemAvailableFlag; }
     bool systemBusy() const override { return systemBusyFlag; }
     Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
     Job *install(const QString &pkg, const QString &) override { return make("install " + pkg); }
