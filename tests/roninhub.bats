@@ -373,6 +373,18 @@ open(p, "wb").write(b)' "$site/Cool-latest.AppImage"
   [ -z "$(ls -A "$HOME/Applications" 2>/dev/null)" ]
 }
 
+@test "an AppImage that spreads far more over several steps is refused too" {
+  # audit 2026-12-15: the limit held for each step (launchers, then the icon, then links), not for
+  # one look inside the file as a whole
+  appimage_home
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/Split.AppImage" --split-bomb
+  [ "$(stat -c %s "$HOME/Downloads/Split.AppImage")" -lt 4194304 ]
+  run --separate-stderr roninhub --cli install-file "$HOME/Downloads/Split.AppImage"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"This AppImage is damaged or isn't an AppImage."* ]]
+  [ -z "$(ls -A "$HOME/Applications" 2>/dev/null)" ]
+}
+
 @test "a file that is not an AppImage is refused plainly" {
   appimage_home
   echo "not an app" > "$HOME/Downloads/fake.AppImage"
@@ -825,6 +837,8 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
   [[ "$output" == *"admin-driver none"* ]]        # a kernel driver: always the password
+  # every time: polkit keeps no "remembered for a few minutes" for it (audit 2026-12-15)
+  grep -A3 '<action id="org.roninos.hub.driver">' packages/roninhub/data/polkit/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   [[ "$output" == *"admin-flatpak-install yes"* ]]
   [[ "$output" == *"admin-flatpak-appstream yes"* ]]
   [[ "$output" == *"admin-reboot none"* ]]

@@ -66,6 +66,8 @@ public slots:
     // Log in without a password (greetd's initial_session for the caller), or stop doing so.
     QString SetAutologin(bool on);
     bool JobStatus(const QString &job, bool &ok, QString &message);
+    // Whether apt runs for some program right now; anyone may ask, with no password.
+    bool Busy();
 
 signals:
     void Progress(const QString &job, int percent, const QString &phase);
@@ -95,6 +97,7 @@ private:
     QString m_upgradesStamp;
     QList<UpgradeInfo> m_upgrades;
     QTimer m_idle;
+    bool m_driverNotBuilt = false;  // the last driver change failed because DKMS built no module
     int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {

@@ -187,6 +187,7 @@ private slots:
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        fakeModules(true);
         QSignalSpy finished(service, &HubService::Finished);
         polkit.asked.clear();
         QDBusMessage call = callHelper("InstallDriver");
@@ -203,7 +204,7 @@ private slots:
         QVERIFY2(runs[0].endsWith("install --no-remove -- roninos-nvidia-legacy-pin"), qPrintable(runs[0]));
         // 580 is downloaded while 620 is still in: a download that fails has removed nothing
         QVERIFY2(runs[1].contains(" -d ") && runs[1].endsWith("install --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[1]));
-        QVERIFY2(runs[2].endsWith("purge -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd"), qPrintable(runs[2]));
+        QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd"), qPrintable(runs[2]));
         QVERIFY2(runs[3].endsWith("install --no-remove --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[3]));
         // apt open in a terminal, or a check running: wait for the lock instead of failing
         QVERIFY2(runs[0].contains("DPkg::Lock::Timeout=120"), qPrintable(runs[0]));
@@ -211,6 +212,20 @@ private slots:
     }
 
 private:
+    // The kernel's module folder: DKMS's build of the NVIDIA driver is there, or not.
+    void fakeModules(bool built)
+    {
+        const QString modules = state.path() + "/modules";
+        QDir(modules).removeRecursively();
+        QDir().mkpath(modules + "/7.3.4+deb13-amd64/build");
+        QDir().mkpath(modules + "/7.3.4+deb13-amd64/updates/dkms");
+        if (built)
+            for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
+                QFile f(modules + "/7.3.4+deb13-amd64/updates/dkms/" + m + ".ko.xz");
+                f.open(QIODevice::WriteOnly);
+            }
+        qputenv("RONINHUB_MODULES", QFile::encodeName(modules));
+    }
     // The apt runs that change the system, without the simulations.
     static QStringList changeRuns(const QString &log)
     {
@@ -224,15 +239,49 @@ private:
     }
 private slots:
 
+    // Busy answers anyone, with no password: whether apt runs for some program right now (audit
+    // 2026-12-15: "Restart now" couldn't see work another program had started).
+    void busy_says_whether_apt_is_working_for_anyone()
+    {
+        const QString apt = state.path() + "/apt-get-slow";
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\ncase \"$*\" in -s*) exit 0;; esac\nsleep 2\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        fakeModules(true);
+        // -1: no answer
+        auto busy = [&] {
+            QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callHelper("Busy"), 5000));
+            QTest::qWaitFor([&] { return w.isFinished(); }, 6000);
+            QDBusPendingReply<bool> r(w);
+            return r.isValid() && !r.isError() ? int(r.value()) : -1;
+        };
+        QCOMPARE(busy(), 0);
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("InstallDriver");
+        call << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QCOMPARE(busy(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 20000);
+        QCOMPARE(busy(), 0);
+        qunsetenv("RONINHUB_APT_GET");
+    }
+
     // A fake apt-get: simulations print `sim`, --print-uris prints one file, every call is logged.
-    QString fakeApt(const QString &sim)
+    QString fakeApt(const QString &sim, const QString &uris = QStringLiteral("'http://x/bash_5.3_amd64.deb' bash_5.3_amd64.deb 1234 SHA256:0"))
     {
         const QString apt = state.path() + "/apt-get";
         QFile script(apt);
         script.open(QIODevice::WriteOnly | QIODevice::Truncate);
         script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1/apt.log\n"
-                                    "case \"$*\" in -s*) printf '%2\\n';; *--print-uris*) echo \"'http://x/bash_5.3_amd64.deb' bash_5.3_amd64.deb 1234 SHA256:0\";; esac\n")
-                         .arg(state.path(), sim).toUtf8());
+                                    "case \"$*\" in -s*) printf '%2\\n';; *--print-uris*) printf '%3\\n';; esac\n")
+                         .arg(state.path(), sim, uris).toUtf8());
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         QFile::remove(state.path() + "/apt.log");
@@ -411,6 +460,32 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // apt names a 32-bit package's file name_version_i386.deb: its size goes to "name:i386", never to
+    // the 64-bit package of the same name, nor is it lost (audit 2026-12-15: sizes showed 0).
+    void an_update_of_the_other_architecture_has_its_size()
+    {
+        fakeApt("Inst libfoo1 [1.0] (2.0 Debian:13 [amd64])\\nInst libfoo1:i386 [1.0] (2.0 Debian:13 [i386])",
+                "http://x/libfoo1_2.0_i386.deb libfoo1_2.0_i386.deb 200 SHA256:0\\nhttp://x/libfoo1_2.0_amd64.deb libfoo1_2.0_amd64.deb 100 SHA256:0");
+        {
+            // new lists (apt renames them in, which changes the folder): no answer kept from before
+            QTest::qWait(5);
+            QFile list(state.path() + "/lists/deb.debian.org_dists_trixie_i386_Packages");
+            QVERIFY(list.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        }
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callHelper("ListUpgrades"), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().message()));
+        QDBusPendingReply<QList<UpgradeInfo>> plan(w);
+        QHash<QString, qint64> sizes;
+        for (const UpgradeInfo &u : plan.value())
+            sizes.insert(u.name, u.size);
+        QCOMPARE(sizes.value("libfoo1"), qint64(100));
+        QCOMPARE(sizes.value("libfoo1:i386"), qint64(200));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // A choice is a list from another process: more names than a system has packages is refused before
     // apt is asked, by the plan and by the download alike (audit 2026-12-15).
     void a_choice_with_too_many_names_is_refused()
@@ -542,8 +617,10 @@ private slots:
 private:
     QStringList lastAsked;  // what polkit was asked during the last driverRuns()
 private slots:
-    QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {})
+    QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {},
+                           bool modulesBuild = true)
     {
+        fakeModules(modulesBuild);
         const QString log = state.path() + "/apt-rb.log", apt = state.path() + "/apt-get-rb";
         const QString status = state.path() + "/status-rb";
         QFile st(status);
@@ -570,6 +647,7 @@ private slots:
         QTest::qWaitFor([&] { return finished.size() == 1; }, 10000);
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_DPKG_STATUS");
+        qunsetenv("RONINHUB_MODULES");
         lastAsked = polkit.asked;
         polkit.asked.clear();
         if (finished.size() != 1)
@@ -656,6 +734,37 @@ private slots:
         polkit.asked.clear();
         const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message);
         QCOMPARE(runs.size(), 3);   // download, purge, install (fails): nothing to put back
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    }
+
+    // audit 2026-12-15: apt finished, but DKMS built no module for the kernel that boots next. That
+    // is no driver: never "restart to finish", and the one the PC had is put back.
+    void a_driver_whose_modules_did_not_build_is_a_failure()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        QStringList runs = driverRuns(QStringLiteral("nothing"), QStringLiteral("nvidia"), &ok, &message, {}, false);
+        QCOMPARE(runs.size(), 3);   // download, purge, install: apt said yes to each
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel. Try again after the next update."));
+        // from 580: 580 goes back in
+        runs = driverRuns(QStringLiteral("nothing"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"), false);
+        QVERIFY2(runs.size() == 7 && runs[6].endsWith("roninos-nvidia-legacy"), qPrintable(runs.join('|')));
+        QVERIFY(!ok);
+    }
+
+    // The removal fails (apt or dpkg stops): nothing is installed after it, and the person is told
+    // (restored after audit 2026-12-15 found it gone).
+    void a_failed_removal_changes_nothing()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        const QStringList runs = driverRuns(QStringLiteral("*purge*"), QStringLiteral("nvidia"), &ok, &message);
+        QCOMPARE(runs.size(), 2);   // download, purge (fails): no install after it
+        QVERIFY2(runs[1].contains(" purge "), qPrintable(runs[1]));
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }

@@ -119,10 +119,37 @@ private slots:
         QCOMPARE(driverSteps("nvidia-legacy", "/s/prefs"), (Steps{
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
             {"-y", "-d", "install", "--allow-downgrades", "--", "roninos-nvidia-legacy"},
-            {"-y", "purge", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
+            // with the pin in, removing 620 makes apt take its 580 packages back down (CI 2026-12-15)
+            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
             {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());
+    }
+    // DKMS builds the driver's kernel modules during the install; a build that fails can leave apt
+    // saying it worked (audit 2026-12-15). The kernel that boots next (the newest with headers) must
+    // have all four modules.
+    void nvidia_modules_are_checked_on_the_newest_kernel_with_headers()
+    {
+        QTemporaryDir root;
+        auto kernel = [&](const QString &k, bool headers, const QStringList &mods) {
+            QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
+            if (headers)
+                QDir().mkpath(root.path() + "/" + k + "/build");
+            for (const QString &m : mods) {
+                QFile f(root.path() + "/" + k + "/updates/dkms/" + m);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+            }
+        };
+        const QStringList all{"nvidia.ko.xz", "nvidia-modeset.ko.xz", "nvidia-drm.ko.xz", "nvidia-uvm.ko.xz"};
+        QVERIFY(!nvidiaModulesBuilt(root.path()));   // no kernel at all
+        kernel("7.3.4+deb13-amd64", true, all);
+        QVERIFY(nvidiaModulesBuilt(root.path()));
+        kernel("7.10.1+deb13-amd64", false, {});     // newer, but without headers: DKMS can't build there
+        QVERIFY(nvidiaModulesBuilt(root.path()));
+        kernel("7.10.2+deb13-amd64", true, {"nvidia.ko.xz", "nvidia-modeset.ko.xz"});   // the build stopped halfway
+        QVERIFY(!nvidiaModulesBuilt(root.path()));
+        kernel("7.10.2+deb13-amd64", true, all);
+        QVERIFY(nvidiaModulesBuilt(root.path()));
     }
     // apt's preference files without the 580 pin, for the run that plans 620 while 580 is still in.
     void preferences_without_the_580_pin()

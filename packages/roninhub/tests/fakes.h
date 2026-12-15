@@ -38,6 +38,8 @@ struct FakeDebs : IDebs {
     QList<Job *> jobs;
     QStringList calls;
     bool stagedFlag = false;
+    bool systemBusyFlag = false;  // the helper runs apt for another program
+    bool systemBusy() const override { return systemBusyFlag; }
     Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
     Job *install(const QString &pkg, const QString &) override { return make("install " + pkg); }
     Job *remove(const QString &pkg, const QString &) override { return make("remove " + pkg); }

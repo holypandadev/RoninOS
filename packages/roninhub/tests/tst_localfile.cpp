@@ -61,6 +61,35 @@ private slots:
         QVERIFY2(t.elapsed() < 10000, qPrintable(QString::number(t.elapsed())));
         QCOMPARE(rc, -1);
     }
+    // audit 2026-12-15: only the program itself was killed; what it started kept running (dpkg-deb runs
+    // tar and a decompressor). The whole group goes, in a run and in a pipe alike.
+    void what_a_stopped_program_started_is_stopped_too()
+    {
+        QTemporaryDir dir;
+        // running, and not a zombie nobody reaped yet
+        auto alive = [](const QString &pidFile) {
+            QFile f(pidFile);
+            if (!f.open(QIODevice::ReadOnly))
+                return false;
+            QFile st("/proc/" + f.readAll().trimmed() + "/stat");
+            if (!st.open(QIODevice::ReadOnly))
+                return false;
+            const QByteArray stat = st.readAll();
+            return stat.mid(stat.lastIndexOf(')') + 2, 1) != "Z";
+        };
+        const QString one = dir.path() + "/one", two = dir.path() + "/two";
+        int rc = 0;
+        // the child goes to the background with stdout closed, so nothing waits on its output
+        boundedRun(QStringLiteral("sh"), {QStringLiteral("-c"), QStringLiteral("sleep 60 >/dev/null & echo $! > %1; sleep 60").arg(one)}, 500, 1 << 20, &rc);
+        QCOMPARE(rc, -1);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(one), 2000);
+        QTRY_VERIFY2_WITH_TIMEOUT(!alive(one), "the background sleep of a run still runs", 3000);
+        boundedPipe(QStringLiteral("sh"), {QStringLiteral("-c"), QStringLiteral("sleep 60 >/dev/null & echo $! > %1; sleep 60").arg(two)},
+                    QStringLiteral("cat"), {}, 500, 1 << 20, &rc);
+        QCOMPARE(rc, -1);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(two), 2000);
+        QTRY_VERIFY2_WITH_TIMEOUT(!alive(two), "the background sleep of a pipe still runs", 3000);
+    }
     void a_program_within_its_limits_gives_all_its_output()
     {
         int rc = 7;
