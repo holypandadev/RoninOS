@@ -104,26 +104,39 @@ all_at() { # list: each package at the version the list gives
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
 }
 
-# RoninHub's steps when the card changes branch (helper rules.cpp driverSteps): first a run that purges
-# the other branch's meta packages, pin and the packages the new branch lacks (its kernel modules), then
-# the install runs, each with --no-remove.
+# RoninHub's steps when the card changes branch (helper rules.cpp driverSteps): first the new branch is
+# downloaded, with nothing removed (for 620 planned without the 580 pin); then a run purges the other
+# branch's meta packages, pin and the packages the new branch lacks (its kernel modules), then the install
+# runs, each with --no-remove.
 @test "a PC on the 580 driver moves to 620 (a newer card): RoninHub's steps" {
   repo   # the 580 test ran in this container just before: 580 is installed, with its pin
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy-pin | grep -q 'install ok installed'
+  apt-get clean
+  p=$(mktemp -d); find /etc/apt/preferences.d -maxdepth 1 -type f ! -name roninos-nvidia-legacy.pref -exec cp {} "$p"/ \;
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y -d -o Dir::Etc::PreferencesParts="$p" install -- roninos-nvidia
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  # downloaded, nothing changed yet: 580 and its pin are still in
+  dpkg-query -W -f='${Status}' roninos-nvidia-legacy roninos-nvidia-legacy-pin | grep -c 'install ok installed' | grep -qx 2
+  ls /var/cache/apt/archives/nvidia-driver_*.deb
   run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia
+  # the install needs nothing more from the network
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --no-download -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
 }
 
 @test "a PC on the 620 driver moves to 580 (an older card): RoninHub's steps" {
   repo
+  apt-get clean
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia-legacy-pin
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y -d install --allow-downgrades -- roninos-nvidia-legacy
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
   run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  for p in roninos-nvidia-legacy-pin roninos-nvidia-legacy; do
-    run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades -- $p
-    [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  done
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades --no-download -- roninos-nvidia-legacy
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
 }

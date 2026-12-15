@@ -40,7 +40,11 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 // The RoninOS packages for a graphics driver RoninHub offers ("nvidia", "nvidia-legacy"), one apt
 // run each, in order; empty for anything else.
 // The apt runs (their arguments) that put a driver on the PC, in order; empty for an unknown driver.
-QList<QStringList> driverSteps(const QString &driver);
+// The apt runs that move this PC to a driver ("nvidia", "nvidia-legacy"); empty for any other name.
+// prefsWithout580: apt's preference files without the 580 pin (preferencesWithout580Pin).
+QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580);
+// Copies apt's preference files (etcDir) to outDir, made fresh, leaving out the 580 pin.
+bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);

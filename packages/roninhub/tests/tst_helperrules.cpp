@@ -107,19 +107,40 @@ private slots:
     // The graphics drivers RoninHub may install, by fixed name only.
     void driver_names_map_to_roninos_packages()
     {
-        // The other branch's meta packages (and the 580 pin) go first, in a run of their own: installs
-        // never remove packages, and the pin must be gone before apt can pick 620 (audit 2026-12-12:
-        // a PC could not move between branches). apt picks 580 only once its pin is in: pin first.
+        // The other branch's meta packages (and the 580 pin) go in a run of their own: installs never
+        // remove packages, and the pin must be gone before apt can pick 620 (audit 2026-12-12). apt
+        // picks 580 only once its pin is in: pin first. Before anything is removed, the new branch is
+        // downloaded (audit 2026-12-15); for 620 that run plans without the 580 pin.
         using Steps = QList<QStringList>;
-        QCOMPARE(driverSteps("nvidia"), (Steps{
+        QCOMPARE(driverSteps("nvidia", "/s/prefs"), (Steps{
+            {"-y", "-d", "-o", "Dir::Etc::PreferencesParts=/s/prefs", "install", "--", "roninos-nvidia"},
             {"-y", "purge", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin", "nvidia-kernel-dkms"},
             {"-y", "install", "--no-remove", "--", "roninos-nvidia"}}));
-        QCOMPARE(driverSteps("nvidia-legacy"), (Steps{
-            {"-y", "purge", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
+        QCOMPARE(driverSteps("nvidia-legacy", "/s/prefs"), (Steps{
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
+            {"-y", "-d", "install", "--allow-downgrades", "--", "roninos-nvidia-legacy"},
+            {"-y", "purge", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
             {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
-        QCOMPARE(driverSteps("roninos-nvidia"), Steps());
-        QCOMPARE(driverSteps(""), Steps());
+        QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
+        QCOMPARE(driverSteps("", "/s/prefs"), Steps());
+    }
+    // apt's preference files without the 580 pin, for the run that plans 620 while 580 is still in.
+    void preferences_without_the_580_pin()
+    {
+        QTemporaryDir etc, out;
+        for (const char *f : {"roninos", "roninos-nvidia-legacy.pref", "backports"}) {
+            QFile file(etc.path() + "/" + f);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("Package: x\nPin: version 1\nPin-Priority: 500\n");
+        }
+        QVERIFY(preferencesWithout580Pin(etc.path(), out.path() + "/p"));
+        QStringList names = QDir(out.path() + "/p").entryList(QDir::Files | QDir::System, QDir::Name);
+        QCOMPARE(names, QStringList({"backports", "roninos"}));
+        QCOMPARE(QFile(out.path() + "/p/roninos").size(), QFile(etc.path() + "/roninos").size());
+        // made again from scratch: a file gone from apt's folder is gone here too
+        QFile::remove(etc.path() + "/backports");
+        QVERIFY(preferencesWithout580Pin(etc.path(), out.path() + "/p"));
+        QCOMPARE(QDir(out.path() + "/p").entryList(QDir::Files | QDir::System, QDir::Name), QStringList({"roninos"}));
     }
     void important_packages_come_from_dpkg_status()
     {
