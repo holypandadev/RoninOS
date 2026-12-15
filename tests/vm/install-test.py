@@ -193,7 +193,9 @@ initrd = kernel.replace("vmlinuz", "initrd.img")
 subprocess.run(["xorriso", "-osirrox", "on", "-indev", ISO, "-extract", kernel, f"{OUT}/vmlinuz", "-extract", initrd, f"{OUT}/initrd"],
                capture_output=True, check=True)
 log(f"phase 1: live system from {os.path.basename(ISO)}, mode {MODE}")
-q = qemu("live", f"{OVMF}/OVMF_CODE_4M.fd", vars1, ["-cdrom", ISO, "-kernel", f"{OUT}/vmlinuz", "-initrd", f"{OUT}/initrd",
+# The SMM build (secboot), with no keys enrolled yet: the plain build cannot write the secure flash
+# this machine has, so the boot entry the install makes was gone at the next start (fifth audit)
+q = qemu("live", f"{OVMF}/OVMF_CODE_4M.secboot.fd", vars1, ["-cdrom", ISO, "-kernel", f"{OUT}/vmlinuz", "-initrd", f"{OUT}/initrd",
          "-append", "boot=live components username=ronin hostname=roninos console=ttyS0 systemd.debug_shell=ttyS1"])
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the live system starts")
