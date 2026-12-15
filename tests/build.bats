@@ -4,6 +4,16 @@
 setup() { OUT=$(mktemp -d); }
 teardown() { rm -rf "$OUT"; }
 
+@test "the build container cannot write the repository's git history, and gains no privileges" {
+  # audit 2026-12-15: builds run as root with the repo mounted read-write; a build that wrote a git
+  # hook or config would run on the host the next time git is used there
+  d=$(git rev-parse --path-format=absolute --git-common-dir)
+  run touch "$d/roninos-write-test"
+  [ "$status" -ne 0 ]
+  [ ! -e "$d/roninos-write-test" ]
+  grep -qE '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+}
+
 @test "roninos-branding builds and identifies the system as RoninOS" {
   run tools/build-package.sh packages/roninos-branding --out "$OUT"
   [ "$status" -eq 0 ]
