@@ -160,5 +160,8 @@ JS
   grep -q 'roninhub/updates.json' "$w"
   grep -q '"roninhub", "--page", "updates"' "$w"
   ! grep -q 'SystemUpdateService' "$w" || false
+  # audit 2026-12-15: a check that couldn't read the list ("failed": true) shows a problem, not a tick
+  grep -q 'root.checkFailed = s.failed === true;' "$w"
+  grep -q 'checkFailed ? "sync_problem"' "$w"
   sed -n '/"id": "updater",/,/}/p' "$q/Common/SettingsTabs.qml" | grep -q '"hidden": true'
 }

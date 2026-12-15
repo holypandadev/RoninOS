@@ -1,6 +1,7 @@
 // RoninOS: the bar's updates icon shows RoninHub's updates (owner 2026-12-11), in place of DMS's own
 // updater, which RoninOS turns off. RoninHub writes ~/.local/state/roninhub/updates.json:
-// {"count": <rows on its Updates page>, "restart": <something waits for a restart>}.
+// {"count": <rows on its Updates page>, "restart": <something waits for a restart>,
+//  "failed": <the last check couldn't read the list: count is from the one before>}.
 // A click opens RoninHub on its Updates page. Installed over DMS's SystemUpdate.qml by debian/rules.
 import QtCore
 import QtQuick
@@ -20,10 +21,11 @@ BasePill {
 
     property int updateCount: 0
     property bool restartNeeded: false
+    property bool checkFailed: false
     readonly property bool hasUpdates: updateCount > 0
     readonly property bool hideWhenIdle: widgetData?.hideWhenIdle === true
     readonly property bool shouldHide: hideWhenIdle && !hasUpdates && !restartNeeded
-    readonly property string iconName: restartNeeded ? "restart_alt" : (hasUpdates ? "system_update_alt" : "check_circle")
+    readonly property string iconName: restartNeeded ? "restart_alt" : (hasUpdates ? "system_update_alt" : (checkFailed ? "sync_problem" : "check_circle"))
     readonly property color iconColor: (hasUpdates || restartNeeded) ? Theme.primary : (isActive ? Theme.primary : Theme.surfaceText)
 
     width: shouldHide ? 0 : (isVerticalOrientation ? barThickness : visualWidth)
@@ -36,9 +38,11 @@ BasePill {
             const s = JSON.parse(text);
             root.updateCount = Math.max(0, parseInt(s.count) || 0);
             root.restartNeeded = s.restart === true;
+            root.checkFailed = s.failed === true;
         } catch (e) {
             root.updateCount = 0;
             root.restartNeeded = false;
+            root.checkFailed = false;
         }
     }
 
