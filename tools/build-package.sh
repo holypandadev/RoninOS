@@ -75,7 +75,7 @@ IFS=$'\t' read -r kind a b c <<<"$(head -n1 <<<"$entry")"
 
 case $kind in
   pkg)
-    "$root/tools/fetch-pinned" "$b" "$work/orig" || die "cannot download $b"
+    "$root/tools/fetch-pinned" "$b" "$work/orig" "$c" || die "cannot download $b"
     echo "$c  $work/orig" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($b)"
     mkdir "$work/unpack" "$src"
     # a .zip (some upstreams ship only that) or any tarball
@@ -121,7 +121,7 @@ case $kind in
     while IFS=$'\t' read -r url sum dest; do
       n=$((n + 1)); f="$work/fetch.$n"
       [[ $dest != /* && $dest != *..* ]] || die "bad dest '$dest' for $name"
-      "$root/tools/fetch-pinned" "$url" "$f" || die "cannot download $url"
+      "$root/tools/fetch-pinned" "$url" "$f" "$sum" || die "cannot download $url"
       echo "$sum  $f" | sha256sum -c --quiet - >/dev/null 2>&1 || die "checksum mismatch for $name ($url)"
       if [[ $dest == */ ]]; then
         # unpack; a tarball holding one top directory has it stripped, like [pkg.*]

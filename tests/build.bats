@@ -599,6 +599,28 @@ make_dsc() {
   [ "$status" -ne 0 ]
 }
 
+@test "fetch-pinned takes RoninOS's own copy when the upstream site does not answer, and only one that matches its sha256" {
+  c=$(mktemp -d); printf 'upstream tarball\n' > "$c/src"; sum=$(sha256sum < "$c/src" | cut -d' ' -f1)
+  cp "$c/src" "$c/$sum"
+  UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "https://example.invalid/1.1.tar.gz" "$OUT/a.tar.gz" "$sum"
+  echo "$output"; [ "$status" -eq 0 ]
+  cmp "$OUT/a.tar.gz" "$c/src"
+  [[ $output == *"RoninOS's copy"* ]]
+  # a copy that is not the pinned file is refused, and nothing is left behind
+  printf 'something else\n' > "$c/$sum"
+  UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "https://example.invalid/1.1.tar.gz" "$OUT/b.tar.gz" "$sum"
+  [ "$status" -ne 0 ]; [ ! -e "$OUT/b.tar.gz" ]
+  # without a sha256 there is nothing to check a copy against: no second place to look
+  cp "$c/src" "$c/$sum"
+  UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "https://example.invalid/1.1.tar.gz" "$OUT/c.tar.gz"
+  [ "$status" -ne 0 ]; [ ! -e "$OUT/c.tar.gz" ]
+}
+
+@test "every download of a pinned upstream file passes its sha256, so the copy can stand in" {
+  grep -q 'fetch-pinned" "$b" "$work/orig" "$c"' tools/build-package.sh
+  grep -q 'fetch-pinned" "$url" "$f" "$sum"' tools/build-package.sh
+}
+
 @test "a negated check in a test can fail: bats ignores '! cmd' except as a test's last line" {
   # audit 2026-12-13: nvidia.bats checked '! grep' mid-test, which could never fail
   run grep -nE '^\s*! ' tests/*.bats

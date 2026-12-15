@@ -87,6 +87,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-sources.sh
+      - name: Keep a copy of the pinned upstream files, for when their sites are down
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/publish-upstream.sh
 
   # main has already moved to what this was publishing: a failure here must not go unseen
   alert:
