@@ -256,4 +256,10 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   apt-get "${o[@]}" update -qq 2>/dev/null
   c=$(apt-cache "${o[@]}" policy "$p" | awk '/Candidate:/{print $2}')
   [ "$c" = "$old.1" ] || { echo "candidate $c, not the newer $old.1 the RoninOS repository serves"; false; }
+  # where only Debian has them (building RoninOS, CI review 2026-12-15): the tested version still
+  # installs from Debian, and a newer one of Debian's never does
+  (cd "$w/repo" && apt-ftparchive -o APT::FTPArchive::Release::Origin="Debian Backports" -o APT::FTPArchive::Release::Label="Debian Backports" release . > Release)
+  apt-get "${o[@]}" -o Acquire::AllowReleaseInfoChange=true update -qq 2>/dev/null
+  c=$(apt-cache "${o[@]}" policy "$p" | awk '/Candidate:/{print $2}')
+  [ "$c" = "$old" ] || { echo "from Debian: candidate $c, not the tested $old"; false; }
 }
