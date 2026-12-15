@@ -178,12 +178,13 @@ all_at() { # list: each package at the version the list gives
   cp "$BATS_TEST_TMPDIR/prerm" "$prerm"
   kill "$(cat /run/dbus/pid)" 2>/dev/null || true
   echo "$r"
-  [[ $r == "bbs true false "* ]]
-  [[ $r == *"the one you had was put back"* ]]
   run dpkg -l 'roninos-nvidia*' 'nvidia-kernel*'; echo "$output"
   # the removal really stopped: the driver change got no further than the step that removes 580
   ! dpkg-query -W -f='${Status}' roninos-nvidia 2>/dev/null | grep -q 'install ok installed' || false
-  run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  # 580 whole: what dpkg had taken out before it stopped is back
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy-pin | grep -q 'install ok installed'
+  run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   built_for_kernel NVIDIA
+  [[ $r == "bbs true false "* ]]
+  [[ $r == *"the one you had was put back"* ]]
 }
