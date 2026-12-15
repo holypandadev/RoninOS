@@ -20,6 +20,11 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <grp.h>
+#include <sys/fsuid.h>
+#include <sys/syscall.h>
+#include <cerrno>
+#include <vector>
 
 #include <QDBusPendingCallWatcher>
 
@@ -28,6 +33,7 @@
 #include "aptsources.h"
 #include "localfile.h"
 #include "sources.h"
+#include "boundedrun.h"
 
 namespace {
 
@@ -212,18 +218,11 @@ QString wouldRemoveMessage(const QStringList &removed)
                           "Leave out the update that needs this and try again.").arg(nameList(removed));
 }
 
-QString run(const QString &program, const QStringList &args, int *exitCode = nullptr)
+// A program that hangs or writes more than cap is a failure, never a success (cap < 0: its output
+// isn't read).
+QString run(const QString &program, const QStringList &args, int *exitCode = nullptr, qint64 cap = qint64(64) << 20)
 {
-    QProcess p;
-    p.start(program, args);
-    const bool done = p.waitForFinished(60000);
-    if (!done) {   // a program that hangs is a failure, never a success
-        p.kill();
-        p.waitForFinished(2000);
-    }
-    if (exitCode)
-        *exitCode = done && p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
-    return QString::fromUtf8(p.readAllStandardOutput());
+    return QString::fromUtf8(boundedRun(program, args, 60000, cap, exitCode));
 }
 
 // The architectures dpkg installs: the native one and any foreign ones added.
@@ -407,6 +406,48 @@ QString HubService::appName(const QString &package) const
     return package;
 }
 
+// For as long as it lives, this thread's file permission checks are the caller's: their user, main
+// group and other groups. The helper's own come back after.
+CallerFiles::CallerFiles(uint uid)
+{
+    if (uid == 0) {   // root asks as root
+        m_ok = true;
+        return;
+    }
+    struct passwd pw {}, *found = nullptr;
+    std::vector<char> buf(16384);
+    if (uid == uint(-1) || ::getpwuid_r(uid, &pw, buf.data(), buf.size(), &found) != 0 || !found)
+        return;
+    int n = 64;
+    std::vector<gid_t> groups(n);
+    if (::getgrouplist(pw.pw_name, pw.pw_gid, groups.data(), &n) < 0) {
+        groups.resize(n);
+        if (::getgrouplist(pw.pw_name, pw.pw_gid, groups.data(), &n) < 0)
+            return;
+    }
+    groups.resize(n);
+    const int own = ::getgroups(0, nullptr);
+    m_groups.resize(own > 0 ? own : 0);
+    if (own > 0 && ::getgroups(own, m_groups.data()) != own)
+        return;
+    // the raw call changes this thread only; glibc's setgroups() would change every thread
+    if (::syscall(SYS_setgroups, groups.size(), groups.data()) != 0)
+        return;
+    m_changed = true;
+    ::setfsgid(pw.pw_gid);
+    ::setfsuid(uid);
+    m_ok = uint(::setfsuid(uint(-1))) == uid && uint(::setfsgid(uint(-1))) == pw.pw_gid;
+}
+
+CallerFiles::~CallerFiles()
+{
+    if (!m_changed)
+        return;
+    ::setfsuid(0);
+    ::setfsgid(0);
+    ::syscall(SYS_setgroups, m_groups.size(), m_groups.data());
+}
+
 uint HubService::callerUid()
 {
     const auto uid = connection().interface()->serviceUid(message().service());
@@ -577,13 +618,26 @@ QString HubService::InstallFile(const QString &path)
 {
     touch();
     // Look at the path without following it, open it once, and from then on use only that descriptor.
+    // Both with the caller's own file permissions: a path the caller can't reach gets the same answer
+    // as one that doesn't exist, so the helper never tells what is behind a folder they can't open.
     const QByteArray p = QFile::encodeName(path);
     struct stat before {};
-    if (path.isEmpty() || ::lstat(p.constData(), &before) != 0)
+    int fd = -1, openError = 0;
+    bool found = false;
+    {
+        const CallerFiles asCaller(callerUid());
+        found = asCaller.ok() && !path.isEmpty() && ::lstat(p.constData(), &before) == 0;
+        if (found && S_ISREG(before.st_mode)) {
+            fd = ::open(p.constData(), O_RDONLY | O_NOFOLLOW | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+            openError = errno;
+        }
+    }
+    if (!found)
         return reject(QStringLiteral("NotFound"), QStringLiteral("RoninHub can't find this file.")), QString();
     if (!S_ISREG(before.st_mode))
         return reject(QStringLiteral("NotAFile"), QStringLiteral("This isn't a file RoninHub can install.")), QString();
-    const int fd = ::open(p.constData(), O_RDONLY | O_NOFOLLOW | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0 && openError == EACCES)
+        return reject(QStringLiteral("BadFile"), QStringLiteral("You can't read this file.")), QString();
     if (fd < 0)
         return reject(QStringLiteral("NotAFile"), QStringLiteral("This isn't a file RoninHub can install.")), QString();
     const std::shared_ptr<void> closer(nullptr, [fd](void *) { ::close(fd); });
@@ -614,12 +668,12 @@ QString HubService::InstallFile(const QString &path)
     }
     auto drop = qScopeGuard([copy] { QFile::remove(copy); });
     int rc = 0;
-    const QString fields = run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--field"), copy}, &rc);
+    const QString fields = run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--field"), copy}, &rc, 1 << 20);
     const FileVerdict verdict = checkDebFile(rc == 0 ? parseControl(fields) : QHash<QString, QString>{}, dpkgArchitectures(),
                                              protectedPackages(), importantInstalledPackages(statusFile()));
     if (!verdict.ok)
         return reject(verdict.error, verdict.message), QString();
-    run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc);
+    run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
     if (rc != 0)  // a download cut short: its header still reads, its files don't
         return reject(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again.")), QString();
     const QString sim = AptRunner::simulate({QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy}, &rc);

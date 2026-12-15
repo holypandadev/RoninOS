@@ -13,42 +13,40 @@
 
 #include "appimages.h"
 #include "flatpakbackend.h"
+#include "boundedrun.h"
 
 namespace {
 
-QString run(const QString &program, const QStringList &args, int *exitCode = nullptr, bool merged = false)
+// What inspecting a downloaded .deb may read: every program it runs has a time limit and a cap on
+// its output, and one that passes either counts as failed.
+constexpr qint64 kFieldsCap = 1 << 20;         // dpkg-deb --field
+constexpr qint64 kListingCap = qint64(64) << 20;  // dpkg-deb --contents: the paths of every file
+constexpr qint64 kScriptCap = 1 << 20;         // each install script; past it, only its start is read
+constexpr qint64 kSimulationCap = 16 << 20;    // apt-get -s
+
+QString run(const QString &program, const QStringList &args, int timeoutMs, qint64 cap, int *exitCode = nullptr, bool merged = false)
 {
-    QProcess p;
-    if (merged)
-        p.setProcessChannelMode(QProcess::MergedChannels);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));  // apt's messages are parsed
-    p.setProcessEnvironment(env);
-    p.start(program, args);
-    if (!p.waitForFinished(120000))
-        p.kill();
-    if (exitCode)
-        *exitCode = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
-    return QString::fromUtf8(p.readAllStandardOutput());
+    return QString::fromUtf8(boundedRun(program, args, timeoutMs, cap, exitCode, merged));
 }
 
 QStringList dpkgArchitectures()
 {
-    QStringList out{run(QStringLiteral("dpkg"), {QStringLiteral("--print-architecture")}).trimmed()};
-    out += run(QStringLiteral("dpkg"), {QStringLiteral("--print-foreign-architectures")}).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QStringList out{run(QStringLiteral("dpkg"), {QStringLiteral("--print-architecture")}, 10000, 4096).trimmed()};
+    out += run(QStringLiteral("dpkg"), {QStringLiteral("--print-foreign-architectures")}, 10000, 4096).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     return out;
 }
 
 } // namespace
 
-FileInfo inspectDeb(const QString &path)
+FileInfo inspectDeb(const QString &path, int timeoutMs)
 {
     FileInfo info;
     info.path = path;
     info.kind = FileKind::Deb;
     info.size = QFileInfo(path).size();
     int rc = 0;
-    const auto fields = parseControl(run(QStringLiteral("dpkg-deb"), {QStringLiteral("--field"), QFileInfo(path).absoluteFilePath()}, &rc));
+    const QString deb = QFileInfo(path).absoluteFilePath();
+    const auto fields = parseControl(run(QStringLiteral("dpkg-deb"), {QStringLiteral("--field"), deb}, timeoutMs, kFieldsCap, &rc));
     info.id = fields.value(QStringLiteral("Package"));
     if (rc != 0 || info.id.isEmpty()) {
         info.error = QStringLiteral("This file isn't a valid package.");
@@ -67,7 +65,7 @@ FileInfo inspectDeb(const QString &path)
     QStringList paths;
     QHash<QString, qint64> sizes;   // each file's size: an oversized launcher or icon is never read
     int contentsRc = 0;
-    const QString contents = run(QStringLiteral("dpkg-deb"), {QStringLiteral("--contents"), QFileInfo(path).absoluteFilePath()}, &contentsRc);
+    const QString contents = run(QStringLiteral("dpkg-deb"), {QStringLiteral("--contents"), deb}, timeoutMs, kListingCap, &contentsRc);
     if (contentsRc != 0) {  // a download cut short: its header still reads, its files don't
         info.error = QStringLiteral("This file is damaged or incomplete. Download it again.");
         return info;
@@ -88,13 +86,9 @@ FileInfo inspectDeb(const QString &path)
     QString iconName;
     for (const QString &p : paths)
         if (p.startsWith(QLatin1String("./usr/share/applications/")) && p.endsWith(QLatin1String(".desktop")) && sizes.value(p) <= (1 << 20)) {
-            QProcess deb, tar;
-            deb.setStandardOutputProcess(&tar);
-            deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
-            tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), p});
-            deb.waitForFinished(60000);
-            tar.waitForFinished(60000);
-            for (const QString &line : QString::fromUtf8(tar.readAllStandardOutput().left(1 << 20)).split(QLatin1Char('\n')))
+            const QByteArray launcher = boundedPipe(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), deb}, QStringLiteral("tar"),
+                                                    {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), p}, timeoutMs, 1 << 20);
+            for (const QString &line : QString::fromUtf8(launcher).split(QLatin1Char('\n')))
                 if (line.startsWith(QLatin1String("Name=")) && line.size() > 5 && info.name == info.id)
                     info.name = line.mid(5).trimmed();
                 else if (line.startsWith(QLatin1String("Icon=")) && iconName.isEmpty())
@@ -102,30 +96,24 @@ FileInfo inspectDeb(const QString &path)
             break;
         }
     if (const QString member = debIconMember(paths, iconName, info.id); !member.isEmpty() && sizes.value(member) <= 512 * 1024) {
-        QProcess deb, tar;
-        deb.setStandardOutputProcess(&tar);
-        deb.start(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), QFileInfo(path).absoluteFilePath()});
-        tar.start(QStringLiteral("tar"), {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), member});
-        deb.waitForFinished(60000);
-        tar.waitForFinished(60000);
-        if (tar.exitCode() == 0)
-            info.iconPath = keepIcon(tar.readAllStandardOutput(), info.id);
+        int iconRc = -1;
+        const QByteArray icon = boundedPipe(QStringLiteral("dpkg-deb"), {QStringLiteral("--fsys-tarfile"), deb}, QStringLiteral("tar"),
+                                            {QStringLiteral("-xOf"), QStringLiteral("-"), QStringLiteral("--"), member}, timeoutMs, 512 * 1024, &iconRc);
+        if (iconRc == 0)
+            info.iconPath = keepIcon(icon, info.id);
     }
+    // each script read on its own, never the whole control part unpacked to disk
     QHash<QString, QByteArray> scripts;
-    QTemporaryDir control;
-    if (control.isValid()
-        && QProcess::execute(QStringLiteral("dpkg-deb"), {QStringLiteral("--control"), QFileInfo(path).absoluteFilePath(), control.path() + QStringLiteral("/c")}) == 0) {
-        for (const char *name : {"preinst", "postinst", "config"}) {
-            QFile f(control.path() + QStringLiteral("/c/") + QLatin1String(name));
-            if (f.open(QIODevice::ReadOnly))
-                scripts.insert(QLatin1String(name), f.read(1 << 20));
-        }
+    for (const char *name : {"preinst", "postinst", "config"}) {
+        const QByteArray script = boundedRun(QStringLiteral("dpkg-deb"), {QStringLiteral("--info"), deb, QLatin1String(name)}, timeoutMs, kScriptCap);
+        if (!script.isEmpty())
+            scripts.insert(QLatin1String(name), script);
     }
     info.addsSource = addsAptSource(paths, scripts);
     // What apt would pull in with it; a simulation, run as the user.
     const QString sim = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--no-remove"),
-                                                        QStringLiteral("--"), QFileInfo(path).absoluteFilePath()},
-                            &rc, true);
+                                                        QStringLiteral("--"), deb},
+                            timeoutMs, kSimulationCap, &rc, true);
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
         if (!missing.isEmpty())

@@ -3,6 +3,8 @@
 #include <QtTest>
 
 #include "localfile.h"
+#include "localfiles.h"
+#include "boundedrun.h"
 
 class TstLocalFile : public QObject
 {
@@ -36,6 +38,77 @@ class TstLocalFile : public QObject
     }
 
 private slots:
+    // audit 2026-12-15: inspecting a downloaded .deb read every program's output whole, waited on its
+    // pipes without stopping them, and unpacked its whole control part. A program's output has a cap
+    // and a time limit, and one that goes past either is stopped and counts as failed.
+    void a_program_that_writes_too_much_is_stopped()
+    {
+        QElapsedTimer t;
+        t.start();
+        int rc = 0;
+        const QByteArray out = boundedRun(QStringLiteral("sh"), {QStringLiteral("-c"), QStringLiteral("yes | head -c 80000000; sleep 40")},
+                                          60000, 1 << 20, &rc);
+        QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(rc, -1);
+        QVERIFY(out.size() <= (1 << 20));
+    }
+    void a_program_that_hangs_is_stopped()
+    {
+        QElapsedTimer t;
+        t.start();
+        int rc = 0;
+        boundedRun(QStringLiteral("sleep"), {QStringLiteral("40")}, 500, 1 << 20, &rc);
+        QVERIFY2(t.elapsed() < 10000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(rc, -1);
+    }
+    void a_program_within_its_limits_gives_all_its_output()
+    {
+        int rc = 7;
+        QCOMPARE(boundedRun(QStringLiteral("printf"), {QStringLiteral("a\\nb")}, 10000, 1 << 20, &rc), QByteArray("a\nb"));
+        QCOMPARE(rc, 0);
+        boundedRun(QStringLiteral("false"), {}, 10000, 1 << 20, &rc);
+        QCOMPARE(rc, 1);
+    }
+    void a_pipe_that_hangs_is_stopped_both_ends()
+    {
+        QElapsedTimer t;
+        t.start();
+        int rc = 0;
+        boundedPipe(QStringLiteral("sleep"), {QStringLiteral("40")}, QStringLiteral("cat"), {}, 500, 1 << 20, &rc);
+        QVERIFY2(t.elapsed() < 10000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(rc, -1);
+        int ok = -1;
+        QCOMPARE(boundedPipe(QStringLiteral("printf"), {QStringLiteral("hello")}, QStringLiteral("tr"), {QStringLiteral("a-z"), QStringLiteral("A-Z")},
+                             10000, 1 << 20, &ok), QByteArray("HELLO"));
+        QCOMPARE(ok, 0);
+    }
+    // A .deb whose dpkg-deb never answers (a hostile or broken archive) is given up on in time, at
+    // every step: its file list, its launcher, its install scripts.
+    void a_deb_that_never_answers_is_given_up_on()
+    {
+        QTemporaryDir bin;
+        const QString fake = bin.filePath("dpkg-deb");
+        QFile f(fake);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "--field) printf 'Package: stuck\\nVersion: 1\\nArchitecture: all\\n' ;;\n"
+                "--contents) printf -- '-rw-r--r-- root/root 10 2026-01-01 00:00 ./usr/share/applications/stuck.desktop\\n' ;;\n"
+                "*) sleep 40 ;;\n"
+                "esac\n");
+        f.close();
+        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(bin.path()) + ':' + path);
+        QTemporaryDir dir;
+        const QString deb = write(dir, "stuck.deb", "!<arch>\n");
+        QElapsedTimer t;
+        t.start();
+        const FileInfo info = inspectDeb(deb, 1000);
+        qputenv("PATH", path);
+        QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(info.id, QStringLiteral("stuck"));
+    }
     // An icon taken from a downloaded file or from the address in a .flatpakref is kept only if it is
     // a small PNG or a plain SVG; anything else falls back to the app's initial.
     void only_small_png_and_plain_svg_icons_are_kept()

@@ -362,6 +362,17 @@ open(p, "wb").write(b)' "$site/Cool-latest.AppImage"
   ! roninhub --cli updates | grep -q Plain || false
 }
 
+@test "a small AppImage that unpacks to far more is refused, never unpacked" {
+  # audit 2026-12-13/15: every launcher under 8 MiB was taken out, with no limit on them all together
+  appimage_home
+  tests/fixtures/make-appimage.sh "$HOME/Downloads/Bomb.AppImage" --bomb
+  [ "$(stat -c %s "$HOME/Downloads/Bomb.AppImage")" -lt 4194304 ]
+  run --separate-stderr roninhub --cli install-file "$HOME/Downloads/Bomb.AppImage"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"This AppImage is damaged or isn't an AppImage."* ]]
+  [ -z "$(ls -A "$HOME/Applications" 2>/dev/null)" ]
+}
+
 @test "a file that is not an AppImage is refused plainly" {
   appimage_home
   echo "not an app" > "$HOME/Downloads/fake.AppImage"
@@ -760,6 +771,32 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [ -z "$(ls -A /var/lib/roninhub/spool 2>/dev/null)" ]
 }
 
+# audit 2026-12-15: the helper runs as root, so it looked at a path before polkit was asked and said
+# whether it existed; a path the person can't reach is answered as if it didn't exist.
+@test "updates and update-all say so when the system's list can't be read, never 'up to date'" {
+  # audit 2026-12-15: an unreadable list came back as no updates, and update-all exited 0
+  helper_setup
+  echo "deb broken" > /etc/apt/sources.list.d/zz-broken.list
+  run --separate-stderr roninhub --cli updates
+  u_status=$status; u_err=$stderr
+  run --separate-stderr roninhub --cli update-all
+  rm -f /etc/apt/sources.list.d/zz-broken.list
+  [ "$u_status" -eq 1 ]; [[ "$u_err" == *"Couldn't check RoninOS for updates. Try again later."* ]]
+  [ "$status" -eq 1 ]; [[ "$stderr" == *"Couldn't check RoninOS for updates. Try again later."* ]]
+}
+
+@test "a path the person can't reach gets the same answer as one that doesn't exist" {
+  helper_setup; file_debs
+  d=$(mktemp -d); chmod 700 "$d"
+  cp "$WORK/files/thirdparty-app_1.0_all.deb" "$d/hidden.deb"; chmod 644 "$d/hidden.deb"; mkdir "$d/folder.deb"
+  call() { runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallFile s "$1" 2>&1; }
+  none=$(call "$d/none.deb" || true)
+  [[ "$none" == *"RoninHub can't find this file."* ]]
+  [ "$(call "$d/hidden.deb" || true)" = "$none" ]
+  [ "$(call "$d/folder.deb" || true)" = "$none" ]
+  rm -rf "$d"
+}
+
 @test "a downloaded .deb needs the admin password" {
   helper_setup; file_debs
   grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin_keep</allow_active>'
@@ -787,6 +824,7 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   [[ "$output" == *"admin-install yes"* ]]
   [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
+  [[ "$output" == *"admin-driver none"* ]]        # a kernel driver: always the password
   [[ "$output" == *"admin-flatpak-install yes"* ]]
   [[ "$output" == *"admin-flatpak-appstream yes"* ]]
   [[ "$output" == *"admin-reboot none"* ]]

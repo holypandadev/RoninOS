@@ -17,6 +17,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include "boundedrun.h"
 
 #include "zsync.h"
 
@@ -27,6 +28,11 @@ QString launchersDir() { return dataDir() + QStringLiteral("/applications"); }
 QString iconsDir() { return dataDir() + QStringLiteral("/roninhub/appimages"); }
 
 // What we take out of an AppImage: its launcher text and its icon (a file inside a temp dir).
+// What one look inside an AppImage may take out: each file, all of them together, how many.
+constexpr qint64 kMemberCap = 8 * 1024 * 1024;
+constexpr qint64 kTotalCap = 16 * 1024 * 1024;
+constexpr int kFilesCap = 64;
+
 struct Extracted {
     QString desktop;
     QString icon;
@@ -35,32 +41,32 @@ struct Extracted {
 
 bool unsquash(const QString &appImage, qint64 offset, const QString &root, const QStringList &patterns)
 {
-    // Only launchers and icons are taken out, and only small ones: a huge one never fills /tmp.
-    {
-        QProcess list;
-        list.start(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-o"), QString::number(offset), QStringLiteral("-lls"), appImage} + patterns);
-        if (!list.waitForFinished(60000)) {
-            list.kill();
-            return false;
-        }
-        for (const QByteArray &line : list.readAllStandardOutput().split('\n')) {
-            const QList<QByteArray> f = line.simplified().split(' ');
-            if (f.size() > 5 && f.at(0).startsWith('-') && f.at(2).toLongLong() > 8 * 1024 * 1024)
+    // Only launchers and icons are taken out, and only small ones, with a limit on them all together:
+    // a small AppImage that unpacks to far more never fills memory or /tmp.
+    int rc = -1;
+    const QByteArray listing = boundedRun(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-o"), QString::number(offset), QStringLiteral("-lls"), appImage} + patterns,
+                                          60000, 1 << 20, &rc);
+    if (rc < 0 || rc > 2)   // stopped at a limit, or no squashfs it can read
+        return false;
+    qint64 total = 0;
+    int files = 0;
+    for (const QByteArray &line : listing.split('\n')) {
+        const QList<QByteArray> f = line.simplified().split(' ');
+        if (f.size() > 5 && f.at(0).startsWith('-')) {
+            const qint64 size = f.at(2).toLongLong();
+            total += size;
+            if (size > kMemberCap || total > kTotalCap || ++files > kFilesCap)
                 return false;
         }
     }
-    QProcess p;
-    p.setProcessChannelMode(QProcess::MergedChannels);
-    p.start(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-no-xattrs"), QStringLiteral("-n"), QStringLiteral("-f"),
-                                                      QStringLiteral("-o"), QString::number(offset), QStringLiteral("-d"), root, appImage}
-                                              + patterns);
-    if (!p.waitForFinished(60000)) {
-        p.kill();
-        return false;
-    }
-    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() > 2)  // 2: some patterns matched nothing
-        qWarning("unsquashfs: %s", p.readAll().constData());
-    return p.exitStatus() == QProcess::NormalExit && p.exitCode() <= 2;
+    // its messages are only logged: a few KiB of them are enough
+    const QByteArray log = boundedRun(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-no-xattrs"), QStringLiteral("-n"), QStringLiteral("-f"),
+                                                                                QStringLiteral("-o"), QString::number(offset), QStringLiteral("-d"), root, appImage}
+                                                                        + patterns,
+                                      60000, 64 * 1024, &rc, true);
+    if (rc < 0 || rc > 2)  // 2: some patterns matched nothing
+        qWarning("unsquashfs: %s", log.constData());
+    return rc >= 0 && rc <= 2;
 }
 
 // The regular file a name inside the AppImage stands for, following its own relative links only.
