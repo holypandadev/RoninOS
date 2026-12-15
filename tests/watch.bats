@@ -240,3 +240,43 @@ mkrelease() { # <seconds from now the signature is valid until>
   [ "$status" -eq 1 ]
   grep -q 'tools/watch/same-list.sh "$old" mirror/backports.list' tools/watch/update.sh
 }
+
+@test "a prebuilt program moves only when its file matches the checksum its authors publish" {
+  # audit 2026-12-15: new versions of the prebuilt programs were published with no check of them
+  run python3 - <<'PY'
+import hashlib, json, sys
+sys.path.insert(0, "tools/watch")
+import upstream
+blob = b"the new zed"
+good = hashlib.sha256(blob).hexdigest()
+def fake(digest, sums=None):
+    def get(url, accept=None):
+        if url.startswith("https://api.github.com/repos/zed-industries/zed/releases/tags/"):
+            assets = [{"name": "zed-linux-x86_64.tar.gz", "digest": digest,
+                       "browser_download_url": "https://github.com/zed-industries/zed/releases/download/v2/zed-linux-x86_64.tar.gz"}]
+            if sums is not None:
+                assets.append({"name": "sha256sums.txt", "browser_download_url": "https://github.com/x/sums"})
+            return json.dumps({"assets": assets}).encode()
+        if url == "https://github.com/x/sums":
+            return sums.encode()
+        return blob
+    return get
+u = "https://github.com/zed-industries/zed/releases/download/v2/zed-linux-x86_64.tar.gz"
+upstream.get = fake("sha256:" + good); assert upstream.sha256(u) == good
+upstream.get = fake(None, f"{good}  zed-linux-x86_64.tar.gz\n"); assert upstream.sha256(u) == good
+upstream.get = fake(None); assert upstream.sha256(u) == good          # nothing published to check against
+for bad in (fake("sha256:" + "0" * 64), fake(None, "0" * 64 + "  zed-linux-x86_64.tar.gz\n")):
+    upstream.get = bad
+    try:
+        upstream.sha256(u); print("mismatch not caught"); sys.exit(1)
+    except upstream.ChecksumMismatch:
+        pass
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "a checksum mismatch holds the program back and is reported, not skipped quietly" {
+  grep -q 'except ChecksumMismatch' tools/watch/upstream.py
+  grep -q 'NOT moved' tools/watch/upstream.py
+}

@@ -91,8 +91,37 @@ def sid_version(source):
     return None
 
 
+class ChecksumMismatch(Exception):
+    """The file does not match the checksum its authors publish for it."""
+
+
+def published_sha256(url):
+    """The sha256 the authors publish for a file of a GitHub release: the asset's digest, or its line in
+    a checksums file of the same release. None when they publish none."""
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/([^/]+)$", url)
+    if not m:
+        return None
+    owner, repo, tag, name = m.groups()
+    rel = json.loads(get(f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}", "application/vnd.github+json"))
+    for a in rel.get("assets", []):
+        if a.get("name") == name and re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest") or ""):
+            return a["digest"].split(":", 1)[1]
+    for a in rel.get("assets", []):
+        if re.search(r"(sha256|checksum)", a.get("name", ""), re.I):
+            for line in get(a["browser_download_url"]).decode(errors="replace").splitlines():
+                f = line.split()
+                if len(f) >= 2 and re.fullmatch(r"[0-9a-fA-F]{64}", f[0]) and f[-1].lstrip("*").split("/")[-1] == name:
+                    return f[0].lower()
+    return None
+
+
 def sha256(url):
-    return hashlib.sha256(get(url)).hexdigest()
+    """The file's sha256; it must match the one its authors publish, when they publish one."""
+    got = hashlib.sha256(get(url)).hexdigest()
+    want = published_sha256(url)
+    if want and want != got:
+        raise ChecksumMismatch(f"{url}: sha256 {got}, but its authors publish {want}")
+    return got
 
 
 def section_span(text, header):
@@ -203,6 +232,11 @@ def main():
                     text = move_url_entry(text, header, have, want)
                     if kind in ("pkg", "files"):
                         bump_changelog(name, want, f"{name} {want} (was {have}), built and tested by the daily check.")
+        except ChecksumMismatch as err:
+            # never quietly: the file is not what its authors released
+            print(f"{header}: NOT moved ({err})", file=sys.stderr)
+            report.append(f"{name.strip(chr(34))}: {want} NOT moved, checksum mismatch: {err}")
+            continue
         except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError, IndexError) as err:
             print(f"{header}: skipped ({err})", file=sys.stderr)
             continue
