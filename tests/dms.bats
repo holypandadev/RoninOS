@@ -151,7 +151,7 @@ JS
 # audit 2026-12-15: a failed check showed a problem, but "hide when idle" hid it like "up to date"
 # (fifth audit), and a state nobody refreshed (no system bus) stayed "up to date" for ever.
 @test "the bar's updates icon: a failed or old check shows a problem, also with hide when idle" {
-  apt-get install -y -qq nodejs >/dev/null
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
   run node tests/fixtures/updates-state-test.js "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/roninos-updates-state.js"
   echo "$output"
   [ "$status" -eq 0 ]
