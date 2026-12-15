@@ -49,9 +49,9 @@ url = "https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.tar.gz"
 sha256 = "56527bb4f6f33563c8879f0ba140a9baacf282bf6481b22737b04998dbe7f7af"
 
 [pkg.darkly]
-version = "0.5.44"
-url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.44.tar.gz"
-sha256 = "450e46bbe3679f8566d43006ca44ff4b0466a96a7ddea95bb1d9fb4240a47c92"
+version = "0.5.49"
+url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.49.tar.gz"
+sha256 = "14e4072d72fe946f4ad095a1a02411a6b0518b03ff065db17cf044553aa3fb03"
 
 [pkg.decibels]
 version = "48.0"
