@@ -568,11 +568,11 @@ class ConfirmScreen(StepScreen):
         if m.mode == "alongside":
             main = Text.assemble(
                 f"{m.windows.name} will shrink to ", (pr.gb(m.windows_size), "bold"),
-                " and RoninOS will use ", (pr.gb(m.ronin_size), "bold"), f" on {pr.disk_name(m.disk)}.")
+                " and RoninOS will use ", (pr.gb(m.ronin_size), "bold"), f" on {pr.disk_title(m.disk)}.")
             small = ("Your Windows files are kept. Still, back up anything important first — "
                      "a power cut while resizing can damage data.")
         elif m.mode == "free":
-            main = Text(f"RoninOS will use the {pr.gb(m.free_space)} of free space on {pr.disk_name(m.disk)}.")
+            main = Text(f"RoninOS will use the {pr.gb(m.free_space)} of free space on {pr.disk_title(m.disk)}.")
             small = "Nothing else on the disk is changed. Still, back up anything important first."
         else:
             gone = f"{m.windows.name} and your files." if m.windows else "your files."

@@ -153,4 +153,5 @@ def disk_detail(d: DiskInfo) -> str:
 
 
 def disk_title(d: DiskInfo) -> str:
-    return f"{disk_name(d)} ({human_size(d.size)})"
+    """Model, size and device: two disks of the same model are told apart before anything is changed."""
+    return f"{disk_name(d)} ({human_size(d.size)}, {d.path.rsplit('/', 1)[-1]})"

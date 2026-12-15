@@ -28,7 +28,7 @@ class Model:
         zones = regional.read_zones(paths.zone_tab, paths.iso3166_tab)
         self.zones_in_file_order = zones
         self.zones = sorted(zones, key=lambda z: (z.city.casefold(), z.country.casefold()))
-        self.taken = validation.names_in_passwd(paths.passwd)
+        self.taken = validation.names_in_passwd(paths.passwd) + validation.names_in_passwd(paths.group)
 
         self.secure_boot_seen = False
         self._secure_boot_from = LANGUAGE

@@ -1,3 +1,24 @@
+roninos-installer (0.1.4) trixie; urgency=medium
+
+  * Windows stopped with Fast Startup (or hibernated) is caught from
+    hiberfil.sys itself, and is not offered for shrinking.
+  * A disk formatted whole, with no partition table, says what it holds
+    instead of "empty".
+  * An install that fails after its boot loader went onto a shared EFI
+    partition takes its boot entry and files away and puts the boot order
+    back.
+  * Next to Windows, RoninOS goes in the room just made right after it.
+  * The confirmation names the device (nvme0n1, sda) with the disk.
+  * A password needs at least 6 characters, and a user name can't be one of
+    the system's groups (checked again before any disk is touched).
+  * Closing the installer's window no longer stops the install halfway, and
+    a second install can't start while one runs.
+  * The account is no longer in the input group.
+  * Next to Windows on a disk with 4096-byte sectors, the shrunk partition's
+    end is counted in the disk's own sectors.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 03:11:09 -0400
+
 roninos-installer (0.1.3) trixie; urgency=medium
 
   * A PC with a Broadcom WiFi card that needs Broadcom's driver and Secure Boot

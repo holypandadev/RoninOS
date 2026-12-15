@@ -1,4 +1,5 @@
 import os
+import re
 import stat
 
 import pytest
@@ -108,7 +109,7 @@ async def test_walk_whole_disk(fake_env, monkeypatch):
         await pilot.press("enter")
         await wait_for(pilot, lambda: app.model.step == "confirm", what="confirm step")
         seen.append(screen_text(app))
-        assert "Everything on Seagate Barracuda (2 TB) will be erased" in seen[-1]
+        assert "Everything on Seagate Barracuda (2 TB, sda) will be erased" in seen[-1]
         assert "Erase and install" in seen[-1] and "Go back" in seen[-1]
         await pilot.click("#next")
         await wait_for(pilot, lambda: app.model.step in ("installing", "done"), what="install start")
@@ -164,6 +165,7 @@ async def test_walk_alongside_with_split(fake_env, monkeypatch):
         seen.append(screen_text(app))
         ronin = (b.total - chosen) // 10**9
         assert f"Windows 11 will shrink to {chosen // 10**9} GB and RoninOS will use {ronin} GB" in seen[-1]
+        assert "on Samsung 980 PRO (1 TB, nvme0n1)." in seen[-1]
         await pilot.click("#next")                          # "Install"
         cfg = await finish_install(app, pilot, seen, fake_env)
     assert cfg["MODE"] == "alongside" and cfg["WINDOWS_SIZE"] == str(chosen) and cfg["DISK"] == "/dev/nvme0n1"
@@ -184,7 +186,7 @@ async def test_walk_free_space_next_to_another_linux(fake_env, monkeypatch):
         await wait_for(pilot, lambda: m.step == "how", what="how step")
         await pilot.pause()
         seen.append(screen_text(app))
-        assert "Kingston KC3000 (1 TB) has 120 GB of free space." in seen[-1]
+        assert "Kingston KC3000 (1 TB, nvme1n1) has 120 GB of free space." in seen[-1]
         assert "Use the free space" in seen[-1] and "Use a whole disk" in seen[-1]
         assert "alongside Windows" not in seen[-1]
         assert m.mode == "free"
@@ -192,7 +194,7 @@ async def test_walk_free_space_next_to_another_linux(fake_env, monkeypatch):
         await wait_for(pilot, lambda: m.step == "confirm", what="confirm step")
         await pilot.pause()
         seen.append(screen_text(app))
-        assert "RoninOS will use the 120 GB of free space on Kingston KC3000." in seen[-1]
+        assert "RoninOS will use the 120 GB of free space on Kingston KC3000 (1 TB, nvme1n1)." in seen[-1]
         assert "Nothing else on the disk is changed." in seen[-1]
         assert "Erase" not in seen[-1]
         await pilot.click("#next")                          # "Install"
@@ -336,7 +338,8 @@ async def test_hibernated_windows_disables_alongside(fake_env, monkeypatch):
         await pilot.press("enter")
         await wait_for(pilot, lambda: m.step == "confirm", what="confirm step")
         await pilot.pause()
-        assert "including Windows 11 and your files" in screen_text(app)
+        # the longer disk title (with its device) wraps the line elsewhere: compare the words
+        assert "including Windows 11 and your files" in " ".join(re.sub(r"[│╭╮╰╯─]", " ", screen_text(app)).split())
 
 
 async def test_not_enough_room_offers_only_whole_disk(fake_env, monkeypatch):
@@ -394,6 +397,10 @@ async def test_account_problems_shown(fake_env):
         assert "Choose a password." in text
         await pilot.press("backspace", "backspace", "backspace", "backspace")
         await type_text(pilot, "root")
+        await pilot.pause()
+        assert note(app, "username") == "This name is already used by the system. Pick another one."
+        await pilot.press("backspace", "backspace", "backspace", "backspace")
+        await type_text(pilot, "audio")                   # a group of the system's own
         await pilot.pause()
         assert note(app, "username") == "This name is already used by the system. Pick another one."
         await app.go("account")

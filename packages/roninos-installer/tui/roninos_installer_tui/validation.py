@@ -27,6 +27,8 @@ def password_problem(password: str) -> str:
         return "Choose a password."
     if _has_line_break(password):
         return "The password can't contain a line break."
+    if len(password) < 6:
+        return "Use at least 6 characters."
     return ""
 
 
