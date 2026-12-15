@@ -184,6 +184,24 @@ fake_gh_issues() { # <open issue number or empty>
   grep -q 'each part is now tried on its own' "$b/gh-calls"
 }
 
+@test "a failed candidate's branch is deleted once the issue says what it held, with the commit it was at" {
+  # audit 2026-12-15: only a passing candidate's watch/ branch was deleted; failed ones piled up
+  printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\ncase "$*" in *"git/ref/heads/"*) echo 0123abcd ;; esac\nexit 0\n' "$b" > "$b/gh"; chmod +x "$b/gh"
+  run env PATH="$b:$PATH" ONLY= PARTS=backports ISO=failure TESTS=success BRANCH=watch/20261215-9 \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -q '0123abcd' "$b/gh-calls"
+  grep -qx 'api -X DELETE repos/o/r/git/refs/heads/watch/20261215-9' "$b/gh-calls"
+  # the issue is written first, then the branch goes
+  [ "$(grep -n 'issue' "$b/gh-calls" | tail -n1 | cut -d: -f1)" -lt "$(grep -n 'X DELETE' "$b/gh-calls" | cut -d: -f1)" ]
+  # never a branch that is not a candidate
+  : > "$b/gh-calls"
+  run env PATH="$b:$PATH" ONLY= PARTS=backports ISO=failure TESTS=success BRANCH=main \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
+  ! grep -q 'X DELETE' "$b/gh-calls" || false
+  sed -n '/^  hold:/,/^  next:/p' .github/workflows/watch.yml | grep -q 'contents: write'
+}
+
 @test "the daily check's hold step runs tools/watch/hold.sh" {
   grep -q 'run: tools/watch/hold.sh' .github/workflows/watch.yml
 }
