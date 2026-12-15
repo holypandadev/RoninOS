@@ -8,6 +8,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QVersionNumber>
 
 bool validPackageName(const QString &name)
 {
@@ -150,12 +151,14 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
     // apt picks the older branch only once the pin package is installed: pin first; from 620 that
     // is a downgrade.
     if (driver == QLatin1String("nvidia-legacy"))
-        // likewise 620's open kernel modules and its power daemon, which 580 lacks
+        // likewise 620's open kernel modules and its power daemon, which 580 lacks. With the pin in,
+        // removing them makes apt take the 620 packages that stay (the X driver) down to 580, from
+        // the download just made.
         return {aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
                 {QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("install"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")},
-                remove + QStringList{QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"),
-                                     QStringLiteral("nvidia-powerd")},
+                QStringList{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--allow-downgrades"), QStringLiteral("--"),
+                            QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"), QStringLiteral("nvidia-powerd")},
                 {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")}};
     return {};
@@ -204,4 +207,24 @@ QString copyFailureMessage(int error)
     if (error == ENOSPC || error == EDQUOT)
         return QStringLiteral("There isn't enough free space to install this app.");
     return QStringLiteral("RoninHub couldn't read this file.");
+}
+
+bool nvidiaModulesBuilt(const QString &modulesDir)
+{
+    // "7.10.2+deb13-amd64": by its version numbers first, then by the rest
+    auto newer = [](const QString &a, const QString &b) {
+        const int c = QVersionNumber::compare(QVersionNumber::fromString(a), QVersionNumber::fromString(b));
+        return c != 0 ? c > 0 : a > b;
+    };
+    QString newest;
+    for (const QString &k : QDir(modulesDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build")) && (newest.isEmpty() || newer(k, newest)))
+            newest = k;
+    if (newest.isEmpty())
+        return false;
+    const QDir dkms(modulesDir + QLatin1Char('/') + newest + QStringLiteral("/updates/dkms"));
+    for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"})
+        if (dkms.entryList({QLatin1String(m) + QStringLiteral(".ko*")}, QDir::Files).isEmpty())
+            return false;
+    return true;
 }

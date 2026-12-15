@@ -178,9 +178,15 @@ void addSizes(QList<UpgradeInfo> &list, const QStringList &aptArgs)
         const QStringList f = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (f.size() < 3)
             continue;
+        // name_version_arch.deb: a package of the second architecture is "name:arch" in the list
         const QString pkg = f.at(1).section(QLatin1Char('_'), 0, 0);
+        const QString arch = f.at(1).section(QLatin1Char('_'), -1).section(QLatin1Char('.'), 0, 0);
+        const QString qualified = pkg + QLatin1Char(':') + arch;
+        bool listedQualified = false;
+        for (const auto &u : list)
+            listedQualified = listedQualified || u.name == qualified;
         for (auto &u : list)
-            if (u.name == pkg)
+            if (u.name == (listedQualified ? qualified : pkg))
                 u.size = f.at(2).toLongLong();
     }
 }
@@ -560,7 +566,8 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
                                bool puttingBack, bool canPutBack)
 {
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
-    connect(&m_apt, &AptRunner::finished, this, [=, this](bool ok, const QString &output) {
+    connect(&m_apt, &AptRunner::finished, this, [=, this](bool aptOk, const QString &output) {
+        bool ok = aptOk;
         if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, driver, steps, step + 1, puttingBack, canPutBack); });
@@ -568,6 +575,14 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         }
         if (!ok)
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+        // apt can finish even when DKMS built no module (audit 2026-12-15): without them, no driver
+        const bool built = !ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")));
+        if (!built) {
+            qWarning("apt finished, but the NVIDIA driver's kernel modules weren't built");
+            ok = false;
+        }
+        if (!ok && !puttingBack)
+            m_driverNotBuilt = !built;   // why the change failed, for the message after a put back
         if (!ok && !puttingBack && canPutBack && step > 0) {
             const QString old = driver == QLatin1String("nvidia") ? QStringLiteral("nvidia-legacy") : QStringLiteral("nvidia");
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old, prefsWithout580Dir()), 0, true, false); });
@@ -577,10 +592,13 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         j.finished = true;
         j.ok = ok && !puttingBack;
         if (!puttingBack)
-            j.message = ok ? QString() : QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.");
+            j.message = ok       ? QString()
+                        : built ? QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.")
+                                : QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel. Try again after the next update.");
         else if (ok)
-            j.message = QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
-                                       "Check your internet connection and try again.");
+            j.message = m_driverNotBuilt ? QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so the one you had was put back.")
+                                         : QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
+                                                          "Check your internet connection and try again.");
         else
             j.message = QStringLiteral("Couldn't install the NVIDIA driver, nor put back the one you had. "
                                        "To get it back, restart and choose the version from before this change in the boot menu.");
@@ -1053,4 +1071,11 @@ QString HubService::SetAutologin(bool on)
     emit Finished(id, true, {});
     return id;
     });
+}
+
+bool HubService::Busy()
+{
+    touch();
+    // between a driver change's runs apt is idle, but the job goes on
+    return m_apt.isRunning() || !m_current.isEmpty() || repairing();
 }

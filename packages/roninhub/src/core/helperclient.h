@@ -20,6 +20,7 @@ public:
     QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) override;
     QStringList stagedPackages() const override;
     bool staged() const override;
+    bool systemBusy() const override;
     Job *restartToUpdate() override;
     Job *installFile(const QString &path, const QString &name) override;
     Job *installDriver(const QString &flavour) override;

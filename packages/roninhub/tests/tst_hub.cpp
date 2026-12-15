@@ -652,6 +652,31 @@ private slots:
         QCOMPARE(readStatus(status).value("count").toInt(), 1);
     }
 
+    // audit 2026-12-15: with no internet, apt update fails but the old list still reads fine; the bar
+    // showed "up to date". A check whose refresh failed is written as failed, keeping the last good time.
+    void a_check_without_internet_is_written_as_failed()
+    {
+        const QString status = stateDir.path() + "/offline/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());  // refresh
+        QTRY_COMPARE(readStatus(status).value("count").toInt(), 1);
+        QCOMPARE(readStatus(status).value("failed").toBool(), false);
+        const qint64 good = readStatus(status).value("checked").toInteger();
+        QTest::qWait(1100);   // a new check would get a later time
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("no network"));
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), true);
+        QCOMPARE(readStatus(status).value("checked").toInteger(), good);
+        QCOMPARE(hub->listFailed(), true);
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
+    }
+
     void the_background_check_says_updates_are_available_only_when_there_are_more()
     {
         const QString status = stateDir.path() + "/check/updates.json";
@@ -1084,6 +1109,20 @@ private slots:
         fp->jobs.last()->finish(true);
         QTRY_VERIFY(!hub->busy());
         QVERIFY(busy.size() >= 1);
+        hub->restartNow();
+        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+    }
+    // audit 2026-12-15: another program (the command line, a second window) can have the helper
+    // running apt; a restart then cuts dpkg off just the same.
+    void restart_waits_for_system_work_of_another_program()
+    {
+        wireRestart();
+        hub->load();
+        debs->systemBusyFlag = true;
+        hub->restartNow();
+        QVERIFY(commands->calls.isEmpty());
+        QCOMPARE(hub->message(), QStringLiteral("RoninHub is still working. Restart when it's done."));
+        debs->systemBusyFlag = false;
         hub->restartNow();
         QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
     }

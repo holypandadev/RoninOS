@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -81,7 +82,17 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
 
 Job *HelperClient::install(const QString &package, const QString &) { return call(QStringLiteral("InstallDeb"), {package}); }
 Job *HelperClient::remove(const QString &package, const QString &) { return call(QStringLiteral("RemoveDeb"), {package}); }
-Job *HelperClient::refresh() { return call(QStringLiteral("Refresh"), {}); }
+Job *HelperClient::refresh()
+{
+    // as for the list: no system bus at all is no RoninOS system (a build or test container), and
+    // there is nothing to refresh; a helper that is there and fails (no internet) is a failed check
+    if (!m_bus.isConnected()) {
+        auto *job = new Job(this);
+        job->finish(true, QString());
+        return job;
+    }
+    return call(QStringLiteral("Refresh"), {});
+}
 Job *HelperClient::downloadUpgrades(const QStringList &packages) { return call(QStringLiteral("DownloadUpgrades"), {packages}); }
 
 QList<UpgradeInfo> HelperClient::planUpgrades(const QStringList &packages, QString *error)
@@ -134,6 +145,15 @@ bool HelperClient::staged() const
 
 Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}); }
 Job *HelperClient::installDriver(const QString &flavour) { return call(QStringLiteral("InstallDriver"), {flavour}); }
+bool HelperClient::systemBusy() const
+{
+    // a helper that isn't running has nothing running: never start it only to ask
+    if (!m_bus.isConnected() || !m_bus.interface() || !m_bus.interface()->isServiceRegistered(service))
+        return false;
+    const QDBusReply<bool> r = m_bus.call(QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("Busy")), QDBus::Block, 3000);
+    return r.isValid() && r.value();
+}
+
 QString HelperClient::candidate(const QString &package) const
 {
     QProcess p;

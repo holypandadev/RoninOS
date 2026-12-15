@@ -45,6 +45,9 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580);
 // Copies apt's preference files (etcDir) to outDir, made fresh, leaving out the 580 pin.
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
+// modulesDir: /lib/modules. True when the newest kernel there with headers (the one DKMS builds for
+// and the next boot uses) has the NVIDIA driver's four modules.
+bool nvidiaModulesBuilt(const QString &modulesDir);
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);

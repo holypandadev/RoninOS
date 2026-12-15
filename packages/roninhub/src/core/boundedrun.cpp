@@ -3,6 +3,8 @@
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <signal.h>
+#include <unistd.h>
 
 namespace {
 
@@ -11,6 +13,16 @@ void prepare(QProcess &p)
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));  // messages are parsed
     p.setProcessEnvironment(env);
+    // a group of its own: what it starts (dpkg-deb runs tar and a decompressor) goes with it
+    p.setChildProcessModifier([] { ::setpgid(0, 0); });
+}
+
+// Kills whatever is left of the program's group, the program itself included. The group's id is
+// not given to another process while any member lives, so this never reaches a stranger.
+void killGroup(qint64 pid)
+{
+    if (pid > 0)
+        ::kill(-pid_t(pid), SIGKILL);
 }
 
 // Reads `from` until it ends, the time runs out or more than maxBytes came (maxBytes < 0: its
@@ -67,8 +79,10 @@ QByteArray boundedRun(const QString &program, const QStringList &args, int timeo
     QElapsedTimer t;
     t.start();
     p.start(program, args);
+    const qint64 pid = p.processId();
     QByteArray out;
     const bool within = drain(p, t, timeoutMs, maxBytes, &out);
+    killGroup(pid);
     if (!within)
         stop(p);
     if (exitCode)
@@ -89,6 +103,7 @@ QByteArray boundedPipe(const QString &first, const QStringList &firstArgs, const
     t.start();
     a.start(first, firstArgs);
     b.start(second, secondArgs);
+    const qint64 pa = a.processId(), pb = b.processId();
     QByteArray out;
     bool within = drain(b, t, timeoutMs, maxBytes, &out);
     // the reader can be done before the writer is (tar has its member): the writer gets the time left
@@ -97,6 +112,8 @@ QByteArray boundedPipe(const QString &first, const QStringList &firstArgs, const
             a.waitForFinished(int(qMin<qint64>(timeoutMs - t.elapsed(), 200)));
         within = a.state() == QProcess::NotRunning;
     }
+    killGroup(pa);
+    killGroup(pb);
     if (!within) {
         stop(a);
         stop(b);

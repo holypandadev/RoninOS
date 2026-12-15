@@ -39,6 +39,8 @@ struct IDebs {
     // error: set, in plain words, when they can't be installed on their own.
     virtual QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) = 0;
     virtual bool staged() const = 0;  // a downloaded batch waits for the next restart
+    // The system helper is running apt right now, for this program or another one.
+    virtual bool systemBusy() const { return false; }
     virtual QStringList stagedPackages() const = 0;  // the packages in it
     virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password
     // Packages installed that way, each with the apt source files it added (none: no updates).

@@ -8,16 +8,28 @@ setup() { [ -n "${DEBS:-}" ] && [ -n "${NVDEBS:-}" ] || skip "set DEBS and NVDEB
 
 repo() {
   dpkg --add-architecture i386
+  # Debian's container image empties apt's cache after every dpkg run; RoninOS doesn't, and a
+  # driver change relies on what it downloaded before removing anything
+  rm -f /etc/apt/apt.conf.d/docker-clean
   R=$(mktemp -d); chmod 755 "$R"
   cp "$DEBS"/roninos-nvidia*_*.deb "$NVDEBS"/*.deb "$R"/
   cp "$DEBS"/linux-*.deb "$R"/ 2>/dev/null || true   # the kernel RoninOS serves, as the gate allows
   (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
-  echo "deb [trusted=yes] file:$R ./" > /etc/apt/sources.list.d/roninos-test.list
+  # copy:, not file: apt copies the packages into its cache as from a real mirror, so a download
+  # before a change can be checked, and an install from that cache alone (--no-download)
+  echo "deb [trusted=yes] copy:$R ./" > /etc/apt/sources.list.d/roninos-test.list
   sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
   # as on RoninOS: trixie-backports, pinned for the kernel and the graphics stack
   printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' > /etc/apt/sources.list.d/backports.sources
   cp packages/roninos-branding/files/preferences.d/roninos /etc/apt/preferences.d/
   apt-get update -qq
+}
+
+# the kernel DKMS built for (the one with headers) has the branch's four modules, under its license
+built_for_kernel() { # license
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko* >/dev/null || return 1; done
+  modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx "$1"
 }
 
 # every package of the branch's mirror list is installed at that version, 64- and 32-bit
@@ -117,14 +129,14 @@ all_at() { # list: each package at the version the list gives
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   # downloaded, nothing changed yet: 580 and its pin are still in
   dpkg-query -W -f='${Status}\n' roninos-nvidia-legacy roninos-nvidia-legacy-pin | grep -c 'install ok installed' | grep -qx 2
-  # the test repository is local (file:), whose packages apt reads in place instead of copying to its cache
-  [[ "$output" == *"download only mode"* ]]
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
+  ls /var/cache/apt/archives/nvidia-driver_620*.deb
+  # from here on nothing more comes from the network (--no-download: only what was downloaded)
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  # (no --no-download here: apt cannot install from a local file: repository with it)
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  built_for_kernel 'Dual MIT/GPL'
 }
 
 @test "a PC on the 620 driver moves to 580 (an older card): RoninHub's steps" {
@@ -135,9 +147,12 @@ all_at() { # list: each package at the version the list gives
   run env DEBIAN_FRONTEND=noninteractive apt-get -y -d install --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y purge -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
+  ls /var/cache/apt/archives/nvidia-driver_580*.deb
+  # with the pin in, removing 620 takes the X driver down to 580, from the download just made
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades -- roninos-nvidia-legacy
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  built_for_kernel NVIDIA
 }

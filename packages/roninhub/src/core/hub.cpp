@@ -699,7 +699,8 @@ void Hub::refreshUpdateList()
             applyUpdates(m_updatesWatcher->result());
             timingMark(QStringLiteral("updates: list in"));
             // a list that couldn't be read is no check: the bar must not show it as up to date
-            m_listFailed = !m_updatesWatcher->result().systemError.isEmpty();
+            // nor is one whose refresh failed (no internet): the list is the old one
+            m_listFailed = m_refreshFailed || !m_updatesWatcher->result().systemError.isEmpty();
             if (!m_listFailed)
                 m_checkedAt = QDateTime::currentSecsSinceEpoch();
             writeStatus();
@@ -1504,7 +1505,7 @@ void Hub::needRestart(const QString &reason)
 void Hub::restartNow()
 {
     // A restart cuts off whatever is installing or updating.
-    if (busy()) {
+    if (busy() || (m_debs && m_debs->systemBusy())) {
         setMessage(QStringLiteral("RoninHub is still working. Restart when it's done."));
         return;
     }

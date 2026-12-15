@@ -33,32 +33,45 @@ constexpr qint64 kMemberCap = 8 * 1024 * 1024;
 constexpr qint64 kTotalCap = 16 * 1024 * 1024;
 constexpr int kFilesCap = 64;
 
+// What one look inside has taken out so far, over all its steps.
+struct Budget {
+    qint64 bytes = 0;
+    int files = 0;
+    bool over = false;   // a step would have passed a limit: the whole look fails
+};
+
 struct Extracted {
     QString desktop;
     QString icon;
     QString error;
 };
 
-bool unsquash(const QString &appImage, qint64 offset, const QString &root, const QStringList &patterns)
+bool unsquash(const QString &appImage, qint64 offset, const QString &root, const QStringList &patterns, Budget &budget)
 {
-    // Only launchers and icons are taken out, and only small ones, with a limit on them all together:
-    // a small AppImage that unpacks to far more never fills memory or /tmp.
+    // Only launchers and icons are taken out, and only small ones, with a limit on them all together
+    // over every step of one look: a small AppImage that unpacks to far more never fills memory or /tmp.
+    if (budget.over)
+        return false;
     int rc = -1;
     const QByteArray listing = boundedRun(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-o"), QString::number(offset), QStringLiteral("-lls"), appImage} + patterns,
                                           60000, 1 << 20, &rc);
     if (rc < 0 || rc > 2)   // stopped at a limit, or no squashfs it can read
         return false;
-    qint64 total = 0;
-    int files = 0;
+    qint64 total = budget.bytes;
+    int files = budget.files;
     for (const QByteArray &line : listing.split('\n')) {
         const QList<QByteArray> f = line.simplified().split(' ');
         if (f.size() > 5 && f.at(0).startsWith('-')) {
             const qint64 size = f.at(2).toLongLong();
             total += size;
-            if (size > kMemberCap || total > kTotalCap || ++files > kFilesCap)
+            if (size > kMemberCap || total > kTotalCap || ++files > kFilesCap) {
+                budget.over = true;
                 return false;
+            }
         }
     }
+    budget.bytes = total;
+    budget.files = files;
     // its messages are only logged: a few KiB of them are enough
     const QByteArray log = boundedRun(QStringLiteral("unsquashfs"), QStringList{QStringLiteral("-no-xattrs"), QStringLiteral("-n"), QStringLiteral("-f"),
                                                                                 QStringLiteral("-o"), QString::number(offset), QStringLiteral("-d"), root, appImage}
@@ -70,7 +83,7 @@ bool unsquash(const QString &appImage, qint64 offset, const QString &root, const
 }
 
 // The regular file a name inside the AppImage stands for, following its own relative links only.
-QString resolve(const QString &appImage, qint64 offset, const QString &root, QString name)
+QString resolve(const QString &appImage, qint64 offset, const QString &root, QString name, Budget &budget)
 {
     for (int hops = 0; hops < 4; ++hops) {
         const QFileInfo fi(root + QLatin1Char('/') + name);
@@ -81,7 +94,7 @@ QString resolve(const QString &appImage, qint64 offset, const QString &root, QSt
             return {};
         const QString dir = QFileInfo(name).path();
         name = (dir == QLatin1String(".") ? QString() : dir + QLatin1Char('/')) + raw;
-        if (!QFileInfo::exists(root + QLatin1Char('/') + name) && !unsquash(appImage, offset, root, {name}))
+        if (!QFileInfo::exists(root + QLatin1Char('/') + name) && !unsquash(appImage, offset, root, {name}, budget))
             return {};
     }
     return {};
@@ -103,14 +116,15 @@ Extracted extract(const QString &path, const QString &scratch)
     }
     f.close();
     const QString root = scratch + QStringLiteral("/root");
-    if (!unsquash(path, offset, root, {QStringLiteral("*.desktop"), QStringLiteral(".DirIcon")})) {
+    Budget budget;
+    if (!unsquash(path, offset, root, {QStringLiteral("*.desktop"), QStringLiteral(".DirIcon")}, budget)) {
         out.error = QStringLiteral("This AppImage is damaged or isn't an AppImage.");
         return out;
     }
     const QStringList desktops = QDir(root).entryList({QStringLiteral("*.desktop")}, QDir::Files | QDir::System | QDir::Hidden, QDir::Name);
     QString iconName;
     if (!desktops.isEmpty()) {
-        const QString file = resolve(path, offset, root, desktops.first());
+        const QString file = resolve(path, offset, root, desktops.first(), budget);
         QFile d(file);
         if (!file.isEmpty() && QFileInfo(file).size() < (1 << 20) && d.open(QIODevice::ReadOnly))
             out.desktop = QString::fromUtf8(d.readAll());
@@ -122,15 +136,17 @@ Extracted extract(const QString &path, const QString &scratch)
     if (!iconName.isEmpty() && !iconName.contains(QLatin1Char('/'))) {
         for (const char *ext : {".png", ".svg"}) {
             const QString name = iconName + QLatin1String(ext);
-            unsquash(path, offset, root, {name});
-            if (const QString found = resolve(path, offset, root, name); !found.isEmpty()) {
+            unsquash(path, offset, root, {name}, budget);
+            if (const QString found = resolve(path, offset, root, name, budget); !found.isEmpty()) {
                 out.icon = found;
                 break;
             }
         }
     }
     if (out.icon.isEmpty())
-        out.icon = resolve(path, offset, root, QStringLiteral(".DirIcon"));
+        out.icon = resolve(path, offset, root, QStringLiteral(".DirIcon"), budget);
+    if (budget.over)
+        return Extracted{{}, {}, QStringLiteral("This AppImage is damaged or isn't an AppImage.")};
     return out;
 }
 
