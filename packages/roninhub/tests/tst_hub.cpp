@@ -614,6 +614,44 @@ private slots:
         QCOMPARE(readStatus(status).value("restart").toBool(), true);
     }
 
+    // audit 2026-12-15: a check that couldn't read the system's list wrote "count": 0, which the bar's
+    // icon showed as up to date. A failed check says so, and keeps the count and time of the last good one.
+    void a_failed_check_is_not_written_as_up_to_date()
+    {
+        const QString status = stateDir.path() + "/failed/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}, {"libfoo1", "1", "2", 5}};
+        hub->load();
+        refreshUpdates();
+        QJsonObject good = readStatus(status);
+        QCOMPARE(good.value("count").toInt(), 2);
+        QCOMPARE(good.value("failed").toBool(), false);
+        good.insert("checked", 1000);   // an earlier check, so a new time can't pass for the old one
+        {
+            QFile f(status);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(good).toJson(QJsonDocument::Compact));
+        }
+        // the timer's check, in a process of its own, that can't read the list
+        make();
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->upgradeError = QStringLiteral("apt is busy");
+        hub->load();
+        refreshUpdates();
+        const QJsonObject bad = readStatus(status);
+        QCOMPARE(bad.value("failed").toBool(), true);
+        QCOMPARE(bad.value("count").toInt(), 2);
+        QCOMPARE(bad.value("checked").toInteger(), 1000);
+        // and the next good check clears it
+        debs->upgradeError.clear();
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
+        refreshUpdates();
+        QCOMPARE(readStatus(status).value("failed").toBool(), false);
+        QCOMPARE(readStatus(status).value("count").toInt(), 1);
+    }
+
     void the_background_check_says_updates_are_available_only_when_there_are_more()
     {
         const QString status = stateDir.path() + "/check/updates.json";
@@ -923,6 +961,15 @@ private slots:
         QVERIFY(settled.wait(10000));
         QVERIFY(!n.waiting());
     }
+    // A notice's text may hold names from outside (an app's own name). A server that reads markup in
+    // the body gets them escaped; one that doesn't gets them as they are (audit 2026-12-15).
+    void a_notice_body_never_carries_markup()
+    {
+        const QString body = QStringLiteral("<b>Evil</b> & <img src=\"https://x.example/a.png\">");
+        QCOMPARE(DesktopNotifier::bodyText(body, {QStringLiteral("actions"), QStringLiteral("body-markup")}),
+                 QStringLiteral("&lt;b&gt;Evil&lt;/b&gt; &amp; &lt;img src=&quot;https://x.example/a.png&quot;&gt;"));
+        QCOMPARE(DesktopNotifier::bodyText(body, {QStringLiteral("actions")}), body);
+    }
     void notification_has_restart_now_and_later()
     {
         QCOMPARE(DesktopNotifier::actions(QStringLiteral("Restart now")),
@@ -1020,6 +1067,25 @@ private slots:
         hub->restartNow();
         QTRY_VERIFY(debs->calls.contains("restart-to-update"));
         QVERIFY(commands->calls.isEmpty());
+    }
+    // audit 2026-12-15: Restart now while an install or update runs cut it off. While RoninHub is
+    // working it doesn't restart; it says to wait, and restarts when asked again after.
+    void restart_waits_for_running_work()
+    {
+        wireRestart();
+        hub->load();
+        hub->install("org.blender.Blender", "flatpak");
+        QTRY_VERIFY(!fp->jobs.isEmpty());
+        QVERIFY(hub->busy());
+        QSignalSpy busy(hub, &Hub::busyChanged);
+        hub->restartNow();
+        QVERIFY(commands->calls.isEmpty());
+        QCOMPARE(hub->message(), QStringLiteral("RoninHub is still working. Restart when it's done."));
+        fp->jobs.last()->finish(true);
+        QTRY_VERIFY(!hub->busy());
+        QVERIFY(busy.size() >= 1);
+        hub->restartNow();
+        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
     }
     // After that restart RoninHub says once how it went, from the update's result file.
     void offline_update_result_is_said_once()

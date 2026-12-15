@@ -134,8 +134,9 @@ Flickable {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.name
                     onClicked: {
-                        DesktopSettings.setMode(modelData.id)
+                        // said first: a change that fails replaces it with why
                         root.confirmed(modelData.name + " mode on")
+                        DesktopSettings.setMode(modelData.id)
                     }
                     background: Rectangle {
                         radius: Theme.radius
@@ -270,8 +271,8 @@ Flickable {
                 small: true
                 text: "Back to RoninOS default"
                 onClicked: {
-                    DesktopSettings.resetToDefault()
                     root.confirmed("RoninOS's desktop is back")
+                    DesktopSettings.resetToDefault()
                 }
             }
         }

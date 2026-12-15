@@ -634,6 +634,63 @@ private slots:
         QVERIFY(page->z() > find("sidebar")->z());
     }
 
+    // audit 2026-12-15: a message (an install that failed, how the restart's update went) shown while
+    // the welcome is up was hidden behind it. The message bar sits above the welcome.
+    void a_message_shows_above_the_welcome()
+    {
+        welcomeFile = welcomeDir.path() + "/" + QTest::currentTestFunction() + "/roninhub/welcome-seen";
+        open(false);
+        QTRY_VERIFY(shown(find("welcomePage")));
+        hub->install("org.blender.Blender", "flatpak");
+        QTRY_VERIFY(!fp->jobs.isEmpty());
+        fp->jobs.last()->finish(false, QStringLiteral("Couldn't install Blender."));
+        QTRY_VERIFY(shown(find("messageBar")));
+        QQuickItem *bar = find("messageBar"), *welcome = find("welcomePage");
+        QCOMPARE(bar->parentItem(), welcome->parentItem());
+        QVERIFY2(bar->z() > welcome->z(), qPrintable(QString("bar z %1, welcome z %2").arg(bar->z()).arg(welcome->z())));
+    }
+
+    // The restart question can't be answered "Restart now" while RoninHub is working (audit 2026-12-15).
+    void restart_now_is_off_while_work_runs()
+    {
+        open(false);
+        hub->install("org.blender.Blender", "flatpak");
+        QTRY_VERIFY(!fp->jobs.isEmpty());
+        QObject *ask = window->findChild<QObject *>(QStringLiteral("restartAsk"));
+        QVERIFY(ask);
+        QVERIFY(QMetaObject::invokeMethod(ask, "open"));
+        QObject *confirm = nullptr;
+        QTRY_VERIFY((confirm = window->findChild<QObject *>(QStringLiteral("restartConfirm"))));
+        QTRY_VERIFY(!confirm->property("enabled").toBool());
+        fp->jobs.last()->finish(true);
+        QTRY_VERIFY(confirm->property("enabled").toBool());
+    }
+
+    // audit 2026-12-15: a tooltip took its text as rich text, so a name from outside (an app's own
+    // name in "Restart your PC to finish installing ...") could draw markup. Tooltips show plain text.
+    void restart_tooltips_show_names_as_plain_text()
+    {
+        open(false);
+        const QString name = QStringLiteral("Restart your PC to finish installing <b>Evil</b> <img src=\"https://x.example/a.png\">");
+        const QString file = home->path() + "/restart";
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(("boot-1\n" + name + "\n").toUtf8());
+        f.close();
+        hub->setRestartState(file, "boot-1");
+        QCOMPARE(hub->restartReason(), name);
+        QCoreApplication::processEvents();
+        const QList<QObject *> tips = window->findChildren<QObject *>(QStringLiteral("restartTip"));
+        QVERIFY2(tips.size() >= 2, qPrintable(QString::number(tips.size())));   // the sidebar's button and the rail's
+        for (QObject *tip : tips) {
+            QCOMPARE(tip->property("text").toString(), name);
+            QObject *content = tip->property("contentItem").value<QObject *>();
+            QVERIFY(content);
+            QCOMPARE(content->property("textFormat").toInt(), 0);   // Text.PlainText
+            QCOMPARE(content->property("text").toString(), name);
+        }
+    }
+
     // Continue opens the normal hub, on the page it was asked for, and is remembered.
     void continue_opens_the_hub()
     {
@@ -813,6 +870,31 @@ private slots:
         QVERIFY(!desktop->snapAssist());
         QVERIFY(QMetaObject::invokeMethod(find("advancedSettings"), "clicked"));
         QVERIFY(cmd->calls.contains("dms ipc call settings openWith personalization"));
+    }
+    // audit 2026-12-15: light/dark and "Back to RoninOS default" said they were done even when the
+    // change failed. A change that wasn't saved says so, and nothing claims it worked.
+    void a_desktop_change_that_fails_never_says_it_worked()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QCoreApplication::processEvents();
+        cmd->exitCode = 1;   // Dux Shell can't be asked
+        // and its saved state can't be written: a file stands where its folder goes
+        QDir().mkpath(home->path() + "/.local/state");
+        QFile blocker(home->path() + "/.local/state/dms");
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        QVERIFY(QMetaObject::invokeMethod(find("mode-light"), "clicked"));
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(shown(find("confirmBar")));
+        QCOMPARE(find("confirmText")->property("text").toString(), QStringLiteral("That change couldn't be saved, so your settings are as they were."));
+        QVERIFY(!find("confirmBar")->property("ok").toBool());
+        QVERIFY(desktop->mode() != QStringLiteral("light"));  // not switched
+        QVERIFY(QMetaObject::invokeMethod(find("resetDesktop"), "clicked"));
+        QCoreApplication::processEvents();
+        const QString after = find("confirmText")->property("text").toString();
+        QVERIFY2(after != QStringLiteral("RoninOS's desktop is back"), qPrintable(after));
+        QVERIFY(!find("confirmBar")->property("ok").toBool());
     }
     // Under the looks, one row of colour themes; a click applies one and the
     // look stays as it was.
