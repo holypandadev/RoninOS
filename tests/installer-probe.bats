@@ -104,6 +104,31 @@ disk() { jq -c --arg p "$1" '.disks[] | select(.path == $p)' <<<"$output"; }
   done
 }
 
+@test "only the start of hiberfil.sys is read: the file is as big as a good part of the PC's memory" {
+  # review 2026-12-15: the whole file (gigabytes) was read into memory to look at 4 bytes, and after
+  # 60 seconds of reading a hibernated Windows counted as shut down
+  printf '#!/bin/sh\nprintf "HIBR"; exec cat /dev/zero\n' > "$fake/ntfscat"
+  SECONDS=0
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'true\nfalse' ]
+  [ "$SECONDS" -lt 20 ]
+  printf '#!/bin/sh\nexec cat /dev/zero\n' > "$fake/ntfscat"
+  SECONDS=0
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'false\ntrue' ]
+  [ "$SECONDS" -lt 20 ]
+  ! pgrep -xf "cat /dev/zero" >/dev/null || false      # nothing is left reading
+}
+
+@test "when hiberfil.sys can't be read in time, Windows is not offered for shrinking" {
+  printf '#!/bin/sh\nexec sleep 30\n' > "$fake/ntfscat"
+  export RONINOS_PROBE_HIBERFILE_WAIT=1
+  SECONDS=0
+  run "$probe"
+  [ "$(disk /dev/nvme0n1 | jq -r '.windows.hibernated, .windows.usable')" = $'true\nfalse' ]
+  [ "$SECONDS" -lt 20 ]
+}
+
 @test "Windows shut down fully (hiberfil.sys zeroed) can be shrunk" {
   printf '#!/bin/sh\nhead -c 4096 /dev/zero\n' > "$fake/ntfscat"
   run "$probe"

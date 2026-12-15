@@ -1,3 +1,11 @@
+roninos-installer (0.1.5) trixie; urgency=medium
+
+  * Looking for a hibernated Windows reads only the start of hiberfil.sys,
+    not the whole file (it is as big as a good part of the PC's memory); if
+    even that can't be read in time, Windows is not offered for shrinking.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 08:55:58 -0400
+
 roninos-installer (0.1.4) trixie; urgency=medium
 
   * Windows stopped with Fast Startup (or hibernated) is caught from

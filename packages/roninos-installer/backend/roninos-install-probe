@@ -11,8 +11,10 @@ Reading partitions needs root: when run by the live user it re-runs itself with 
 import json
 import os
 import re
+import select
 import subprocess
 import sys
+import time
 
 GiB = 1024 ** 3
 MIN_RONINOS = 40 * GiB
@@ -113,15 +115,35 @@ def largest_free(disk):
 # (a fully shut down Windows leaves it zeroed, or has none). ntfs-3g checks the same signatures, but
 # skips that check when a volume is opened read-only or forced, as ntfsresize --info --force does.
 HIBERNATED_SIGNATURES = (b"hibr", b"wake", b"rstr")
+HIBERFILE_WAIT = float(os.environ.get("RONINOS_PROBE_HIBERFILE_WAIT", "60"))   # seconds
 
 
 def hiberfile_hibernated(part):
-    """Windows on this NTFS is hibernated (or stopped by Fast Startup), from hiberfil.sys itself."""
+    """Windows on this NTFS is hibernated (or stopped by Fast Startup), from hiberfil.sys itself.
+    Only its first 4 bytes are read: the file is as big as a good part of the PC's memory. When they
+    do not come in time, Windows counts as not fully shut down: nothing is shrunk on a guess."""
     try:
-        r = subprocess.run(["ntfscat", "-f", part, "/hiberfil.sys"], capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
+        p = subprocess.Popen(["ntfscat", "-f", part, "/hiberfil.sys"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, bufsize=0)
+    except OSError:
         return False
-    return r.stdout[:4].lower() in HIBERNATED_SIGNATURES
+    head, late = b"", False
+    end = time.monotonic() + HIBERFILE_WAIT
+    try:
+        while len(head) < 4:
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([p.stdout], [], [], left)[0]:
+                late = True
+                break
+            chunk = os.read(p.stdout.fileno(), 4 - len(head))
+            if not chunk:      # no hiberfil.sys, or a shorter one
+                break
+            head += chunk
+    finally:
+        p.kill()
+        p.stdout.close()
+        p.wait()
+    return late or head.lower() in HIBERNATED_SIGNATURES
 
 
 def ntfs_info(part):
