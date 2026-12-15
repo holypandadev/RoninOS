@@ -67,6 +67,18 @@ private slots:
                                  QStringLiteral("python3.13")})
             QVERIFY2(validPackageName(n), qPrintable(n));
     }
+    // apt lists a package of the second architecture as name:arch ("libc6:i386"); a chosen update
+    // can be one of those, and nothing else may ride on the colon (audit 2026-12-15).
+    void accepts_an_update_of_the_other_architecture()
+    {
+        for (const QString &n : {QStringLiteral("libc6:i386"), QStringLiteral("libgl1-mesa-dri:i386"), QStringLiteral("foo"),
+                                 QStringLiteral("libqt6core6t64:amd64")})
+            QVERIFY2(validUpgradeName(n), qPrintable(n));
+        for (const QString &n : {QStringLiteral("foo:"), QStringLiteral(":i386"), QStringLiteral("foo:i386:amd64"), QStringLiteral("foo:I386"),
+                                 QStringLiteral("foo:-o"), QStringLiteral("-o:i386"), QStringLiteral("foo:i386 bar"), QStringLiteral("foo:i386\n"),
+                                 QStringLiteral("foo:") + QString(40, QLatin1Char('a'))})
+            QVERIFY2(!validUpgradeName(n), qPrintable(n));
+    }
     void refuses_removal_that_drags_the_desktop()
     {
         const auto v = checkRemoval(fixture("remove-drags-desktop.txt"), protectedPackages(), important);

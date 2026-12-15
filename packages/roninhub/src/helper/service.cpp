@@ -699,6 +699,9 @@ QList<UpgradeInfo> HubService::ListUpgrades()
 QList<UpgradeInfo> HubService::PlanUpgrades(const QStringList &packages)
 {
     touch();
+    // before polkit is asked
+    if (const QString problem = chosenUpdatesProblem(packages); !problem.isEmpty())
+        return reject(QStringLiteral("InvalidName"), problem), QList<UpgradeInfo>();
     QVariant now;
     const auto answer = [this, packages]() -> QVariant {
         QList<UpgradeInfo> out;
@@ -715,9 +718,8 @@ bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out)
 {
     if (packages.isEmpty())
         return reject(QStringLiteral("InvalidName"), QStringLiteral("No update was chosen.")), false;
-    for (const QString &name : packages)
-        if (!validPackageName(name))
-            return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), false;
+    if (const QString problem = chosenUpdatesProblem(packages); !problem.isEmpty())
+        return reject(QStringLiteral("InvalidName"), problem), false;
     int rc = 0;
     const QString sim = AptRunner::simulate(chosenCommand(packages), &rc);
     if (rc == 0 && !removedIn(sim).isEmpty())
@@ -763,9 +765,9 @@ QList<UpgradeInfo> HubService::upgrades(bool *ok)
 QString HubService::DownloadUpgrades(const QStringList &packages)
 {
     touch();
-    for (const QString &name : packages)   // before anyone is asked for a password
-        if (!validPackageName(name))
-            return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
+    // before anyone is asked for a password
+    if (const QString problem = chosenUpdatesProblem(packages); !problem.isEmpty())
+        return reject(QStringLiteral("InvalidName"), problem), QString();
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
     if (m_apt.isRunning())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();

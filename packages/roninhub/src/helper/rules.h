@@ -9,6 +9,12 @@
 
 // Debian package names only: lowercase letters, digits, + . -, starting with a letter or digit.
 bool validPackageName(const QString &name);
+// A chosen update: a package name, or name:arch for a package of another architecture ("libc6:i386").
+bool validUpgradeName(const QString &name);
+// More names than any system has packages: a choice that long is refused before apt is asked.
+constexpr int kMaxChosenUpdates = 20000;
+// Why a chosen list of updates is refused, or empty: too many names, or one that isn't a package name.
+QString chosenUpdatesProblem(const QStringList &names);
 
 // Packages whose removal would break RoninOS.
 QSet<QString> protectedPackages();

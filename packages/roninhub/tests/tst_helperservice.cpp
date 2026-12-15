@@ -380,6 +380,46 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // A 32-bit package on a 64-bit PC is "name:i386" to apt; choosing it works like any other (audit 2026-12-15).
+    void plan_takes_an_update_of_the_other_architecture()
+    {
+        fakeApt("Inst libfoo1:i386 [1.0] (2.0 Debian:13 [i386])");
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"libfoo1:i386"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().message()));
+        QDBusPendingReply<QList<UpgradeInfo>> plan(w);
+        QCOMPARE(plan.value().size(), 1);
+        QCOMPARE(plan.value().at(0).name, QStringLiteral("libfoo1:i386"));
+        const QString log = text(state.path() + "/apt.log");
+        QVERIFY2(log.contains(QRegularExpression("--no-remove install --only-upgrade libfoo1:i386$", QRegularExpression::MultilineOption)), qPrintable(log));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // A choice is a list from another process: more names than a system has packages is refused before
+    // apt is asked, by the plan and by the download alike (audit 2026-12-15).
+    void a_choice_with_too_many_names_is_refused()
+    {
+        fakeApt("Inst foo [1.0] (2.0 Debian:13 [amd64])");
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        QStringList many;
+        for (int i = 0; i < 20001; ++i)
+            many << QStringLiteral("pkg%1").arg(i);
+        for (const char *method : {"PlanUpgrades", "DownloadUpgrades"}) {
+            polkit.asked.clear();
+            QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith(method, many), 20000));
+            QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+            QVERIFY2(w.isError(), method);
+            QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.InvalidName"));
+            QCOMPARE(w.error().message(), QStringLiteral("Too many updates were chosen."));
+            QVERIFY(polkit.asked.isEmpty());
+        }
+        QVERIFY(!text(state.path() + "/apt.log").contains("install"));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // A choice apt can't install on its own (it needs a removal, or apt fails) is refused with why.
     void plan_refuses_a_choice_that_removes_or_that_apt_cannot_do()
     {
