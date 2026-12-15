@@ -249,6 +249,18 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   ! grep -q 'delete sources' "$BATS_TEST_TMPDIR/calls" || false
 }
 
+@test "pruning with no other batch (the first one published) deletes nothing and does not fail" {
+  # review 2026-12-15: the publish failed at its very end, after the batch was marked latest
+  fake_gh batch-20261215-101500 batch-20261215-101500 sources
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/prune-batches.sh holypandadev/RoninOS batch-20261215-101500
+  echo "$output"; [ "$status" -eq 0 ]
+  ! grep -q 'release delete' "$BATS_TEST_TMPDIR/calls" || false
+  # and a list that cannot be read is still a failure
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/gh"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/prune-batches.sh holypandadev/RoninOS batch-20261215-101500
+  [ "$status" -ne 0 ]
+}
+
 @test "batches are named by the UTC time they are published, so a later one always sorts after" {
   grep -q 'tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"' .github/workflows/publish.yml
   ! grep -q 'GITHUB_RUN_NUMBER' .github/workflows/publish.yml || false
