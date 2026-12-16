@@ -1272,6 +1272,15 @@ chain_deb() {
   rm "$WORK"/ext/repo/*.deb; ext_publish 1.2 libdoesnotexist1; cp "$WORK/ext/ext-app_1.2_all.deb" "$WORK/ext/repo/"
   APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-12 >/dev/null
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  # review of lab/roninhub-audit8: a copy of the sources that fails stops the download, never a
+  # staged update missing a source (a file where the copy goes stands for a full disk)
+  touch /var/lib/roninhub/staged-sources.d.new
+  run hub DownloadUpgrades as 0
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Make some space on the disk"* ]]
+  [ ! -s /var/lib/roninhub/staged ]
+  rm -f /var/lib/roninhub/staged-sources.d.new
   j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
   grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
   grep -qP "^/etc/apt/sources.list.d/ext-app.list\t" /var/lib/roninhub/skipped
