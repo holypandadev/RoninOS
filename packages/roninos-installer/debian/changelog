@@ -1,3 +1,13 @@
+roninos-installer (0.1.11) trixie; urgency=medium
+
+  * A try whose undo could not put another RoninOS's boot loader back no
+    longer loses the only copy: the next try on that EFI partition keeps it
+    (everything else is read again on every try).
+  * A partition on the list of wiped ones that is still on a disk keeps its
+    boot entry (a whole-disk try that failed before wiping).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 15:03:18 -0400
+
 roninos-installer (0.1.10) trixie; urgency=medium
 
   * Another RoninOS's boot loader is kept off the EFI partition before

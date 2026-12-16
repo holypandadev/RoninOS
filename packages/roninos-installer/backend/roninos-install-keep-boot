@@ -4,18 +4,33 @@
 # one per line, only once all of it is kept. A failure here prints nothing, so the install's cleanup
 # runs no undo and leaves the EFI partition alone (audit 9, 16 Dec: a failed copy deleted another
 # RoninOS's boot loader).
+# Each EFI partition has its own folder. Everything is read again on every try, except one thing:
+# when an earlier try's undo could not put another RoninOS's boot loader back (it left a mark) and
+# the EFI partition still has none, that try's copy is the only one left, and it is kept (audit 11,
+# 16 Dec: the next try deleted it). Nothing else from an earlier try is used: a system installed
+# since then would be taken for one this try made.
 #   roninos-install-keep-boot <EFI partition mount> <folder to keep it in>
 # Prints: BootOrder, boot entry numbers, the kept copy of EFI/RoninOS (or an empty line), the file
 # with `efibootmgr -v` (every entry with its full path: another RoninOS's may point to another disk).
 set -euo pipefail
 esp=$1 keep=$2
+id=$(lsblk -no PARTUUID "$(findmnt -no SOURCE --target "$esp" 2>/dev/null)" 2>/dev/null | head -n 1 || true)
+[ -n "$id" ] || exit 1   # one folder per EFI partition, never a shared one
+keep=$keep/${id,,}
+only=""
+if [ -e "$keep/restore-failed" ] && [ ! -e "$esp/EFI/RoninOS" ] && [ -d "$keep/RoninOS" ]; then
+  only=1
+fi
 # (each part may come out empty, never failing: no firmware entries is not an error)
 order=$({ efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')
 nums=$({ efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')
-rm -rf "$keep"; mkdir -p "$keep"
+if [ -z "$only" ]; then rm -rf "$keep"; fi
+mkdir -p "$keep"
 { efibootmgr -v 2>/dev/null || true; } > "$keep/entries"
 kept=""
-if [ -d "$esp/EFI/RoninOS" ]; then
+if [ -n "$only" ]; then
+  kept=$keep/RoninOS
+elif [ -d "$esp/EFI/RoninOS" ]; then
   # off the EFI partition (often small); named only once the copy is whole
   cp -a "$esp/EFI/RoninOS" "$keep/RoninOS.part"
   mv "$keep/RoninOS.part" "$keep/RoninOS"
