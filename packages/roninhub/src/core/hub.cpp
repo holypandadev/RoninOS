@@ -682,11 +682,19 @@ void Hub::checkUpdates()
     m_updatesState = QStringLiteral("checking");
     emit updatesChanged();
     enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool ok) {
-        m_refreshFailed = !ok;
+        // turned away, not failed (independent audit of main 2026-12-16): busy (an app or the driver
+        // installing, another user's check) is no check at all, the bar keeps the last one's word;
+        // someone who isn't an administrator may not refresh, so their check is the system's lists
+        // as the last refresh left them, dated then
+        const bool busy = !ok && m_doneRefusal == QLatin1String("Busy");
+        const qint64 fetched = !ok && m_doneRefusal == QLatin1String("NotAllowed") ? m_debs->listsFetchedAt() : 0;
+        m_refreshNotAllowed = !ok && m_doneRefusal == QLatin1String("NotAllowed");
+        m_refreshFailed = !ok && !busy && !m_refreshNotAllowed;
         // apt couldn't fetch for want of a network (the helper says so): offline, whatever
         // NetworkManager says (second audit of main 2026-12-16)
-        m_refreshNoNetwork = !ok && m_doneMessage == kRefreshNoNetwork;
-        m_checkPending = true;
+        m_refreshNoNetwork = m_refreshFailed && m_doneMessage == kRefreshNoNetwork;
+        m_checkPending = !busy && !(m_refreshNotAllowed && fetched <= 0);
+        m_pendingFetchedAt = fetched;
         m_updatesState.clear();
         refreshUpdateList();
     }});
@@ -721,7 +729,7 @@ void Hub::refreshUpdateList()
             m_listOffline = m_listFailed && !unreadable && (m_refreshNoNetwork || !online());
             m_listChecked = m_runIsCheck || unreadable;
             if (m_runIsCheck && !m_listFailed)
-                m_checkedAt = QDateTime::currentSecsSinceEpoch();
+                m_checkedAt = m_runFetchedAt > 0 ? m_runFetchedAt : QDateTime::currentSecsSinceEpoch();
             writeStatus();
             if (std::exchange(m_refreshAgain, false)) {
                 refreshUpdateList();
@@ -735,6 +743,7 @@ void Hub::refreshUpdateList()
         });
     }
     m_runIsCheck = std::exchange(m_checkPending, false);
+    m_runFetchedAt = m_runIsCheck ? std::exchange(m_pendingFetchedAt, 0) : 0;
     IFlatpak *fp = m_flatpak;
     IDebs *debs = m_debs;
     IFiles *files = m_files;
@@ -751,6 +760,7 @@ void Hub::refreshUpdateList()
 void Hub::applyUpdates(const UpdateLists &lists)
 {
     m_updatesError = m_refreshFailed ? QStringLiteral("Couldn't check for updates. Check your internet connection.")
+                   : m_refreshNotAllowed && lists.systemError.isEmpty() ? QStringLiteral("Only an administrator can check for updates.")
                    : !lists.systemError.isEmpty() ? QStringLiteral("Couldn't check RoninOS for updates. Try again later.")
                    : QString();
     // a list that could not be read is not an empty one: what was known stays
@@ -1167,6 +1177,7 @@ void Hub::runNext()
         if (!ok && !message.isEmpty())
             setMessage(message);
         m_doneMessage = message;  // for p.done: why it failed
+        m_doneRefusal = job->isFinished() && !ok ? job->refusal() : QString();
         if (p.done)
             p.done(ok);
         if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())

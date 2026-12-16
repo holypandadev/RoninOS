@@ -29,6 +29,7 @@ public:
     QString candidate(const QString &package) const override;
     QHash<QString, QStringList> installedFromFiles() const override;
     QList<SkippedSource> skippedSources() const override;
+    qint64 listsFetchedAt() const override;
     QList<AptSource> externalSources() const override;
     Job *removeSource(const QString &file) override;
 

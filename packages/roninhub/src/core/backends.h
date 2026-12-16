@@ -48,6 +48,8 @@ struct IDebs {
     // Packages installed that way, each with the apt source files it added (none: no updates).
     virtual QHash<QString, QStringList> installedFromFiles() const = 0;
     virtual QList<SkippedSource> skippedSources() const = 0;  // left out of the last staged batch
+    // when the system last fetched apt's lists (seconds since the epoch; 0: unknown)
+    virtual qint64 listsFetchedAt() const { return 0; }
     virtual QList<AptSource> externalSources() const = 0;     // apt sources from outside RoninOS
     virtual Job *removeSource(const QString &file) = 0;       // asks for the password
     // A RoninOS graphics driver: "nvidia" (Turing and newer) or "nvidia-legacy" (Maxwell to Volta).
