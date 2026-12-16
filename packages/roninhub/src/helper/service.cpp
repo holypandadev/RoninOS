@@ -327,8 +327,10 @@ HubService::HubService(QObject *parent) : QObject(parent)
     });
     m_idle.start();
     connect(&m_apt, &AptRunner::progress, this, [this](int percent, const QString &phase) {
-        if (!m_current.isEmpty())
+        if (!m_current.isEmpty()) {
             emit Progress(m_current, percent, phase);
+            toOwner(m_jobs.value(m_current), QStringLiteral("Progress"), {m_current, percent, phase});
+        }
     });
 }
 
@@ -494,7 +496,7 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
                              std::function<QString(const QString &)> failureFor)
 {
     const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, HelperJob{});
+    m_jobs.insert(id, newJob());
     m_current = id;
     m_idle.stop();
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
@@ -513,7 +515,7 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         const QString why = !ok && failureFor ? failureFor(output) : QString();
         j.message = ok ? QString() : (why.isEmpty() ? failure : why);
         m_current.clear();
-        emit Finished(id, ok, j.message);
+        sendFinished(id);
         touch();
     });
     m_apt.start(args, mode);
@@ -555,7 +557,7 @@ QString HubService::InstallDriver(const QString &driver)
     if (!preferencesWithout580Pin(qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")), prefsWithout580Dir()))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't install the NVIDIA driver. Try again later.")), QString();
     const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, HelperJob{});
+    m_jobs.insert(id, newJob());
     m_current = id;
     m_idle.stop();
     // the branch this PC had, put back if the change fails; none: nothing to put back
@@ -692,7 +694,7 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     j.ok = ok;
     j.message = message;
     m_current.clear();
-    emit Finished(id, j.ok, j.message);
+    sendFinished(id);
     touch();
 }
 
@@ -1215,8 +1217,8 @@ QString HubService::RemoveSource(const QString &file)
     writeSkipped(skipped);
     m_upgradesStamp.clear();
     const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, HelperJob{true, true, {}});
-    emit Finished(id, true, {});
+    m_jobs.insert(id, newJob(true, true));
+    sendFinished(id);
     return id;
     });
 }
@@ -1256,8 +1258,8 @@ QString HubService::SetAutologin(bool on)
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't change how you log in.")), QString();
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
     const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, HelperJob{true, true, {}});
-    emit Finished(id, true, {});
+    m_jobs.insert(id, newJob(true, true));
+    sendFinished(id);
     return id;
     });
 }
@@ -1267,4 +1269,43 @@ bool HubService::Busy()
     touch();
     // between a driver change's runs apt is idle, but the job goes on
     return m_apt.isRunning() || !m_current.isEmpty() || repairing();
+}
+
+bool HubService::exportOn(QDBusConnection &bus)
+{
+    return bus.registerObject(QStringLiteral("/org/roninos/Hub1"), this, QDBusConnection::ExportAllSlots);
+}
+
+// A job for whoever's call is being answered (after polkit, the call that waited).
+HelperJob HubService::newJob(bool finished, bool ok) const
+{
+    HelperJob j;
+    j.finished = finished;
+    j.ok = ok;
+    if (m_deferred) {
+        j.bus = m_deferred->bus.name();
+        j.owner = m_deferred->call.service();
+    } else if (calledFromDBus()) {
+        j.bus = connection().name();
+        j.owner = message().service();
+    }
+    return j;
+}
+
+// Progress and Finished went out on the system bus to everyone, and each user's RoninHub kept the
+// others' jobs (independent audit of main 2026-12-16): they go to the job's owner only.
+void HubService::toOwner(const HelperJob &job, const QString &signal, const QVariantList &args)
+{
+    if (job.owner.isEmpty())
+        return;
+    QDBusMessage m = QDBusMessage::createTargetedSignal(job.owner, QStringLiteral("/org/roninos/Hub1"), QStringLiteral("org.roninos.Hub1"), signal);
+    m.setArguments(args);
+    QDBusConnection(job.bus).send(m);
+}
+
+void HubService::sendFinished(const QString &id)
+{
+    const HelperJob j = m_jobs.value(id);
+    emit Finished(id, j.ok, j.message);
+    toOwner(j, QStringLiteral("Finished"), {id, j.ok, j.message});
 }
