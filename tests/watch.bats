@@ -256,11 +256,11 @@ fake_gh_issues() { # <open issue number or empty>
 @test "the daily check marks the checks main requires as passed on the commit it moves main to" {
   # owner 2026-12-15: main only takes commits with the CI green; the daily check runs that same CI first
   f=.github/workflows/watch.yml
-  sed -n '/^  release:/,/^  publish:/p' "$f" > "$b/release"
-  grep -q 'statuses: write' "$b/release"
-  for c in leaks tool-tests packages; do grep -q "$c" "$b/release"; done
+  sed -n '/^  release:/,/^  publish:/p' "$f" | grep -q 'statuses: write'
+  s=tools/watch/release.sh
+  grep -q 'for c in leaks tool-tests packages; do' "$s"
   # before main moves
-  [ "$(grep -n 'statuses/' "$b/release" | head -n1 | cut -d: -f1)" -lt "$(grep -n 'HEAD:refs/heads/main' "$b/release" | cut -d: -f1)" ]
+  [ "$(grep -n 'statuses/' "$s" | head -n1 | cut -d: -f1)" -lt "$(grep -n 'HEAD:refs/heads/main' "$s" | cut -d: -f1)" ]
 }
 
 @test "a failed publish opens an issue, since main has already moved" {
@@ -370,10 +370,75 @@ PY
   grep -q 'NOT moved' tools/watch/upstream.py
 }
 
-@test "a candidate main moved past while it was tested is not left behind as a branch" {
+@test "release: main moves forward to the tested candidate; one that main moved past is deleted and nothing is published" {
   # fifth audit (15 Dec): main moved during the check, the fast-forward stopped as it should, and
-  # watch/20261215-49653110471 stayed
-  release=$(sed -n '/^  release:$/,/^  [a-z-]*:$/p' .github/workflows/watch.yml)
-  grep -q 'git merge -q --ff-only FETCH_HEAD || {' <<<"$release"
-  grep -q -- '--delete "refs/heads/$BRANCH"' <<<"$(sed -n '/--ff-only FETCH_HEAD || {/,/^ *}$/p' <<<"$release")"
+  # watch/20261215-49653110471 stayed. Sixth audit: the test only read the workflow; now it runs it.
+  r=$(mktemp -d); trunk=main
+  printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\nexit 0\n' "$r" > "$b/gh"; chmod +x "$b/gh"
+  git init -q --bare -b "$trunk" "$r/o.git"
+  git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; base=$(git rev-parse HEAD)
+  cand=$(git -c user.name=t -c user.email=t@t commit-tree -p "$base" -m candidate "$(git rev-parse "$base^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk" "+$cand:refs/heads/watch/1"
+  rel() { env PATH="$b:$PATH" REMOTE="$r/o.git" BRANCH="$1" ONLY= GITHUB_SERVER_URL=https://github.com \
+    GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"; }
+  run rel watch/1
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(git --git-dir="$r/o.git" rev-parse "refs/heads/$trunk")" = "$cand" ]
+  ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/1 || false
+  grep -q "statuses/$cand -f state=success -f context=packages" "$r/gh-calls"
+  # main moves past the next candidate while it is tested
+  git checkout -q "$cand"
+  other=$(git -c user.name=t -c user.email=t@t commit-tree -p "$cand" -m merged "$(git rev-parse "$cand^{tree}")")
+  cand2=$(git -c user.name=t -c user.email=t@t commit-tree -p "$cand" -m candidate2 "$(git rev-parse "$cand^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$other:refs/heads/$trunk" "+$cand2:refs/heads/watch/2"
+  git fetch -q "$r/o.git" "refs/heads/$trunk"; git checkout -q FETCH_HEAD
+  : > "$r/gh-calls"
+  run rel watch/2
+  echo "$output"; [ "$status" -eq 1 ]
+  [[ $output == *"main moved while the candidate was tested"* ]]
+  [ "$(git --git-dir="$r/o.git" rev-parse "refs/heads/$trunk")" = "$other" ]
+  ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/2 || false
+  ! grep -q statuses "$r/gh-calls" || false
+  cd "$BATS_TEST_DIRNAME/.."
+  sed -n '/^  release:$/,/^  [a-z-]*:$/p' .github/workflows/watch.yml | grep -q 'tools/watch/release.sh'
+}
+
+@test "a check whose detect failed before any candidate existed says so, and blames no part" {
+  # audit 2026-12-16: detect failed (main moved under it) and the issue said "Held back: uv"
+  fake_gh_issues ""
+  run env PATH="$b:$PATH" ONLY= PARTS=uv DETECT=failure ISO=skipped TESTS=skipped BRANCH= \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  ! grep -q 'Held back: uv' "$b/gh-calls" || false
+  grep -q 'stopped before any new version was tested' "$b/gh-calls"
+  grep -q 'issue create -t Daily check stopped' "$b/gh-calls"
+  sed -n '/^  hold:/,/^  next:/p' .github/workflows/watch.yml | grep -q 'DETECT: ${{ needs.detect.result }}'
+}
+
+@test "the candidate is pushed only on the main it was made from: if main moved meanwhile, nothing is pushed and nothing fails" {
+  # audit 2026-12-16: two merges during detect; the candidate (on the old main) undid a change to
+  # ci.yml, GitHub refused the push, and the check failed
+  r=$(mktemp -d); trunk=main
+  git init -q --bare -b "$trunk" "$r/o.git"
+  git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+  base=$(git rev-parse HEAD)
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk"
+  echo v2 > versions.toml; git add versions.toml
+  run env REMOTE="$r/o.git" BASE="$base" BRANCH=watch/1 "$BATS_TEST_DIRNAME/../tools/watch/push-candidate.sh"
+  echo "$output"; [ "$status" -eq 0 ]
+  git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/1
+  [[ $output == *"branch=watch/1"* ]]
+  # main moves before the next candidate is pushed
+  moved=$(git -c user.name=t -c user.email=t@t commit-tree -p "$base" -m moved "$(git rev-parse "$base^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$moved:refs/heads/$trunk"
+  git checkout -q "$base"; echo v3 > versions.toml; git add versions.toml
+  run env REMOTE="$r/o.git" BASE="$base" BRANCH=watch/2 "$BATS_TEST_DIRNAME/../tools/watch/push-candidate.sh"
+  echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *"main moved while this check ran"* ]]
+  [[ $output != *"branch="* ]]
+  ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/2 || false
+  cd "$BATS_TEST_DIRNAME/.."
+  grep -q 'tools/watch/push-candidate.sh' .github/workflows/watch.yml
 }

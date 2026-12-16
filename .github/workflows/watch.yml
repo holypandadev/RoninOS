@@ -96,15 +96,11 @@ jobs:
         run: |
           echo "parts=$(paste -sd, out/watch-parts)" >> "$GITHUB_OUTPUT"
           if git diff --quiet; then echo "Nothing new." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          branch="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}${ONLY:+-$ONLY}"
-          git -c user.name=holypanda.dev -c user.email=239265931+holypandadev@users.noreply.github.com \
-            commit -qa -F - <<EOF
-          Update the tested system packages
-
-          $(cat out/watch.md)
-          EOF
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          # only on the main this check started from: a merge meanwhile means nothing is tried today
+          BASE=$(git rev-parse HEAD) BRANCH="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}${ONLY:+-$ONLY}" \
+            REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            tools/watch/push-candidate.sh | tee out/push.txt
+          grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
 
   iso:
     needs: detect
@@ -142,29 +138,7 @@ jobs:
           BRANCH: ${{ needs.detect.outputs.branch }}
           ONLY: ${{ inputs.only }}
         run: |
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q "$remote" "refs/heads/$BRANCH"
-          # only forward: if main moved meanwhile, this stops and the next check starts again from it;
-          # the candidate's branch goes, so none is left behind (fifth audit, 15 Dec)
-          git merge -q --ff-only FETCH_HEAD || {
-            echo "main moved while the candidate was tested: nothing published, the next check starts from main"
-            git push -q "$remote" --delete "refs/heads/$BRANCH"
-            exit 1
-          }
-          # main takes only commits whose CI passed; this run's own CI jobs (tests / leaks ...) did
-          for c in leaks tool-tests packages; do
-            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success \
-              -f context="$c" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-              -f description="Passed in the daily check" >/dev/null
-          done
-          git push -q "$remote" HEAD:refs/heads/main
-          git push -q "$remote" --delete "refs/heads/$BRANCH"
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
-            # a part alone passed: the issue stays open for the parts still held back
-            if [ -n "$ONLY" ]; then gh issue comment "$n" -b "Published on its own: $ONLY ($run)"
-            else gh issue close "$n" -c "A later check passed: published by $run"; fi
-          done
+          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" tools/watch/release.sh
 
   # the packages this run built and tested (its ISO job's), signed and published
   publish:
@@ -211,6 +185,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ needs.detect.outputs.branch }}
+          DETECT: ${{ needs.detect.result }}
           ISO: ${{ needs.iso.result }}
           TESTS: ${{ needs.tests.result }}
           PARTS: ${{ needs.detect.outputs.parts }}
