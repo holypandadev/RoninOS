@@ -1729,8 +1729,17 @@ void Hub::setDriverFailedFile(const QString &file)
 
 void Hub::readDriverFailed()
 {
+    if (m_driverFailedFile.isEmpty())
+        return;
+    // the file as it is now: a mark the helper took away (an install that worked, maybe another
+    // user's) goes here too, not only the ones it adds (audit of main 16d13ae)
+    QSet<QString> marks;
     QFile f(m_driverFailedFile);
-    if (!m_driverFailedFile.isEmpty() && f.open(QIODevice::ReadOnly))
+    if (f.open(QIODevice::ReadOnly))
         for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-            m_driverFailed.insert(line.trimmed());
+            marks.insert(line.trimmed());
+    for (const QString &gone : m_driverFailedMarks - marks)
+        m_driverFailed.remove(gone);
+    m_driverFailed += marks;
+    m_driverFailedMarks = marks;
 }

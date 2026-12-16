@@ -1297,6 +1297,30 @@ private slots:
         hub->load();
         QCOMPARE(driverRow().value("failed").toBool(), false);
     }
+    // audit of main 16d13ae: another user's RoninHub, open, kept "Try again" after this user's
+    // install worked, because it only added the helper's marks and never took one away
+    void a_mark_the_helper_takes_away_goes_from_every_open_roninhub()
+    {
+        const QString failedFile = stateDir.path() + "/driver-failed";
+        {
+            QFile f(failedFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("roninos-nvidia\n");
+        }
+        QFile::remove(restartFile());
+        wireRestart();
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nouveau"));
+        debs->installedList.insert("roninos-nvidia", "1");
+        hub->load();
+        QCOMPARE(driverRow().value("failed").toBool(), true);
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Couldn't install it. Try again."));
+        // the other user's install worked: the helper took the mark away
+        QFile::remove(failedFile);
+        hub->load();
+        QCOMPARE(driverRow().value("failed").toBool(), false);
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+    }
     // review of audit 2026-12-16 (sixth): the driver installed some other way and in use: the kept
     // failure goes, and nothing warns any more.
     void a_kept_driver_failure_goes_once_the_driver_is_installed_and_in_use()
