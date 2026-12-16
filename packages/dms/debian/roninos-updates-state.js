@@ -32,6 +32,17 @@ function barState(text, nowSeconds, awakeSeconds) {
     };
 }
 
+// Seconds the session has been awake, from "<session start µs> <now µs>", both on the system's
+// monotonic clock (it stops while the PC sleeps): systemd's UserspaceTimestampMonotonic for the
+// user's session, and now. null when unknown.
+function awakeSeconds(text) {
+    var parts = String(text || "").trim().split(/\s+/);
+    var start = parseInt(parts[0]), now = parseInt(parts[1]);
+    if (!(start > 0) || !(now >= start))
+        return null;
+    return Math.floor((now - start) / 1000000);
+}
+
 // "Hide when idle" hides only a known "up to date": a problem stays in sight.
 function hidden(state, hideWhenIdle) {
     return hideWhenIdle && state.count === 0 && !state.restart && !state.problem;

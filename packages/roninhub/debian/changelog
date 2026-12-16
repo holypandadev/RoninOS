@@ -6,9 +6,12 @@ roninhub (0.1.17) trixie; urgency=medium
     look failed and taken out, nor a branch change look not put back.
   * A first NVIDIA driver whose DKMS build fails with an error says the build
     failed, not to check the internet, and the packages dpkg left half
-    configured are taken out with the rest.
+    configured are taken out with the rest, also one that had only its
+    configuration files left before. Only the NVIDIA DKMS package failing to
+    configure counts as a failed build: not its removal, nor another module.
   * A failed driver that couldn't be taken out again keeps its "Try again"
-    after RoninHub is closed and opened again.
+    after RoninHub is closed and opened again, until the driver is installed
+    and in use, however it got there.
   * The update check catches up right after the PC wakes up or starts, waits
     a little for the network at login, and a failed check runs again within
     minutes instead of in 4 hours.

@@ -23,3 +23,12 @@ for (const [name, text] of Object.entries(cases))
     const s = lib.barState(text, now, seconds);
     console.log(`${name}/${when} icon=${lib.iconName(s)} hidden=${lib.hidden(s, true)} shown=${!lib.hidden(s, false)}`);
   }
+// how long the session has been awake, from "<session start µs> <now µs>" (both CLOCK_MONOTONIC)
+for (const [name, text] of Object.entries({
+  "session-10min": "5000000000 5600000000\n",
+  "session-2h": "5000000000 12200000000",
+  "session-bad": "n/a",
+  "session-empty": "",
+  "session-zero": "0 5600000000",
+}))
+  console.log(`${name} awake=${lib.awakeSeconds(text)}`);

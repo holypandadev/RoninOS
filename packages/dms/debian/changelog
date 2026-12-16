@@ -4,6 +4,8 @@ dms (2.1.2+roninos7) trixie; urgency=medium
     wake from sleep while the check is still to come: an old state is then
     pending (a sync icon, hidden with "hide when idle"). A failed check still
     shows at once, and no check for over a day while awake is a problem.
+    Awake time counts from the session's start, so restarting the bar doesn't
+    hide an old state.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 00:45:28 -0400
 
