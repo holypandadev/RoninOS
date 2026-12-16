@@ -684,3 +684,23 @@ make_dsc() {
   [[ " $paths " == *" tests/nvidia.bats "* ]]
   [[ " $paths " == *" packages/roninhub "* ]]
 }
+
+# 16 Dec: Debian's backports published cmake 4.4.5-1~bpo13+1 depending on procps only; installed as
+# a build dependency it could not start (libarchive.so.13, libcurl.so.4... not there) and every
+# package built with cmake failed. A version refused here is never installed to build; apt takes
+# the next best one, and a fixed upload is taken again as soon as it comes.
+@test "a broken backports version is never installed to build a package" {
+  f=tools/build/refused-backports
+  grep -qx 'Package: cmake cmake-data' "$f"
+  grep -qx 'Pin: version 4.4.5-1~bpo13+1' "$f"
+  grep -qx 'Pin-Priority: -1' "$f"
+  # apt reads it without a complaint
+  run apt-cache -o Dir::Etc::Preferences="$PWD/$f" policy cmake
+  [ "$status" -eq 0 ]
+  [[ $output != *E:* && $output != *W:* ]]
+  # build-package puts it in place before any build dependency is installed
+  n_ref=$(grep -n 'refused-backports' tools/build-package.sh | head -n1 | cut -d: -f1)
+  n_dep=$(grep -n 'mk-build-deps -i' tools/build-package.sh | cut -d: -f1)
+  [ -n "$n_ref" ]
+  [ "$n_ref" -lt "$n_dep" ]
+}

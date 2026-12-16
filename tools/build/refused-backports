@@ -1,0 +1,9 @@
+# Backports versions that are broken: never installed to build a package; apt takes the next best
+# one (backports keeps one version, so Debian's own), and a fixed upload is taken as soon as it comes.
+# tools/build-package.sh puts this file in /etc/apt/preferences.d/ before the build dependencies.
+
+# 16 Dec 2026: depends on procps only, so libarchive, libcurl, libexpat, librhash, libuv and
+# libjsoncpp are not installed with it and it cannot start
+Package: cmake cmake-data
+Pin: version 4.4.5-1~bpo13+1
+Pin-Priority: -1
