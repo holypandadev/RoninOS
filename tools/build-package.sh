@@ -162,6 +162,8 @@ if compgen -G "$out/*.deb" >/dev/null; then
   printf 'Package: *\nPin: origin ""\nPin-Priority: 995\n' > /etc/apt/preferences.d/roninos-built
   trap 'rm -rf "$work" /etc/apt/sources.list.d/roninos-built.list /etc/apt/preferences.d/roninos-built' EXIT
 fi
+# broken backports versions are never installed to build (tools/build/refused-backports)
+cp "$root/tools/build/refused-backports" /etc/apt/preferences.d/roninos-refused
 apt-get update -qq || die "apt-get update failed"
 target=; opts=
 if [ "$kind" = deb ]; then
