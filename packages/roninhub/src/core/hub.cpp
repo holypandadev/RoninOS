@@ -1,4 +1,6 @@
 #include "hub.h"
+
+#include <QNetworkInformation>
 #include "timing.h"
 #include <QDir>
 #include <QDateTime>
@@ -712,6 +714,9 @@ void Hub::refreshUpdateList()
             // nor one read with no refresh at all (RoninHub opening): the bar keeps the last check's word
             const bool unreadable = !m_updatesWatcher->result().systemError.isEmpty();
             m_listFailed = unreadable || (m_runIsCheck && m_refreshFailed);
+            // a refresh that failed with no internet: not a real failure, the bar waits for the next
+            // try (audit of main 2026-12-16); asked now, as the refresh just ended
+            m_listOffline = m_listFailed && !unreadable && !online();
             m_listChecked = m_runIsCheck || unreadable;
             if (m_runIsCheck && !m_listFailed)
                 m_checkedAt = QDateTime::currentSecsSinceEpoch();
@@ -1588,14 +1593,17 @@ void Hub::writeStatus()
     int count = int(m_updates->rows().size());
     qint64 checked = m_checkedAt;
     bool failed = m_listFailed;
+    bool offline = m_listOffline;
     if (m_listFailed || !m_listChecked) {
         // failed: what the last check that worked said stays, marked as failed since
         // no check (a list read without a refresh): the last check's time and word stay
         QFile old(m_statusFile);
         if (old.open(QIODevice::ReadOnly)) {
             const QJsonObject before = QJsonDocument::fromJson(old.readAll()).object();
-            if (!m_listChecked)
+            if (!m_listChecked) {
                 failed = before.value(QStringLiteral("failed")).toBool();
+                offline = failed && before.value(QStringLiteral("offline")).toBool();
+            }
             if (before.contains(QStringLiteral("count"))) {
                 if (failed)
                     count = before.value(QStringLiteral("count")).toInt();
@@ -1606,13 +1614,27 @@ void Hub::writeStatus()
     const QJsonObject status{{QStringLiteral("count"), count},
                              {QStringLiteral("restart"), restart},
                              {QStringLiteral("checked"), checked},
-                             {QStringLiteral("failed"), failed}};
+                             {QStringLiteral("failed"), failed},
+                             {QStringLiteral("offline"), offline}};
     QDir().mkpath(QFileInfo(m_statusFile).absolutePath());
     QSaveFile f(m_statusFile);  // a temporary file, renamed over the old one
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
         f.commit();
     }
+}
+
+// No internet as NetworkManager sees it: no connection, or one that reaches only the local network
+// or a captive portal. Unknown (no NetworkManager, no backend) counts as online, so a failure is
+// never hidden for want of an answer.
+bool Hub::online() const
+{
+    if (m_onlineProbe)
+        return m_onlineProbe();
+    if (!QNetworkInformation::instance() && !QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability))
+        return true;
+    const auto r = QNetworkInformation::instance()->reachability();
+    return r == QNetworkInformation::Reachability::Online || r == QNetworkInformation::Reachability::Unknown;
 }
 
 void Hub::checkInBackground()

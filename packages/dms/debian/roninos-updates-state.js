@@ -19,16 +19,21 @@ function barState(text, nowSeconds, awakeSeconds) {
         s = {};
     }
     var checked = parseInt(s.checked) || 0;
-    var failed = s.failed === true;
+    // a check that failed for want of internet ("offline") is not a real failure: RoninHub tries
+    // again soon (audit of main 2026-12-16)
+    var offline = s.failed === true && s.offline === true;
+    var failed = s.failed === true && !offline;
     var old = checked <= 0 || nowSeconds - checked > staleSeconds;
     var settled = !(awakeSeconds < graceSeconds);
+    var problem = failed || (old && settled);
     return {
         count: Math.max(0, parseInt(s.count) || 0),
         restart: s.restart === true,
-        // a check that failed: a problem at once; none for too long (or ever) once the PC has
-        // been awake a while: a problem too, never a tick
-        problem: failed || (old && settled),
-        pending: old && !settled && !failed
+        // a check that really failed: a problem at once; no good check for too long (or ever) once
+        // the PC has been awake a while, with or without a network: a problem too, never a tick
+        problem: problem,
+        // still to come, or waiting for a network: neither a tick nor a problem
+        pending: !problem && (old || offline)
     };
 }
 
@@ -42,6 +47,18 @@ function awakeSeconds(text) {
         return null;
     return Math.floor((now - start) / 1000000);
 }
+
+// The widget's minute tick (now and the last tick, in seconds): one far later than a minute means
+// the PC slept in between, and the session counts as awake since now.
+var sleptSeconds = 5 * 60;
+function awakeSinceAfterTick(awakeSince, lastTick, nowSeconds) {
+    return nowSeconds - lastTick > sleptSeconds ? nowSeconds : awakeSince;
+}
+
+// What the widget runs to read the session's start and now, both in µs on the monotonic clock:
+// "<start> <now>", for awakeSeconds.
+var sessionClockCommand = ["sh", "-c",
+    "echo $(systemctl --user show -p UserspaceTimestampMonotonic --value) $(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"];
 
 // "Hide when idle" hides only a known "up to date": a problem stays in sight.
 function hidden(state, hideWhenIdle) {
