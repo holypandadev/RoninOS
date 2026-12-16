@@ -753,7 +753,7 @@ private slots:
             theirs += QStringLiteral("Package: %1\\nStatus: install ok installed\\nVersion: 1\\n\\n").arg(p);
         script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\n"
                                     "case \"$*\" in -s*purge*) shift; while [ \"$1\" != -- ]; do shift; done; shift;"
-                                    " for p in \"$@\"; do echo \"Remv $p [1]\"; done; exit 0;;"
+                                    " for p in \"$@\"; do echo \"Purg $p [1]\"; done; exit 0;;"
                                     " -s*install\\ --no-remove*) printf '%6'; exit 0;; -s*) exit 0;; esac\n"
                                     "case \"$*\" in *\\ -d\\ *) printf '%7' >> %4;; esac\n"
                                     "case \"$*\" in *install\\ --no-remove*) printf '%3' >> %4;; esac\n"
