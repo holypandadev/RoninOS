@@ -1130,18 +1130,27 @@ static QStringList shutdownBlockers()
     return out;
 }
 
-// The other people signed in now (not `uid`, nor the login screen), from loginctl's sessions.
+// The other people signed in now (not `uid`, nor the login screen), from loginctl's sessions. A
+// session left "closing" (someone signed out and left a process running: Debian keeps them, with
+// KillUserProcesses=no) is nobody's work any more and doesn't count; list-sessions -j doesn't give
+// the state, show-session does (review of lab/roninhub-audit8).
 static QStringList othersSignedIn(uint uid)
 {
     QStringList out;
-    const QJsonArray sessions = QJsonDocument::fromJson(run(qEnvironmentVariable("RONINHUB_LOGINCTL", QStringLiteral("/usr/bin/loginctl")),
-                                                           {QStringLiteral("list-sessions"), QStringLiteral("-j")}).toUtf8()).array();
+    const QString loginctl = qEnvironmentVariable("RONINHUB_LOGINCTL", QStringLiteral("/usr/bin/loginctl"));
+    const QJsonArray sessions = QJsonDocument::fromJson(run(loginctl, {QStringLiteral("list-sessions"), QStringLiteral("-j")}).toUtf8()).array();
     for (const QJsonValue &v : sessions) {
         const QJsonObject o = v.toObject();
         const QString user = o.value(QLatin1String("user")).toString();
-        if (o.value(QLatin1String("class")).toString().startsWith(QLatin1String("user")) && o.value(QLatin1String("uid")).toInteger(-1) != qint64(uid)
-            && !user.isEmpty() && !out.contains(user))
-            out << user;
+        if (!o.value(QLatin1String("class")).toString().startsWith(QLatin1String("user")) || o.value(QLatin1String("uid")).toInteger(-1) == qint64(uid)
+            || user.isEmpty() || out.contains(user))
+            continue;
+        const QString id = o.value(QLatin1String("session")).toString();
+        if (!id.isEmpty()
+            && run(loginctl, {QStringLiteral("show-session"), id, QStringLiteral("-p"), QStringLiteral("State"), QStringLiteral("--value")}).trimmed()
+                   == QLatin1String("closing"))
+            continue;
+        out << user;
     }
     return out;
 }

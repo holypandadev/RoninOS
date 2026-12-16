@@ -1088,10 +1088,14 @@ private slots:
         qputenv("RONINHUB_SYSTEMCTL", QFile::encodeName(ctl));
         // the sessions as logind lists them, with this caller as "ana"
         const QString me = QString::number(getuid());
-        auto sessions = [&](const QString &fixture) {
+        // show-session answers each session's state as logind does ("active", or `closing` for that one)
+        auto sessions = [&](const QString &fixture, const QString &closing = QStringLiteral("none")) {
             QString json = text(QStringLiteral(FIXTURES "/restart/") + fixture);
             json.replace(QStringLiteral("\"uid\":1000"), QStringLiteral("\"uid\":") + me);
-            tool(state.path() + "/loginctl", QStringLiteral("#!/bin/sh\ncat <<'EOF'\n%1EOF\n").arg(json));
+            tool(state.path() + "/loginctl",
+                 QStringLiteral("#!/bin/sh\ncase \"$*\" in\n\"list-sessions -j\") cat <<'EOF'\n%1EOF\n;;\n"
+                                "\"show-session %2 -p State --value\") echo closing ;;\n"
+                                "show-session*) echo active ;;\nesac\n").arg(json, closing));
         };
         auto inhibitors = [&](const QString &fixture) {
             tool(state.path() + "/systemd-inhibit", QStringLiteral("#!/bin/sh\ncat '%1'\n").arg(QStringLiteral(FIXTURES "/restart/") + fixture));
