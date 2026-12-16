@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <unistd.h>
 
 #include "aptsources.h"
 #include <QSignalSpy>
@@ -1012,6 +1013,79 @@ private slots:
         QCOMPARE(second.error().name(), QStringLiteral("org.roninos.Hub1.Error.Busy"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15000);
         qunsetenv("RONINHUB_APT_GET");
+    }
+
+    // independent audit of main 2026-12-16: "Restart to update" ran systemctl reboot as root, past
+    // every inhibitor (a backup, a burn) and the sessions of other people signed in, and an admin
+    // does it without a password. It is turned away while something blocks shutting down, or while
+    // someone else is signed in, saying who. Real outputs of systemd 259's systemd-inhibit --list
+    // and loginctl list-sessions -j (names changed), see fixtures/restart.
+    void restart_to_update_waits_for_inhibitors_and_other_people()
+    {
+        const QString link = state.path() + "/system-update-inh", ctl = state.path() + "/systemctl-inh";
+        const QString log = state.path() + "/systemctl-inh.log";
+        qputenv("RONINHUB_SYSTEM_UPDATE", QFile::encodeName(link));
+        auto tool = [&](const QString &path, const QString &body) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(body.toUtf8());
+            f.close();
+            f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        tool(ctl, QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\n").arg(log));
+        qputenv("RONINHUB_SYSTEMCTL", QFile::encodeName(ctl));
+        // the sessions as logind lists them, with this caller as "ana"
+        const QString me = QString::number(getuid());
+        auto sessions = [&](const QString &fixture) {
+            QString json = text(QStringLiteral(FIXTURES "/restart/") + fixture);
+            json.replace(QStringLiteral("\"uid\":1000"), QStringLiteral("\"uid\":") + me);
+            tool(state.path() + "/loginctl", QStringLiteral("#!/bin/sh\ncat <<'EOF'\n%1EOF\n").arg(json));
+        };
+        auto inhibitors = [&](const QString &fixture) {
+            tool(state.path() + "/systemd-inhibit", QStringLiteral("#!/bin/sh\ncat '%1'\n").arg(QStringLiteral(FIXTURES "/restart/") + fixture));
+        };
+        qputenv("RONINHUB_LOGINCTL", QFile::encodeName(state.path() + "/loginctl"));
+        qputenv("RONINHUB_SYSTEMD_INHIBIT", QFile::encodeName(state.path() + "/systemd-inhibit"));
+        QFile staged(state.path() + "/staged");
+        QVERIFY(staged.open(QIODevice::WriteOnly));
+        staged.write("bash 5.3\n");
+        staged.close();
+        auto restart = [&](QDBusError *e) {
+            polkit.asked.clear();
+            QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callHelper("RestartToUpdate"), 20000));
+            QTRY_COMPARE(polkit.asked, QStringList{"org.roninos.hub.update 1"});
+            polkit.answerWaiting(true);
+            QTRY_VERIFY(w.isFinished());
+            *e = w.error();
+        };
+        QFile::remove(log);
+        QDBusError e;
+        // a backup holds off shutting down
+        sessions("sessions-alone.json");
+        inhibitors("inhibit-block.txt");
+        restart(&e);
+        QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Inhibited"));
+        QVERIFY2(e.message().contains("Backup") && e.message().contains("Copying your files"), qPrintable(e.message()));
+        QVERIFY(!QFile::exists(log));
+        QVERIFY(!QFileInfo(link).isSymLink());
+        // someone else is signed in (the login screen's own session doesn't count)
+        inhibitors("inhibit-none.txt");
+        sessions("sessions-two.json");
+        restart(&e);
+        QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.OthersSignedIn"));
+        QVERIFY2(e.message().contains("luis") && !e.message().contains("_greetd"), qPrintable(e.message()));
+        QVERIFY(!QFile::exists(log));
+        QVERIFY(!QFileInfo(link).isSymLink());
+        // nothing in the way (delay inhibitors and handle-* blocks don't hold a restart)
+        sessions("sessions-alone.json");
+        restart(&e);
+        QVERIFY2(!e.isValid(), qPrintable(e.message()));
+        QCOMPARE(text(log), QStringLiteral("reboot\n"));
+        QFile::remove(link);
+        qunsetenv("RONINHUB_SYSTEM_UPDATE");
+        qunsetenv("RONINHUB_SYSTEMCTL");
+        qunsetenv("RONINHUB_LOGINCTL");
+        qunsetenv("RONINHUB_SYSTEMD_INHIBIT");
     }
 
     void restart_to_update_links_system_update_and_reboots()
