@@ -1056,8 +1056,24 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     }
     const QStringList options = batchOptions();
     const QString mode = packages.isEmpty() ? QStringLiteral("full-upgrade") : QStringLiteral("install");
+    // the sources the batch is planned with, copied now (the files the links name), and moved in
+    // place once the download is done: a copy that fails (a full disk) would leave the restart
+    // without a source, failing at every restart (review of lab/roninhub-audit8), so it stops here
+    const QString parts = QStringLiteral("Dir::Etc::SourceParts=") + sourcesOkDir();
+    const QString newSources = stateDir() + QStringLiteral("/staged-sources.d.new");
+    if (options.contains(parts)) {
+        QDir(newSources).removeRecursively();
+        bool copied = QDir().mkpath(newSources);
+        for (const QFileInfo &f : QDir(sourcesOkDir()).entryInfoList(QDir::Files | QDir::System))
+            if (f.exists())   // a link to a source file removed since: that source is gone, nothing to copy
+                copied = copied && QFile::copy(f.absoluteFilePath(), newSources + QLatin1Char('/') + f.fileName());
+        if (!copied) {
+            QDir(newSources).removeRecursively();
+            return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready. Make some space on the disk, then try again.")), QString();
+        }
+    }
     return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d")} + command, AptMode::DownloadOnly,
-                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options, mode] {
+                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options, mode, parts, newSources] {
         // What roninhub-offline-update installs at the restart: the batch, its download size, the
         // apt options, and the package lists as they are now, so a refresh can't change the batch.
         QDir().mkpath(stateDir());
@@ -1072,15 +1088,9 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
         // writes sources-ok.d again, without the skip for a conflict (independent audit of main
         // 2026-12-16), so the restart reads its own copy
         QStringList staged = options;
-        const QString parts = QStringLiteral("Dir::Etc::SourceParts=") + sourcesOkDir();
         const QString sources = stateDir() + QStringLiteral("/staged-sources.d");
-        QDir(sources).removeRecursively();
-        if (const qsizetype at = staged.indexOf(parts); at >= 0) {
-            QDir().mkpath(sources);
-            for (const QFileInfo &f : QDir(sourcesOkDir()).entryInfoList(QDir::Files | QDir::System))
-                QFile::copy(f.absoluteFilePath(), sources + QLatin1Char('/') + f.fileName());   // the file the link names
-            staged[at] = QStringLiteral("Dir::Etc::SourceParts=") + sources;
-        }
+        if (const qsizetype at = staged.indexOf(parts); at >= 0)
+            staged[at] = QStringLiteral("Dir::Etc::SourceParts=") + sources;   // moved in place by the verdict
         QSaveFile o(stateDir() + QStringLiteral("/staged-options"));
         if (o.open(QIODevice::WriteOnly)) {
             for (const QString &opt : staged + QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists,
@@ -1107,6 +1117,17 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
             for (const auto &u : batch)
                 f.write((u.name + QLatin1Char(' ') + u.to + QLatin1Char('\n')).toUtf8());
+    }, {}, [options, parts, newSources](bool ok, const QString &) {
+        // the sources copied before the download go in place now, before anything is staged; a
+        // move that fails is a failed download, never a staged update without its sources
+        if (!ok || !options.contains(parts))
+            return ok;
+        const QString sources = stateDir() + QStringLiteral("/staged-sources.d");
+        QDir(sources).removeRecursively();
+        if (QDir().rename(newSources, sources))
+            return true;
+        qWarning("couldn't move %s to %s", qPrintable(newSources), qPrintable(sources));
+        return false;
     });
     });
 }
