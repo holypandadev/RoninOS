@@ -1151,6 +1151,17 @@ chain_deb() {
   roninhub --cli updates | grep -qx "Skipped updates from ext-app (127.0.0.2): its updates conflict with the rest of the system."
 }
 
+# independent audit of main 2026-12-16: between a driver change's apt runs apt is idle but the job
+# goes on; a call that looked only at apt (Refresh, InstallDeb...) slipped into that gap and took
+# over apt's handler. Every call is turned away with Busy() (apt, a job, or a repair).
+@test "no helper call checks only whether apt runs before taking apt" {
+  run grep -n -A1 'if (m_apt.isRunning())' packages/roninhub/src/helper/service.cpp
+  echo "$output"
+  ! grep -q 'reject(QStringLiteral("Busy")' <<< "$output" || false
+  grep -c 'if (Busy())' packages/roninhub/src/helper/service.cpp
+  [ "$(grep -c 'if (Busy())' packages/roninhub/src/helper/service.cpp)" -ge 9 ]
+}
+
 # independent audit of main 2026-12-16: the staged update pointed at sources-ok.d as it is now; a
 # refresh between the download and the restart rewrote it without the conflict's skip, so the
 # restart's full-upgrade --no-download failed ("Part of the update couldn't be installed"), every
