@@ -688,11 +688,14 @@ void Hub::checkUpdates()
         // as the last refresh left them, dated then
         const bool busy = !ok && m_doneRefusal == QLatin1String("Busy");
         const qint64 fetched = !ok && m_doneRefusal == QLatin1String("NotAllowed") ? m_debs->listsFetchedAt() : 0;
-        m_refreshNotAllowed = !ok && m_doneRefusal == QLatin1String("NotAllowed");
-        m_refreshFailed = !ok && !busy && !m_refreshNotAllowed;
-        // apt couldn't fetch for want of a network (the helper says so): offline, whatever
-        // NetworkManager says (second audit of main 2026-12-16)
-        m_refreshNoNetwork = m_refreshFailed && m_doneMessage == kRefreshNoNetwork;
+        // busy changes nothing, the page's error included (review of lab/roninhub-audit8)
+        if (!busy) {
+            m_refreshNotAllowed = !ok && m_doneRefusal == QLatin1String("NotAllowed");
+            m_refreshFailed = !ok && !m_refreshNotAllowed;
+            // apt couldn't fetch for want of a network (the helper says so): offline, whatever
+            // NetworkManager says (second audit of main 2026-12-16)
+            m_refreshNoNetwork = m_refreshFailed && m_doneMessage == kRefreshNoNetwork;
+        }
         m_checkPending = !busy && !(m_refreshNotAllowed && fetched <= 0);
         m_pendingFetchedAt = fetched;
         m_updatesState.clear();

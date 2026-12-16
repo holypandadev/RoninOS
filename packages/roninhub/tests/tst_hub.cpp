@@ -771,6 +771,25 @@ private slots:
         QCOMPARE(hub->listFailed(), false);
         QVERIFY(!hub->updatesError().contains("internet"));
     }
+    // review of lab/roninhub-audit8: a busy refusal after a check that really failed kept the bar's
+    // word but cleared the page's "Couldn't check for updates": no check changes nothing
+    void a_busy_refusal_keeps_the_last_checks_error()
+    {
+        const QString status = stateDir.path() + "/busy2/updates.json";
+        QDir().mkpath(stateDir.path() + "/busy2");
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, "Couldn't check for updates. Check your internet connection.");
+        QTRY_COMPARE(hub->updatesError(), QStringLiteral("Couldn't check for updates. Check your internet connection."));
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, "RoninHub is busy with another task.", "Busy");
+        QTRY_VERIFY(read.count() > 0);
+        QCOMPARE(hub->updatesError(), QStringLiteral("Couldn't check for updates. Check your internet connection."));
+        QCOMPARE(readStatus(status).value("failed").toBool(), true);
+    }
     // independent audit of main 2026-12-16: someone who isn't an administrator may not refresh
     // (polkit says no). That is no failure either: the check reads the lists the system has, dated
     // when the system last fetched them, and the page says who can check.
