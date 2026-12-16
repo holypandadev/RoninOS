@@ -1,3 +1,12 @@
+dms (2.1.2+roninos7) trixie; urgency=medium
+
+  * The bar's updates icon no longer shows a problem just after login or a
+    wake from sleep while the check is still to come: an old state is then
+    pending (a sync icon, hidden with "hide when idle"). A failed check still
+    shows at once, and no check for over a day while awake is a problem.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 00:45:28 -0400
+
 dms (2.1.2+roninos6) trixie; urgency=medium
 
   * The bar's updates icon stays in sight with "hide when idle" when the last
