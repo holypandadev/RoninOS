@@ -68,11 +68,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          [ -s out/firefox-held.md ] || exit 0
+          n=$(gh issue list --state open --search 'in:title "Firefox held back"' --json number -q '.[0].number')
+          if [ ! -s out/firefox-held.md ]; then
+            # Mozilla's index is trusted again: the issue is settled
+            [ -z "$n" ] || gh issue close "$n" -c "Mozilla's index was trusted again by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            exit 0
+          fi
           body="$(cat out/firefox-held.md)
 
           Check Mozilla's announcements (a new signing key?) before changing tools/firefox/mozilla-repo.gpg."
-          n=$(gh issue list --state open --search 'in:title "Firefox held back"' --json number -q '.[0].number')
           if [ -n "$n" ]; then gh issue edit "$n" -b "$body"
           else gh issue create -t "Firefox held back" -b "$body"; fi
       - name: List desktop parts with a newer version, for a person to try
@@ -99,7 +103,8 @@ jobs:
           # only on the main this check started from: a merge meanwhile means nothing is tried today
           BASE=$(git rev-parse HEAD) BRANCH="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}${ONLY:+-$ONLY}" \
             REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            tools/watch/push-candidate.sh | tee out/push.txt
+            tools/watch/push-candidate.sh > out/push.txt
+          cat out/push.txt
           grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
 
   iso:

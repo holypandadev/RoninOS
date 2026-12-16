@@ -14,7 +14,9 @@ current=$(efibootmgr -v 2>/dev/null)
 for n in $(roninos); do
   if [[ $before != *" $n "* ]]; then
     efibootmgr -q -b "$n" -B || true
-  elif [ -n "$entries" ] && [ -r "$entries" ] && [ "$(path "$n" <<<"$current")" != "$(path "$n" < "$entries")" ]; then
+  elif [ -n "$entries" ] && [ -n "$(path "$n" < "$entries" 2>/dev/null)" ] \
+       && [ "$(path "$n" <<<"$current")" != "$(path "$n" < "$entries")" ]; then
+    # (with no saved line for it, nothing could bring it back: it stays)
     efibootmgr -q -b "$n" -B || true
   fi
 done

@@ -317,3 +317,21 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   ! grep -i 'iso' <<<"$output" || false
   ! grep -nE '\.iso' tools/publish-apt.sh tools/publish-sources.sh || false
 }
+
+@test "publish-upstream.sh keeps the copies under GitHub's limit of assets per release, dropping the oldest unpinned ones" {
+  # review of 16 Dec: ~160 more copies per Firefox and Nvidia release, never removed
+  d=$(mktemp -d); mkdir -p "$d/site"
+  printf '#!/bin/sh\necho "$1" > "$2"\n' > "$d/fetch"; chmod +x "$d/fetch"
+  for i in 1 2 3 4 5; do echo old$i > "$d/site/$(printf %064d $i)"; touch -d "2026-01-0$i" "$d/site/$(printf %064d $i)"; done
+  UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$d/fetch" run tools/publish-upstream.sh
+  [ "$status" -eq 0 ]
+  n=$(ls "$d/site" | wc -l)
+  UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$d/fetch" UPSTREAM_MAX=$((n - 2)) run tools/publish-upstream.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(ls "$d/site" | wc -l)" -eq $((n - 2)) ]
+  # the two oldest that nothing pins went; every pinned copy stayed
+  [ ! -e "$d/site/$(printf %064d 1)" ]; [ ! -e "$d/site/$(printf %064d 2)" ]; [ -e "$d/site/$(printf %064d 3)" ]
+  read -r url sum < <(python3 -c 'import tomllib;e=tomllib.load(open("versions.toml","rb"))["pkg"]["game-devices-udev"];print(e["url"],e["sha256"])')
+  [ -e "$d/site/$sum" ]
+  grep -q 'UPSTREAM_MAX:-900' tools/publish-upstream.sh
+}
