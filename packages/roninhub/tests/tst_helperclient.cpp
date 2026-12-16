@@ -1,5 +1,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include "helperclient.h"
@@ -50,6 +52,30 @@ private slots:
         QCOMPARE(done.at(0).at(0).toBool(), false);
         QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
         QDBusConnection::disconnectFromBus("no-bus");
+    }
+    // audit of lab/roninhub-audit8: only RoninHub's own refresh (an administrator's) dated the
+    // lists, never apt's daily one, so for anyone else the bar warned after a day and stayed so
+    void the_lists_date_from_the_latest_good_refresh_roninhubs_or_apts()
+    {
+        QTemporaryDir state, periodic;
+        qputenv("RONINHUB_STATE_DIR", QFile::encodeName(state.path()));
+        qputenv("RONINHUB_APT_SUCCESS_STAMP", QFile::encodeName(periodic.filePath("update-success-stamp")));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_STATE_DIR"); qunsetenv("RONINHUB_APT_SUCCESS_STAMP"); });
+        const auto stamp = [](const QString &path, qint64 at) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.setFileTime(QDateTime::fromSecsSinceEpoch(at), QFileDevice::FileModificationTime));
+        };
+        HelperClient client(QDBusConnection::sessionBus());
+        QCOMPARE(client.listsFetchedAt(), 0);
+        stamp(state.filePath("refreshed"), 1000000);
+        QCOMPARE(client.listsFetchedAt(), 1000000);
+        stamp(periodic.filePath("update-success-stamp"), 2000000);   // apt's daily refresh, later
+        QCOMPARE(client.listsFetchedAt(), 2000000);
+        stamp(state.filePath("refreshed"), 3000000);                 // RoninHub's, later still
+        QCOMPARE(client.listsFetchedAt(), 3000000);
+        QVERIFY(QFile::remove(state.filePath("refreshed")));         // apt's alone
+        QCOMPARE(client.listsFetchedAt(), 2000000);
     }
 };
 

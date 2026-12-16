@@ -15,3 +15,4 @@ files/libexec/keyring-pam usr/lib/roninos/
 files/roninos-broadcom-wifi-notice.service usr/lib/systemd/user/
 files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/
 files/apt/52roninos-security-updates etc/apt/apt.conf.d/
+files/apt/20roninos-update-success-stamp etc/apt/apt.conf.d/

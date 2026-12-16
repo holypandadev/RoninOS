@@ -226,6 +226,24 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   ! grep -E 'Allowed origins.*(roninos|backports|o=Debian,a=stable,|label=Debian,)' <<<"$output" || false
 }
 
+# audit of lab/roninhub-audit8: RoninHub dated the lists only by its own refresh, which only an
+# administrator runs; apt's daily refresh left no mark it could read. apt-get update exits 0 offline
+# too, so its own update-stamp can't tell; Post-Invoke-Success doesn't run when nothing could be
+# fetched (it does when only some source failed: apt 3.0 on trixie, checked 2026-12-16).
+@test "apt marks a refresh that fetched the lists, never one with no network, for RoninHub to date them" {
+  repo_setup
+  dpkg --force-depends -i "$DEBS"/roninos-desktop_*_all.deb >/dev/null 2>&1
+  s=/var/lib/apt/periodic/update-success-stamp
+  rm -f "$s"
+  apt-get update -qq
+  [ -e "$s" ]
+  rm -f "$s"
+  # no network: nothing can be fetched (every source points where nothing answers)
+  echo "deb [trusted=yes] http://127.0.0.1:9/gone ./" > "$BATS_TEST_TMPDIR/gone.list"
+  apt-get update -qq -o Dir::Etc::SourceList="$BATS_TEST_TMPDIR/gone.list" -o Dir::Etc::SourceParts=/nonexistent || true
+  [ ! -e "$s" ]
+}
+
 @test "an install from apt alone gets the login screen: roninos-desktop pulls in dms-greeter" {
   # audit 2026-12-13: only the ISO's package list had it; greetd came without its greeter
   dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *dms-greeter'
