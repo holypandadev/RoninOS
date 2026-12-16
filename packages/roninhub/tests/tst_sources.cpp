@@ -120,6 +120,14 @@ private slots:
         QCOMPARE(roninosCandidate(l, "app-dummy").otherSource, QString());
         write(l + "/_srv_repo_._Packages", "Package: app-dummy\nVersion: 1.0+1\n\n");
         QCOMPARE(roninosCandidate(l, "app-dummy").otherSource, QStringLiteral("_srv_repo_._Packages"));
+        // lists apt keeps compressed (Acquire::GzipIndexes, as Debian's container images set it)
+        QVERIFY(QFile::remove(l + "/_srv_repo_._Packages"));
+        write(l + "/evil.example%3a8080_r_._Packages", "Package: app-dummy\nVersion: 1.0+1\n\n");
+        QCOMPARE(QProcess::execute("gzip", {l + "/a.example_r_._Packages", l + "/evil.example%3a8080_r_._Packages"}), 0);
+        write(l + "/a.example_r_._Packages.diff_Index", "Package: app-dummy\nVersion: 7\n\n");   // never a list
+        c = roninosCandidate(l, "app-dummy");
+        QCOMPARE(c.version, QStringLiteral("1.0+1"));
+        QCOMPARE(c.otherSource, QStringLiteral("evil.example:8080"));
     }
     void missing_lists_dir_gives_empty_list()
     {

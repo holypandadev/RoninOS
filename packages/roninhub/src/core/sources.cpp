@@ -28,6 +28,26 @@ bool saysRoninos(const QString &path)
     return false;
 }
 
+// Runs `p` as _apt when RoninHub runs as root, as apt runs its own helpers: the lists come from any
+// source added (review of lab/roninhub-audit8). False when there's no _apt to run it as.
+bool runAsApt(QProcess &p, const QString &ownedDir = {})
+{
+    if (geteuid() != 0)
+        return true;
+    const passwd *apt = getpwnam("_apt");
+    if (!apt)
+        return false;
+    const uid_t uid = apt->pw_uid;
+    const gid_t gid = apt->pw_gid;
+    if (!ownedDir.isEmpty() && chown(QFile::encodeName(ownedDir).constData(), uid, gid) != 0)
+        return false;
+    p.setChildProcessModifier([uid, gid] {
+        if (setgroups(0, nullptr) != 0 || setgid(gid) != 0 || setuid(uid) != 0)
+            _exit(127);
+    });
+    return true;
+}
+
 // Signed with RoninOS's key, as sqv (apt's own verifier in trixie) sees it: an InRelease, or a
 // Release with its Release.gpg beside it. Only sqv's exit code counts.
 bool signedByRoninos(const QString &path)
@@ -46,20 +66,8 @@ bool signedByRoninos(const QString &path)
         return false;
     }
     QProcess p;
-    // as apt does, never as root: the lists come from any source added (review of lab/roninhub-audit8)
-    if (geteuid() == 0) {
-        const passwd *apt = getpwnam("_apt");
-        if (!apt)
-            return false;
-        const uid_t uid = apt->pw_uid;
-        const gid_t gid = apt->pw_gid;
-        if (out.isValid() && chown(QFile::encodeName(out.path()).constData(), uid, gid) != 0)
-            return false;
-        p.setChildProcessModifier([uid, gid] {
-            if (setgroups(0, nullptr) != 0 || setgid(gid) != 0 || setuid(uid) != 0)
-                _exit(127);
-        });
-    }
+    if (!runAsApt(p, out.isValid() ? out.path() : QString()))
+        return false;
     p.setStandardOutputFile(QProcess::nullDevice());
     p.setStandardErrorFile(QProcess::nullDevice());
     p.start(sqv, args);
@@ -90,17 +98,39 @@ QStringList roninosPrefixes(const QDir &dir)
     return prefixes;
 }
 
+// A Packages list's text. apt keeps them compressed when told to (Acquire::GzipIndexes, as Debian's
+// container images set it): apt's own apt-helper reads every compression apt writes.
+QByteArray listText(const QString &path)
+{
+    if (path.endsWith(QLatin1String("_Packages"))) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    QProcess p;
+    if (!runAsApt(p))
+        return {};
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.start(qEnvironmentVariable("RONINHUB_APT_HELPER", QStringLiteral("/usr/lib/apt/apt-helper")), {QStringLiteral("cat-file"), path});
+    QByteArray text;
+    while (p.state() != QProcess::NotRunning || p.bytesAvailable()) {
+        if (!p.waitForReadyRead(10000) && p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(1000);
+            return {};
+        }
+        text += p.readAllStandardOutput();
+    }
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? text : QByteArray();
+}
+
 // The versions of `package` in one Packages list.
 QStringList versionsIn(const QString &path, const QString &package)
 {
     QStringList out;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
-        return out;
+    const QByteArray text = listText(path);
     const QByteArray name = package.toUtf8();
     bool ours = false;
-    while (!f.atEnd()) {
-        const QByteArray raw = f.readLine();
+    for (const QByteArray &raw : text.split('\n')) {
         const QByteArray line = raw.trimmed();
         if (line.isEmpty())
             ours = false;
@@ -130,7 +160,10 @@ StoreCandidate roninosCandidate(const QString &aptListsDir, const QString &packa
         return c;
     const QStringList prefixes = roninosPrefixes(dir);
     QHash<QString, QStringList> others;   // host -> versions
-    for (const auto &name : dir.entryList({QStringLiteral("*_Packages")}, QDir::Files, QDir::Name)) {
+    static const QRegularExpression list(QStringLiteral("_Packages(\\.(gz|xz|lz4|zst|bz2|lzma))?$"));
+    for (const auto &name : dir.entryList(QDir::Files, QDir::Name)) {
+        if (!list.match(name).hasMatch())
+            continue;
         const QStringList versions = versionsIn(dir.filePath(name), package);
         bool ours = false;
         for (const auto &prefix : prefixes)
