@@ -232,6 +232,10 @@ JS
     [[ "$output" == *"offline-old/$w icon=sync hidden=true shown=true"* ]]
   done
   [[ "$output" == *"offline-old/day icon=sync_problem hidden=false"* ]]
+  # review 2026-12-16: a laptop that sleeps every night never gets a day awake; offline with no good
+  # check for more than three days by the clock is a problem once settled (not in the first minutes)
+  [[ "$output" == *"offline-week/awake icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"offline-week/woke icon=sync hidden=true shown=true"* ]]
   [[ "$output" == *"offline/day icon=sync hidden=true shown=true"* ]]   # the last good one is an hour old
   [[ "$output" == *"old/day icon=sync_problem hidden=false"* ]]
   [[ "$output" == *"failed/day icon=sync_problem hidden=false"* ]]

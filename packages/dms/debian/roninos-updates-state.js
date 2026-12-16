@@ -10,6 +10,9 @@
 var staleSeconds = 24 * 60 * 60;
 var graceSeconds = 30 * 60;
 var driftSeconds = 5 * 60;
+// offline with no good check for this long by the clock is a problem too, however short the times
+// awake: a laptop that sleeps every night never reaches a day awake (review 2026-12-16)
+var offlineLimitSeconds = 3 * 24 * 60 * 60;
 
 // awakeSeconds: how long the session has been awake, since login or the last wake from sleep.
 function barState(text, nowSeconds, awakeSeconds) {
@@ -31,7 +34,9 @@ function barState(text, nowSeconds, awakeSeconds) {
     // offline: the check can't run, so the 30 minutes for it to run don't apply; a problem once the
     // PC has been awake more than a day (since login or the last wake) with no good check
     // (second audit of main 2026-12-16)
-    var problem = failed || (old && (offline ? !(awakeSeconds < staleSeconds) : settled));
+    // or, settled, once the last good check is more than three days old by the clock
+    var longOffline = checked > 0 && nowSeconds - checked > offlineLimitSeconds && settled;
+    var problem = failed || (old && (offline ? !(awakeSeconds < staleSeconds) || longOffline : settled));
     return {
         count: Math.max(0, parseInt(s.count) || 0),
         restart: s.restart === true,
