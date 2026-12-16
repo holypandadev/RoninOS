@@ -1,0 +1,8 @@
+Ign:1 https://127.0.0.1:8443/holypandadev/RoninOS/releases/latest/download ./ InRelease
+Ign:1 https://127.0.0.1:8443/holypandadev/RoninOS/releases/latest/download ./ InRelease
+Ign:1 https://127.0.0.1:8443/holypandadev/RoninOS/releases/latest/download ./ InRelease
+Err:1 https://127.0.0.1:8443/holypandadev/RoninOS/releases/latest/download ./ InRelease
+  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8443]
+Reading package lists...
+W: Failed to fetch https://127.0.0.1:8443/holypandadev/RoninOS/releases/latest/download/./InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8443]
+W: Some index files failed to download. They have been ignored, or old ones used instead.
