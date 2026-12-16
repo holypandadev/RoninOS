@@ -85,6 +85,27 @@ setup() {
   ! grep -n 'layer.enabled: .*isDmsAppId' "$q/DBar/Widgets/RunningApps.qml" "$q/DBar/Widgets/FocusedApp.qml" "$q/Dock/DockAppButton.qml" || false
 }
 
+@test "the dock shows DMS's own apps in their own colours, not painted with the text colour" {
+  # 2026-12-16: the dock painted the icons of DMS's own apps (Settings, Notepad...) all over with
+  # the theme's text colour, made for DMS's one-colour logo. Hatter's full-colour icons came out a
+  # black tile in light mode and a flat pale grey one in dark. A colour the person picks still applies.
+  b="$x/usr/share/quickshell/dms/Modules/Dock/DockAppButton.qml"
+  block=$(sed -n '/readonly property color effectiveCoreIconColor: {/,/^    }/p' "$b")
+  echo "$block"
+  # no colour picked: nothing painted over the icon
+  [ "$(grep -c 'return' <<< "$block")" -eq 4 ]
+  [ "$(tail -n 2 <<< "$block" | head -n 1 | tr -d ' ')" = 'return"transparent";' ]
+  ! grep -q 'return Theme.surfaceText;$' <<< "$(tail -n 2 <<< "$block")" || false
+  # a picked colour, "primary" and "surface" still paint it
+  grep -q 'return Theme.primary;' <<< "$block"
+  grep -q 'return Theme.surfaceText;' <<< "$block"
+  grep -q 'return coreIconColorOverride;' <<< "$block"
+  # the icon goes to the renderer with that colour, and without a colour no effect layer is drawn
+  grep -q 'colorOverride: effectiveCoreIconColor' "$b"
+  grep -q 'readonly property bool hasColorOverride: colorOverride.a > 0' "$x/usr/share/quickshell/dms/DCommon/Widgets/DSVGIcon.qml"
+  grep -q 'layer.enabled: root.hasColorEffect' "$x/usr/share/quickshell/dms/DCommon/Widgets/DSVGIcon.qml"
+}
+
 @test "a hidden dock comes back when the pointer reaches the bottom edge (6 px strip, not 1)" {
   # 2026-12-10: in frame mode the 1 px strip never caught the pointer, so a dock hidden by a window
   # could not be brought back.
