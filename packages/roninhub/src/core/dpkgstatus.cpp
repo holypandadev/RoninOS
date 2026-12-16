@@ -53,7 +53,10 @@ QSet<QString> presentDebs(const QString &statusFile)
     QSet<QString> out;
     readStanzas(statusFile, [&](const Stanza &s) {
         const QStringList status = s.value(QStringLiteral("Status")).split(QLatin1Char(' '));
-        if (status.size() == 3 && status.at(2) != QLatin1String("not-installed") && !s.value(QStringLiteral("Package")).isEmpty())
+        // only configuration files left (rc) is not there: a package that comes back from rc during a
+        // change belongs to the change
+        if (status.size() == 3 && status.at(2) != QLatin1String("not-installed") && status.at(2) != QLatin1String("config-files")
+            && !s.value(QStringLiteral("Package")).isEmpty())
             out.insert(s.value(QStringLiteral("Package")));
     });
     return out;

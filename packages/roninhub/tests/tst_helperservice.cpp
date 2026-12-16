@@ -616,6 +616,7 @@ private slots:
     // the old one is put back, and the message says so (audit 2026-12-13).
 private:
     QStringList lastAsked;  // what polkit was asked during the last driverRuns()
+    QString statusBefore;   // more of dpkg's status before the next driverRuns()
 private slots:
     QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {},
                            bool modulesBuild = true, const QStringList &installs = {}, const QStringList &halfConfigured = {},
@@ -628,6 +629,8 @@ private slots:
         st.open(QIODevice::WriteOnly | QIODevice::Truncate);
         if (!had.isEmpty())
             st.write(QStringLiteral("Package: %1\nStatus: install ok installed\nVersion: 1\n\n").arg(had).toUtf8());
+        st.write(statusBefore.toUtf8());
+        statusBefore.clear();
         st.close();
         qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(status));
         QFile::remove(log);
@@ -819,6 +822,22 @@ private slots:
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so it was taken out again. "
                                          "Try again after the next update."));
+    }
+    // review of audit 2026-12-16 (sixth): a DKMS package left with only its configuration files (rc)
+    // from an earlier removal counts as not there before the change: when its build fails, it is
+    // half configured and comes out too. Another package left in rc stays as it is.
+    void a_driver_package_left_in_config_files_before_comes_out_when_its_build_fails()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        statusBefore = QStringLiteral("Package: nvidia-kernel-open-dkms\nStatus: deinstall ok config-files\nVersion: 1\n\n"
+                                      "Package: old-tool\nStatus: deinstall ok config-files\nVersion: 1\n\n");
+        const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message, {}, false,
+                                            {"roninos-nvidia"}, {"nvidia-kernel-open-dkms"},
+                                            QStringLiteral("dpkg: error processing package nvidia-kernel-open-dkms (--configure):\n"));
+        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs[3].endsWith("purge -- nvidia-kernel-open-dkms roninos-nvidia"), qPrintable(runs[3]));
     }
     void a_first_driver_that_cannot_be_taken_out_says_so()
     {

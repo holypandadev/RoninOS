@@ -197,6 +197,18 @@ private slots:
         kernel("6.1.0-29-amd64", true, true, false);
         QVERIFY(built("7.0.0-48-generic"));
     }
+    // review of audit 2026-12-16 (sixth): only the NVIDIA DKMS package failing to configure (its
+    // build) is a failed build; a removal that fails, or another module's build, is not.
+    void a_failed_build_is_only_the_nvidia_dkms_package_failing_to_configure()
+    {
+        QVERIFY(nvidiaBuildFailed("dpkg: error processing package nvidia-kernel-open-dkms (--configure):\n"));
+        QVERIFY(nvidiaBuildFailed("dpkg: error processing package nvidia-kernel-dkms (--configure):\n"));
+        QVERIFY(nvidiaBuildFailed("dpkg: error processing package nvidia-kernel-dkms:amd64 (--configure):\n"));
+        QVERIFY(!nvidiaBuildFailed("dpkg: error processing package nvidia-kernel-dkms (--remove):\n"));
+        QVERIFY(!nvidiaBuildFailed("Error! Bad return status for module build on kernel: 6.12.57+deb13-amd64 (x86_64)\n"));
+        QVERIFY(!nvidiaBuildFailed("dpkg: error processing package v4l2loopback-dkms (--configure):\n"));
+        QVERIFY(!nvidiaBuildFailed("E: Failed to fetch http://deb.debian.org/debian/pool/x.deb\n"));
+    }
     // apt's preference files without the 580 pin, for the run that plans 620 while 580 is still in.
     void preferences_without_the_580_pin()
     {

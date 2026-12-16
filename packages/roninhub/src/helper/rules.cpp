@@ -203,8 +203,9 @@ QString greetdWithAutologin(const QString &config, const QString &user, bool on)
 
 bool nvidiaBuildFailed(const QString &aptOutput)
 {
-    static const QRegularExpression dkms(QStringLiteral("error processing package nvidia-kernel(-open)?-dkms\\b|"
-                                                        "Bad return status for module build"));
+    // dpkg configures the DKMS package, and its postinst builds the module: only that step failing is
+    // the build. Not its removal (--remove), nor another module's build (review of audit 2026-12-16).
+    static const QRegularExpression dkms(QStringLiteral("error processing package nvidia-kernel(-open)?-dkms(:amd64)? \\(--configure\\)"));
     return dkms.match(aptOutput).hasMatch();
 }
 
