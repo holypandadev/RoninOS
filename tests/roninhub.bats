@@ -560,6 +560,21 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_teardown
 }
 
+# review of lab/roninhub-audit8: sqv ran as root on lists any added source wrote; apt itself runs
+# sqv as _apt. RoninHub does the same whenever it runs as root (the helper, or the CLI as here: the
+# system bus starts the helper with a clean environment, so the wrapper can't reach it that way).
+@test "RoninOS's signature is checked as _apt, not as root" {
+  helper_setup
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  printf '#!/bin/sh\nid -un >> %s/sqv-who\nexec /usr/bin/sqv "$@"\n' "$WORK" > "$WORK/sqv"; chmod 755 "$WORK/sqv"
+  : > "$WORK/sqv-who"; chmod 666 "$WORK/sqv-who"
+  RONINHUB_SQV="$WORK/sqv" roninhub --cli search dummy | grep -qP '^org.roninos.DummyApp\tDummy App\tdeb$'
+  cat "$WORK/sqv-who"
+  [ -s "$WORK/sqv-who" ]
+  [ "$(sort -u "$WORK/sqv-who")" = _apt ]
+  helper_teardown
+}
+
 @test "names that are not RoninOS apps are refused before apt runs" {
   helper_setup
   j=$(hub Refresh | jobid); wait_job "$j" >/dev/null
