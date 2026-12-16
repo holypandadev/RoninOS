@@ -1,0 +1,24 @@
+#!/bin/bash
+# Prints a name `docker run` / `docker build` can use for tools/base-image (Debian, pinned by
+# digest), pulling it first when it is not here yet. Docker Hub first; when it refuses (16 Dec:
+# GitHub's runners got 429, then "authentication required", three times in 20 minutes), the same
+# digest from Amazon's or Google's copy of Docker Hub's official images. A pull by digest checks
+# the content against it, so whichever copy answers, the image is the one pinned.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+ref=$(cat "$root/tools/base-image")          # debian:trixie@sha256:...
+digest=${ref#*@} name=${ref%%[:@]*}
+[[ $digest == sha256:* ]] || { echo "tools/base-image is not pinned by digest: $ref" >&2; exit 1; }
+copies=("$ref" "public.ecr.aws/docker/library/$name@$digest" "mirror.gcr.io/library/$name@$digest")
+for r in "${copies[@]}"; do
+  if docker image inspect "$r" >/dev/null 2>&1; then echo "$r"; exit 0; fi
+done
+for r in "${copies[@]}"; do
+  for try in 1 2; do
+    # (the registry's own refusal stays in the log: that is what says why)
+    if docker pull -q "$r" >/dev/null; then echo "$r"; exit 0; fi
+    [ "$try" = 2 ] || sleep "${RONINOS_PULL_WAIT:-10}"
+  done
+done
+echo "could not pull $ref from Docker Hub, nor from Amazon's or Google's copy" >&2
+exit 1

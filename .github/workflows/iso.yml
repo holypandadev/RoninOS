@@ -5,12 +5,12 @@ on:
     branches: [main]
     # what goes into the packages too: a passing run here is what publishes them (publish.yml)
     paths: ["live/**", "packages/**", "versions.toml", "mirror/**", "tools/build-package.sh", "tools/build-all.sh", "tools/mirror.sh",
-            "tools/fetch-pinned", "tools/publish-apt.sh", "tools/base-image", "tools/build/**", "tests/vm/**", "tests/iso.bats",
+            "tools/fetch-pinned", "tools/publish-apt.sh", "tools/base-image", "tools/pull-base", "tools/build/**", "tests/vm/**", "tests/iso.bats",
             "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/publish.yml"]
   # a pull request proves the same before it is merged
   pull_request:
     paths: ["live/**", "packages/**", "versions.toml", "mirror/**", "tools/build-package.sh", "tools/build-all.sh", "tools/mirror.sh",
-            "tools/fetch-pinned", "tools/publish-apt.sh", "tools/base-image", "tools/build/**", "tests/vm/**", "tests/iso.bats",
+            "tools/fetch-pinned", "tools/publish-apt.sh", "tools/base-image", "tools/pull-base", "tools/build/**", "tests/vm/**", "tests/iso.bats",
             "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/publish.yml"]
   workflow_dispatch:
   # the daily check (watch.yml) runs it on its candidate branch
@@ -66,7 +66,7 @@ jobs:
           selftest=0; [ "${{ matrix.variant }}" = selftest ] && selftest=1
           docker run --rm --privileged -v "$PWD:/src" -w /src/live \
             -e RONINOS_REPO=/src/out/debs -e RONINOS_SELFTEST=$selftest -e RONINOS_BATCH=${{ matrix.variant }} \
-            "$(cat tools/base-image)" bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends live-build ca-certificates >/dev/null && { ./build.sh >/dev/null || { tail -n 80 build.log; exit 1; }; } && tail -n 20 build.log'
+            "$(tools/pull-base)" bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends live-build ca-certificates >/dev/null && { ./build.sh >/dev/null || { tail -n 80 build.log; exit 1; }; } && tail -n 20 build.log'
           sudo chown -R "$(id -u):$(id -g)" out
           ls -l out/*.iso
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -77,7 +77,7 @@ jobs:
           retention-days: 14
       - name: Test the ISO
         run: |
-          docker run --rm -v "$PWD:/src" -w /src -e ISO=out/roninos-${{ matrix.variant }}-amd64.iso "$(cat tools/base-image)" \
+          docker run --rm -v "$PWD:/src" -w /src -e ISO=out/roninos-${{ matrix.variant }}-amd64.iso "$(tools/pull-base)" \
             bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends bats xorriso squashfs-tools sbsigntool initramfs-tools-core zstd >/dev/null && bats tests/iso.bats'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -113,7 +113,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Install RoninOS (${{ matrix.mode }}) and start the installed system
         run: |
-          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src "$(cat tools/base-image)" \
+          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src "$(tools/pull-base)" \
             bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso python3 python3-pil python3-virt-firmware >/dev/null && python3 tests/vm/install-test.py out/roninos-release-amd64.iso ${{ matrix.mode }} --out out/install-test-${{ matrix.mode }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -142,7 +142,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Boot the self-test ISO
         run: |
-          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src -e SELFTEST_ISO=out/roninos-selftest-amd64.iso "$(cat tools/base-image)" \
+          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src -e SELFTEST_ISO=out/roninos-selftest-amd64.iso "$(tools/pull-base)" \
             bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends bats qemu-system-x86 ovmf xorriso python3 python3-pil jq >/dev/null && bats tests/vm.bats'
       - name: Idle numbers
         if: always()
