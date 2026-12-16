@@ -202,10 +202,10 @@ QStringList chosenCommand(const QStringList &packages)
     return QStringList{QStringLiteral("--no-remove")} + batchOptions() + QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
 }
 
-// The packages a simulation removes ("Remv name [version]").
+// The packages a simulation removes ("Remv name [version]", or "Purg" for a purge).
 QStringList removedIn(const QString &simulation)
 {
-    static const QRegularExpression remv(QStringLiteral("^Remv (\\S+)"), QRegularExpression::MultilineOption);
+    static const QRegularExpression remv(QStringLiteral("^(?:Remv|Purg) (\\S+)"), QRegularExpression::MultilineOption);
     QStringList out;
     for (auto it = remv.globalMatch(simulation); it.hasNext();)
         out << it.next().captured(1);
@@ -671,7 +671,7 @@ void HubService::takeOutDriver(const QString &id, const QStringList &packages, b
         finishDriverJob(id, false, message);
     });
     // as RemoveDeb: the purge, simulated, takes out exactly these and nothing RoninOS needs
-    static const QRegularExpression remv(QStringLiteral("^Remv (\\S+)"), QRegularExpression::MultilineOption);
+    static const QRegularExpression remv(QStringLiteral("^(?:Remv|Purg) (\\S+)"), QRegularExpression::MultilineOption);
     const QString plan = AptRunner::simulate(QStringList{QStringLiteral("purge"), QStringLiteral("--")} + packages);
     bool exact = checkRemoval(plan, protectedPackages(), importantInstalledPackages(statusFile())).allowed;
     for (auto it = remv.globalMatch(plan); exact && it.hasNext();)

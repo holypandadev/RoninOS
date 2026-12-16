@@ -85,6 +85,14 @@ private slots:
         QVERIFY(!v.allowed);
         QCOMPARE(v.message, QStringLiteral("Removing this would also remove parts of RoninOS."));
     }
+    // review of lab/roninhub-audit8: a purge's simulation says "Purg", not "Remv" (real trixie apt,
+    // fixtures/apt/purge-ninja.txt): it removes the package all the same
+    void a_purge_simulation_removes_too()
+    {
+        QVERIFY(checkRemoval(fixture("purge-ninja.txt"), protectedPackages(), important).allowed);
+        QVERIFY(!checkRemoval("Purg systemd [257]\n", protectedPackages(), important).allowed);
+        QVERIFY(!checkRemoval("Purg linux-image-6.12.57+deb13-amd64 [6.12.57-1]\n", protectedPackages(), important).allowed);
+    }
     void refuses_kernel_and_important()
     {
         QVERIFY(!checkRemoval(fixture("remove-kernel.txt"), protectedPackages(), important).allowed);

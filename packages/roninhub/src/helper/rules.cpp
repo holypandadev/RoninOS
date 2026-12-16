@@ -49,7 +49,7 @@ QSet<QString> protectedPackages()
 
 RemovalVerdict checkRemoval(const QString &simulation, const QSet<QString> &protectedNames, const QSet<QString> &importantPackages)
 {
-    static const QRegularExpression remv(QStringLiteral("^Remv (\\S+)"), QRegularExpression::MultilineOption);
+    static const QRegularExpression remv(QStringLiteral("^(?:Remv|Purg) (\\S+)"), QRegularExpression::MultilineOption);
     QStringList removed;
     for (auto it = remv.globalMatch(simulation); it.hasNext();)
         removed << it.next().captured(1).section(QLatin1Char(':'), 0, 0);  // drop any :arch
