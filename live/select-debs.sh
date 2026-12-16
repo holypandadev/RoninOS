@@ -13,5 +13,10 @@ for f in "$repo"/*.deb; do
   b=${f##*/}
   case $b in roninos-nvidia*) continue ;; esac
   grep -qxF "$b" <<<"$skip" && continue
-  cp "$f" "$dest"/
+  case $b in
+    *_amd64.deb|*_all.deb|*_i386.deb) cp "$f" "$dest"/ ;;
+    # live-build takes only <name>_<version>_<arch>.deb: Mozilla's files end in _<arch>_<hash>.deb
+    *) v=$(dpkg-deb -f "$f" Version)
+       cp "$f" "$dest/$(dpkg-deb -f "$f" Package)_${v#*:}_$(dpkg-deb -f "$f" Architecture).deb" ;;
+  esac
 done
