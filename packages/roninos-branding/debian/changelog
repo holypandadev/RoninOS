@@ -1,3 +1,9 @@
+roninos-branding (0.6.10) trixie; urgency=medium
+
+  * Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 01:42:37 +0000
+
 roninos-branding (0.6.9) trixie; urgency=medium
 
   * The packages RoninOS takes from trixie-backports are also pinned to
