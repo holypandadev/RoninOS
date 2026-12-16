@@ -22,13 +22,18 @@ const cases = {
   "offline-old": JSON.stringify({ checked: now - 2 * day, count: 0, failed: true, offline: true, restart: false }),
   // ...and after none for four days (a laptop that sleeps every night: never a day awake)
   "offline-week": JSON.stringify({ checked: now - 4 * day, count: 0, failed: true, offline: true, restart: false }),
+  // ...and with no good check ever, or one dated in the future (a clock not yet set): unknown
+  "offline-never": JSON.stringify({ checked: 0, count: 0, failed: true, offline: true, restart: false }),
+  "offline-future": JSON.stringify({ checked: now + 3 * day, count: 0, failed: true, offline: true, restart: false }),
   // a check dated in the future (the clock was wrong before NTP set it): unknown, never a tick
   "future": JSON.stringify({ checked: now + 3 * day, count: 0, failed: false, restart: false }),
   "future-near": JSON.stringify({ checked: now + 60, count: 0, failed: false, restart: false }),
 };
 // how long the session has been awake (since login or the last resume): long, or just now
 // (since login or the last resume): just now, three hours, more than a day
-const awake = { "awake": 3 * 60 * 60, "woke": 5 * 60, "day": 25 * 60 * 60 };
+// "workday": a PC switched off every night, 8 hours since this morning's login; "evening": one
+// that sleeps every night, 2 hours since this morning's wake
+const awake = { "awake": 3 * 60 * 60, "woke": 5 * 60, "day": 25 * 60 * 60, "workday": 8 * 60 * 60, "evening": 2 * 60 * 60 };
 for (const [name, text] of Object.entries(cases))
   for (const [when, seconds] of Object.entries(awake)) {
     const s = lib.barState(text, now, seconds);

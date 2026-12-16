@@ -236,6 +236,16 @@ JS
   # check for more than three days by the clock is a problem once settled (not in the first minutes)
   [[ "$output" == *"offline-week/awake icon=sync_problem hidden=false"* ]]
   [[ "$output" == *"offline-week/woke icon=sync hidden=true shown=true"* ]]
+  # audit of main 16d13ae: a PC switched off every night (8 h since login) or that sleeps every
+  # night (2 h since the wake) is never a day awake: it warns once the last good check is more than
+  # three days old, and at once (past the first 30 minutes) when there never was a good one
+  for w in workday evening; do
+    [[ "$output" == *"offline-week/$w icon=sync_problem hidden=false"* ]]
+    [[ "$output" == *"offline-old/$w icon=sync hidden=true shown=true"* ]]
+    [[ "$output" == *"offline-never/$w icon=sync_problem hidden=false"* ]]
+    [[ "$output" == *"offline-future/$w icon=sync_problem hidden=false"* ]]
+  done
+  [[ "$output" == *"offline-never/woke icon=sync hidden=true shown=true"* ]]
   [[ "$output" == *"offline/day icon=sync hidden=true shown=true"* ]]   # the last good one is an hour old
   [[ "$output" == *"old/day icon=sync_problem hidden=false"* ]]
   [[ "$output" == *"failed/day icon=sync_problem hidden=false"* ]]
