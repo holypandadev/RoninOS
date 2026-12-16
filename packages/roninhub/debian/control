@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
                dbus-daemon,
+               sqv,
                cmake,
                ninja-build,
                qt6-base-dev,
@@ -31,6 +32,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          qml6-module-qtquick-templates,
          libfuse2t64, squashfs-tools,
          polkitd,
+         sqv,
          flatpak,
          pciutils,
          fonts-inter

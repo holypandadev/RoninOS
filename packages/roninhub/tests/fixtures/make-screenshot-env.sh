@@ -37,7 +37,8 @@ X
   app org.videolan.VLC VLC "VLC media player, the open-source multimedia framework" AudioVideo "VideoLAN" 3.0.21
   echo '</components>'
 } > "$active/appstream.xml"
-printf 'Origin: RoninOS\nLabel: RoninOS\nSuite: trixie\n' > "$lists/example.org_roninos_latest_InRelease"
+# RoninOS's lists are the ones signed with RoninOS's key: the test key stands for it here
+cp "$here/signed/roninos_InRelease" "$lists/example.org_roninos_latest_InRelease"
 cat > "$lists/example.org_roninos_latest_Components-amd64.yml" <<'X'
 ---
 File: DEP-11
@@ -83,6 +84,7 @@ printf 'Package: helium\nStatus: install ok installed\nVersion: 140.0-1\n\nPacka
 printf 'PRETTY_NAME="RoninOS 1.0"\n' > "$dir/os-release"
 cat <<X
 export RONINHUB_FLATPAK_INSTALLATION=$inst RONINHUB_APT_LISTS=$lists RONINHUB_DPKG_STATUS=$dir/status
+export RONINHUB_RONINOS_KEYRING=$here/signed/roninos-test.pgp
 export RONINHUB_STATE_DIR=$dir/state RONINHUB_OS_RELEASE=$dir/os-release RONINHUB_FEATURED=$here/../../data/featured.json
 export XDG_CACHE_HOME=$dir/cache HOME=$dir/home XDG_CONFIG_HOME=$dir/config
 X
