@@ -1,4 +1,4 @@
-# Firefox 162.0.1~build1 from https://packages.mozilla.org/apt (signature and sha256 checked by tools/firefox/make-list.sh)
+# Firefox 162.0.1~build1 from https://packages.mozilla.org/apt, index of 2026-12-16T03:30:55Z (signature and sha256 checked by tools/firefox/make-list.sh)
 https://packages.mozilla.org/apt/pool/mozilla/firefox_162.0.1~build1_amd64_9ad28bc7df840f0e8b34ffdcf0d46138.deb 047f15f5ae4d33bc1bcee1abeb846c3177d93fa36b5ef6e9fcb8bc582b4a3917 162.0.1~build1
 https://packages.mozilla.org/apt/pool/mozilla/firefox-l10n-ach_162.0.1~build1_all_fdca18177e0144aaed5427a02f9e7288.deb dc796e1c0cc85226af237f79f820b41e92d0eb7ed6bac3507bc0d58363f8a666 162.0.1~build1
 https://packages.mozilla.org/apt/pool/mozilla/firefox-l10n-af_162.0.1~build1_all_3b39095d8290ca504190a5e79dfff9b9.deb 7215d3186543c446a1c354ffdeb529e366e9806234fca8a431458a73743e1cee 162.0.1~build1

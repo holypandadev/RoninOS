@@ -41,15 +41,19 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
 done
 
 # Firefox: Mozilla's newest release, with its language packs. Out of reach, it waits for the next
-# check; an index Mozilla did not sign stops the check (tools/firefox/make-list.sh exits 1).
+# check. An index that cannot be trusted (not signed with Mozilla's key, not matching, older than the
+# one already taken) holds only Firefox back: out/firefox-held.md, which the check puts in an issue.
 if wanted firefox; then
   have=$(awk '/\/firefox_/{print $3; exit}' mirror/firefox.list)
-  new=$(mktemp); rc=0
-  tools/firefox/make-list.sh > "$new" || rc=$?
+  new=$(mktemp); err=$(mktemp); rc=0
+  MOZILLA_NOT_BEFORE=$(sed -n '1s/.* index of \([^ ]*\) .*/\1/p' mirror/firefox.list) \
+    tools/firefox/make-list.sh > "$new" 2> "$err" || rc=$?
+  cat "$err" >&2
   if [ "$rc" = 3 ]; then
     echo "Firefox: Mozilla's repository did not answer, tried again on the next check" >&2
   elif [ "$rc" != 0 ]; then
-    rm -f "$new"; exit "$rc"
+    { echo "Firefox stays at ${have%%~*}: what Mozilla's repository served could not be trusted."; echo
+      sed 's/^/    /' "$err"; } > out/firefox-held.md
   else
     want=$(awk '/\/firefox_/{print $3; exit}' "$new")
     if [ -n "$want" ] && [ "$want" != "$have" ]; then
@@ -60,7 +64,7 @@ if wanted firefox; then
       echo firefox >> out/watch-parts
     fi
   fi
-  rm -f "$new"
+  rm -f "$new" "$err"
 fi
 
 # trixie-backports: the newest of everything RoninOS takes from it.

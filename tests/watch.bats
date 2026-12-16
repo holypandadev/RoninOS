@@ -95,7 +95,7 @@ fake_tree() {
   [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]; git -C "$t" diff --quiet -- mirror versions.toml
 }
 
-@test "Mozilla's repository out of reach skips Firefox; an index it did not sign stops the check" {
+@test "Mozilla's repository out of reach skips Firefox; an index it did not sign holds Firefox back, said in an issue" {
   fake_tree
   printf '#!/bin/sh\necho "make-list: cannot download x" >&2\nexit 3\n' > "$t/tools/firefox/make-list.sh"
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
@@ -104,8 +104,21 @@ fake_tree() {
   grep -q 161.0 "$t/mirror/firefox.list"
   printf '#!/bin/sh\necho "make-list: InRelease is not signed with Mozilla'"'"'s key" >&2\nexit 1\n' > "$t/tools/firefox/make-list.sh"
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
-  [ "$status" -ne 0 ]
+  # audit 2026-12-16: a new Mozilla key stopped the whole check; now only Firefox waits, loudly
+  [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]
   grep -q 161.0 "$t/mirror/firefox.list"
+  grep -q "InRelease is not signed with Mozilla's key" "$t/out/firefox-held.md"
+  # the check opens (or updates) an issue with it
+  grep -q 'out/firefox-held.md' .github/workflows/watch.yml
+  grep -q 'Firefox held back' .github/workflows/watch.yml
+}
+
+@test "the daily check hands make-list the date of the index Firefox was last taken from" {
+  fake_tree
+  printf '# Firefox 161.0~build2 from https://m index of 2026-12-01T10:00:00Z (x)\nhttps://m/firefox_161.0~build2_amd64.deb 44 161.0~build2\n' > "$t/mirror/firefox.list"
+  printf '#!/bin/sh\necho "not-before=$MOZILLA_NOT_BEFORE" >&2\nexit 3\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [[ "$output" == *"not-before=2026-12-01T10:00:00Z"* ]]
 }
 
 @test "WATCH_ONLY: the daily check moves one part and leaves the rest as they are" {
