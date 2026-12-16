@@ -1,3 +1,20 @@
+roninhub (0.1.19) trixie; urgency=medium
+
+  * A refresh whose RoninOS or Debian sources couldn't be fetched fails, even
+    when apt ends with exit code 0 (trixie's apt does with no network): a
+    check without internet no longer passes for an up-to-date one.
+  * The helper says when apt failed for want of a network (no DNS, no
+    connection, a captive portal's page), and RoninHub writes that as
+    "offline" whatever NetworkManager says, so a captive portal or a
+    provider outage doesn't make the bar's icon warn.
+  * DKMS's /etc/dkms/no-autoinstall is followed: DKMS builds nothing, so no
+    NVIDIA module is expected and the install doesn't count as failed.
+  * A failed NVIDIA driver is marked for the whole system: the helper keeps
+    the mark in /var/lib/roninhub, so every user's RoninHub shows "Try
+    again" for it, never "Restart your PC to finish installing it".
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 10:50:06 -0400
+
 roninhub (0.1.18) trixie; urgency=medium
 
   * A check that fails because the PC has no internet says so in updates.json
