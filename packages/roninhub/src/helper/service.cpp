@@ -1121,7 +1121,10 @@ static QStringList shutdownBlockers()
         if (uid <= 0 || what <= 0 || why <= 0 || mode <= 0 || line.size() <= mode)
             continue;
         const QStringList whats = line.mid(what, why - what).trimmed().split(QLatin1Char(':'));
-        if (line.mid(mode).trimmed() == QLatin1String("block") && whats.contains(QLatin1String("shutdown")))
+        // block-weak too: it holds off a restart except one root asks for, which this is (review of
+        // lab/roninhub-audit8; real systemd 259 output in tests/fixtures/restart/inhibit-weak.txt)
+        const QString how = line.mid(mode).trimmed();
+        if ((how == QLatin1String("block") || how == QLatin1String("block-weak")) && whats.contains(QLatin1String("shutdown")))
             out << line.left(uid).trimmed() + QStringLiteral(": ") + line.mid(why, mode - why).trimmed();
     }
     return out;
