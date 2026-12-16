@@ -23,7 +23,8 @@ BasePill {
     property bool isActive: false
 
     // when the session last started or woke from sleep: the check runs then (roninhub-check.timer),
-    // and an old state just after it is pending, not a problem
+    // and an old state just after it is pending, not a problem. Until the session's own start is
+    // read (sessionClock), the widget's start; a restart of DMS or the bar doesn't move it.
     property real awakeSince: Date.now() / 1000
     property real lastTick: Date.now() / 1000
     property var barState: UpdatesState.barState("", Date.now() / 1000, 0)
@@ -46,6 +47,22 @@ BasePill {
         root.stateText = text;
         const now = Date.now() / 1000;
         root.barState = UpdatesState.barState(text, now, now - root.awakeSince);
+    }
+
+    // the session's start and now, on the monotonic clock (it stops while the PC sleeps)
+    Process {
+        id: sessionClock
+        running: true
+        command: ["sh", "-c", "echo $(systemctl --user show -p UserspaceTimestampMonotonic --value) $(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const awake = UpdatesState.awakeSeconds(text);
+                if (awake !== null) {
+                    root.awakeSince = Date.now() / 1000 - awake;
+                    root.readState(root.stateText);
+                }
+            }
+        }
     }
 
     FileView {

@@ -170,6 +170,16 @@ JS
   [[ "$output" == *"old/woke icon=sync hidden=true shown=true"* ]]
   [[ "$output" == *"never/woke icon=sync hidden=true shown=true"* ]]
   [[ "$output" == *"missing/woke icon=sync hidden=true shown=true"* ]]
+  # review of the sixth audit: awake time counts from the session's start (systemd's monotonic
+  # clock, which stops while the PC sleeps), not from when DMS or the bar last started
+  [[ "$output" == *"session-10min awake=600"* ]]
+  [[ "$output" == *"session-2h awake=7200"* ]]
+  [[ "$output" == *"session-bad awake=null"* ]]
+  [[ "$output" == *"session-empty awake=null"* ]]
+  [[ "$output" == *"session-zero awake=null"* ]]
+  w="$x/usr/share/quickshell/dms/Modules/DBar/Widgets/SystemUpdate.qml"
+  grep -q 'UserspaceTimestampMonotonic' "$w"
+  grep -q 'UpdatesState.awakeSeconds(' "$w"
 }
 
 @test "DMS opens none of its own windows or notices: no welcome, no What's New, no updater (RoninHub updates the system)" {
