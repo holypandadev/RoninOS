@@ -33,5 +33,12 @@ struct SkippedSource {
 // The sources an `apt-get update` run failed on, from its output.
 QList<SkippedSource> failedSources(const QString &aptUpdateOutput, const QList<AptSource> &sources);
 
+// True when an `apt-get update` run failed only for want of a network: at least one index couldn't
+// be fetched, and every one of them failed on name resolution, a connection, or a captive portal's
+// reply. A signature, a hash or any other reason makes it a real failure.
+bool refreshFailedForNetwork(const QString &aptUpdateOutput);
+// The helper's message for a refresh that failed that way; RoninHub tells it apart from a real one.
+inline const QString kRefreshNoNetwork = QStringLiteral("Couldn't reach the update servers. Check your internet connection.");
+
 // "Skipped updates from <name> (<host>): <reason>." for Updates.
 QString skippedSentence(const QString &name, const SkippedSource &s);

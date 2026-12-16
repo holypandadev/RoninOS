@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include "aptsources.h"
 #include <QSignalSpy>
 
 #include "polkitsubject.h"
@@ -107,6 +109,63 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(refresh.isFinished(), 3000);
         QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.refresh 0"});
         QCOMPARE(refresh.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+    }
+
+    // second audit of main 2026-12-16: trixie's apt ends `update` with no network with exit code 0 and
+    // warnings, which passed for a good refresh (the bar then said "up to date"). A refresh where
+    // RoninOS's or Debian's own sources couldn't be fetched fails, and says when it failed for want
+    // of a network, so RoninHub can tell it from a real failure. Real apt outputs (fixtures).
+    QString refreshWith(const char *fixture, int exitCode, bool *ok)
+    {
+        const QString apt = state.path() + "/apt-refresh", out = QStringLiteral(FIXTURES "/apt-update/") + fixture + ".txt";
+        QFile script(apt);
+        if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return QStringLiteral("no script");
+        script.write(QStringLiteral("#!/bin/sh\ncat '%1'\nexit %2\n").arg(out).arg(exitCode).toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QDir().mkpath(state.path() + "/sources.list.d");
+        QFile deb(state.path() + "/sources.list.d/debian.sources");
+        if (deb.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            deb.write("Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates trixie-backports\nComponents: main\n\n"
+                      "Types: deb\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main\n");
+        deb.close();
+        // RoninOS's own source, where the "refused" and "portal" outputs were taken
+        QFile ours(state.path() + "/sources.list.d/roninos.list");
+        if (ours.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            ours.write("deb http://127.0.0.1:9/debian trixie main\ndeb http://127.0.0.1:8080/debian trixie main\n");
+        ours.close();
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        qputenv("RONINHUB_SOURCES_DIR", QFile::encodeName(state.path() + "/sources.list.d"));
+        polkit.allowNow = {"org.roninos.hub.refresh"};
+        QSignalSpy finished(service, &HubService::Finished);
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("Refresh"), 10000));
+        if (!QTest::qWaitFor([&] { return started.isFinished(); }, 10000) || started.isError())
+            return QStringLiteral("not started: ") + started.error().message();
+        if (!QTest::qWaitFor([&] { return finished.size() == 1; }, 10000))
+            return QStringLiteral("not finished");
+        polkit.allowNow.clear();
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_SOURCES_DIR");
+        *ok = finished.first().at(1).toBool();
+        return finished.first().at(2).toString();
+    }
+    void a_refresh_without_a_network_fails_and_says_so()
+    {
+        bool ok = true;
+        QCOMPARE(refreshWith("nonet", 0, &ok), kRefreshNoNetwork);
+        QCOMPARE(ok, false);
+        ok = true;
+        QCOMPARE(refreshWith("refused", 0, &ok), kRefreshNoNetwork);
+        QCOMPARE(ok, false);
+        ok = true;
+        QCOMPARE(refreshWith("portal", 100, &ok), kRefreshNoNetwork);
+        QCOMPARE(ok, false);
+        // a signature that can't be checked: a real failure, with the usual message
+        ok = true;
+        const QString bad = refreshWith("badkey", 100, &ok);
+        QCOMPARE(ok, false);
+        QVERIFY2(bad != kRefreshNoNetwork && !bad.isEmpty(), qPrintable(bad));
     }
 
     // A password prompt nobody answers must not freeze the helper's other calls.

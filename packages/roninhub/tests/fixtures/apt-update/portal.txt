@@ -1,0 +1,6 @@
+Get:1 http://127.0.0.1:8080/debian trixie InRelease [52 B]
+Err:1 http://127.0.0.1:8080/debian trixie InRelease
+  Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)
+Reading package lists...
+E: Failed to fetch http://127.0.0.1:8080/debian/dists/trixie/InRelease  Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)
+E: The repository 'http://127.0.0.1:8080/debian trixie InRelease' is not signed.

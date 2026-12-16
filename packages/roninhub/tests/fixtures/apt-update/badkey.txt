@@ -1,0 +1,6 @@
+Get:1 http://deb.debian.org/debian trixie InRelease [140 kB]
+Err:1 http://deb.debian.org/debian trixie InRelease
+  Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key 4CB50190207B4758A3F73A796ED0E7B82643E131, which is needed to verify signature. Missing key B8E5F13176D2A7A75220028078DBA3BC47EF2265, which is needed to verify signature. Missing key 41587F7DB8C774BCCF131416762F67A0B2C39DE4, which is needed to verify signature.
+Reading package lists...
+W: OpenPGP signature verification failed: http://deb.debian.org/debian trixie InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key 4CB50190207B4758A3F73A796ED0E7B82643E131, which is needed to verify signature. Missing key B8E5F13176D2A7A75220028078DBA3BC47EF2265, which is needed to verify signature. Missing key 41587F7DB8C774BCCF131416762F67A0B2C39DE4, which is needed to verify signature.
+E: The repository 'http://deb.debian.org/debian trixie InRelease' is not signed.

@@ -487,14 +487,15 @@ void HubService::startRepair()
 bool HubService::repairing() const { return m_repair && m_repair->state() != QProcess::NotRunning; }
 
 QString HubService::startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after,
-                             std::function<void()> always, std::function<bool(bool, const QString &)> verdict)
+                             std::function<void()> always, std::function<bool(bool, const QString &)> verdict,
+                             std::function<QString(const QString &)> failureFor)
 {
     const QString id = jobId(helperInstance(), m_next++);
     m_jobs.insert(id, HelperJob{});
     m_current = id;
     m_idle.stop();
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
-    connect(&m_apt, &AptRunner::finished, this, [this, id, failure, after, always, verdict](bool ok, const QString &output) {
+    connect(&m_apt, &AptRunner::finished, this, [this, id, failure, after, always, verdict, failureFor](bool ok, const QString &output) {
         if (verdict)
             ok = verdict(ok, output);
         if (!ok)
@@ -506,7 +507,8 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         HelperJob &j = m_jobs[id];
         j.finished = true;
         j.ok = ok;
-        j.message = ok ? QString() : failure;
+        const QString why = !ok && failureFor ? failureFor(output) : QString();
+        j.message = ok ? QString() : (why.isEmpty() ? failure : why);
         m_current.clear();
         emit Finished(id, ok, j.message);
         touch();
@@ -801,10 +803,16 @@ QString HubService::Refresh()
             else
                 skipped.insert(f.file, f.reason);
         }
-        ok = ok || onlyExternal;
+        // trixie's apt ends `update` with exit code 0 when indexes couldn't be fetched (no network):
+        // a failure on RoninOS's or Debian's own sources fails the refresh whatever the exit code
+        // (second audit of main 2026-12-16)
+        ok = (ok && failed.isEmpty()) || onlyExternal;
         if (ok)
             writeSkipped(skipped);
         return ok;
+    }, [](const QString &output) {
+        // for want of a network (no DNS, no connection, a captive portal): RoninHub tells it apart
+        return refreshFailedForNetwork(output) ? kRefreshNoNetwork : QString();
     });
     });
 }

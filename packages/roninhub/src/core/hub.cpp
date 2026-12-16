@@ -1,4 +1,5 @@
 #include "hub.h"
+#include "aptsources.h"
 
 #include <QNetworkInformation>
 #include "timing.h"
@@ -684,6 +685,9 @@ void Hub::checkUpdates()
     emit updatesChanged();
     enqueue({checkKey, [this] { return m_debs->refresh(); }, [this](bool ok) {
         m_refreshFailed = !ok;
+        // apt couldn't fetch for want of a network (the helper says so): offline, whatever
+        // NetworkManager says (second audit of main 2026-12-16)
+        m_refreshNoNetwork = !ok && m_doneMessage == kRefreshNoNetwork;
         m_checkPending = true;
         m_updatesState.clear();
         refreshUpdateList();
@@ -716,7 +720,7 @@ void Hub::refreshUpdateList()
             m_listFailed = unreadable || (m_runIsCheck && m_refreshFailed);
             // a refresh that failed with no internet: not a real failure, the bar waits for the next
             // try (audit of main 2026-12-16); asked now, as the refresh just ended
-            m_listOffline = m_listFailed && !unreadable && !online();
+            m_listOffline = m_listFailed && !unreadable && (m_refreshNoNetwork || !online());
             m_listChecked = m_runIsCheck || unreadable;
             if (m_runIsCheck && !m_listFailed)
                 m_checkedAt = QDateTime::currentSecsSinceEpoch();
@@ -1164,6 +1168,7 @@ void Hub::runNext()
         setJob(p.key, QString(), 0);
         if (!ok && !message.isEmpty())
             setMessage(message);
+        m_doneMessage = message;  // for p.done: why it failed
         if (p.done)
             p.done(ok);
         if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())
