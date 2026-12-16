@@ -1,3 +1,11 @@
+roninos-snapshots (0.1.5) trixie; urgency=medium
+
+  * Keep this version: when only some subvolumes could be moved out of the
+    system kept from last time, it says which ones moved into the running
+    system instead of "nothing was changed".
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 00:39:26 -0400
+
 roninos-snapshots (0.1.4) trixie; urgency=medium
 
   * Keep this version moves what is still in the system kept from last

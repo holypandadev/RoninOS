@@ -448,3 +448,34 @@ SH
   [[ $output == *"sudo mv '/mnt/roninos/@previous/srv/stuck' '/mnt/roninos/@home/kept-srv-stuck'"* ]]
   [ -d "$t/@previous/srv" ]; [ -e "$t/@/usr/now" ]; [ ! -e "$t/@restored" ]
 }
+
+@test "Keep this version: when only some subvolumes could be moved, it says which moved instead of \"nothing was changed\"" {
+  # audit 2026-12-16: one subvolume was moved into the running system and the message still said
+  # nothing had been changed
+  r=packages/roninos-snapshots/files/roninos-restore
+  t=$W/top; mkdir -p "$t/@snapshots/4/snapshot/usr" "$t/@/usr" "$t/@previous/srv/data"
+  echo mine > "$t/@previous/srv/data/f"; touch "$t/@/usr/now"
+  b=$W/bin; mkdir -p "$b"
+  cat > "$b/btrfs" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+  "subvolume list") [ "\$4" = "$t/@previous" ] || exit 0
+     [ ! -e "$t/@previous/srv/data" ] || echo "ID 262 gen 9 top level 256 path @previous/srv/data"
+     echo "ID 263 gen 9 top level 256 path @previous/srv/stuck"; exit 0 ;;
+  "subvolume snapshot") cp -a "\$3" "\$4" ;;
+  "subvolume delete") for a; do :; done; rm -rf "\$a" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod 755 "$b/btrfs"
+  echo "root=UUID=x ro roninos.snapshot=4" > "$W/cmdline"
+  run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$t/@/srv/data/f")" = mine ]
+  [[ $output != *"nothing was changed"* ]]
+  [[ $output == *"moved into the system running now: /srv/data"* ]]
+  [[ $output == *"the earlier version was not kept"* ]]
+  [[ $output == *"/srv/stuck"* ]]
+  [ ! -e "$t/@restored" ]
+}

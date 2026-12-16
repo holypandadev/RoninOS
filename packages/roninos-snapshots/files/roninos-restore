@@ -27,11 +27,20 @@ fi
 
 # the system replaced last time goes first. Anything of the person's still in it (a container, a
 # machine) moves to the system kept now (@), which carries it on into the version kept below.
+inside() { [ ! -e "$top/@previous" ] || btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous//p'; }
+had=$(inside)
 /usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @ || true
 /usr/lib/roninos-snapshots/drop-previous "$top"
 if [ -e "$top/@previous" ]; then
-    left=$(btrfs subvolume list -o "$top/@previous" | sed -n 's/^.* path @previous//p')
-    say "nothing was changed: the system replaced last time is still kept, because these could not be moved out of it:"
+    left=$(inside)
+    moved=$(grep -vxF -f <(printf '%s\n' "$left") <<<"$had" || true)
+    if [ -n "$moved" ]; then
+        # those are in the system running now and stay there; the earlier version is not kept yet
+        say "these were moved into the system running now: $(tr '\n' ' ' <<<"$moved" | sed 's/ $//')"
+        say "the earlier version was not kept: the system replaced last time is still kept, because these could not be moved out of it:"
+    else
+        say "nothing was changed: the system replaced last time is still kept, because these could not be moved out of it:"
+    fi
     while IFS= read -r p; do say "  $p"; done <<<"$left"
     say "To keep them in your personal folder, run these, then try again:"
     say "  sudo mkdir -p /mnt/roninos && sudo mount -o subvolid=5 ${dev:-<the RoninOS partition>} /mnt/roninos"
