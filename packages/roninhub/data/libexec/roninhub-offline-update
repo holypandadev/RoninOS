@@ -87,7 +87,7 @@ else
 fi
 [ ${#auto[@]} -gt 0 ] && apt-mark auto "${auto[@]}"
 rm -f "$STATE/staged" "$STATE/staged-size" "$STATE/staged-command"
-rm -rf "$STATE/staged-lists"
+rm -rf "$STATE/staged-lists" "$STATE/staged-sources.d"
 
 # The NVIDIA driver must be built for every new kernel; never boot into a black screen.
 has_module() { compgen -G "$MODULES/$1/updates/dkms/nvidia.ko*" > /dev/null; }

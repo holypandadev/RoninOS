@@ -1151,6 +1151,36 @@ chain_deb() {
   roninhub --cli updates | grep -qx "Skipped updates from ext-app (127.0.0.2): its updates conflict with the rest of the system."
 }
 
+# independent audit of main 2026-12-16: the staged update pointed at sources-ok.d as it is now; a
+# refresh between the download and the restart rewrote it without the conflict's skip, so the
+# restart's full-upgrade --no-download failed ("Part of the update couldn't be installed"), every
+# cycle. The download keeps its own copy of the sources it used, as it does of the package lists.
+@test "a refresh between the download and the restart doesn't undo a skipped source" {
+  # this container's apt deletes the downloaded packages after every update; RoninOS's keeps them
+  rm -f /etc/apt/apt.conf.d/docker-clean
+  helper_setup; ext_repo
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninos_publish_dummy_11
+  rm "$WORK"/ext/repo/*.deb; ext_publish 1.2 libdoesnotexist1; cp "$WORK/ext/ext-app_1.2_all.deb" "$WORK/ext/repo/"
+  APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261209-12 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub DownloadUpgrades as 0 | jobid); [[ $(wait_job "$j") == "true "* ]]
+  grep -qx 'app-dummy 1.1' /var/lib/roninhub/staged
+  grep -qP "^/etc/apt/sources.list.d/ext-app.list\t" /var/lib/roninhub/skipped
+  # the timer's check, before the restart
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  mkdir -p "$WORK/stub" "$WORK/power"
+  printf '#!/bin/sh\necho "systemctl $*" >> %s/stub.log\n' "$WORK" > "$WORK/stub/systemctl"; chmod 755 "$WORK/stub/systemctl"
+  ln -s /var/lib/roninhub "$WORK/system-update"
+  PATH=$WORK/stub:$PATH RONINHUB_SYSTEM_UPDATE=$WORK/system-update RONINHUB_POWER_DIR=$WORK/power /usr/libexec/roninhub-offline-update
+  cat /var/lib/roninhub/offline-result
+  [ "$(cat /var/lib/roninhub/offline-result)" = ok ]
+  dpkg -s app-dummy | grep -q '^Version: 1.1$'
+  dpkg -s ext-app | grep -q '^Version: 1.0$'
+}
+
 @test "external sources are listed and removing one asks for the password" {
   helper_setup; ext_repo
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
