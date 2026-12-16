@@ -473,5 +473,6 @@ publish_step() { # <step name> <next step name or job>: the step's run block, as
   job=$(sed -n '/^  publish:/,/^  alert:/p' .github/workflows/publish.yml)
   n_same=$(grep -n 'tools/same-debs.sh debs ci-debs' <<<"$job" | cut -d: -f1)
   n_sign=$(grep -n 'tools/publish-apt.sh debs' <<<"$job" | cut -d: -f1)
-  [ -n "$n_same" ] && [ "$n_same" -lt "$n_sign" ]
+  [ -n "$n_same" ]
+  [ "$n_same" -lt "$n_sign" ]
 }
