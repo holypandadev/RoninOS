@@ -28,8 +28,11 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      ci: ${{ steps.ci.outputs.run }}
     steps:
       - name: The tested commit is main's newest, and CI passed on it
+        id: ci
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
@@ -38,9 +41,9 @@ jobs:
           [ "$main" = "$SHA" ] || { echo "main moved on ($main); its own ISO run publishes it"; exit 1; }
           for _ in $(seq 60); do            # CI may still be running: up to 2 hours
             ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push" \
-                   -q '[.workflow_runs[] | {status, conclusion}] | first | "\(.status) \(.conclusion)"')
+                   -q '[.workflow_runs[] | {id, status, conclusion}] | first | "\(.status) \(.conclusion) \(.id)"')
             case "$ci" in
-              "completed success") echo "CI passed on $SHA"; exit 0 ;;
+              "completed success "*) echo "CI passed on $SHA"; echo "run=${ci##* }" >> "$GITHUB_OUTPUT"; exit 0 ;;
               completed*) echo "CI did not pass on $SHA: $ci"; exit 1 ;;
             esac
             sleep 120
@@ -57,6 +60,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +80,23 @@ jobs:
         with:
           name: iso-debs
           path: debs
+      # the packages the package tests ran on (CI's packages job built them apart)
+      - name: The packages the tests ran on, from CI on the same commit
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debs
+          path: ci-debs
+          run-id: ${{ needs.gate.outputs.ci }}
+          github-token: ${{ github.token }}
+      - name: The packages the tests ran on, from this daily check
+        if: github.event_name != 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debs
+          path: ci-debs
+      - name: Every package is the one the tests ran on
+        run: tools/same-debs.sh debs ci-debs
       - name: Install apt tooling
         run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils appstream appstream-compose >/dev/null
       - name: Sign and publish the batch
@@ -83,10 +104,38 @@ jobs:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"
+      # The batch is out. From here on nothing fails the job, which would say "not published"
+      # (audit 9): each step that fails says so in an issue of its own.
+      - name: The batch is out: an earlier failed publish is settled
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tools/issue.sh close "Publishing the packages failed" \
+            "Published by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Publish the source code of the copyleft programs in it
+        id: sources
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-sources.sh
+      - name: Say how the source code went
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.sources.outcome }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          t="Source code not published"
+          if [ "$OUTCOME" = success ]; then
+            tools/issue.sh close "$t" "Published by $run"
+          else
+            mkdir -p out
+            echo "The batch is out, but the source code of the copyleft programs in it was not published, which their licences require: run Publish packages again, or tools/publish-sources.sh, as soon as the cause is fixed. Run: $run" > out/sources-issue.md
+            tools/issue.sh open "$t" out/sources-issue.md
+          fi
       - name: Keep a copy of the pinned upstream files, for when their sites are down
         id: upstream
         # the batch is already out: a failure here is said on its own, not as a failed publish
@@ -95,6 +144,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-upstream.sh
       - name: Say how the upstream copies went
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -122,10 +172,16 @@ jobs:
     permissions:
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Say that publishing failed
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          gh issue create -t "Publishing the packages failed" -b "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run"
+          mkdir -p out
+          echo "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run" > out/publish-issue.md
+          tools/issue.sh open "Publishing the packages failed" out/publish-issue.md

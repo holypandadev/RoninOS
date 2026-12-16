@@ -9,8 +9,12 @@ until=$(curl -fsSL "https://github.com/$repo/releases/latest/download/InRelease"
 [ -n "$until" ] || { echo "check-signature: the published index has no Valid-Until" >&2; exit 1; }
 left=$(( ($(date -u -d "$until" +%s) - $(date -u +%s)) / 86400 ))
 echo "the published packages' signature is valid until $until ($left days)"
-[ "$left" -lt 14 ] || exit 0
-body="The published package index is valid until $until, $left days from now. The weekly Re-sign packages workflow should have signed it again; after that date every RoninOS PC refuses its updates (\"Release expired\"). Run Re-sign packages by hand and check why it stopped."
-n=$(gh issue list -R "$repo" --state open --search 'in:title "Package signature expires soon"' --json number -q '.[0].number')
-if [ -n "$n" ]; then gh issue comment "$n" -R "$repo" -b "$body"
-else gh issue create -R "$repo" -t "Package signature expires soon" -b "$body"; fi
+export GH_REPO=$repo
+t="Package signature expires soon"
+if [ "$left" -ge 14 ]; then
+  "$(dirname "$0")/../issue.sh" close "$t" "Signed again: valid until $until ($left days)."
+  exit 0
+fi
+f=$(mktemp)
+echo "The published package index is valid until $until, $left days from now. The weekly Re-sign packages workflow should have signed it again; after that date every RoninOS PC refuses its updates (\"Release expired\"). Run Re-sign packages by hand and check why it stopped." > "$f"
+"$(dirname "$0")/../issue.sh" open "$t" "$f"
