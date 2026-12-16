@@ -533,7 +533,18 @@ QString HubService::InstallDeb(const QString &name)
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    return startJob(aptInstallArgs(name), AptMode::Install,
+    // the version RoninOS's signed lists have, never a newer one another source offers under the
+    // same name; that same version elsewhere too: apt could take either (review of lab/roninhub-audit8).
+    // Worked out once allowed and not busy, from the lists as they are now.
+    const StoreCandidate candidate = roninosCandidate(listsDir(), name);
+    if (candidate.version.isEmpty())
+        return reject(QStringLiteral("NotAvailable"), QStringLiteral("%1 isn't available from RoninOS right now. Check for updates, then try again.")
+                                                          .arg(appName(name))), QString();
+    if (!candidate.otherSource.isEmpty())
+        return reject(QStringLiteral("OtherSource"), QStringLiteral("Another app source (%1) offers %2 in the same version as RoninOS, so RoninHub "
+                                                                    "can't be sure where it would come from. Remove that source to install it here.")
+                                                         .arg(candidate.otherSource, appName(name))), QString();
+    return startJob(aptInstallArgs(name + QLatin1Char('=') + candidate.version), AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
     });
 }
