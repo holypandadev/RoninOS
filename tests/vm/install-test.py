@@ -538,9 +538,14 @@ order = sh.run("efibootmgr | sed -n 's/^BootOrder: //p'")
 other = "0077"
 sh.run(f"efibootmgr -q -c -b {other} -d /dev/vda -p 1 -L RoninOS -l '\\EFI\\Other\\other.efi'")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None, "a second RoninOS entry is made for the check")
-# an automatic update: no one to answer a question (shim's asked about Secure Boot and failed)
-up = sh.run("DEBIAN_FRONTEND=noninteractive dpkg-reconfigure grub-efi-amd64 shim-signed-common shim-signed > /tmp/reconf.log 2>&1; "
-            "echo RC=$?; tail -n 6 /tmp/reconf.log", 600)
+# an automatic update: no one to answer a question (shim's asked about Secure Boot and failed). In
+# the order apt runs them: GRUB's update leaves shim's Secure Boot check pending (a dpkg trigger),
+# which dpkg runs before it ends; dpkg-reconfigure refuses a package with one pending (CI 16 Dec).
+up = sh.run("export DEBIAN_FRONTEND=noninteractive; r=0; "
+            "for s in 'dpkg-reconfigure grub-efi-amd64' 'dpkg --configure --pending' 'dpkg-reconfigure shim-signed-common' "
+            "'dpkg-reconfigure shim-signed' 'dpkg --configure --pending'; do "
+            "$s >> /tmp/reconf.log 2>&1 || { r=1; echo \"failed: $s\" >> /tmp/reconf.log; }; done; "
+            "echo RC=$r; tail -n 8 /tmp/reconf.log", 600)
 log("GRUB and shim set up again:\n" + up)
 check(up.startswith("RC=0") and sh.run("dpkg --audit | wc -l") == "0", "GRUB's and shim's updates finish on their own, Secure Boot on")
 after = sh.run("efibootmgr")
