@@ -679,7 +679,7 @@ private:
 private slots:
     QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {},
                            bool modulesBuild = true, const QStringList &installs = {}, const QStringList &halfConfigured = {},
-                           const QString &failOutput = {})
+                           const QString &failOutput = {}, const QStringList &userInstalls = {})
     {
         fakeModules(modulesBuild);
         const QString log = state.path() + "/apt-rb.log", apt = state.path() + "/apt-get-rb";
@@ -708,9 +708,23 @@ private slots:
         o.open(QIODevice::WriteOnly | QIODevice::Truncate);
         o.write(failOutput.toUtf8());
         o.close();
-        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in *install\\ --no-remove*) printf '%3' >> %4;; esac\n"
+        // apt -s, as apt answers it (real format, see ~ "Inst cowsay (3.03+dfsg2-8 Debian:13.8/stable
+        // [all])"): the install run brings `installs` and `halfConfigured`, a purge removes what it names
+        QString inst;
+        for (const QString &p : installs + halfConfigured)
+            inst += QStringLiteral("Inst %1 (1 Debian:13.8/stable [amd64])\\n").arg(p);
+        // someone else's install while the change runs (a `sudo apt install` between two runs)
+        QString theirs;
+        for (const QString &p : userInstalls)
+            theirs += QStringLiteral("Package: %1\\nStatus: install ok installed\\nVersion: 1\\n\\n").arg(p);
+        script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\n"
+                                    "case \"$*\" in -s*purge*) shift; while [ \"$1\" != -- ]; do shift; done; shift;"
+                                    " for p in \"$@\"; do echo \"Remv $p [1]\"; done; exit 0;;"
+                                    " -s*install\\ --no-remove*) printf '%6'; exit 0;; -s*) exit 0;; esac\n"
+                                    "case \"$*\" in *\\ -d\\ *) printf '%7' >> %4;; esac\n"
+                                    "case \"$*\" in *install\\ --no-remove*) printf '%3' >> %4;; esac\n"
                                     "case \"$*\" in %2) cat %5; exit 100;; esac\nexit 0\n")
-                         .arg(log, failOn, added, status, out).toUtf8());
+                         .arg(log, failOn, added, status, out, inst, theirs).toUtf8());
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
@@ -881,6 +895,26 @@ private slots:
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver, so what it had installed was taken out again. "
                                          "Check your internet connection and try again."));
     }
+    // independent audit of main 2026-12-16: a first driver that failed purged everything that had
+    // appeared since the change began, also a `sudo apt install foo` done between two of its runs.
+    // Only what apt said the change's runs bring comes out, and never a protected package.
+    void a_first_driver_that_fails_takes_out_only_what_it_brought()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message, {}, true,
+                                      {"roninos-nvidia", "nvidia-driver"}, {}, {}, {"foo"});
+        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs[3].endsWith("purge -- nvidia-driver roninos-nvidia"), qPrintable(runs[3]));
+        QVERIFY(!ok);
+        // a protected package the change brought (polkitd was missing) stays
+        runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message, {}, true,
+                          {"roninos-nvidia", "polkitd"});
+        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs[3].endsWith("purge -- roninos-nvidia"), qPrintable(runs[3]));
+    }
+
     // audit 2026-12-16 (sixth): DKMS's build fails with an error, so dpkg stops with the DKMS package
     // half configured. The message says the build failed (not the internet), and that package comes
     // out with the rest.
