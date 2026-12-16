@@ -156,6 +156,25 @@ make_dsc() {
   [ ! -e "$OUT/Packages" ]
 }
 
+@test "[deb.*] a rebuild of the same pinned source is the same file, byte for byte" {
+  # audit 9 (16 Dec): the RoninOS changelog entry carried the time of the build, so the packages the
+  # tests used and the ones published (built in another job) differed in 20 rebuilds of Debian sources
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
+  sd=$(make_dsc "$src")
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-dummy]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  one=$(sha256sum < "$OUT/deb-dummy_2.0~roninos13+1_all.deb")
+  sleep 2
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  [ "$(sha256sum < "$OUT/deb-dummy_2.0~roninos13+1_all.deb")" = "$one" ]
+  # the entry takes the date of Debian's own
+  x=$(mktemp -d); dpkg-deb -x "$OUT/deb-dummy_2.0~roninos13+1_all.deb" "$x"
+  [ "$(zcat "$x/usr/share/doc/deb-dummy/changelog.Debian.gz" 2>/dev/null || zcat "$x"/usr/share/doc/deb-dummy/changelog.gz | sed -n '/^ -- /{s/.*>  //p;q}')" = "Tue, 08 Dec 2026 12:00:00 +0000" ] \
+    || [ "$(zcat "$x"/usr/share/doc/deb-dummy/changelog*.gz | sed -n '/^ -- /{s/.*>  //p;q}')" = "Tue, 08 Dec 2026 12:00:00 +0000" ]
+}
+
 @test "[deb.*] applies the package directory's patches/ before building" {
   src=$(mktemp -d); echo one > "$src/one.txt"
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)

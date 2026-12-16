@@ -29,7 +29,8 @@ if [ -n "${MOZILLA_NOT_BEFORE:-}" ]; then
   floor=$(date -u -d "$MOZILLA_NOT_BEFORE" +%s 2>/dev/null) \
     || { echo "make-list: cannot read the date to compare with ($MOZILLA_NOT_BEFORE)" >&2; exit 1; }
   if [ "$(date -u -d "$iso" +%s)" -lt "$floor" ]; then
-    echo "make-list: Mozilla's index of $iso is older than the one RoninOS has ($MOZILLA_NOT_BEFORE)" >&2; exit 1
+    # exit 4: tried again on the next check (a mirror behind, or an old index replayed: neither is taken)
+    echo "make-list: Mozilla's index of $iso is older than the one RoninOS has ($MOZILLA_NOT_BEFORE)" >&2; exit 4
   fi
 fi
 for a in amd64 all; do

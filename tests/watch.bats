@@ -266,8 +266,8 @@ fake_gh_issues() { # <open issue number or empty>
 @test "a failed publish opens an issue, since main has already moved" {
   f=.github/workflows/publish.yml
   grep -q "needs.publish.result == 'failure'" "$f"
-  grep -q 'issue create' "$f"
   grep -q 'issues: write' "$f"
+  # what the step says, run as written: apt-repo.bats "a failed publish says it once, truly"
 }
 
 mkrelease() { # <seconds from now the signature is valid until>
@@ -406,13 +406,14 @@ PY
 
 @test "a check whose detect failed before any candidate existed says so, and blames no part" {
   # audit 2026-12-16: detect failed (main moved under it) and the issue said "Held back: uv"
-  fake_gh_issues ""
+  fake_issue_gh
   run env PATH="$b:$PATH" ONLY= PARTS=uv DETECT=failure ISO=skipped TESTS=skipped BRANCH= \
     GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 bash -e tools/watch/hold.sh
   echo "$output"; [ "$status" -eq 0 ]
-  ! grep -q 'Held back: uv' "$b/gh-calls" || false
-  grep -q 'stopped before any new version was tested' "$b/gh-calls"
-  grep -q 'issue create -t Daily check stopped' "$b/gh-calls"
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]
+  [ "$(head -n1 "$b/issues/1")" = "Daily check stopped before testing anything" ]
+  grep -q 'stopped before any new version was tested' "$b/issues/1"
+  ! grep -q 'Held back: uv' "$b/issues/1" || false
   sed -n '/^  hold:/,/^  next:/p' .github/workflows/watch.yml | grep -q 'DETECT: ${{ needs.detect.result }}'
 }
 
@@ -500,8 +501,10 @@ fake_issue_gh() {  # a fake gh with the open issues in $b/issues/<n> (first line
 #!/bin/bash
 d=$(dirname "$0"); echo "$*" >> "$d/gh-calls"
 case "$1 $2" in
-  "issue list") q=$(sed -n 's/.*select(.title == "\(.*\)") .*/\1/p' <<<"$*")
-                for f in "$d"/issues/*; do [ -e "$f" ] && [ "$(head -n1 "$f")" = "$q" ] && echo "${f##*/}"; done; true ;;
+  "issue list") q=""; while [ $# -gt 0 ]; do [ "$1" != -q ] || q=$2; shift; done
+                for f in "$d"/issues/*; do [ -e "$f" ] || continue
+                  jq -n --arg t "$(head -n1 "$f")" --argjson n "${f##*/}" '{number: $n, title: $t}'; done \
+                | jq -s . | jq -r "$q" ;;
   "issue edit") cp "$d/issues/$3" "$d/x"; { head -n1 "$d/x"; cat "$5"; } > "$d/issues/$3" ;;
   "issue create") n=$(( $(ls "$d/issues" | sort -n | tail -n1 || echo 0) + 1 )); { echo "$4"; cat "$6"; } > "$d/issues/$n"; echo "https://x/$n" ;;
   "issue close") mv "$d/issues/$3" "$d/closed-$3" ;;
@@ -575,4 +578,110 @@ SH
   echo "$output"; [ "$status" -eq 0 ]
   [ "$(git --git-dir="$r/o.git" rev-parse "refs/heads/$trunk")" = "$cand" ]
   [[ $output == *"could not"* ]]
+}
+
+# --- audit 9 (16 Dec)
+@test "a check whose tested candidate could not be published says so, blaming no part, and deletes its branch" {
+  # release failed before moving main (a GitHub error): hold did not run, nothing was said
+  fake_issue_gh
+  run env PATH="$b:$PATH" DETECT=success ISO=success TESTS=success RELEASE=failure BRANCH=watch/1 PARTS=nvidia,firefox \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4 tools/watch/hold.sh
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(head -n1 "$b/issues/1")" = "Daily check could not publish a tested update" ]
+  ! grep -q "Held back" "$b/issues/1" || false
+  grep -q "api -X DELETE repos/o/r/git/refs/heads/watch/1" "$b/gh-calls"
+  # hold runs when release fails, and a failed release is no part's fault: nothing is split
+  grep -q 'needs: \[detect, iso, tests, release\]' .github/workflows/watch.yml
+  expr=$(grep 'RESULT:' .github/workflows/watch.yml)
+  [[ $expr != *release* ]]
+}
+
+@test "the issues the daily check opens are closed once things are right again" {
+  # audit 9: "Daily check stopped", "Package signature expires soon", "Desktop parts to update",
+  # "Daily check could not publish" were never closed
+  fake_issue_gh
+  for t in "Daily check stopped before testing anything" "Package signature expires soon" \
+           "Desktop parts to update" "Daily check could not publish a tested update"; do
+    echo x > "$b/body"; PATH="$b:$PATH" GH_REPO=o/r tools/issue.sh open "$t" "$b/body" >/dev/null
+  done
+  # a detect that ran to the end
+  step=$(sed -n '/- name: Settle the issue of a check that stopped early/,/^  [a-z]/p' .github/workflows/watch.yml \
+         | sed -n '/run: |/,$p' | sed '1d' | sed '/^  [a-z]/,$d' | sed 's/^          //')
+  [ -n "$step" ]
+  env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=5 bash -e -c "$step"
+  [ -e "$b/closed-1" ]
+  # weeks of signature left
+  mkrelease $((25 * 86400))
+  env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  [ -e "$b/closed-2" ]
+  # no newer desktop part, and every one was looked at
+  step=$(sed -n '/- name: List desktop parts with a newer version/,/- name: Put them on a candidate branch/p' .github/workflows/watch.yml \
+         | sed -n '/run: |/,$p' | sed '1d;$d' | sed 's/^          //')
+  d=$(mktemp -d); mkdir -p "$d/out" "$d/tools"; cp tools/issue.sh "$d/tools/"
+  : > "$d/out/upstream-report.md"; echo "hyprland" > "$d/out/upstream-skipped.txt"
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=6 bash -e -c "$step")
+  [ -e "$b/issues/3" ]                       # one was not looked at: the issue stays
+  : > "$d/out/upstream-skipped.txt"
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=6 bash -e -c "$step")
+  [ -e "$b/closed-3" ]
+  # a release that moved main
+  r=$(mktemp -d); trunk=main
+  git init -q --bare -b "$trunk" "$r/o.git"; git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; base=$(git rev-parse HEAD)
+  cand=$(git -c user.name=t -c user.email=t@t commit-tree -p "$base" -m c "$(git rev-parse "$base^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk" "+$cand:refs/heads/watch/1"
+  env PATH="$b:$PATH" REMOTE="$r/o.git" BRANCH=watch/1 ONLY= GITHUB_SERVER_URL=https://github.com \
+    GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"
+  [ -e "$b/closed-4" ]
+}
+
+@test "signature warnings keep one issue, updated, not a new comment pile or a second issue" {
+  fake_issue_gh
+  mkrelease $((10 * 86400))
+  env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]
+}
+
+@test "release: a candidate branch that cannot be deleted after main moved does not stop the publish" {
+  # audit 9: the earlier test's local remote never refused the deletion, so that path was not run
+  printf '#!/bin/sh\nexit 0\n' > "$b/gh"; chmod +x "$b/gh"
+  r=$(mktemp -d); trunk=main
+  git init -q --bare -b "$trunk" "$r/o.git"
+  printf '#!/bin/sh\nwhile read old new ref; do case $new in 0000000000000000000000000000000000000000) echo "deletion refused" >&2; exit 1;; esac; done\n' \
+    > "$r/o.git/hooks/pre-receive"; chmod +x "$r/o.git/hooks/pre-receive"
+  git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; base=$(git rev-parse HEAD)
+  cand=$(git -c user.name=t -c user.email=t@t commit-tree -p "$base" -m c "$(git rev-parse "$base^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk" "+$cand:refs/heads/watch/1"
+  run env PATH="$b:$PATH" REMOTE="$r/o.git" BRANCH=watch/1 ONLY= GITHUB_SERVER_URL=https://github.com \
+    GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(git --git-dir="$r/o.git" rev-parse "refs/heads/$trunk")" = "$cand" ]
+  [[ $output == *"could not delete the branch watch/1"* ]]
+}
+
+@test "an index from Mozilla older than the one RoninOS has (a mirror behind) is tried again, blaming no key" {
+  # audit 9: make-list's "older" exit was taken for an untrusted index and opened an issue about the key
+  fake_tree
+  printf '#!/bin/sh\necho "make-list: older than the one RoninOS has" >&2; exit 4\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ ! -e "$t/out/firefox-held.md" ]; [ ! -e "$t/out/firefox-trusted" ]
+  [[ $output == *"tried again on the next check"* ]]
+}
+
+@test "upstream.py lists the parts it could not look at, so the desktop issue is not closed on a guess" {
+  d=$(mktemp -d); cp versions.toml "$d/"; mkdir -p "$d/tools"; cp tools/base-image "$d/tools/"
+  local src=$PWD
+  (cd "$d" && python3 -I -c "
+import sys, urllib.error; sys.path.insert(0, '$src/tools/watch'); import upstream
+def down(*a, **k): raise urllib.error.URLError('down')
+upstream.github_latest = upstream.codeberg_latest = upstream.gnome_latest = down
+upstream.sid_version = upstream.sha256 = upstream.registry_digest = upstream.get = down
+sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null 2>&1)
+  [ -s "$d/out/upstream-skipped.txt" ]
+  [ ! -s "$d/out/upstream-report.md" ]
+  upstream_fake "$d"
+  [ ! -s "$d/out/upstream-skipped.txt" ]
 }

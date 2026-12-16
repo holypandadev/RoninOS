@@ -7,8 +7,8 @@
 esp=$1 order=$2 before=" $3 " kept=$4 entries=${5:-}
 roninos() { efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? +RoninOS([[:space:]].*)?$/\1/p'; }
 # A RoninOS entry this install made goes: one whose number was not there before, or one that has a
-# number from before but points elsewhere. grub-install deletes the old RoninOS entry and the new one
-# usually gets its number, the lowest free one.
+# number from before but points elsewhere. roninos-install-boot-entry deletes an old RoninOS entry on
+# the same EFI partition, and the new one usually gets its number, the lowest free one.
 path() { sed -nE "s/^Boot$1\*? +RoninOS[[:space:]]+//p" | head -n 1; }
 current=$(efibootmgr -v 2>/dev/null)
 for n in $(roninos); do
@@ -20,12 +20,22 @@ for n in $(roninos); do
     efibootmgr -q -b "$n" -B || true
   fi
 done
-if [ -n "$kept" ] && [ -d "$kept" ]; then
-  # another RoninOS was here: its boot loader comes back as it was
-  rm -rf "${esp:?}/EFI/RoninOS"; cp -a "$kept" "$esp/EFI/RoninOS" || true
-else
+if [ -z "$kept" ]; then
+  # no RoninOS was here before: the folder is this install's
   rm -rf "${esp:?}/EFI/RoninOS"
+elif [ -d "$kept" ]; then
+  # another RoninOS was here: its boot loader comes back as it was. The folder there now is set
+  # aside first and comes back if the copy fails, so a half copy never replaces a whole one.
+  rm -rf "${esp:?}/EFI/RoninOS.was"
+  if mv "$esp/EFI/RoninOS" "$esp/EFI/RoninOS.was" 2>/dev/null || [ ! -e "$esp/EFI/RoninOS" ]; then
+    if cp -a "$kept" "$esp/EFI/RoninOS"; then
+      rm -rf "$esp/EFI/RoninOS.was"
+    else
+      rm -rf "$esp/EFI/RoninOS"; mv "$esp/EFI/RoninOS.was" "$esp/EFI/RoninOS" 2>/dev/null || true
+    fi
+  fi
 fi
+# (a copy named but missing: another RoninOS's boot loader was there and was not kept, so it stays)
 # Another RoninOS's boot entry, which grub-install replaced (same name): a new one in the old one's
 # place in the order, on the EFI partition it pointed to (found by its PARTUUID, on any disk).
 now=" $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ') "

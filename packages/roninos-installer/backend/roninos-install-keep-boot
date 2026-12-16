@@ -1,0 +1,24 @@
+#!/bin/bash
+# Before grub-install on an EFI partition shared with another system: keeps what
+# roninos-install-undo-boot needs to put that system's boot back, and prints the undo's arguments,
+# one per line, only once all of it is kept. A failure here prints nothing, so the install's cleanup
+# runs no undo and leaves the EFI partition alone (audit 9, 16 Dec: a failed copy deleted another
+# RoninOS's boot loader).
+#   roninos-install-keep-boot <EFI partition mount> <folder to keep it in>
+# Prints: BootOrder, boot entry numbers, the kept copy of EFI/RoninOS (or an empty line), the file
+# with `efibootmgr -v` (every entry with its full path: another RoninOS's may point to another disk).
+set -euo pipefail
+esp=$1 keep=$2
+# (each part may come out empty, never failing: no firmware entries is not an error)
+order=$({ efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')
+nums=$({ efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')
+rm -rf "$keep"; mkdir -p "$keep"
+{ efibootmgr -v 2>/dev/null || true; } > "$keep/entries"
+kept=""
+if [ -d "$esp/EFI/RoninOS" ]; then
+  # off the EFI partition (often small); named only once the copy is whole
+  cp -a "$esp/EFI/RoninOS" "$keep/RoninOS.part"
+  mv "$keep/RoninOS.part" "$keep/RoninOS"
+  kept=$keep/RoninOS
+fi
+printf '%s\n' "$order" "$nums" "$kept" "$keep/entries"

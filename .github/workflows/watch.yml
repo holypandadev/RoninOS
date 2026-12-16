@@ -82,13 +82,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          [ -s out/upstream-report.md ] || exit 0
-          body="Newer versions of the desktop's parts. They change what people see, so the daily check does not move them: try them, then move the pin in versions.toml.
-
-          $(cat out/upstream-report.md)"
-          n=$(gh issue list --state open --search 'in:title "Desktop parts to update"' --json number -q '.[0].number')
-          if [ -n "$n" ]; then gh issue edit "$n" -b "$body"
-          else gh issue create -t "Desktop parts to update" -b "$body"; fi
+          t="Desktop parts to update"
+          if [ -s out/upstream-report.md ]; then
+            { echo "Newer versions of the desktop's parts. They change what people see, so the daily check does not move them: try them, then move the pin in versions.toml."
+              echo; cat out/upstream-report.md; } > out/desktop-issue.md
+            tools/issue.sh open "$t" out/desktop-issue.md
+          elif [ ! -s out/upstream-skipped.txt ]; then
+            # every part was looked at and none is newer: nothing left to try
+            tools/issue.sh close "$t" "Nothing newer to try: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
       - name: Put them on a candidate branch
         id: push
         env:
@@ -103,6 +105,15 @@ jobs:
             tools/watch/push-candidate.sh > out/push.txt
           cat out/push.txt
           grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Settle the issue of a check that stopped early
+        # this one ran to the end
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tools/issue.sh close "Daily check stopped before testing anything" \
+            "A later check ran to the end: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   iso:
     needs: detect
@@ -171,7 +182,7 @@ jobs:
         run: tools/watch/check-signature.sh "$GITHUB_REPOSITORY"
 
   hold:
-    needs: [detect, iso, tests]
+    needs: [detect, iso, tests, release]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
@@ -190,6 +201,7 @@ jobs:
           DETECT: ${{ needs.detect.result }}
           ISO: ${{ needs.iso.result }}
           TESTS: ${{ needs.tests.result }}
+          RELEASE: ${{ needs.release.result }}
           PARTS: ${{ needs.detect.outputs.parts }}
           ONLY: ${{ inputs.only }}
         run: tools/watch/hold.sh
@@ -213,7 +225,8 @@ jobs:
           ONLY: ${{ inputs.only }}
           QUEUE: ${{ inputs.queue }}
           PARTS: ${{ needs.detect.outputs.parts }}
-          RESULT: ${{ (needs.detect.result == 'failure' || needs.iso.result == 'failure' || needs.tests.result == 'failure' || needs.release.result == 'failure') && 'failure' || 'success' }}
+          # a failed release is no part's fault (hold says why): only a failed test splits the parts
+          RESULT: ${{ (needs.detect.result == 'failure' || needs.iso.result == 'failure' || needs.tests.result == 'failure') && 'failure' || 'success' }}
         run: |
           tr ',' '\n' <<<"$PARTS" > "$RUNNER_TEMP/parts"
           next=$(tools/watch/next-part.sh "$ONLY" "$QUEUE" "$RUNNER_TEMP/parts" "$RESULT")

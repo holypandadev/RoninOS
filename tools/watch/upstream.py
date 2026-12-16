@@ -210,7 +210,7 @@ def main():
     data = tomllib.load(open(path, "rb"))
     text = open(path).read()
     only = os.environ.get("WATCH_ONLY", "")
-    moved, report, parts = [], [], []
+    moved, report, parts, skipped = [], [], [], []
     for header in sorted(MOVE | REPORT):
         kind, name = header.split(".", 1)
         part = name.strip('"')
@@ -250,6 +250,7 @@ def main():
             continue
         except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError, IndexError) as err:
             print(f"{header}: skipped ({err})", file=sys.stderr)
+            skipped.append(header)
             continue
         if is_newer:
             (moved if header in MOVE else report).append(line)
@@ -273,6 +274,9 @@ def main():
         f.writelines(f"{p}\n" for p in parts)
     with open("out/upstream-report.md", "w") as f:
         f.writelines(f"- {line}\n" for line in report)
+    # what could not be looked at this time: the desktop issue is closed only when nothing was
+    with open("out/upstream-skipped.txt", "w") as f:
+        f.writelines(f"{h}\n" for h in skipped)
     for line in moved:
         print("moved:", line)
     for line in report:

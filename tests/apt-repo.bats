@@ -384,8 +384,10 @@ fake_issue_gh() {  # a fake gh with the open issues in $b/issues/<n> (first line
 #!/bin/bash
 d=$(dirname "$0"); echo "$*" >> "$d/gh-calls"
 case "$1 $2" in
-  "issue list") q=$(sed -n 's/.*select(.title == "\(.*\)") .*/\1/p' <<<"$*")
-                for f in "$d"/issues/*; do [ -e "$f" ] && [ "$(head -n1 "$f")" = "$q" ] && echo "${f##*/}"; done; true ;;
+  "issue list") q=""; while [ $# -gt 0 ]; do [ "$1" != -q ] || q=$2; shift; done
+                for f in "$d"/issues/*; do [ -e "$f" ] || continue
+                  jq -n --arg t "$(head -n1 "$f")" --argjson n "${f##*/}" '{number: $n, title: $t}'; done \
+                | jq -s . | jq -r "$q" ;;
   "issue edit") cp "$d/issues/$3" "$d/x"; { head -n1 "$d/x"; cat "$5"; } > "$d/issues/$3" ;;
   "issue create") n=$(( $(ls "$d/issues" | sort -n | tail -n1 || echo 0) + 1 )); { echo "$4"; cat "$6"; } > "$d/issues/$n"; echo "https://x/$n" ;;
   "issue close") mv "$d/issues/$3" "$d/closed-$3" ;;
@@ -412,4 +414,64 @@ SH
   grep -q 'not copied' "$b/issues/1"
   run_step "$d/up"
   [ -e "$b/closed-1" ]
+}
+
+# --- audit 9 (16 Dec)
+publish_step() { # <step name> <next step name or job>: the step's run block, as written
+  sed -n "/- name: $1/,/$2/p" .github/workflows/publish.yml | sed -n '/run: |/,$p' | sed '1d;$d' \
+    | sed '/^  [a-z#]/,$d' | sed 's/^          //'
+}
+
+@test "a failed publish says it once, truly, and the issue goes once a publish succeeds" {
+  # audit 9: every failure opened a new issue saying nothing was published, also when only the
+  # source code or the upstream copies had failed after the batch was out
+  b=$(mktemp -d); fake_issue_gh
+  d=$(mktemp -d); mkdir -p "$d/tools"; cp tools/issue.sh "$d/tools/"
+  alert=$(sed -n '/- name: Say that publishing failed/,$p' .github/workflows/publish.yml | sed -n '/run: |/,$p' | sed '1d' | sed 's/^          //')
+  [ -n "$alert" ]
+  for _ in 1 2; do (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=8 bash -e -c "$alert"); done
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]; [ "$(head -n1 "$b/issues/1")" = "Publishing the packages failed" ]
+  ok=$(publish_step "The batch is out: an earlier failed publish is settled" "Publish the source code")
+  [ -n "$ok" ]
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$ok")
+  [ -e "$b/closed-1" ]
+  # once the batch is out, nothing after it can fail the job (and so tell "not published")
+  job=$(sed -n '/^  publish:/,/^  alert:/p' .github/workflows/publish.yml)
+  after=$(sed -n '/- name: Sign and publish the batch/,$p' <<<"$job" | sed 1d)
+  [ "$(grep -c -- '- name:' <<<"$after")" = "$(grep -c 'continue-on-error: true' <<<"$after")" ]
+  grep -q 'issues: write' <<<"$(sed -n '/permissions:/,/steps:/p' <<<"$job")"
+}
+
+@test "source code not published for a batch is said in its own issue, closed once it is" {
+  b=$(mktemp -d); fake_issue_gh
+  d=$(mktemp -d); mkdir -p "$d/tools"; cp tools/issue.sh "$d/tools/"
+  step=$(publish_step "Say how the source code went" "Keep a copy of the pinned upstream files")
+  [ -n "$step" ]
+  (cd "$d" && env PATH="$b:$PATH" OUTCOME=failure GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=8 bash -e -c "$step")
+  [ "$(head -n1 "$b/issues/1")" = "Source code not published" ]
+  grep -q "copyleft" "$b/issues/1"
+  (cd "$d" && env PATH="$b:$PATH" OUTCOME=success GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$step")
+  [ -e "$b/closed-1" ]
+}
+
+@test "a batch is published only if every package is the one the package tests ran on, byte for byte" {
+  # audit 9 (16 Dec): the ISO job and the package tests built the packages apart; 20 differed
+  a=$(mktemp -d); c=$(mktemp -d)
+  echo one > "$a/x_1_all.deb"; echo two > "$a/y_1_amd64.deb"; cp "$a"/*.deb "$c/"
+  run tools/same-debs.sh "$a" "$c"
+  echo "$output"; [ "$status" -eq 0 ]
+  echo changed > "$c/y_1_amd64.deb"
+  run tools/same-debs.sh "$a" "$c"
+  [ "$status" -ne 0 ]; [[ $output == *"y_1_amd64.deb"* ]]; [[ $output != *"x_1_all.deb"* ]]
+  rm "$c/y_1_amd64.deb"
+  run tools/same-debs.sh "$a" "$c"
+  [ "$status" -ne 0 ]; [[ $output == *"y_1_amd64.deb"* ]]
+  rm "$a"/*.deb
+  run tools/same-debs.sh "$a" "$c"
+  [ "$status" -ne 0 ]                                   # nothing to publish is no proof
+  # publish runs it between downloading and signing
+  job=$(sed -n '/^  publish:/,/^  alert:/p' .github/workflows/publish.yml)
+  n_same=$(grep -n 'tools/same-debs.sh debs ci-debs' <<<"$job" | cut -d: -f1)
+  n_sign=$(grep -n 'tools/publish-apt.sh debs' <<<"$job" | cut -d: -f1)
+  [ -n "$n_same" ] && [ "$n_same" -lt "$n_sign" ]
 }
