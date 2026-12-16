@@ -550,6 +550,12 @@ QString HubService::InstallDriver(const QString &driver)
     const QList<QStringList> steps = driverSteps(driver, prefsWithout580Dir());
     if (steps.isEmpty())
         return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
+    // DKMS told to build nothing: the driver would install without its module and never load, so
+    // nothing is installed, and RoninHub says why (audit of main 16d13ae)
+    if (dkmsAutoinstallDisabled(qEnvironmentVariable("RONINHUB_DKMS_CONF", QStringLiteral("/etc/dkms"))))
+        return reject(QStringLiteral("DkmsAutoinstallOff"),
+                      QStringLiteral("DKMS is set not to build drivers by itself (/etc/dkms/no-autoinstall), so the NVIDIA driver "
+                                     "wouldn't work. Remove that file to install it.")), QString();
     // a kernel driver: always the admin password, never the store's no-password rule
     return authorize(QStringLiteral("org.roninos.hub.driver"), true, [=, this] {
     if (Busy())
