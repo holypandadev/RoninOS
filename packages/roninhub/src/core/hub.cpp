@@ -333,6 +333,14 @@ void Hub::refreshInstalled()
     for (const QString &p : {QStringLiteral("roninos-nvidia"), QStringLiteral("roninos-nvidia-legacy")})
         if (all.contains(p))
             m_driverPackages.insert(p);
+    // a kept failure ends once the driver is installed and in use, however it got there (review of
+    // audit 2026-12-16, sixth)
+    bool cleared = false;
+    for (const Gpu &g : std::as_const(m_gpus))
+        if (g.driver == QLatin1String("nvidia") && !g.flavour.isEmpty() && m_driverPackages.contains(driverPackage(g.flavour)))
+            cleared = m_driverFailed.remove(driverPackage(g.flavour)) || cleared;
+    if (cleared)
+        saveDriverFailed();
     for (auto it = all.cbegin(); it != all.cend(); ++it)
         if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
