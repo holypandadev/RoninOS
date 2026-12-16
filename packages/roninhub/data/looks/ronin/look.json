@@ -228,14 +228,14 @@
         },
         {
           "enabled": true,
-          "id": "dock_trash",
-          "widgetId": "dockTrash"
-        },
-        {
-          "enabled": true,
           "id": "dock_1797008709083",
           "runningAppsCurrentWorkspace": false,
           "widgetId": "appsDock"
+        },
+        {
+          "enabled": true,
+          "id": "dock_trash",
+          "widgetId": "dockTrash"
         }
       ]
     },

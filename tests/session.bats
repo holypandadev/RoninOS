@@ -285,6 +285,19 @@ hyprdump() {
   done
 }
 
+@test "the dock's trash is last, after the apps, by default and in every look" {
+  # owner 2026-12-16: the trash had moved beside the app launcher (looks rework of 2026-12-12); it
+  # goes back to the end, right of Settings
+  # right after the apps; a look's own widgets after them (a clock, buttons) stay where they are
+  after() { jq -r "$1 | [.widgets[].widgetId] | (index(\"dockTrash\") - index(\"appsDock\"))" "$2"; }
+  got=$(after '.dockConfigs[0]' packages/roninos-session/files/home/.config/dms/settings.json)
+  [ "$got" = 1 ] || { echo "default: $got"; false; }
+  for f in packages/roninhub/data/looks/*/look.json; do
+    got=$(after '.keys["dockConfigs/dock"]' "$f")
+    [ "$got" = 1 ] || { echo "$f: $got"; false; }
+  done
+}
+
 @test "RoninHub's Hyprland settings (~/.config/hypr/roninos/user.lua) load last and win" {
   setup_home
   printf 'hl.config({ decoration = { inactive_opacity = 1.0 } })\n' > "$home/.config/hypr/roninos/user.lua"
