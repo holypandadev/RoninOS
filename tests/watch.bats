@@ -322,3 +322,11 @@ PY
   grep -q 'except ChecksumMismatch' tools/watch/upstream.py
   grep -q 'NOT moved' tools/watch/upstream.py
 }
+
+@test "a candidate main moved past while it was tested is not left behind as a branch" {
+  # fifth audit (15 Dec): main moved during the check, the fast-forward stopped as it should, and
+  # watch/20261215-49653110471 stayed
+  release=$(sed -n '/^  release:$/,/^  [a-z-]*:$/p' .github/workflows/watch.yml)
+  grep -q 'git merge -q --ff-only FETCH_HEAD || {' <<<"$release"
+  grep -q -- '--delete "refs/heads/$BRANCH"' <<<"$(sed -n '/--ff-only FETCH_HEAD || {/,/^ *}$/p' <<<"$release")"
+}
