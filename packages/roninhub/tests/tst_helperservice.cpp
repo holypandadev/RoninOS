@@ -60,6 +60,16 @@ public slots:
     }
 };
 
+// Counts the helper's D-Bus signals one bus connection receives.
+class SignalCount : public QObject
+{
+    Q_OBJECT
+public:
+    int finished = 0;
+public slots:
+    void onFinished(const QString &, bool, const QString &) { ++finished; }
+};
+
 // Runs on a private session bus (dbus-run-session) standing in for the system bus.
 class TstHelperService : public QObject
 {
@@ -96,7 +106,7 @@ private slots:
         helperBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "helper");
         service = new HubService;
         service->setTrustRoot(false);  // the test runs as root; ask polkit as for anyone else
-        QVERIFY(helperBus.registerObject("/org/roninos/Hub1", service, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals));
+        QVERIFY(service->exportOn(helperBus));   // as the helper does on the system bus
         QVERIFY(helperBus.registerService("org.roninos.Hub1"));
     }
     void cleanupTestCase() { delete service; }
@@ -1013,6 +1023,25 @@ private slots:
         QCOMPARE(second.error().name(), QStringLiteral("org.roninos.Hub1.Error.Busy"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15000);
         qunsetenv("RONINHUB_APT_GET");
+    }
+
+    // independent audit of main 2026-12-16: Progress and Finished went out on the system bus to
+    // everyone, so each user's RoninHub saw (and kept for ever) the jobs of the others. They go only
+    // to the connection that asked for the job.
+    void finished_goes_only_to_whoever_asked()
+    {
+        SignalCount mine, theirs;
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "bystander");
+        QVERIFY(QDBusConnection::sessionBus().connect("org.roninos.Hub1", "/org/roninos/Hub1", "org.roninos.Hub1", "Finished", &mine,
+                                                      SLOT(onFinished(QString, bool, QString))));
+        QVERIFY(other.connect("org.roninos.Hub1", "/org/roninos/Hub1", "org.roninos.Hub1", "Finished", &theirs,
+                              SLOT(onFinished(QString, bool, QString))));
+        bool ok = false;
+        refreshWith("nonet", 0, &ok);   // asked on this test's own connection
+        QTRY_COMPARE(mine.finished, 1);
+        QTest::qWait(500);
+        QCOMPARE(theirs.finished, 0);
+        QDBusConnection::disconnectFromBus("bystander");
     }
 
     // independent audit of main 2026-12-16: "Restart to update" ran systemctl reboot as root, past

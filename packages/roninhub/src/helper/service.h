@@ -19,6 +19,9 @@ struct HelperJob {
     bool finished = false;
     bool ok = false;
     QString message;
+    // who asked for it: its Progress and Finished go to that bus connection only
+    QString bus;
+    QString owner;
 };
 
 // org.roninos.Hub1 on the system bus: RoninHub's fixed apt actions.
@@ -48,6 +51,9 @@ public:
     explicit HubService(QObject *parent = nullptr);
     // Root callers need no polkit check; tests that run as root turn this off.
     void setTrustRoot(bool trust) { m_trustRoot = trust; }
+    // Puts the helper on `bus` as the system has it: its calls, and no signal for everyone (each
+    // job's Progress and Finished go only to whoever asked for it).
+    bool exportOn(QDBusConnection &bus);
 
 public slots:
     QString InstallDeb(const QString &name);
@@ -90,6 +96,9 @@ private:
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
                      std::function<QString(const QString &)> failureFor = {});
     uint callerUid();
+    HelperJob newJob(bool finished = false, bool ok = false) const;   // owned by whoever is asking now
+    void sendFinished(const QString &id);
+    void toOwner(const HelperJob &job, const QString &signal, const QVariantList &args);
     void loadCatalog();
     QString appName(const QString &package) const;
     void touch();

@@ -15,8 +15,7 @@ int main(int argc, char *argv[])
     }
     HubService service;
     service.startRepair();
-    if (!bus.registerObject(QStringLiteral("/org/roninos/Hub1"), &service,
-                            QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
+    if (!service.exportOn(bus)) {
         std::fprintf(stderr, "roninhub-helper: cannot export the object\n");
         return 1;
     }
