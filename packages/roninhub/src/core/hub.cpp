@@ -1284,10 +1284,11 @@ void Hub::installDriver(int index)
         return;
     const QString flavour = m_gpus[index].flavour;
     enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
-        // the helper has already written or cleared the system's mark; this is what shows now
+        // the helper has already written or cleared the system's mark; this is what shows now. Turned
+        // away because DKMS builds nothing: nothing was tried, so no failed install (audit of main 16d13ae)
         if (ok)
             m_driverFailed.remove(driverPackage(flavour));
-        else
+        else if (m_doneRefusal != QLatin1String("DkmsAutoinstallOff"))
             m_driverFailed.insert(driverPackage(flavour));
         refreshInstalled();
         if (ok)

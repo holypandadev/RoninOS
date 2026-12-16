@@ -5,6 +5,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QScopeGuard>
 #include <QtTest>
 #include <unistd.h>
 
@@ -196,6 +197,28 @@ private slots:
         QTRY_VERIFY(download.isFinished());
         QCOMPARE(download.reply().type(), QDBusMessage::ErrorMessage);
         QCOMPARE(download.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+    }
+
+    // audit of main 16d13ae: with /etc/dkms/no-autoinstall DKMS builds no module, yet the install
+    // counted as done and asked for a restart. Nothing is installed: RoninHub says why, before polkit.
+    void no_driver_install_while_dkms_is_set_to_build_nothing()
+    {
+        QTemporaryDir conf;
+        QFile off(conf.path() + "/no-autoinstall");
+        QVERIFY(off.open(QIODevice::WriteOnly));
+        off.close();
+        qputenv("RONINHUB_DKMS_CONF", QFile::encodeName(conf.path()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_DKMS_CONF"); });   // also when a check fails
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("InstallDriver");
+        call << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(call, 3000));
+        QTRY_VERIFY_WITH_TIMEOUT(refused.isFinished(), 2000);
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.DkmsAutoinstallOff"));
+        QCOMPARE(refused.error().message(),
+                 QStringLiteral("DKMS is set not to build drivers by itself (/etc/dkms/no-autoinstall), so the NVIDIA driver "
+                                "wouldn't work. Remove that file to install it."));
+        QVERIFY(polkit.asked.isEmpty());
     }
 
     // InstallDriver takes only the fixed driver names; anything else is refused before polkit.

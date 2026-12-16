@@ -314,6 +314,11 @@ bool dkmsAutoinstallAllKernels(const QString &confDir)
 
 } // namespace
 
+bool dkmsAutoinstallDisabled(const QString &dkmsConfDir)
+{
+    return QFileInfo::exists(dkmsConfDir + QStringLiteral("/no-autoinstall"));
+}
+
 bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel, const QString &bootDir, const QString &dkmsConfDir)
 {
     // /etc/dkms/no-autoinstall: DKMS's postinst builds nothing (dkms_common.postinst.in lines
