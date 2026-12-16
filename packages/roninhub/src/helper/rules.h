@@ -48,7 +48,8 @@ bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
 // modulesDir: /lib/modules, bootDir: /boot, dkmsConfDir: /etc/dkms. True when the NVIDIA driver's
 // four modules are in every kernel DKMS builds a newly installed module for, each with headers:
 // every kernel when autoinstall_all_kernels is set (Debian's default) or the running one isn't
-// installed, otherwise the running kernel and the newest one; false when there is none.
+// installed, otherwise the running kernel and the newest one; false when there is none. True with
+// dkmsConfDir/no-autoinstall, where DKMS builds nothing.
 bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel = {}, const QString &bootDir = QStringLiteral("/boot"),
                         const QString &dkmsConfDir = QStringLiteral("/etc/dkms"));
 // apt's output says dpkg stopped because the NVIDIA driver's DKMS package failed to configure (its

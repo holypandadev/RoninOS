@@ -249,6 +249,24 @@ private slots:
         write("framework.conf.d/zz-local.conf", "# autoinstall_all_kernels=\"\"\n");   // a comment changes nothing
         QVERIFY(!built());
     }
+    // second audit of main 2026-12-16: with /etc/dkms/no-autoinstall, DKMS 3.2.2's postinst builds
+    // nothing (dkms_common.postinst.in lines 113-116: "autoinstall for dkms modules has been
+    // disabled.", exit 0), so no kernel is expected to have the modules: that is no failed build.
+    void nothing_is_expected_when_dkms_autoinstall_is_disabled()
+    {
+        QTemporaryDir root, boot, conf;
+        QDir().mkpath(root.path() + "/6.12.57+deb13-amd64/build/include");
+        QFile c(boot.path() + "/config-6.12.57+deb13-amd64");
+        QVERIFY(c.open(QIODevice::WriteOnly));
+        c.close();
+        auto built = [&] { return nvidiaModulesBuilt(root.path(), "6.12.57+deb13-amd64", boot.path(), conf.path()); };
+        QVERIFY(!built());   // a kernel with headers and no module: failed
+        QFile off(conf.path() + "/no-autoinstall");
+        QVERIFY(off.open(QIODevice::WriteOnly));
+        off.close();
+        QVERIFY(built());    // DKMS was told to build nothing
+    }
+
     // review of audit 2026-12-16 (sixth): only the NVIDIA DKMS package failing to configure (its
     // build) is a failed build; a removal that fails, or another module's build, is not.
     void a_failed_build_is_only_the_nvidia_dkms_package_failing_to_configure()
