@@ -278,19 +278,49 @@ QString dkmsKernelKey(const QString &kernel)
     return version + QLatin1Char('-') + abi;
 }
 
+// DKMS's autoinstall_all_kernels, as its postinst reads it: /etc/dkms/framework.conf, then
+// framework.conf.d/*.conf in order, each a shell file; the last assignment wins, set means non-empty.
+bool dkmsAutoinstallAllKernels(const QString &confDir)
+{
+    QStringList files{confDir + QStringLiteral("/framework.conf")};
+    const QDir d(confDir + QStringLiteral("/framework.conf.d"));
+    for (const QString &f : d.entryList({QStringLiteral("*.conf")}, QDir::Files, QDir::Name))
+        files << d.filePath(f);
+    static const QRegularExpression assign(QStringLiteral("^\\s*(?:export\\s+)?autoinstall_all_kernels=(\\S*)"));
+    QString value;
+    for (const QString &file : std::as_const(files)) {
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+            const auto m = assign.match(line);
+            if (!m.hasMatch())
+                continue;
+            value = m.captured(1);
+            if (value.size() >= 2 && (value.front() == QLatin1Char('"') || value.front() == QLatin1Char('\''))
+                && value.back() == value.front())
+                value = value.mid(1, value.size() - 2);
+        }
+    }
+    return !value.isEmpty();
+}
+
 } // namespace
 
-bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel, const QString &bootDir)
+bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel, const QString &bootDir, const QString &dkmsConfDir)
 {
     // The kernels DKMS 3.2.2 builds a newly installed module for (dkms_common.postinst), each only
-    // if it has headers: the running kernel and the newest one /boot has a config for, both
-    // installed; when the running kernel isn't installed (a container's), every kernel with headers.
+    // if it has headers: with autoinstall_all_kernels set (Debian's default), every kernel; without
+    // it, the running kernel and the newest one /boot has a config for, both installed, and when the
+    // running kernel isn't installed (a container's), every kernel.
     // Older kernels get their module only from the kernel update that installs them, so a kernel
     // that is neither is not where a failed build shows (audit 2026-12-16, sixth).
     auto installed = [&](const QString &k) { return !k.isEmpty() && QFileInfo::exists(modulesDir + QLatin1Char('/') + k); };
     auto headers = [&](const QString &k) { return QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build/include")); };
     QStringList kernels;
-    if (installed(runningKernel)) {
+    // Debian turns autoinstall_all_kernels on (dkms 3.1.5 and later, trixie's included): then DKMS
+    // builds for every kernel with headers (review of audit 2026-12-16, sixth)
+    if (installed(runningKernel) && !dkmsAutoinstallAllKernels(dkmsConfDir)) {
         QString newest;
         QString newestKey = dkmsKernelKey(runningKernel);
         for (const QString &f : QDir(bootDir).entryList({QStringLiteral("config-*")}, QDir::Files)) {

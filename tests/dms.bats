@@ -196,7 +196,7 @@ JS
   ! grep -q 'SystemUpdateService' "$w" || false
   # its state, icon and hiding come from roninos-updates-state.js, tested on its own below
   grep -q '^import "roninos-updates-state.js" as UpdatesState$' "$w"
-  grep -q 'UpdatesState.barState(text, Date.now() / 1000)' "$w"
+  grep -q 'UpdatesState.barState(text, now, now - root.awakeSince)' "$w"
   grep -q 'UpdatesState.hidden(root.barState, root.hideWhenIdle)' "$w"
   grep -q 'UpdatesState.iconName(root.barState)' "$w"
   sed -n '/"id": "updater",/,/}/p' "$q/Common/SettingsTabs.qml" | grep -q '"hidden": true'
