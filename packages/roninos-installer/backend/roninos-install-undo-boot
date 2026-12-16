@@ -6,8 +6,17 @@
 # Never fails: it runs while cleaning up after a failure.
 esp=$1 order=$2 before=" $3 " kept=$4 entries=${5:-}
 roninos() { efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? +RoninOS([[:space:]].*)?$/\1/p'; }
+# A RoninOS entry this install made goes: one whose number was not there before, or one that has a
+# number from before but points elsewhere. grub-install deletes the old RoninOS entry and the new one
+# usually gets its number, the lowest free one.
+path() { sed -nE "s/^Boot$1\*? +RoninOS[[:space:]]+//p" | head -n 1; }
+current=$(efibootmgr -v 2>/dev/null)
 for n in $(roninos); do
-  [[ $before == *" $n "* ]] || efibootmgr -q -b "$n" -B || true
+  if [[ $before != *" $n "* ]]; then
+    efibootmgr -q -b "$n" -B || true
+  elif [ -n "$entries" ] && [ -r "$entries" ] && [ "$(path "$n" <<<"$current")" != "$(path "$n" < "$entries")" ]; then
+    efibootmgr -q -b "$n" -B || true
+  fi
 done
 if [ -n "$kept" ] && [ -d "$kept" ]; then
   # another RoninOS was here: its boot loader comes back as it was
