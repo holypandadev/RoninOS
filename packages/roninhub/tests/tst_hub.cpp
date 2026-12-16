@@ -17,9 +17,9 @@
 #include "notifier.h"
 #include "fakes.h"
 
-static void finish(Job *j, bool ok = true, const QString &msg = {})
+static void finish(Job *j, bool ok = true, const QString &msg = {}, const QString &refusal = {})
 {
-    j->finish(ok, msg);
+    j->finish(ok, msg, refusal);
     QCoreApplication::processEvents();
     QCoreApplication::processEvents();
 }
@@ -747,6 +747,50 @@ private slots:
     // captive portal or a provider outage "online". The helper says when apt failed for want of a
     // network (kRefreshNoNetwork); that is offline whatever NetworkManager says. The real probe, no
     // setOnlineProbe here: where this runs with a network, NetworkManager's word is "online".
+    // independent audit of main 2026-12-16: a refresh the helper turned away because it was busy (an
+    // app or the driver installing, two users' timers at once) is no failed check: the bar keeps
+    // the last check's word, and the timer's check doesn't end in failure (no restart loop).
+    void a_refresh_refused_as_busy_is_no_failure()
+    {
+        const QString status = stateDir.path() + "/busy/updates.json";
+        QDir().mkpath(stateDir.path() + "/busy");
+        {
+            QFile f(status);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"count":2,"restart":false,"checked":1765900000,"failed":false,"offline":false})");
+        }
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->load();
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, "RoninHub is busy with another task.", "Busy");
+        QTRY_VERIFY(read.count() > 0);   // the list was read again
+        QCOMPARE(readStatus(status).value("checked").toInteger(), qint64(1765900000));
+        QCOMPARE(readStatus(status).value("failed").toBool(), false);
+        QCOMPARE(hub->listFailed(), false);
+        QVERIFY(!hub->updatesError().contains("internet"));
+    }
+    // independent audit of main 2026-12-16: someone who isn't an administrator may not refresh
+    // (polkit says no). That is no failure either: the check reads the lists the system has, dated
+    // when the system last fetched them, and the page says who can check.
+    void a_refresh_not_allowed_reads_the_system_lists_as_they_are()
+    {
+        const QString status = stateDir.path() + "/notadmin/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        debs->listsFetched = 1765800000;
+        hub->load();
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, "You are not allowed to do this.", "NotAllowed");
+        QTRY_VERIFY(read.count() > 0);
+        QCOMPARE(readStatus(status).value("checked").toInteger(), qint64(1765800000));
+        QCOMPARE(readStatus(status).value("failed").toBool(), false);
+        QCOMPARE(hub->listFailed(), false);
+        QCOMPARE(hub->updatesError(), QStringLiteral("Only an administrator can check for updates."));
+    }
+
     void a_refresh_apt_says_failed_for_want_of_a_network_is_offline()
     {
         const QString status = stateDir.path() + "/aptnonet/updates.json";

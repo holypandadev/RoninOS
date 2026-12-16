@@ -16,10 +16,12 @@ public:
     bool isFinished() const { return m_finished; }
     bool ok() const { return m_ok; }
     QString message() const { return m_message; }
+    // why the helper refused it, by its error's name ("Busy", "NotAllowed"); empty otherwise
+    QString refusal() const { return m_refusal; }
 
     // Thread-safe: queued onto the Job's thread.
     void reportProgress(int percent, const QString &phase);
-    void finish(bool ok, const QString &message = {});
+    void finish(bool ok, const QString &message = {}, const QString &refusal = {});
 
     void cancel();
     bool canCancel() const { return bool(m_cancel); }
@@ -35,5 +37,6 @@ private:
     bool m_finished = false;
     bool m_ok = false;
     QString m_message;
+    QString m_refusal;
     std::function<void()> m_cancel;
 };

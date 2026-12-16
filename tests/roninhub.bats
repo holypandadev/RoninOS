@@ -443,6 +443,7 @@ helper_teardown() {
 # runs after every test, failed or not, so one failure cannot poison the next
 teardown() {
   [ -z "${site:-}" ] || { kill "$(cat "$site.pid" 2>/dev/null)" 2>/dev/null || true; site=; }
+  rm -f /etc/polkit-1/rules.d/10-test-at-the-computer.rules
   helper_teardown
 }
 hub() { busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 "$@"; }
@@ -766,6 +767,34 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   cat "$S/roninhub/updates.json"
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"] is False, d' "$S/roninhub/updates.json"
   python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); assert isinstance(d["count"], int) and isinstance(d["restart"], bool) and abs(d["checked"]-time.time()) < 300, d' "$S/roninhub/updates.json"
+}
+
+# independent audit of main 2026-12-16: someone who isn't an administrator may not refresh (polkit
+# says no). The timer's check called that a failure: the bar showed a problem for ever, the service
+# restarted every 30 minutes without end and the page said "Check your internet connection". Now
+# that person's check reads the lists the system has, dated when the system last checked, and
+# ends well; the page says who can check. For real: the helper, polkitd and a user without sudo.
+@test "someone who isn't an administrator gets the system's word, never a problem" {
+  helper_setup
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]   # the system's own lists, as root fetched them
+  # when the system checked (apt dates its lists by the server's Last-Modified, not by the fetch)
+  fetched=$(stat -c %Y /var/lib/roninhub/refreshed)
+  [ "$fetched" -ge "$(( $(date +%s) - 300 ))" ]
+  # this container has no seat: tester stands for someone at the computer who isn't an admin, who
+  # may see the updates (allow_active) but not check (auth_admin_keep, and nothing here can ask for a password)
+  printf '%s\n' 'polkit.addRule(function (action, subject) {' \
+    '  if (action.id == "org.roninos.hub.list-updates" && subject.user == "tester") return polkit.Result.YES;' \
+    '});' > /etc/polkit-1/rules.d/10-test-at-the-computer.rules
+  sleep 2   # polkitd reads its rules again
+  S=$(runuser -u tester -- mktemp -d)
+  run runuser -u tester -- env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check
+  echo "$output"
+  [ "$status" -eq 0 ]
+  cat "$S/roninhub/updates.json"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"] is False and d.get("offline") is False and d["checked"] == int(sys.argv[2]), d' "$S/roninhub/updates.json" "$fetched"
+  run runuser -u tester -- env XDG_STATE_HOME="$S" timeout 120 roninhub --cli updates
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 # Upgrading roninhub must not stop its own services: the offline update and the boot repair are
