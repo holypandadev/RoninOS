@@ -106,6 +106,14 @@ setup() {
   grep -q 'layer.enabled: root.hasColorEffect' "$x/usr/share/quickshell/dms/DCommon/Widgets/DSVGIcon.qml"
 }
 
+@test "the workspace switcher shows DMS's own windows in their own colours, not grey and painted" {
+  # 2026-12-16: with "show workspace apps" on, the switcher drew DMS's windows (Settings, Notepad)
+  # without colour and painted with one colour, made for DMS's one-colour logo, not Hatter's icons.
+  w="$x/usr/share/quickshell/dms/Modules/DBar/Widgets/WorkspaceSwitcher.qml"
+  [ "$(grep -Pzo 'visible: modelData\.isQuickshell\n *layer\.enabled: false' "$w" | tr '\0' '\n' | grep -c 'layer.enabled: false')" -eq 2 ]
+  ! grep -Pzq 'visible: modelData\.isQuickshell\n *layer\.enabled: true' "$w" || false
+}
+
 @test "a hidden dock comes back when the pointer reaches the bottom edge (6 px strip, not 1)" {
   # 2026-12-10: in frame mode the 1 px strip never caught the pointer, so a dock hidden by a window
   # could not be brought back.
