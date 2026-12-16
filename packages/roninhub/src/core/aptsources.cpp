@@ -1,5 +1,7 @@
 #include "aptsources.h"
 
+#include <QSet>
+
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QUrl>
@@ -156,16 +158,30 @@ QString skippedSentence(const QString &name, const SkippedSource &s)
 bool refreshFailedForNetwork(const QString &output)
 {
     // "W: Failed to fetch <url>  <reason>" (or E:), one line per index apt couldn't fetch
-    static const QRegularExpression fetch(QStringLiteral("^[WE]: Failed to fetch \\S+\\s+(.*)$"), QRegularExpression::MultilineOption);
+    static const QRegularExpression fetch(QStringLiteral("^[WE]: Failed to fetch (\\S+)\\s+(.*)$"), QRegularExpression::MultilineOption);
     static const QRegularExpression network(QStringLiteral(
         "Temporary failure resolving|Could not resolve|Unable to connect to|Could not connect to|Connection timed out|"
         "connection timed out|Connection failed|Network is unreachable|No route to host|Could not wait for server fd|"
         "does the network require authentication\\?"));
+    // a signature apt refused is a real failure, whatever else couldn't be fetched beside it: apt
+    // writes no "Failed to fetch" for it (audit of main 16d13ae). Not "is not signed": apt says that
+    // of a captive portal's page too.
+    static const QRegularExpression signature(QStringLiteral("^[WE]: (?:OpenPGP signature verification failed|GPG error): (\\S+)"),
+                                              QRegularExpression::MultilineOption);
+    QSet<QString> unreachable;   // hosts whose indexes failed for want of a network
     int failed = 0;
     for (auto it = fetch.globalMatch(output); it.hasNext();) {
-        if (!network.match(it.next().captured(1)).hasMatch())
+        const auto m = it.next();
+        if (!network.match(m.captured(2)).hasMatch())
             return false;
+        unreachable.insert(QUrl(m.captured(1)).host());
         ++failed;
     }
+    // ...unless that host also answered a portal's page or failed on the network: a source with
+    // only Release and Release.gpg gets the portal's HTML checked as a signature (review of
+    // lab/roninhub-audit8)
+    for (auto it = signature.globalMatch(output); it.hasNext();)
+        if (!unreachable.contains(QUrl(it.next().captured(1)).host()))
+            return false;
     return failed > 0;
 }
