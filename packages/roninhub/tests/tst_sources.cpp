@@ -29,10 +29,16 @@ class TstSources : public QObject
 private slots:
     void initTestCase()
     {
+        // as root (the container's tests) sqv runs as _apt, as apt does: it must be able to read the
+        // lists here, as it reads /var/lib/apt/lists
+        QFile::setPermissions(tmp.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ReadGroup
+                                              | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther);
         qputenv("XDG_CACHE_HOME", (tmp.path() + "/xdg").toUtf8());
         // RoninOS's lists are the ones signed with RoninOS's key, not the ones whose Release says
         // "Origin: RoninOS" (anyone can write that); test keys, see fixtures/signed
-        qputenv("RONINHUB_RONINOS_KEYRING", FIXTURES "/signed/roninos-test.pgp");
+        // (copied here: the package build's tree is not readable by _apt)
+        write(tmp.path() + "/roninos-test.pgp", read(FIXTURES "/signed/roninos-test.pgp"));
+        qputenv("RONINHUB_RONINOS_KEYRING", (tmp.path() + "/roninos-test.pgp").toUtf8());
         lists = tmp.path() + "/lists";
         const QByteArray roninos = read(FIXTURES "/catalog/roninos/yaml/roninos.yml");
         write(lists + "/example.org_roninos_latest_InRelease", read(FIXTURES "/signed/roninos_InRelease"));

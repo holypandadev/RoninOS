@@ -8,6 +8,10 @@
 #include <QTemporaryDir>
 #include <QRegularExpression>
 
+#include <grp.h>
+#include <pwd.h>
+#include <unistd.h>
+
 namespace {
 
 bool saysRoninos(const QString &path)
@@ -42,6 +46,20 @@ bool signedByRoninos(const QString &path)
         return false;
     }
     QProcess p;
+    // as apt does, never as root: the lists come from any source added (review of lab/roninhub-audit8)
+    if (geteuid() == 0) {
+        const passwd *apt = getpwnam("_apt");
+        if (!apt)
+            return false;
+        const uid_t uid = apt->pw_uid;
+        const gid_t gid = apt->pw_gid;
+        if (out.isValid() && chown(QFile::encodeName(out.path()).constData(), uid, gid) != 0)
+            return false;
+        p.setChildProcessModifier([uid, gid] {
+            if (setgroups(0, nullptr) != 0 || setgid(gid) != 0 || setuid(uid) != 0)
+                _exit(127);
+        });
+    }
     p.setStandardOutputFile(QProcess::nullDevice());
     p.setStandardErrorFile(QProcess::nullDevice());
     p.start(sqv, args);
