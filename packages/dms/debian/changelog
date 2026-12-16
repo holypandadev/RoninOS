@@ -1,3 +1,21 @@
+dms (2.1.2+roninos10) trixie; urgency=medium
+
+  * The bar's updates icon, when checks fail for want of internet: a PC
+    switched off or put to sleep every night is never a day awake, so it
+    also shows a problem once the last good check is more than three days
+    old, or when there never was one, past the first 30 minutes.
+  * A check time in the future (a clock not yet set) is unknown, not a fresh
+    check.
+  * The dock shows Settings, Notepad and DMS's other apps in their own icon
+    colours. It painted them all over with the text colour, which turned
+    Hatter's icons into a black tile in light mode and a flat pale grey one
+    in dark. A colour picked for the launcher in the dock's settings still
+    applies.
+  * The bar's workspace switcher, when it shows apps, shows DMS's own windows
+    in their icon colours too, not grey and painted with one colour.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 14:25:38 -0400
+
 dms (2.1.2+roninos9) trixie; urgency=medium
 
   * The bar's updates icon: a check that failed only for want of internet is

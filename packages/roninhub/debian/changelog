@@ -1,3 +1,55 @@
+roninhub (0.1.20) trixie; urgency=medium
+
+  * A source counts as RoninOS's only when its lists are signed with
+    RoninOS's key (checked with sqv, run as _apt like apt does), not
+    because its Release says "Origin: RoninOS": another source can't add
+    apps to the store or replace their icons.
+  * A RoninOS app is installed in the version RoninOS's signed lists have,
+    never a newer one another source offers under the same name; when
+    another source has that same version, RoninHub names it and installs
+    nothing.
+  * A refused signature is never taken for no internet, whatever else
+    couldn't be fetched beside it.
+  * A first NVIDIA driver that fails takes out only what apt said the change
+    brings, never something installed meanwhile nor a package RoninOS
+    needs; the removal is simulated first, as for an app.
+  * No NVIDIA driver install while DKMS is set to build nothing
+    (/etc/dkms/no-autoinstall): RoninHub says so instead of asking for a
+    restart that would bring no driver.
+  * A failed driver mark the helper takes away (an install that worked,
+    maybe another user's) goes from every open RoninHub too.
+  * Between a driver change's runs, every install, removal, refresh and
+    update is turned away as busy, not only while apt runs.
+  * "Restart to update" waits while a program holds off shutting down (a
+    backup, a disc being burnt), block-weak inhibitors included, and while
+    someone else is signed in, and says which. A session left closing
+    after someone signed out doesn't count.
+  * With Secure Boot on, the driver page says so first, never "Try again"
+    nor "Restart your PC to finish installing it".
+  * A downloaded update keeps its own copy of the sources it was planned
+    with, so a check before the restart can't undo a skipped source and
+    make the update fail at every restart. A copy that fails (a full disk)
+    stops the download instead.
+  * A check turned away because RoninHub was busy is no check at all: it
+    changes nothing, the page's last error included.
+  * Someone who isn't an administrator gets the system's last check, dated
+    then, with "Only an administrator can check for updates." instead of
+    a problem and a retry every 30 minutes.
+  * A job's progress and end go only to whoever asked for it, not to every
+    user's RoninHub.
+  * One list of packages RoninHub never removes, shared by the helper and
+    the boot repair (which now keeps greetd, sudo, NetworkManager,
+    PipeWire, polkit, Flatpak, quickshell, GRUB and shim too).
+
+  * Every look puts the dock's trash right after the apps again, as before
+    the looks changed on 12 December.
+  * Updates are dated by apt's daily refresh too, not only by RoninHub's
+    own: for someone who isn't an administrator, the updates icon no longer
+    warns a day after the last check RoninHub ran.
+  * "Restart to update" asks logind which programs hold off shutting down,
+    so a name or reason in any language is seen.
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 14:25:38 -0400
+
 roninhub (0.1.19) trixie; urgency=medium
 
   * A refresh whose RoninOS or Debian sources couldn't be fetched fails, even
