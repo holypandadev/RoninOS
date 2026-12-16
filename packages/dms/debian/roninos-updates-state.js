@@ -9,6 +9,7 @@
 // a problem (audit 2026-12-16, sixth).
 var staleSeconds = 24 * 60 * 60;
 var graceSeconds = 30 * 60;
+var driftSeconds = 5 * 60;
 
 // awakeSeconds: how long the session has been awake, since login or the last wake from sleep.
 function barState(text, nowSeconds, awakeSeconds) {
@@ -23,7 +24,9 @@ function barState(text, nowSeconds, awakeSeconds) {
     // again soon (audit of main 2026-12-16)
     var offline = s.failed === true && s.offline === true;
     var failed = s.failed === true && !offline;
-    var old = checked <= 0 || nowSeconds - checked > staleSeconds;
+    // a check dated in the future (the clock was wrong before NTP set it) is unknown, like none;
+    // a few minutes ahead is clock drift (independent audit 2026-12-16)
+    var old = checked <= 0 || nowSeconds - checked > staleSeconds || checked - nowSeconds > driftSeconds;
     var settled = !(awakeSeconds < graceSeconds);
     // offline: the check can't run, so the 30 minutes for it to run don't apply; a problem once the
     // PC has been awake more than a day (since login or the last wake) with no good check

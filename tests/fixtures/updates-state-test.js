@@ -20,6 +20,9 @@ const cases = {
   "offline": JSON.stringify({ checked: now - 60 * 60, count: 0, failed: true, offline: true, restart: false }),
   "offline-two": JSON.stringify({ checked: now - 60 * 60, count: 2, failed: true, offline: true, restart: false }),
   "offline-old": JSON.stringify({ checked: now - 2 * day, count: 0, failed: true, offline: true, restart: false }),
+  // a check dated in the future (the clock was wrong before NTP set it): unknown, never a tick
+  "future": JSON.stringify({ checked: now + 3 * day, count: 0, failed: false, restart: false }),
+  "future-near": JSON.stringify({ checked: now + 60, count: 0, failed: false, restart: false }),
 };
 // how long the session has been awake (since login or the last resume): long, or just now
 // (since login or the last resume): just now, three hours, more than a day
