@@ -7,7 +7,8 @@ snapshot.debian.org, which keeps every file Debian ever published. The caller st
 the file against its pinned sha256 (or the .dsc's sums), so a second source changes nothing
 about what is accepted.
 
-With its sha256, a file from any other site that does not answer is taken from RoninOS's own copy:
+With its sha256, a file from any other site that does not answer, or answers with another file
+than the pinned one, is taken from RoninOS's own copy:
 the GitHub release "upstream" keeps every pinned upstream file under its sha256
 (tools/publish-upstream.sh), so a site that is down for a day does not stop a build. The copy
 is checked against that sha256 here, before it is saved.
@@ -81,7 +82,7 @@ def binary_from_snapshot(name):
     raise FileNotFoundError(f"snapshot.debian.org has no {name}")
 
 
-def from_copy(url, out, sha256, first):
+def from_copy(url, out, sha256, first, why="did not answer"):
     """The pinned file from RoninOS's own copy, if it is exactly that file."""
     repo = os.environ.get("APT_GITHUB_REPO", "holypandadev/RoninOS")
     base = os.environ.get("UPSTREAM_COPIES", f"https://github.com/{repo}/releases/download/upstream")
@@ -94,21 +95,30 @@ def from_copy(url, out, sha256, first):
         print(f"cannot download {url} ({first}), and RoninOS's copy is not the pinned file", file=sys.stderr)
         return 1
     save(data, out)
-    print(f"{url.rsplit('/', 1)[-1]}: {url} did not answer, taken from RoninOS's copy")
+    print(f"{url.rsplit('/', 1)[-1]}: {url} {why}, taken from RoninOS's copy")
     return 0
 
 
 def main():
     url, out = sys.argv[1], sys.argv[2]
     sha256 = sys.argv[3].lower() if len(sys.argv) > 3 else ""
+    pinned = re.fullmatch(r"[0-9a-f]{64}", sha256)
     try:
-        save(get(url), out)
+        data = get(url)
+        # a site that answers with another file than the pinned one: the copy is the pinned file
+        if pinned and not POOL.match(url) and hashlib.sha256(data).hexdigest() != sha256:
+            if from_copy(url, out, sha256, "it sent another file than the pinned one",
+                         why="is not the pinned file") == 0:
+                return 0
+            # no copy either: hand on what the site sent, so the caller's checksum check fails
+            # loudly (a mismatch is never taken for a file that is merely missing)
+        save(data, out)
         return 0
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         first = e
     m = POOL.match(url)
     if not m:
-        if re.fullmatch(r"[0-9a-f]{64}", sha256):
+        if pinned:
             return from_copy(url, out, sha256, first)
         print(f"cannot download {url}: {first}", file=sys.stderr)
         return 1

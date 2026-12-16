@@ -622,6 +622,17 @@ make_dsc() {
   printf 'something else\n' > "$c/$sum"
   UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "https://example.invalid/1.1.tar.gz" "$OUT/b.tar.gz" "$sum"
   [ "$status" -ne 0 ]; [ ! -e "$OUT/b.tar.gz" ]
+  # a site that answers with another file than the pinned one: the copy stands in (audit 2026-12-16)
+  cp "$c/src" "$c/$sum"
+  s=$(mktemp -d); printf 'something replaced upstream\n' > "$s/1.1.tar.gz"
+  UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "file://$s/1.1.tar.gz" "$OUT/d.tar.gz" "$sum"
+  echo "$output"; [ "$status" -eq 0 ]
+  cmp "$OUT/d.tar.gz" "$c/src"
+  [[ $output == *"is not the pinned file, taken from RoninOS's copy"* ]]
+  # and with no copy either, the caller still sees the mismatch, never "not found"
+  UPSTREAM_COPIES="file://$s/none" run tools/fetch-pinned "file://$s/1.1.tar.gz" "$OUT/e.tar.gz" "$sum"
+  [ "$status" -eq 0 ]; cmp "$OUT/e.tar.gz" "$s/1.1.tar.gz"
+  ! echo "$sum  $OUT/e.tar.gz" | sha256sum -c --quiet - 2>/dev/null || false
   # without a sha256 there is nothing to check a copy against: no second place to look
   cp "$c/src" "$c/$sum"
   UPSTREAM_COPIES="file://$c" run tools/fetch-pinned "https://example.invalid/1.1.tar.gz" "$OUT/c.tar.gz"

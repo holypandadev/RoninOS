@@ -201,6 +201,17 @@ PY
   grep -qx "$url" "$d/site/$sum"
   read -r url sum < <(python3 -c 'import tomllib;e=tomllib.load(open("versions.toml","rb"))["files"]["dms"]["fetch"][0];print(e["url"],e["sha256"])')
   grep -qx "$url" "$d/site/$sum"
+  # the whole lists copied from other sites too: Firefox from Mozilla, the Nvidia drivers from NVIDIA
+  # (audit 2026-12-16: 103 and 109 files were downloaded on every build with no copy)
+  for l in mirror/firefox.list packages/roninos-nvidia/mirror.list packages/roninos-nvidia-legacy/mirror.list; do
+    while read -r url sum _; do
+      case $url in \#*|"") continue ;; esac
+      grep -qx "$url" "$d/site/$sum" || { echo "no copy of $url"; false; }
+    done < "$l"
+  done
+  # Debian's pool has snapshot.debian.org behind it: backports are not copied
+  read -r url sum _ < <(grep -v '^#' mirror/backports.list | head -n 1)
+  [ ! -e "$d/site/$sum" ]
   n=$(wc -l < "$d/fetched")
   UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$d/fetch" run tools/publish-upstream.sh
   [ "$status" -eq 0 ]

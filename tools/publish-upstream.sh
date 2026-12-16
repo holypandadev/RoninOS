@@ -1,6 +1,7 @@
 #!/bin/bash
 # Keep a copy of every upstream file versions.toml pins ([pkg.*] and [files.*] downloads, and
-# [mirror.*] files outside Debian's pool) in the GitHub release "upstream", each under its sha256.
+# [mirror.*] files and [mirrorset.*] lists outside Debian's pool: Firefox, the Nvidia drivers) in the
+# GitHub release "upstream", each under its sha256.
 # tools/fetch-pinned takes a file from there when its own site does not answer, and checks it
 # against that sha256; Debian's pool already has snapshot.debian.org behind it. Files already there
 # stay, so an older pinned version can still be built.
@@ -20,7 +21,7 @@ fetch=${UPSTREAM_FETCH:-$root/tools/fetch-pinned}
 gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
 
 # <sha256><TAB><url> for each pinned upstream file
-list=$(python3 - "${VERSIONS_FILE:-$root/versions.toml}" <<'PY'
+list=$(python3 - "${VERSIONS_FILE:-$root/versions.toml}" "$root" <<'PY'
 import re, sys, tomllib
 data = tomllib.load(open(sys.argv[1], "rb"))
 pool = re.compile(r"^https?://(deb|ftp)\.debian\.org/debian/pool/")
@@ -38,6 +39,13 @@ for e in data.get("files", {}).values():
         out(f["url"], f["sha256"])
 for e in data.get("mirror", {}).values():
     out(e["url"], e["sha256"])
+root = sys.argv[2]
+for e in data.get("mirrorset", {}).values():
+    path = e["list"] if e["list"].startswith("/") else f"{root}/{e['list']}"
+    for line in open(path):
+        if line.strip() and not line.startswith("#"):
+            url, sha = line.split()[:2]
+            out(url, sha)
 PY
 ) || die "cannot read versions.toml"
 [ -n "$list" ] || die "no upstream file listed in versions.toml"
