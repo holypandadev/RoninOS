@@ -1,11 +1,13 @@
 [Unit]
-Description=Check for updates at login and every few hours
+Description=Check for updates at login, every few hours and after the PC wakes up
 
 [Timer]
 OnStartupSec=2min
-OnUnitActiveSec=4h
+# wall-clock time, kept on disk: a check missed while the PC slept or was off runs right after it
+# wakes or starts, not only after 4 hours awake (audit 2026-12-16, sixth)
+OnCalendar=00/4:00
+Persistent=true
 RandomizedDelaySec=10min
-Persistent=false
 
 [Install]
 WantedBy=timers.target

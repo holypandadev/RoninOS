@@ -682,8 +682,26 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   S=$(mktemp -d)
   # no system bus at all: the check looked at nothing and leaves the bar's last state as it was
   mkdir -p "$S/roninhub"; echo '{"checked":1000,"count":3,"failed":false,"restart":false}' > "$S/roninhub/updates.json"
-  env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check || true
+  run env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check
   [ "$(cat "$S/roninhub/updates.json")" = '{"checked":1000,"count":3,"failed":false,"restart":false}' ]
+  # audit 2026-12-16 (sixth): a check that couldn't look ends in failure, so systemd tries it again soon
+  [ "$status" -ne 0 ]
+  u=$(dirname "$(ls /usr/lib/systemd/user/roninhub-check.timer /lib/systemd/user/roninhub-check.timer 2>/dev/null | head -n1)")
+  # the timer catches up right after a wake or a power-off (wall-clock time, kept on disk), not only
+  # after 4 hours awake
+  grep -qx 'OnCalendar=00/4:00' "$u/roninhub-check.timer"
+  grep -qx 'Persistent=true' "$u/roninhub-check.timer"
+  ! grep -q '^OnUnitActiveSec=' "$u/roninhub-check.timer" || false
+  # the check waits a little for the network at login, and a failed one runs again within minutes
+  grep -qx 'ExecStartPre=-/usr/bin/nm-online -q -t 120' "$u/roninhub-check.service"
+  grep -qx 'Restart=on-failure' "$u/roninhub-check.service"
+  grep -qx 'RestartSec=2min' "$u/roninhub-check.service"
+  grep -qx 'StartLimitIntervalSec=0' "$u/roninhub-check.service"
+  if command -v systemd-analyze >/dev/null; then
+    run systemd-analyze verify --user "$u/roninhub-check.service" "$u/roninhub-check.timer"
+    echo "$output"; ! grep -qiE 'unknown|invalid|failed' <<< "$output" || false
+    systemd-analyze calendar 00/4:00 >/dev/null
+  fi
   # with the system's helper there, a check writes what it found, now
   helper_setup
   run env XDG_STATE_HOME="$S" RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check

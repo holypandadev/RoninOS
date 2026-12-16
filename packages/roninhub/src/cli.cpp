@@ -164,7 +164,8 @@ int runCli(int argc, char *argv[])
             QTimer::singleShot(lingerSeconds() * 1000, &loop, &QEventLoop::quit);
             loop.exec();
         }
-        return 0;
+        // a check that couldn't look ends in failure: the timer's service tries again soon
+        return hub->listFailed() ? 1 : 0;
     }
     if (cmd == QLatin1String("updates")) {
         loadUpdates(hub);

@@ -2,11 +2,16 @@
 // RoninOS: what the bar's updates icon shows, from RoninHub's updates.json (see roninos-SystemUpdate.qml).
 // Kept apart from the widget so tests/dms.bats can run it under node.
 
-// RoninHub checks at login and every 4 hours; a state older than a day was refreshed by nothing
-// (no internet, or no system bus), so it no longer says "up to date".
+// RoninHub checks at login, every 4 hours and right after the PC wakes up (roninhub-check.timer),
+// and tries again soon after a failed check. A state older than a day while the PC has been awake
+// longer than graceSeconds was refreshed by nothing (no system bus, a broken timer), so it no
+// longer says "up to date". Just after login or a wake the check is still to come: pending, not
+// a problem (audit 2026-12-16, sixth).
 var staleSeconds = 24 * 60 * 60;
+var graceSeconds = 30 * 60;
 
-function barState(text, nowSeconds) {
+// awakeSeconds: how long the session has been awake, since login or the last wake from sleep.
+function barState(text, nowSeconds, awakeSeconds) {
     var s = {};
     try {
         s = JSON.parse(text) || {};
@@ -16,11 +21,14 @@ function barState(text, nowSeconds) {
     var checked = parseInt(s.checked) || 0;
     var failed = s.failed === true;
     var old = checked <= 0 || nowSeconds - checked > staleSeconds;
+    var settled = !(awakeSeconds < graceSeconds);
     return {
         count: Math.max(0, parseInt(s.count) || 0),
         restart: s.restart === true,
-        // a check that failed, or none for too long (or ever): a problem, never a tick
-        problem: failed || old
+        // a check that failed: a problem at once; none for too long (or ever) once the PC has
+        // been awake a while: a problem too, never a tick
+        problem: failed || (old && settled),
+        pending: old && !settled && !failed
     };
 }
 
@@ -34,5 +42,7 @@ function iconName(state) {
         return "restart_alt";
     if (state.count > 0)
         return "system_update_alt";
-    return state.problem ? "sync_problem" : "check_circle";
+    if (state.problem)
+        return "sync_problem";
+    return state.pending ? "sync" : "check_circle";
 }

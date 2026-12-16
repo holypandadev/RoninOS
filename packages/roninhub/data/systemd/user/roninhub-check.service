@@ -1,9 +1,18 @@
 [Unit]
 Description=Check for RoninOS and app updates
 After=graphical-session.target
+# a failed check runs again a few minutes later (Restart= below), however often it fails
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# at login the network may still be connecting: wait for it a little (no network: check anyway)
+ExecStartPre=-/usr/bin/nm-online -q -t 120
 ExecStart=/usr/bin/roninhub --cli check
+# a check that couldn't look (no network yet, a mirror down) tries again soon, not in 4 hours
+Restart=on-failure
+RestartSec=2min
+RestartSteps=4
+RestartMaxDelaySec=30min
 Nice=10
 IOSchedulingClass=idle

@@ -155,13 +155,21 @@ JS
   run node tests/fixtures/updates-state-test.js "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/roninos-updates-state.js"
   echo "$output"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"fresh-none icon=check_circle hidden=true shown=true"* ]]
-  [[ "$output" == *"fresh-two icon=system_update_alt hidden=false"* ]]
-  [[ "$output" == *"failed icon=sync_problem hidden=false"* ]]
-  [[ "$output" == *"old icon=sync_problem hidden=false"* ]]      # no check for over a day
-  [[ "$output" == *"never icon=sync_problem hidden=false"* ]]
-  [[ "$output" == *"missing icon=sync_problem hidden=false"* ]]
-  [[ "$output" == *"restart icon=restart_alt hidden=false"* ]]
+  for w in awake woke; do
+    [[ "$output" == *"fresh-none/$w icon=check_circle hidden=true shown=true"* ]]
+    [[ "$output" == *"fresh-two/$w icon=system_update_alt hidden=false"* ]]
+    [[ "$output" == *"failed/$w icon=sync_problem hidden=false"* ]]   # a failed check shows at once
+    [[ "$output" == *"restart/$w icon=restart_alt hidden=false"* ]]
+  done
+  # no check for over a day (or ever) while the PC has been awake a while: a problem
+  [[ "$output" == *"old/awake icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"never/awake icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"missing/awake icon=sync_problem hidden=false"* ]]
+  # audit 2026-12-16 (sixth): just after login or waking from sleep the check is still to come:
+  # pending, not a problem (it runs at login and right after a wake, see roninhub-check.timer)
+  [[ "$output" == *"old/woke icon=sync hidden=true shown=true"* ]]
+  [[ "$output" == *"never/woke icon=sync hidden=true shown=true"* ]]
+  [[ "$output" == *"missing/woke icon=sync hidden=true shown=true"* ]]
 }
 
 @test "DMS opens none of its own windows or notices: no welcome, no What's New, no updater (RoninHub updates the system)" {
