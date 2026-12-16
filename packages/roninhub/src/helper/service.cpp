@@ -558,6 +558,7 @@ QString HubService::InstallDriver(const QString &driver)
     // the branch this PC had, put back if the change fails; none: nothing to put back
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
     m_driverBefore = presentDebs(statusFile());
+    m_driverBrings.clear();
     m_driverJobPackage = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy");
     runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
@@ -601,9 +602,12 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         // PC is as before and the driver can be tried again (audit 2026-12-15, fifth)
         if (!ok && !puttingBack && !canPutBack) {
             // also what dpkg left half done: a DKMS package whose build failed stays half configured
+            // only what apt said this change's runs bring: never someone's `sudo apt install` made
+            // between two runs, nor a package RoninOS needs (independent audit of main 2026-12-16)
+            const QSet<QString> keep = protectedPackages() + importantInstalledPackages(statusFile());
             QStringList added;
             for (const QString &p : presentDebs(statusFile()))
-                if (!m_driverBefore.contains(p))
+                if (!m_driverBefore.contains(p) && m_driverBrings.contains(p) && !keep.contains(p) && !p.startsWith(QLatin1String("linux-image-")))
                     added << p;
             if (!added.isEmpty()) {
                 added.sort();
@@ -625,6 +629,12 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
                                      "To get it back, restart and choose the version from before this change in the boot menu.");
         finishDriverJob(id, ok && !puttingBack, message);
     });
+    // what this run will bring, as apt plans it now ("Inst name [old] (new suite [arch])")
+    if (!puttingBack && steps.at(step).contains(QLatin1String("install"))) {
+        static const QRegularExpression inst(QStringLiteral("^Inst (\\S+)"), QRegularExpression::MultilineOption);
+        for (auto it = inst.globalMatch(AptRunner::simulate(steps.at(step))); it.hasNext();)
+            m_driverBrings.insert(it.next().captured(1).section(QLatin1Char(':'), 0, 0));
+    }
     m_apt.start(steps.at(step), AptMode::Install);
 }
 
@@ -649,6 +659,23 @@ void HubService::takeOutDriver(const QString &id, const QStringList &packages, b
                                              "again. Try installing it again after the next update.");
         finishDriverJob(id, false, message);
     });
+    // as RemoveDeb: the purge, simulated, takes out exactly these and nothing RoninOS needs
+    static const QRegularExpression remv(QStringLiteral("^Remv (\\S+)"), QRegularExpression::MultilineOption);
+    const QString plan = AptRunner::simulate(QStringList{QStringLiteral("purge"), QStringLiteral("--")} + packages);
+    bool exact = checkRemoval(plan, protectedPackages(), importantInstalledPackages(statusFile())).allowed;
+    for (auto it = remv.globalMatch(plan); exact && it.hasNext();)
+        exact = packages.contains(it.next().captured(1).section(QLatin1Char(':'), 0, 0));
+    if (!exact) {
+        qWarning("taking the NVIDIA driver out would remove more than it brought:\n%s", qPrintable(plan.right(2000)));
+        disconnect(&m_apt, &AptRunner::finished, this, nullptr);
+        QTimer::singleShot(0, this, [this, id, built] {
+            finishDriverJob(id, false, built ? QStringLiteral("Couldn't install the NVIDIA driver, and RoninHub couldn't take out what it had installed. "
+                                                              "Try installing it again.")
+                                             : QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, and RoninHub couldn't take it out "
+                                                              "again. Try installing it again after the next update."));
+        });
+        return;
+    }
     m_apt.start(QStringList{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--")} + packages, AptMode::Remove);
 }
 
