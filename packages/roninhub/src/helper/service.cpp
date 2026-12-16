@@ -1015,9 +1015,22 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
             QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-a"), listsDir(), lists});
         }
         QFile::remove(lists + QStringLiteral("/lock"));
+        // and the sources the batch was planned with, kept apart: a refresh before the restart
+        // writes sources-ok.d again, without the skip for a conflict (independent audit of main
+        // 2026-12-16), so the restart reads its own copy
+        QStringList staged = options;
+        const QString parts = QStringLiteral("Dir::Etc::SourceParts=") + sourcesOkDir();
+        const QString sources = stateDir() + QStringLiteral("/staged-sources.d");
+        QDir(sources).removeRecursively();
+        if (const qsizetype at = staged.indexOf(parts); at >= 0) {
+            QDir().mkpath(sources);
+            for (const QFileInfo &f : QDir(sourcesOkDir()).entryInfoList(QDir::Files | QDir::System))
+                QFile::copy(f.absoluteFilePath(), sources + QLatin1Char('/') + f.fileName());   // the file the link names
+            staged[at] = QStringLiteral("Dir::Etc::SourceParts=") + sources;
+        }
         QSaveFile o(stateDir() + QStringLiteral("/staged-options"));
         if (o.open(QIODevice::WriteOnly)) {
-            for (const QString &opt : options + QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists,
+            for (const QString &opt : staged + QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists,
                                                             QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="),
                                                             QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")})
                 o.write((opt + QLatin1Char('\n')).toUtf8());
