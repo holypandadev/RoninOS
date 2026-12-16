@@ -316,6 +316,10 @@ bool dkmsAutoinstallAllKernels(const QString &confDir)
 
 bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel, const QString &bootDir, const QString &dkmsConfDir)
 {
+    // /etc/dkms/no-autoinstall: DKMS's postinst builds nothing (dkms_common.postinst.in lines
+    // 113-116), so no kernel is expected to have the modules (second audit of main 2026-12-16)
+    if (QFileInfo::exists(dkmsConfDir + QStringLiteral("/no-autoinstall")))
+        return true;
     // The kernels DKMS 3.2.2 builds a newly installed module for (dkms_common.postinst), each only
     // if it has headers: with autoinstall_all_kernels set (Debian's default), every kernel; without
     // it, the running kernel and the newest one /boot has a config for, both installed, and when the
