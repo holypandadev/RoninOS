@@ -8,7 +8,7 @@ struct CatalogDirs {
 };
 
 // *Components-<arch>.yml(.gz) files in the apt lists directory that belong to a source whose
-// Release file says "Origin: RoninOS".
+// Release file says "Origin: RoninOS" and is signed with RoninOS's key (RONINHUB_RONINOS_KEYRING).
 QStringList roninosComponentFiles(const QString &aptListsDir);
 
 // remote -> <installation>/appstream/<remote>/<arch>/active, for remotes that have AppStream data.

@@ -30,9 +30,16 @@ private slots:
     void initTestCase()
     {
         qputenv("XDG_CACHE_HOME", (tmp.path() + "/xdg").toUtf8());
+        // RoninOS's lists are the ones signed with RoninOS's key, not the ones whose Release says
+        // "Origin: RoninOS" (anyone can write that); test keys, see fixtures/signed
+        qputenv("RONINHUB_RONINOS_KEYRING", FIXTURES "/signed/roninos-test.pgp");
         lists = tmp.path() + "/lists";
         const QByteArray roninos = read(FIXTURES "/catalog/roninos/yaml/roninos.yml");
-        write(lists + "/example.org_roninos_latest_InRelease", "Origin: RoninOS\nLabel: RoninOS\nSuite: trixie\n");
+        write(lists + "/example.org_roninos_latest_InRelease", read(FIXTURES "/signed/roninos_InRelease"));
+        // a third party's source that says it is RoninOS, signed with its own key
+        write(lists + "/evil.example_repo_InRelease", read(FIXTURES "/signed/other_InRelease"));
+        write(lists + "/evil.example_repo_Components-amd64.yml", roninos);
+        write(lists + "/evil.example_repo_icons-64x64.tar.gz", "x");
         write(lists + "/example.org_roninos_latest_Components-amd64.yml", roninos);
         write(lists + "/example.org_roninos_latest_Packages", "");
         write(lists + "/deb.debian.org_debian_dists_trixie_InRelease", "Origin: Debian\nLabel: Debian\n");
@@ -58,10 +65,25 @@ private slots:
     {
         // What apt keeps from a RoninOS batch: the XML catalogue, compressed.
         const QString l = tmp.path() + "/lists-xml";
-        write(l + "/example.org_roninos_latest_InRelease", "Origin: RoninOS\n");
+        write(l + "/example.org_roninos_latest_InRelease", read(FIXTURES "/signed/roninos_InRelease"));
         write(l + "/example.org_roninos_latest_Components-amd64.xml.gz", "x");
         write(l + "/example.org_roninos_latest_icons-64x64.tar.gz", "x");
         QCOMPARE(roninosComponentFiles(l), QStringList{l + "/example.org_roninos_latest_Components-amd64.xml.gz"});
+    }
+    // independent audit of main 2026-12-16: "Origin: RoninOS" is text anyone can write; a source
+    // counts as RoninOS's only when its Release is signed with RoninOS's key
+    void a_source_that_only_says_it_is_roninos_is_not()
+    {
+        const QStringList got = roninosComponentFiles(lists);
+        QVERIFY2(!got.join(' ').contains("evil.example"), qPrintable(got.join(' ')));
+        // signed apart (Release and Release.gpg), and an unsigned one that says it is RoninOS
+        const QString l = tmp.path() + "/lists-detached";
+        write(l + "/a.example_r_Release", read(FIXTURES "/signed/roninos_Release"));
+        write(l + "/a.example_r_Release.gpg", read(FIXTURES "/signed/roninos_Release.gpg"));
+        write(l + "/a.example_r_Components-amd64.yml", "x");
+        write(l + "/b.example_r_Release", "Origin: RoninOS\n");
+        write(l + "/b.example_r_Components-amd64.yml", "x");
+        QCOMPARE(roninosComponentFiles(l), QStringList{l + "/a.example_r_Components-amd64.yml"});
     }
     void missing_lists_dir_gives_empty_list()
     {

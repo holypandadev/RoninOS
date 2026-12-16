@@ -406,6 +406,8 @@ helper_setup() {
   gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "RoninOS Test Key" ed25519 sign 1d
   export APT_SIGNING_KEY=$(gpg --batch --armor --export-secret-keys)
   gpg --batch --export > "$WORK/key.pgp"; chmod 755 "$WORK"; chmod 644 "$WORK/key.pgp"
+  # the test batch's key stands for RoninOS's: what RoninHub trusts as RoninOS's sources
+  install -D -m 644 "$WORK/key.pgp" /usr/share/keyrings/roninos-archive-keyring.pgp
   tools/build-package.sh tests/fixtures/app-dummy --out "$WORK/debs" >/dev/null
   SITE=$WORK/site; mkdir -p "$SITE"
   APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-1 >/dev/null
@@ -491,6 +493,32 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   [ "$status" -ne 0 ]; [[ "$output" == *"org.roninos.Hub1.Error.NotAllowed"* || "$output" == *"not allowed"* ]]
   ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
   helper_teardown
+}
+
+# independent audit of main 2026-12-16: a source counted as RoninOS's when its Release said
+# "Origin: RoninOS", which anyone can write: a third party's source could put apps in the store's
+# catalogue, have InstallDeb take them as RoninOS apps and replace the icons. Only a source signed
+# with RoninOS's key counts.
+@test "a source that only says it is RoninOS adds no apps" {
+  helper_setup
+  other=$(mktemp -d)
+  GNUPGHOME=$other gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Someone Else" ed25519 sign 1d
+  GNUPGHOME=$other gpg --batch --export > "$WORK/other.pgp"; chmod 644 "$WORK/other.pgp"
+  mkdir -p "$WORK/fake"
+  # the same app catalogue, Origin: RoninOS, signed with another key
+  APT_SIGNING_KEY=$(GNUPGHOME=$other gpg --batch --armor --export-secret-keys) APT_PUBLISH="local:$WORK/fake" tools/publish-apt.sh "$WORK/debs" batch-20261216-1 >/dev/null
+  (cd "$WORK/fake" && exec python3 -m http.server 8770 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/fake.pid"
+  rm /etc/apt/sources.list.d/roninos-test.list
+  echo "deb [signed-by=$WORK/other.pgp] http://127.0.0.4:8770/latest/ ./" > /etc/apt/sources.list.d/fake.list
+  sleep 1
+  j=$(hub Refresh | jobid); wait_job "$j"
+  ls /var/lib/apt/lists/ | grep -q '127.0.0.4.*Components'   # apt took the source and its catalogue
+  run hub InstallDeb s app-dummy
+  echo "$output"
+  [ "$status" -ne 0 ]; [[ "$output" == *"isn't a RoninOS app"* ]]
+  ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
+  [ ! -d /var/lib/roninhub/icons/64x64 ] || [ -z "$(ls -A /var/lib/roninhub/icons/64x64)" ]
+  rm -f /etc/apt/sources.list.d/fake.list
 }
 
 @test "names that are not RoninOS apps are refused before apt runs" {

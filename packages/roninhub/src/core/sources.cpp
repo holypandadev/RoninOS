@@ -3,11 +3,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QRegularExpression>
 
 namespace {
 
-bool isRoninosRelease(const QString &path)
+bool saysRoninos(const QString &path)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -19,6 +21,42 @@ bool isRoninosRelease(const QString &path)
             return line.mid(7).trimmed() == "RoninOS";
     }
     return false;
+}
+
+// Signed with RoninOS's key, as sqv (apt's own verifier in trixie) sees it: an InRelease, or a
+// Release with its Release.gpg beside it. Only sqv's exit code counts.
+bool signedByRoninos(const QString &path)
+{
+    const QString keyring = qEnvironmentVariable("RONINHUB_RONINOS_KEYRING", QStringLiteral("/usr/share/keyrings/roninos-archive-keyring.pgp"));
+    const QString sqv = qEnvironmentVariable("RONINHUB_SQV", QStringLiteral("/usr/bin/sqv"));
+    QStringList args{QStringLiteral("--keyring"), keyring};
+    QTemporaryDir out;   // sqv writes the signed text to a file it creates (never an existing one)
+    if (path.endsWith(QLatin1String("_InRelease"))) {
+        if (!out.isValid())
+            return false;
+        args << QStringLiteral("--message") << QStringLiteral("--output") << out.filePath(QStringLiteral("text")) << path;
+    } else if (QFileInfo::exists(path + QStringLiteral(".gpg"))) {
+        args << path + QStringLiteral(".gpg") << path;
+    } else {
+        return false;
+    }
+    QProcess p;
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.start(sqv, args);
+    if (!p.waitForFinished(10000)) {
+        p.kill();
+        p.waitForFinished(1000);
+        return false;
+    }
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+// RoninOS's lists: "Origin: RoninOS" is text anyone can write, so they must also be signed with
+// RoninOS's key (independent audit of main 2026-12-16)
+bool isRoninosRelease(const QString &path)
+{
+    return saysRoninos(path) && signedByRoninos(path);
 }
 
 } // namespace
