@@ -1,8 +1,12 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
+#include <QDBusArgument>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
+#include <QMutex>
+#include <QThread>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QScopeGuard>
@@ -61,6 +65,44 @@ public slots:
     }
 };
 
+// A stand-in for logind's ListInhibitors: (what, who, why, mode, uid, pid), as logind answers it
+// (busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager
+// ListInhibitors, systemd 259: a(ssssuu)).
+struct FakeInhibitor
+{
+    QString what, who, why, mode;
+    uint uid = 0, pid = 0;
+};
+Q_DECLARE_METATYPE(FakeInhibitor)
+QDBusArgument &operator<<(QDBusArgument &a, const FakeInhibitor &i)
+{
+    a.beginStructure();
+    a << i.what << i.who << i.why << i.mode << i.uid << i.pid;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, FakeInhibitor &i)
+{
+    a.beginStructure();
+    a >> i.what >> i.who >> i.why >> i.mode >> i.uid >> i.pid;
+    a.endStructure();
+    return a;
+}
+class FakeLogind : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.login1.Manager")
+public:
+    // set from the test's thread, read on this object's own (logind answers from another process:
+    // the helper's blocking call is answered while its thread waits)
+    void set(const QList<FakeInhibitor> &l) { QMutexLocker lock(&mutex); inhibitors = l; }
+public slots:
+    Q_SCRIPTABLE QList<FakeInhibitor> ListInhibitors() { QMutexLocker lock(&mutex); return inhibitors; }
+private:
+    QMutex mutex;
+    QList<FakeInhibitor> inhibitors;
+};
+
 // Counts the helper's D-Bus signals one bus connection receives.
 class SignalCount : public QObject
 {
@@ -79,6 +121,8 @@ class TstHelperService : public QObject
     QDBusConnection pkBus{QStringLiteral("x")};
     QDBusConnection helperBus{QStringLiteral("y")};
     FakePolkit polkit;
+    FakeLogind logind;
+    QThread logindThread;
     HubService *service = nullptr;
 
     QDBusMessage callHelper(const QString &method)
@@ -104,13 +148,25 @@ private slots:
         polkit.bus = &pkBus;
         QVERIFY(pkBus.registerObject("/org/freedesktop/PolicyKit1/Authority", &polkit, QDBusConnection::ExportScriptableSlots));
         QVERIFY(pkBus.registerService("org.freedesktop.PolicyKit1"));
+        qDBusRegisterMetaType<FakeInhibitor>();
+        qDBusRegisterMetaType<QList<FakeInhibitor>>();
+        logind.moveToThread(&logindThread);
+        logindThread.start();
+        QVERIFY(pkBus.registerObject("/org/freedesktop/login1", &logind, QDBusConnection::ExportScriptableSlots));
+        QVERIFY(pkBus.registerService("org.freedesktop.login1"));
         helperBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "helper");
         service = new HubService;
         service->setTrustRoot(false);  // the test runs as root; ask polkit as for anyone else
         QVERIFY(service->exportOn(helperBus));   // as the helper does on the system bus
         QVERIFY(helperBus.registerService("org.roninos.Hub1"));
     }
-    void cleanupTestCase() { delete service; }
+    void cleanupTestCase()
+    {
+        delete service;
+        pkBus.unregisterObject("/org/freedesktop/login1");
+        logindThread.quit();
+        logindThread.wait();
+    }
 
     // Opening the store must never wait on a password prompt.
     void refresh_asks_polkit_without_user_interaction()
@@ -1097,11 +1153,17 @@ private slots:
                                 "\"show-session %2 -p State --value\") echo closing ;;\n"
                                 "show-session*) echo active ;;\nesac\n").arg(json, closing));
         };
-        auto inhibitors = [&](const QString &fixture) {
-            tool(state.path() + "/systemd-inhibit", QStringLiteral("#!/bin/sh\ncat '%1'\n").arg(QStringLiteral(FIXTURES "/restart/") + fixture));
-        };
+        // logind's inhibitors, read over D-Bus (audit of lab/roninhub-audit8: systemd-inhibit --list
+        // was cut by columns, and a name or reason in Chinese or Japanese shifted them, so the block
+        // went unseen). The ones every PC has, as systemd 259 lists them (delays and handle-* blocks):
+        const QList<FakeInhibitor> everyPc{
+            {"sleep", "UPower", "Pause device polling", "delay", 0, 1508},
+            {"sleep", "NetworkManager", "NetworkManager needs to turn off networks", "delay", 0, 1236},
+            {"shutdown", "Unattended Upgrades Shutdown", "Stop ongoing upgrades or perform upgrades before shutdown", "delay", 0, 1342},
+            {"handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch", "PowerDevil", "KDE handles power events", "block", 1000, 1979},
+            {"sleep", "Screen Locker", "Ensuring that the screen gets locked before going to sleep", "delay", 1000, 1792}};
+        auto inhibitors = [&](const QList<FakeInhibitor> &more) { logind.set(everyPc + more); };
         qputenv("RONINHUB_LOGINCTL", QFile::encodeName(state.path() + "/loginctl"));
-        qputenv("RONINHUB_SYSTEMD_INHIBIT", QFile::encodeName(state.path() + "/systemd-inhibit"));
         QFile staged(state.path() + "/staged");
         QVERIFY(staged.open(QIODevice::WriteOnly));
         staged.write("bash 5.3\n");
@@ -1118,14 +1180,14 @@ private slots:
         QDBusError e;
         // a backup holds off shutting down
         sessions("sessions-alone.json");
-        inhibitors("inhibit-block.txt");
+        inhibitors({{"shutdown", "Backup", "Copying your files", "block", 1000, 3619}});
         restart(&e);
         QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Inhibited"));
         QVERIFY2(e.message().contains("Backup") && e.message().contains("Copying your files"), qPrintable(e.message()));
         QVERIFY(!QFile::exists(log));
         QVERIFY(!QFileInfo(link).isSymLink());
         // someone else is signed in (the login screen's own session doesn't count)
-        inhibitors("inhibit-none.txt");
+        inhibitors({});
         sessions("sessions-two.json");
         restart(&e);
         QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.OthersSignedIn"));
@@ -1135,13 +1197,19 @@ private slots:
         // review of lab/roninhub-audit8: a block-weak inhibitor holds off a restart too (real
         // systemd 259 output)
         sessions("sessions-alone.json");
-        inhibitors("inhibit-weak.txt");
+        inhibitors({{"shutdown", "Backup", "Copying your files", "block-weak", 1000, 3619366}});
         restart(&e);
         QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Inhibited"));
         QVERIFY2(e.message().contains("Backup: Copying your files") && !e.message().contains("Screen Locker"), qPrintable(e.message()));
         QVERIFY(!QFile::exists(log));
+        // a name and a reason in Chinese, one of several things it holds off
+        inhibitors({{"shutdown:sleep", QStringLiteral("备份"), QStringLiteral("正在复制您的文件"), "block", 1000, 4242}});
+        restart(&e);
+        QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Inhibited"));
+        QVERIFY2(e.message().contains(QStringLiteral("备份: 正在复制您的文件")), qPrintable(e.message()));
+        QVERIFY(!QFile::exists(log));
         // ...and someone who signed out, leaving a process behind ("closing"), isn't signed in
-        inhibitors("inhibit-none.txt");
+        inhibitors({});
         sessions("sessions-two.json", QStringLiteral("7"));
         restart(&e);
         QVERIFY2(!e.isValid(), qPrintable(e.message()));
@@ -1157,7 +1225,7 @@ private slots:
         qunsetenv("RONINHUB_SYSTEM_UPDATE");
         qunsetenv("RONINHUB_SYSTEMCTL");
         qunsetenv("RONINHUB_LOGINCTL");
-        qunsetenv("RONINHUB_SYSTEMD_INHIBIT");
+        logind.set({});
     }
 
     void restart_to_update_links_system_update_and_reboots()

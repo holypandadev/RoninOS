@@ -5,6 +5,7 @@
 #include <pwd.h>
 
 #include <QCoreApplication>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -1132,33 +1133,34 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     });
 }
 
-// What holds off a restart now: "<who>: <why>" for each program blocking shutdown, from
-// systemd-inhibit --list (a delay, or a block on the power keys, doesn't hold a restart).
-static QStringList shutdownBlockers()
+// What holds off a restart now: "<who>: <why>" for each program blocking shutdown, from logind's
+// ListInhibitors, a(ssssuu) of (what, who, why, mode, uid, pid). Not systemd-inhibit --list: its
+// columns were cut by position, and a name or reason in Chinese or Japanese shifted them, so the
+// block went unseen (audit of lab/roninhub-audit8). A delay, or a block on the power keys, doesn't
+// hold a restart; block-weak does, except for a restart root asks for, which this is (real systemd
+// 259 lists them so).
+static QStringList shutdownBlockers(const QDBusConnection &bus)
 {
     QStringList out;
-    const QStringList lines = run(qEnvironmentVariable("RONINHUB_SYSTEMD_INHIBIT", QStringLiteral("/usr/bin/systemd-inhibit")),
-                                  {QStringLiteral("--list"), QStringLiteral("--no-pager")}).split(QLatin1Char('\n'));
-    // fixed columns, as the header lays them out
-    qsizetype uid = -1, what = -1, why = -1, mode = -1;
-    for (const QString &line : lines) {
-        if (line.startsWith(QLatin1String("WHO "))) {
-            uid = line.indexOf(QLatin1String(" UID ")) + 1;
-            what = line.indexOf(QLatin1String(" WHAT ")) + 1;
-            why = line.indexOf(QLatin1String(" WHY ")) + 1;
-            mode = line.indexOf(QLatin1String(" MODE"));
-            mode = mode < 0 ? -1 : mode + 1;
-            continue;
-        }
-        if (uid <= 0 || what <= 0 || why <= 0 || mode <= 0 || line.size() <= mode)
-            continue;
-        const QStringList whats = line.mid(what, why - what).trimmed().split(QLatin1Char(':'));
-        // block-weak too: it holds off a restart except one root asks for, which this is (review of
-        // lab/roninhub-audit8; real systemd 259 output in tests/fixtures/restart/inhibit-weak.txt)
-        const QString how = line.mid(mode).trimmed();
-        if ((how == QLatin1String("block") || how == QLatin1String("block-weak")) && whats.contains(QLatin1String("shutdown")))
-            out << line.left(uid).trimmed() + QStringLiteral(": ") + line.mid(why, mode - why).trimmed();
+    const QDBusMessage reply = bus.call(QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+                                                                       QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("ListInhibitors")),
+                                        QDBus::Block, 5000);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        qWarning("couldn't list logind's inhibitors: %s", qPrintable(reply.errorMessage()));
+        return out;
     }
+    const QDBusArgument list = reply.arguments().first().value<QDBusArgument>();
+    list.beginArray();
+    while (!list.atEnd()) {
+        QString what, who, why, mode;
+        uint uid = 0, pid = 0;
+        list.beginStructure();
+        list >> what >> who >> why >> mode >> uid >> pid;
+        list.endStructure();
+        if ((mode == QLatin1String("block") || mode == QLatin1String("block-weak")) && what.split(QLatin1Char(':')).contains(QLatin1String("shutdown")))
+            out << who + QStringLiteral(": ") + why;
+    }
+    list.endArray();
     return out;
 }
 
@@ -1193,12 +1195,13 @@ QString HubService::RestartToUpdate()
     if (QFileInfo(stateDir() + QStringLiteral("/staged")).size() == 0)
         return reject(QStringLiteral("NothingStaged"), QStringLiteral("There's no downloaded update to install.")), QString();
     const uint uid = callerUid();   // after polkit, the call being answered is gone
+    const QDBusConnection bus = connection();   // the system bus (a private one in the tests)
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // the restart goes past systemd's inhibitors and other people's sessions when root asks for it:
     // RoninHub asks them first (independent audit of main 2026-12-16)
-    if (const QStringList blockers = shutdownBlockers(); !blockers.isEmpty())
+    if (const QStringList blockers = shutdownBlockers(bus); !blockers.isEmpty())
         return reject(QStringLiteral("Inhibited"), QStringLiteral("Something is holding off restarting (%1). Restart to update once it's done.")
                                                        .arg(blockers.join(QStringLiteral("; ")))), QString();
     if (const QStringList others = othersSignedIn(uid); !others.isEmpty())
