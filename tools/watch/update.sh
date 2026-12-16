@@ -63,6 +63,8 @@ if wanted firefox; then
     :
   elif [ "$rc" = 3 ]; then
     echo "Firefox: Mozilla's repository did not answer, tried again on the next check" >&2
+  elif [ "$rc" = 4 ]; then
+    echo "Firefox: Mozilla served an index older than the one RoninOS has (a mirror behind?), tried again on the next check" >&2
   elif [ "$rc" != 0 ]; then
     { echo "Firefox stays at ${have%%~*}: what Mozilla's repository served could not be trusted."; echo
       sed 's/^/    /' "$err"; echo

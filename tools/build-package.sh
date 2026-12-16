@@ -114,6 +114,14 @@ case $kind in
     (cd "$src" && DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com \
       dch -b -v "${v}~roninos13+1" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
       || die "cannot add the RoninOS changelog entry to $name"
+    # The entry takes the date of Debian's own, not the time of this build: the date sets
+    # SOURCE_DATE_EPOCH, so the same pinned source gives the same .deb in every job (audit 9, 16 Dec:
+    # the tested packages and the published ones, built in two jobs, differed in 20 rebuilds).
+    debdate=$(dpkg-parsechangelog -l "$src/debian/changelog" -o 1 -c 1 -S Date)
+    [ -n "$debdate" ] || die "no date in Debian's changelog entry for $name"
+    sed -i "0,/^ -- /s|^\( -- .*>  \).*\$|\1$debdate|" "$src/debian/changelog"
+    [ "$(dpkg-parsechangelog -l "$src/debian/changelog" -S Date)" = "$debdate" ] \
+      || die "cannot date the RoninOS changelog entry of $name"
     ;;
   files)
     cp -a "$dir" "$src"

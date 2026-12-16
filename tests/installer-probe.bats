@@ -452,11 +452,6 @@ EOF2
   grep -q -- '-c -d /dev/nvme0n1 -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$fake/calls"
 }
 
-@test "the install keeps the firmware's boot entries with their full paths for the undo" {
-  grep -q 'efibootmgr -v' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-  grep -q '/run/roninos-install-efi/entries' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-}
-
 @test "the install calls the undo when it fails after the boot loader went onto a shared EFI partition" {
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q 'roninos-install-undo-boot' "$f"
@@ -517,4 +512,116 @@ export -f install_env
   sgdisk -d 2 -n2:$((winlast + 1 + 40960)):+20M "$img" >/dev/null
   [ "$(free_end $((winlast + 1)))" -eq $((winlast + 40960)) ]
   grep -q 'There is no free room right after Windows' packages/roninos-installer/backend/roninos-install
+}
+
+# --- audit 9 (16 Dec): a failure while keeping the other RoninOS's boot loader deleted it
+keep_boot() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-keep-boot" "$@"; }
+
+@test "keeping another RoninOS's boot loader gives the undo its arguments only once all of it is kept" {
+  fake_efibootmgr
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo old > "$esp/EFI/RoninOS/grubx64.efi"
+  k=$(mktemp -d)/keep
+  run keep_boot "$esp" "$k"
+  echo "$output"; [ "$status" -eq 0 ]
+  mapfile -t a <<<"$output"
+  [ "${#a[@]}" = 4 ]
+  [ "${a[0]}" = "0003,0000,0001" ]; [ "${a[1]}" = "0000 0001 0003 " ]
+  [ "${a[2]}" = "$k/RoninOS" ]; [ "$(cat "$k/RoninOS/grubx64.efi")" = old ]
+  [ "${a[3]}" = "$k/entries" ]; grep -qx 'efibootmgr -v' "$fake/calls"   # every entry with its full path
+  # the copy fails halfway (a full /run): nothing for the undo, so the install's cleanup leaves the EFI partition alone
+  printf '#!/bin/sh\nmkdir -p "$3"; exit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  run keep_boot "$esp" "$k"
+  [ "$status" -ne 0 ]; [ -z "$output" ]
+  [ ! -e "$k/RoninOS" ]
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = old ]
+}
+
+@test "the install gets the undo's arguments from keep-boot, so a failure there leaves boot_undo empty" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'undo_args=$("$(dirname "$0")/roninos-install-keep-boot" "$T/boot/efi" /run/roninos-install-efi)' "$f"
+  grep -q 'mapfile -t boot_undo <<<"$undo_args"' "$f"
+  ! grep -q 'cp -a "$T/boot/efi/EFI/RoninOS"' "$f" || false
+  grep -q 'roninos-install-keep-boot' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+}
+
+@test "the undo never deletes another RoninOS's boot loader it does not have a copy of" {
+  fake_efibootmgr
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo theirs > "$esp/EFI/RoninOS/grubx64.efi"
+  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "/run/nowhere/RoninOS"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = theirs ]
+}
+
+@test "putting another RoninOS's boot loader back never leaves a half copy: on a failed copy the folder stays as it was" {
+  fake_efibootmgr
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo grub-now > "$esp/EFI/RoninOS/grubx64.efi"
+  keep=$(mktemp -d); mkdir -p "$keep/RoninOS"; echo before > "$keep/RoninOS/grubx64.efi"
+  printf '#!/bin/sh\nmkdir -p "$3"; exit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "$keep/RoninOS"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = grub-now ]
+  rm "$fake/cp"
+  run undo "$esp" "0003,0000,0001" "0000 0001 0003" "$keep/RoninOS"
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = before ]
+  [ ! -e "$esp/EFI/RoninOS.was" ]
+}
+
+# --- audit 9 (16 Dec): grub-install deletes every boot entry with "RoninOS" in its text, any disk
+boot_entry() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-boot-entry" "$@"; }
+fake_boot_tools() { # this install's EFI partition: /dev/nvme1n1p1, PARTUUID 1111...; another RoninOS on nvme0n1
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+d=$(dirname "$0"); echo "efibootmgr $*" >> "$d/calls"
+case "$*" in
+  -v) printf 'BootOrder: 0001,0002,0000\n'
+      printf 'Boot0000* Windows Boot Manager\tHD(1,GPT,aaaa-0000,0x800,0x100000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi\n'
+      printf 'Boot0001* RoninOS\tHD(1,GPT,2222-2222,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n'
+      printf 'Boot0002* RoninOS\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n'
+      printf 'Boot0003* My roninos backup tool\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\Tools\\roninos.efi\n' ;;
+esac
+EOF2
+  printf '#!/bin/sh\necho /dev/nvme1n1p1\n' > "$fake/findmnt"
+  cat > "$fake/lsblk" <<'EOF2'
+#!/bin/sh
+case "$*" in
+  *PKNAME*) echo nvme1n1 ;;
+  *PARTN*) echo 1 ;;
+  *PARTUUID*) echo 1111-1111 ;;
+esac
+EOF2
+  chmod +x "$fake/efibootmgr" "$fake/findmnt" "$fake/lsblk"
+}
+
+@test "the boot entry is made by RoninOS: another disk's RoninOS and other entries naming it stay" {
+  fake_boot_tools
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/shimx64.efi" "$esp/EFI/RoninOS/grubx64.efi"
+  run boot_entry "$esp"
+  echo "$output"; cat "$fake/calls"; [ "$status" -eq 0 ]
+  grep -qx 'efibootmgr -q -b 0002 -B' "$fake/calls"               # the one on this EFI partition: replaced
+  ! grep -q -- '-b 0001 -B' "$fake/calls" || false                 # another disk's RoninOS: stays
+  ! grep -q -- '-b 0003 -B' "$fake/calls" || false                 # names roninos, is not RoninOS: stays
+  grep -qF 'efibootmgr -q -c -d /dev/nvme1n1 -p 1 -L RoninOS -l \EFI\RoninOS\shimx64.efi' "$fake/calls"
+}
+
+@test "without shim the boot entry starts GRUB itself" {
+  fake_boot_tools
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/grubx64.efi"
+  run boot_entry "$esp"
+  [ "$status" -eq 0 ]
+  grep -qF -- '-L RoninOS -l \EFI\RoninOS\grubx64.efi' "$fake/calls"
+}
+
+@test "a boot entry that cannot be made fails the install, so its cleanup puts the other system's boot back" {
+  fake_boot_tools
+  printf '#!/bin/sh\ncase "$*" in *" -c "*) exit 5;; esac\nexit 0\n' > "$fake/efibootmgr"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/shimx64.efi"
+  run boot_entry "$esp"
+  [ "$status" -ne 0 ]
+}
+
+@test "the install never lets grub-install touch the firmware's boot entries" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  while read -r l; do [[ $l == *--no-nvram* ]] || { echo "without --no-nvram: $l"; false; }; done < <(grep 'grub-install --target' "$f")
+  grep -q '"$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi"' "$f"
+  grep -q 'roninos-install-boot-entry' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }
