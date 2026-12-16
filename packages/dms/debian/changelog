@@ -1,3 +1,14 @@
+dms (2.1.2+roninos9) trixie; urgency=medium
+
+  * The bar's updates icon: a check that failed only for want of internet is
+    a problem only after more than a day awake without a good check, not
+    30 minutes after starting a PC that was off for days.
+  * Awake time counts from the later of the graphical session's start and
+    the last wake from sleep, so restarting the bar after a sleep, or a user
+    manager that outlived a logout, doesn't make an old state a problem.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 10:50:06 -0400
+
 dms (2.1.2+roninos8) trixie; urgency=medium
 
   * The bar's updates icon doesn't show a problem when a check failed only for
