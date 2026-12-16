@@ -132,8 +132,13 @@ jobs:
         run: |
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q "$remote" "refs/heads/$BRANCH"
-          # only forward: if main moved meanwhile, this stops and tomorrow's check starts again from it
-          git merge -q --ff-only FETCH_HEAD
+          # only forward: if main moved meanwhile, this stops and the next check starts again from it;
+          # the candidate's branch goes, so none is left behind (fifth audit, 15 Dec)
+          git merge -q --ff-only FETCH_HEAD || {
+            echo "main moved while the candidate was tested: nothing published, the next check starts from main"
+            git push -q "$remote" --delete "refs/heads/$BRANCH"
+            exit 1
+          }
           # main takes only commits whose CI passed; this run's own CI jobs (tests / leaks ...) did
           for c in leaks tool-tests packages; do
             gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success \
