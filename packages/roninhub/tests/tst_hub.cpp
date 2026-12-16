@@ -1131,6 +1131,24 @@ private slots:
         hub->load();
         QCOMPARE(driverRow().value("failed").toBool(), false);
     }
+    // review of audit 2026-12-16 (sixth): the driver installed some other way and in use: the kept
+    // failure goes, and nothing warns any more.
+    void a_kept_driver_failure_goes_once_the_driver_is_installed_and_in_use()
+    {
+        const QString failedFile = stateDir.path() + "/driver-failed";
+        QFile f(failedFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("roninos-nvidia\n");
+        f.close();
+        wireRestart();
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nvidia"));
+        debs->installedList.insert("roninos-nvidia", "1");
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("failed").toBool(), false);
+        QVERIFY(!QFile::exists(failedFile));
+    }
     void driver_install_asks_for_a_restart()
     {
         QFile::remove(restartFile());
