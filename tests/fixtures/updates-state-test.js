@@ -16,7 +16,10 @@ const cases = {
   "missing": "",
   "restart": JSON.stringify({ checked: now - 60, count: 0, failed: false, restart: true }),
 };
-for (const [name, text] of Object.entries(cases)) {
-  const s = lib.barState(text, now);
-  console.log(`${name} icon=${lib.iconName(s)} hidden=${lib.hidden(s, true)} shown=${!lib.hidden(s, false)}`);
-}
+// how long the session has been awake (since login or the last resume): long, or just now
+const awake = { "awake": 3 * 60 * 60, "woke": 5 * 60 };
+for (const [name, text] of Object.entries(cases))
+  for (const [when, seconds] of Object.entries(awake)) {
+    const s = lib.barState(text, now, seconds);
+    console.log(`${name}/${when} icon=${lib.iconName(s)} hidden=${lib.hidden(s, true)} shown=${!lib.hidden(s, false)}`);
+  }

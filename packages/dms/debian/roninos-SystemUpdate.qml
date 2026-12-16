@@ -22,7 +22,11 @@ BasePill {
     property var widgetData: null
     property bool isActive: false
 
-    property var barState: UpdatesState.barState("", Date.now() / 1000)
+    // when the session last started or woke from sleep: the check runs then (roninhub-check.timer),
+    // and an old state just after it is pending, not a problem
+    property real awakeSince: Date.now() / 1000
+    property real lastTick: Date.now() / 1000
+    property var barState: UpdatesState.barState("", Date.now() / 1000, 0)
     readonly property int updateCount: barState.count
     readonly property bool restartNeeded: barState.restart
     readonly property bool hasUpdates: updateCount > 0
@@ -40,7 +44,8 @@ BasePill {
 
     function readState(text) {
         root.stateText = text;
-        root.barState = UpdatesState.barState(text, Date.now() / 1000);
+        const now = Date.now() / 1000;
+        root.barState = UpdatesState.barState(text, now, now - root.awakeSince);
     }
 
     FileView {
@@ -61,6 +66,11 @@ BasePill {
         running: true
         repeat: true
         onTriggered: {
+            // a tick far later than a minute: the PC slept in between
+            const now = Date.now() / 1000;
+            if (now - root.lastTick > 5 * 60)
+                root.awakeSince = now;
+            root.lastTick = now;
             root.readState(root.stateText);
             stateFile.reload();
         }
