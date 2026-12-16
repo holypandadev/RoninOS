@@ -117,3 +117,59 @@ SH
   grep -q '      - name: Every package is the one the tests ran on$' .github/workflows/publish.yml
   sed -n '/^  alert:/,$p' .github/workflows/publish.yml | grep -q 'actions: read'
 }
+
+# --- 16 Dec: Docker Hub refused GitHub's runners the base image three times in 20 minutes
+# (429, then "authentication required"); the ISO never got built.
+pull_base_fake() { # $1: which registries answer (hub ecr gcr), $2: images already here
+  fake=$(mktemp -d)
+  cat > "$fake/docker" <<SH
+#!/bin/bash
+echo "\$*" >> "$fake/calls"
+case "\$1 \$2" in
+  "image inspect") for h in $2; do [[ \$3 == "\$h"* ]] && exit 0; done; exit 1 ;;
+  "pull -q") for r in $1; do
+      case "\$r:\$3" in hub:debian:*|ecr:public.ecr.aws/*|gcr:mirror.gcr.io/*) exit 0 ;; esac
+    done; exit 1 ;;
+esac
+exit 1
+SH
+  chmod +x "$fake/docker"
+}
+pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
+
+@test "the base image comes from Docker Hub, or the same digest from Amazon's or Google's copy" {
+  ref=$(cat tools/base-image); digest=${ref#*@}
+  pull_base_fake "hub ecr gcr" ""
+  run pull_base
+  [ "$status" -eq 0 ]; [ "$output" = "$ref" ]
+  pull_base_fake "ecr gcr" ""
+  run pull_base
+  [ "$status" -eq 0 ]; [ "$output" = "public.ecr.aws/docker/library/debian@$digest" ]
+  [ "$(grep -c "^pull -q $ref\$" "$fake/calls")" -ge 2 ]            # Docker Hub was tried again first
+  pull_base_fake "gcr" ""
+  run pull_base
+  [ "$status" -eq 0 ]; [ "$output" = "mirror.gcr.io/library/debian@$digest" ]
+  # never a name without the digest: the content is the one pinned
+  ! grep -qvE "@$digest\$" <(sed -n 's/^pull -q //p' "$fake/calls") || false
+}
+
+@test "an image already here is used without asking a registry; none answering fails the step" {
+  ref=$(cat tools/base-image)
+  pull_base_fake "" "$ref"
+  run pull_base
+  [ "$status" -eq 0 ]; [ "$output" = "$ref" ]
+  ! grep -q '^pull' "$fake/calls" || false
+  pull_base_fake "" ""
+  run pull_base
+  [ "$status" -ne 0 ]
+  [[ $output == *"could not pull"* ]]
+}
+
+@test "every container RoninOS builds in starts from tools/pull-base" {
+  ! grep -n 'cat tools/base-image\|cat "$root/tools/base-image"' .github/workflows/*.yml tools/build/run.sh tools/dev/run.sh || false
+  [ "$(grep -c '"$(tools/pull-base)"' .github/workflows/iso.yml)" -eq 4 ]
+  grep -q 'base=$("$root/tools/pull-base")' tools/build/run.sh
+  grep -q 'base=$("$root/tools/pull-base")' tools/dev/run.sh
+  # a change to it runs the ISO workflow too
+  [ "$(grep -c '"tools/pull-base"' .github/workflows/iso.yml)" -eq 2 ]
+}
