@@ -85,7 +85,8 @@ private:
     void takeOutDriver(const QString &id, const QStringList &packages, bool built);
     void finishDriverJob(const QString &id, bool ok, const QString &message);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
-                     std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {});
+                     std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
+                     std::function<QString(const QString &)> failureFor = {});
     uint callerUid();
     void loadCatalog();
     QString appName(const QString &package) const;

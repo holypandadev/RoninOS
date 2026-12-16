@@ -5,7 +5,35 @@
 class TstAptSources : public QObject
 {
     Q_OBJECT
+    static QString aptOutput(const char *name)
+    {
+        QFile f(QStringLiteral(FIXTURES "/apt-update/") + QLatin1String(name) + QStringLiteral(".txt"));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
 private slots:
+    // second audit of main 2026-12-16: NetworkManager without its connectivity check calls a captive
+    // portal or a provider outage "online". apt itself says when a refresh failed for want of a
+    // network: every index it couldn't fetch failed on name resolution, a connection, or a reply
+    // that wasn't apt's (a captive portal). Outputs from trixie's apt (tests/fixtures/apt-update).
+    void a_refresh_failed_for_want_of_a_network_only_when_apt_says_so()
+    {
+        QVERIFY(!aptOutput("nonet").isEmpty());
+        QVERIFY(refreshFailedForNetwork(aptOutput("nonet")));      // no DNS: no network at all
+        QVERIFY(refreshFailedForNetwork(aptOutput("refused")));    // the server can't be reached
+        QVERIFY(refreshFailedForNetwork(aptOutput("portal")));     // a hotel's sign-in page answered
+        QVERIFY(!refreshFailedForNetwork(aptOutput("badkey")));    // a signature: a real failure
+        QVERIFY(!refreshFailedForNetwork({}));
+        QVERIFY(refreshFailedForNetwork(
+            "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Could not connect to deb.debian.org:80 (151.101.2.132), connection timed out\n"));
+        QVERIFY(refreshFailedForNetwork(
+            "W: Failed to fetch https://deb.debian.org/debian/dists/trixie/InRelease  Network is unreachable\n"));
+        // one index failing for another reason: a real failure, never hidden as offline
+        QVERIFY(!refreshFailedForNetwork(aptOutput("nonet")
+                                         + "E: Failed to fetch http://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz  Hash Sum mismatch\n"));
+        QVERIFY(!refreshFailedForNetwork(aptOutput("portal").replace("Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)",
+                                                                     "Clearsigned file isn't valid, got 'NOSPLIT'")));
+    }
+
     void sources_list_parsing()
     {
         auto s = parseSourceFile("/etc/apt/sources.list.d/steam-stable.list",

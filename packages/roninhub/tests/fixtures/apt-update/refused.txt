@@ -1,0 +1,9 @@
+Ign:1 http://127.0.0.1:9/debian trixie InRelease
+Ign:1 http://127.0.0.1:9/debian trixie InRelease
+Ign:1 http://127.0.0.1:9/debian trixie InRelease
+Err:1 http://127.0.0.1:9/debian trixie InRelease
+  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)
+  Unable to connect to 127.0.0.1:9:
+Reading package lists...
+W: Failed to fetch http://127.0.0.1:9/debian/dists/trixie/InRelease  Unable to connect to 127.0.0.1:9:
+W: Some index files failed to download. They have been ignored, or old ones used instead.

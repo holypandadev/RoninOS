@@ -31,4 +31,5 @@ add_test(NAME tst_helperclient COMMAND dbus-run-session -- $<TARGET_FILE:tst_hel
 
 qt_add_executable(tst_helperservice tst_helperservice.cpp ../src/helper/service.cpp ../src/helper/aptrunner.cpp)
 target_link_libraries(tst_helperservice PRIVATE roninhub-helperlib roninhub-core Qt6::Test Qt6::DBus)
+target_compile_definitions(tst_helperservice PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME tst_helperservice COMMAND dbus-run-session -- $<TARGET_FILE:tst_helperservice>)

@@ -7,6 +7,9 @@
 #include <QThread>
 #include <atomic>
 #include <QtTest>
+#include <QNetworkInformation>
+
+#include "aptsources.h"
 
 #include "applistmodel.h"
 #include "backends.h"
@@ -738,6 +741,32 @@ private slots:
         finish(debs->jobs.last());
         QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
         QCOMPARE(readStatus(status).value("offline").toBool(), false);
+    }
+
+    // second audit of main 2026-12-16: without Debian's connectivity check NetworkManager calls a
+    // captive portal or a provider outage "online". The helper says when apt failed for want of a
+    // network (kRefreshNoNetwork); that is offline whatever NetworkManager says. The real probe, no
+    // setOnlineProbe here: where this runs with a network, NetworkManager's word is "online".
+    void a_refresh_apt_says_failed_for_want_of_a_network_is_offline()
+    {
+        const QString status = stateDir.path() + "/aptnonet/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, kRefreshNoNetwork);
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), true);
+        QCOMPARE(readStatus(status).value("offline").toBool(), true);
+        // any other failure: offline only if the PC really has no network (the real probe decides)
+        QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability);
+        const auto r = QNetworkInformation::instance() ? QNetworkInformation::instance()->reachability()
+                                                         : QNetworkInformation::Reachability::Unknown;
+        const bool noNetwork = r != QNetworkInformation::Reachability::Online && r != QNetworkInformation::Reachability::Unknown;
+        qInfo("the real probe: reachability %d, no network %d", int(r), noNetwork);
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("Couldn't check for updates. Check your internet connection."));
+        QTRY_COMPARE(readStatus(status).value("offline").toBool(), noNetwork);
+        QCOMPARE(readStatus(status).value("failed").toBool(), true);
     }
 
     // audit 2026-12-15 (fifth): opening RoninHub reads the list apt already has, without checking:

@@ -152,3 +152,20 @@ QString skippedSentence(const QString &name, const SkippedSource &s)
         why = QStringLiteral("its source couldn't be reached");
     return QStringLiteral("Skipped updates from %1%2: %3.").arg(name, host.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(host), why);
 }
+
+bool refreshFailedForNetwork(const QString &output)
+{
+    // "W: Failed to fetch <url>  <reason>" (or E:), one line per index apt couldn't fetch
+    static const QRegularExpression fetch(QStringLiteral("^[WE]: Failed to fetch \\S+\\s+(.*)$"), QRegularExpression::MultilineOption);
+    static const QRegularExpression network(QStringLiteral(
+        "Temporary failure resolving|Could not resolve|Unable to connect to|Could not connect to|Connection timed out|"
+        "connection timed out|Connection failed|Network is unreachable|No route to host|Could not wait for server fd|"
+        "does the network require authentication\\?"));
+    int failed = 0;
+    for (auto it = fetch.globalMatch(output); it.hasNext();) {
+        if (!network.match(it.next().captured(1)).hasMatch())
+            return false;
+        ++failed;
+    }
+    return failed > 0;
+}

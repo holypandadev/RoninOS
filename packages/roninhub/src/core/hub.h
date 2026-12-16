@@ -323,6 +323,8 @@ private:
     QString m_updatesState;  // "", "checking", "updating", "done"
     QString m_updatesError;
     bool m_refreshFailed = false;
+    bool m_refreshNoNetwork = false;  // ...for want of a network, as apt saw it
+    QString m_doneMessage;            // the message of the job that just ended
     QString m_state = QStringLiteral("loading");
     int m_catalogTimeout = 45000;
     bool m_catalogRefreshing = false;
