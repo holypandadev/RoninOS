@@ -1,3 +1,10 @@
+roninos-session (0.1.12) trixie; urgency=medium
+
+  * Dock: the trash goes back to the end, right after the apps, as before
+    the looks changed on 12 December.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 18:20:29 -0400
+
 roninos-session (0.1.11) trixie; urgency=medium
 
   * Title bars: Helium, no longer shipped, leaves the list of apps that draw
