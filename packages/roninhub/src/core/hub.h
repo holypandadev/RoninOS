@@ -96,6 +96,8 @@ public:
     void setCommands(ICommands *commands);  // takes ownership
     void setRebootRequiredPath(const QString &path) { m_rebootRequired = path; }
     void setRestartState(const QString &file, const QString &bootId);
+    // Driver packages whose install failed, kept across restarts of RoninHub (one per line).
+    void setDriverFailedFile(const QString &file);
     // The welcome on the first open: due until Continue writes <file>. No file set: no welcome.
     void setWelcomeState(const QString &file);
     bool welcomeSeen() const { return m_welcomeSeen; }
@@ -281,6 +283,8 @@ private:
     bool m_secureBoot = false;
     QSet<QString> m_driverPackages;  // RoninOS driver packages installed
     QSet<QString> m_driverFailed;    // driver packages whose install failed: the row offers it again
+    QString m_driverFailedFile;      // where m_driverFailed is kept between runs
+    void saveDriverFailed();
     FileInfo m_fileInfo;
     QString m_fileState;  // "", "checking", "ready", "error"
     bool m_fileInstalled = false;

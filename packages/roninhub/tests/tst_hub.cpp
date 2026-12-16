@@ -1096,6 +1096,41 @@ private slots:
         QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         QCOMPARE(driverRow().value("failed").toBool(), false);
     }
+    // audit 2026-12-16 (sixth): a driver that failed and couldn't be taken out again keeps its
+    // "Try again" after RoninHub is closed and opened again; a later install that works clears it.
+    void a_failed_driver_still_offers_try_again_after_reopening()
+    {
+        const QString failedFile = stateDir.path() + "/driver-failed";
+        QFile::remove(failedFile);
+        QFile::remove(restartFile());
+        wireRestart();
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        finish(debs->jobs.last(), false, "The NVIDIA driver couldn't be built for this system's kernel, and RoninHub couldn't take it out again.");
+        QTRY_COMPARE(driverRow().value("failed").toBool(), true);
+        // closed and opened again: the package the helper couldn't take out is still there
+        make();
+        wireRestart();
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nouveau"));
+        debs->installedList.insert("roninos-nvidia", "1");
+        hub->load();
+        QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("failed").toBool(), true);
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Couldn't install it. Try again."));
+        hub->installDriver(0);
+        finish(debs->jobs.last());
+        QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        // and once it worked, it stays worked
+        make();
+        wireRestart();
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("failed").toBool(), false);
+    }
     void driver_install_asks_for_a_restart()
     {
         QFile::remove(restartFile());
