@@ -20,6 +20,8 @@ const cases = {
   "offline": JSON.stringify({ checked: now - 60 * 60, count: 0, failed: true, offline: true, restart: false }),
   "offline-two": JSON.stringify({ checked: now - 60 * 60, count: 2, failed: true, offline: true, restart: false }),
   "offline-old": JSON.stringify({ checked: now - 2 * day, count: 0, failed: true, offline: true, restart: false }),
+  // ...and after none for four days (a laptop that sleeps every night: never a day awake)
+  "offline-week": JSON.stringify({ checked: now - 4 * day, count: 0, failed: true, offline: true, restart: false }),
   // a check dated in the future (the clock was wrong before NTP set it): unknown, never a tick
   "future": JSON.stringify({ checked: now + 3 * day, count: 0, failed: false, restart: false }),
   "future-near": JSON.stringify({ checked: now + 60, count: 0, failed: false, restart: false }),
