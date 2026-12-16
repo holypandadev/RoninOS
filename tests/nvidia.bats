@@ -190,9 +190,11 @@ all_at() { # list: each package at the version the list gives
 }
 
 # audit 2026-12-16 (sixth): a PC after its first kernel update keeps the old kernel, headers
-# included. DKMS (3.2.2, dkms_common.postinst) builds a newly installed driver only for the running
-# kernel and the newest one, so the old kernel gets no module, and that is not a failed build.
-# Two real kernels: RoninOS's (backports) runs, trixie's older one stays installed with its headers.
+# included. Debian's dkms turns autoinstall_all_kernels on (framework.conf.d), and builds for every
+# kernel with headers: tests 3 to 7 run that way. Without it, DKMS (3.2.2, dkms_common.postinst)
+# builds a newly installed driver only for the running kernel and the newest one, so the old kernel
+# gets no module, and that is not a failed build. Two real kernels: RoninOS's (backports) runs,
+# trixie's older one stays installed with its headers.
 @test "a PC with an older kernel still installed moves to 620 through RoninHub's helper: DKMS builds where it builds, the change holds" {
   repo
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 7 left 580 in
@@ -203,6 +205,10 @@ all_at() { # list: each package at the version the list gives
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "linux-headers-$old"
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   [ -e "/lib/modules/$old/build/include" ] && [ -e "/lib/modules/$k/build/include" ]
+  # DKMS without autoinstall_all_kernels (an admin took Debian's file out)
+  all=/etc/dkms/framework.conf.d/autoinstall_all_kernels.conf
+  grep -q '^autoinstall_all_kernels="yes"' "$all"
+  mv "$all" "$BATS_TEST_TMPDIR/all.conf"
   # this container's own kernel isn't installed; on the PC, the running kernel is RoninOS's
   dpkg-divert --local --rename --add /usr/bin/uname >/dev/null
   printf '#!/bin/sh\n[ "$1" = -r ] && { echo %s; exit 0; }\nexec /usr/bin/uname.distrib "$@"\n' "$k" > /usr/bin/uname
@@ -220,6 +226,7 @@ all_at() { # list: each package at the version the list gives
   done
   kill "$h" 2>/dev/null || true; kill "$(cat /run/dbus/pid)" 2>/dev/null || true
   rm -f /usr/bin/uname; dpkg-divert --local --rename --remove /usr/bin/uname >/dev/null
+  mv "$BATS_TEST_TMPDIR/all.conf" "$all"
   echo "$r"
   ls -R "/lib/modules/$old/updates" "/lib/modules/$k/updates" 2>&1 || true
   # the change held: 620 whole, built for the running kernel

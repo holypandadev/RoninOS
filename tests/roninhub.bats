@@ -698,8 +698,9 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   grep -qx 'RestartSec=2min' "$u/roninhub-check.service"
   grep -qx 'StartLimitIntervalSec=0' "$u/roninhub-check.service"
   if command -v systemd-analyze >/dev/null; then
-    run systemd-analyze verify --user "$u/roninhub-check.service" "$u/roninhub-check.timer"
-    echo "$output"; ! grep -qiE 'unknown|invalid|failed' <<< "$output" || false
+    # system mode: the build container has no user manager to start; only what it says of our units
+    run systemd-analyze verify "$u/roninhub-check.service" "$u/roninhub-check.timer"
+    echo "$output"; ! grep -E 'roninhub-check\.(service|timer)(:[0-9]+)?:' <<< "$output" | grep -qiE 'unknown|invalid|bad|failed to parse' || false
     systemd-analyze calendar 00/4:00 >/dev/null
   fi
   # with the system's helper there, a check writes what it found, now

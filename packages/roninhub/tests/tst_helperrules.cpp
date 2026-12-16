@@ -132,7 +132,7 @@ private slots:
     // A kernel that isn't installed here (a container's): every kernel with headers.
     void nvidia_modules_are_checked_where_dkms_builds_them()
     {
-        QTemporaryDir root, boot;
+        QTemporaryDir root, boot, conf;   // conf: /etc/dkms without autoinstall_all_kernels
         auto kernel = [&](const QString &k, bool headers, bool built, bool config = true) {
             QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
             if (headers)
@@ -152,7 +152,7 @@ private slots:
                     f.remove();
             }
         };
-        auto built = [&](const QString &running) { return nvidiaModulesBuilt(root.path(), running, boot.path()); };
+        auto built = [&](const QString &running) { return nvidiaModulesBuilt(root.path(), running, boot.path(), conf.path()); };
         QVERIFY(!built("6.12.57+deb13-amd64"));                // no kernel at all
         // after a kernel update: running the new one, the old one keeps its headers and no module
         kernel("6.12.48+deb13-amd64", true, false);
@@ -196,6 +196,48 @@ private slots:
         QVERIFY(!built("7.0.0-48-generic"));
         kernel("6.1.0-29-amd64", true, true, false);
         QVERIFY(built("7.0.0-48-generic"));
+    }
+    // review of audit 2026-12-16 (sixth): Debian's dkms (since 3.1.5, trixie's 3.2.2 included) ships
+    // /etc/dkms/framework.conf.d/autoinstall_all_kernels.conf, autoinstall_all_kernels="yes": then
+    // DKMS builds for every kernel with headers, and every one of them needs the modules. Without it
+    // (an admin took it out, or set it empty after), the running kernel and the newest.
+    void nvidia_modules_follow_dkms_autoinstall_all_kernels()
+    {
+        QTemporaryDir root, boot, conf;
+        auto kernel = [&](const QString &k, bool built) {
+            QDir().mkpath(root.path() + "/" + k + "/build/include");
+            QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
+            QFile c(boot.path() + "/config-" + k);
+            QVERIFY(c.open(QIODevice::WriteOnly));
+            for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
+                QFile f(root.path() + "/" + k + "/updates/dkms/" + m + ".ko.xz");
+                if (built)
+                    QVERIFY(f.open(QIODevice::WriteOnly));
+                else
+                    f.remove();
+            }
+        };
+        auto write = [&](const QString &file, const QByteArray &text) {
+            QDir().mkpath(QFileInfo(conf.path() + "/" + file).absolutePath());
+            QFile f(conf.path() + "/" + file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(text);
+        };
+        auto built = [&] { return nvidiaModulesBuilt(root.path(), "6.12.57+deb13-amd64", boot.path(), conf.path()); };
+        kernel("6.12.48+deb13-amd64", false);   // older, with headers, no module
+        kernel("6.12.57+deb13-amd64", true);    // running and newest
+        QVERIFY(built());                        // no configuration: running and newest only
+        write("framework.conf.d/autoinstall_all_kernels.conf", "autoinstall_all_kernels=\"yes\"\n");
+        QVERIFY(!built());                       // Debian's default: every kernel with headers
+        kernel("6.12.48+deb13-amd64", true);
+        QVERIFY(built());
+        kernel("6.12.48+deb13-amd64", false);
+        write("framework.conf.d/zz-local.conf", "# taken back\nautoinstall_all_kernels=\n");
+        QVERIFY(built());                        // a later file sets it empty: off again
+        write("framework.conf", "autoinstall_all_kernels='yes'\n");
+        QVERIFY(built());                        // framework.conf is read first, the .d files after it
+        QFile::remove(conf.path() + "/framework.conf.d/zz-local.conf");
+        QVERIFY(!built());
     }
     // review of audit 2026-12-16 (sixth): only the NVIDIA DKMS package failing to configure (its
     // build) is a failed build; a removal that fails, or another module's build, is not.

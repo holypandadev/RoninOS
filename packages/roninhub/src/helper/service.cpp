@@ -581,7 +581,8 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         // apt stopped on DKMS's failed build: the build failed, whatever else (audit 2026-12-16, sixth)
         const bool built = !(!aptOk && nvidiaBuildFailed(output)) && (!ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")),
                                                      qEnvironmentVariable("RONINHUB_RUNNING_KERNEL", QSysInfo::kernelVersion()),
-                                                     qEnvironmentVariable("RONINHUB_BOOT", QStringLiteral("/boot"))));
+                                                     qEnvironmentVariable("RONINHUB_BOOT", QStringLiteral("/boot")),
+                                                     qEnvironmentVariable("RONINHUB_DKMS_CONF", QStringLiteral("/etc/dkms"))));
         if (!built) {
             qWarning("apt finished, but the NVIDIA driver's kernel modules weren't built");
             ok = false;
