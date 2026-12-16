@@ -46,6 +46,8 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580);
 // Copies apt's preference files (etcDir) to outDir, made fresh, leaving out the 580 pin.
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
+// dkmsConfDir/no-autoinstall: DKMS's postinst builds no module (InstallDriver refuses then).
+bool dkmsAutoinstallDisabled(const QString &dkmsConfDir = QStringLiteral("/etc/dkms"));
 // modulesDir: /lib/modules, bootDir: /boot, dkmsConfDir: /etc/dkms. True when the NVIDIA driver's
 // four modules are in every kernel DKMS builds a newly installed module for, each with headers:
 // every kernel when autoinstall_all_kernels is set (Debian's default) or the running one isn't

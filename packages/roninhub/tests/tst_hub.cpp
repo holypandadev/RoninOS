@@ -1210,6 +1210,25 @@ private slots:
         QCOMPARE(DesktopNotifier::actions(QStringLiteral("Restart now")),
                  (QStringList{"restart", "Restart now", "later", "Later"}));
     }
+    // audit of main 16d13ae: the helper turns a driver install away while DKMS is set to build
+    // nothing; that is no failed install ("Try again" would be turned away again): the row stays as
+    // it was and RoninHub shows the helper's reason
+    void a_driver_install_turned_away_for_dkms_is_no_failed_install()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        const QString why = QStringLiteral("DKMS is set not to build drivers by itself (/etc/dkms/no-autoinstall), so the NVIDIA "
+                                           "driver wouldn't work. Remove that file to install it.");
+        finish(debs->jobs.last(), false, why, QStringLiteral("DkmsAutoinstallOff"));
+        QTRY_COMPARE(hub->message(), why);
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("failed").toBool(), false);
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("For your GeForce RTX 3080 · better games and video"));
+        QCOMPARE(hub->restartReason(), QString());
+    }
     // audit 2026-12-15 (fifth): a driver install that failed left its packages in, and the row said
     // "restart" with no button. A failed install says so and can be tried again.
     void a_driver_that_failed_can_be_installed_again()
