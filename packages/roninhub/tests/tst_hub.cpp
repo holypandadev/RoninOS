@@ -1190,6 +1190,9 @@ private slots:
     }
     // audit 2026-12-16 (sixth): a driver that failed and couldn't be taken out again keeps its
     // "Try again" after RoninHub is closed and opened again; a later install that works clears it.
+    // second audit of main 2026-12-16: the mark is the system's, kept by the helper (root) in
+    // /var/lib/roninhub/driver-failed: RoninHub only reads it, so another user who opens RoninHub
+    // sees the same "Try again", never "Restart your PC to finish installing it".
     void a_failed_driver_still_offers_try_again_after_reopening()
     {
         const QString failedFile = stateDir.path() + "/driver-failed";
@@ -1202,7 +1205,14 @@ private slots:
         hub->installDriver(0);
         finish(debs->jobs.last(), false, "The NVIDIA driver couldn't be built for this system's kernel, and RoninHub couldn't take it out again.");
         QTRY_COMPARE(driverRow().value("failed").toBool(), true);
-        // closed and opened again: the package the helper couldn't take out is still there
+        QVERIFY(!QFile::exists(failedFile));   // RoninHub writes nothing there: the helper does
+        {
+            QFile f(failedFile);   // as the helper leaves it
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("roninos-nvidia\n");
+        }
+        // closed and opened again, or opened by another user: the package the helper couldn't take
+        // out is still there
         make();
         wireRestart();
         hub->setDriverFailedFile(failedFile);
@@ -1213,6 +1223,7 @@ private slots:
         QCOMPARE(driverRow().value("failed").toBool(), true);
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Couldn't install it. Try again."));
         hub->installDriver(0);
+        QFile::remove(failedFile);   // as the helper does once an install works, before it says so
         finish(debs->jobs.last());
         QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         // and once it worked, it stays worked
@@ -1239,7 +1250,7 @@ private slots:
         hub->load();
         QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
         QCOMPARE(driverRow().value("failed").toBool(), false);
-        QVERIFY(!QFile::exists(failedFile));
+        QVERIFY(QFile::exists(failedFile));   // the helper's file: RoninHub only reads it
     }
     void driver_install_asks_for_a_restart()
     {

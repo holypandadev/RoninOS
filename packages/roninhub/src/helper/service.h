@@ -84,6 +84,8 @@ private:
     void runDriverStep(const QString &id, const QString &driver, const QList<QStringList> &steps, int step, bool puttingBack, bool canPutBack);
     void takeOutDriver(const QString &id, const QStringList &packages, bool built);
     void finishDriverJob(const QString &id, bool ok, const QString &message);
+    void markDriverFailed(const QString &package, bool failed);
+    QString m_driverJobPackage;   // the driver package the running driver job installs
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
                      std::function<QString(const QString &)> failureFor = {});

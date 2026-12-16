@@ -558,6 +558,7 @@ QString HubService::InstallDriver(const QString &driver)
     // the branch this PC had, put back if the change fails; none: nothing to put back
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
     m_driverBefore = presentDebs(statusFile());
+    m_driverJobPackage = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy");
     runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
     });
@@ -653,6 +654,9 @@ void HubService::takeOutDriver(const QString &id, const QStringList &packages, b
 
 void HubService::finishDriverJob(const QString &id, bool ok, const QString &message)
 {
+    // the driver is the system's, so its failed mark is too: every user's RoninHub reads it
+    // (second audit of main 2026-12-16)
+    markDriverFailed(std::exchange(m_driverJobPackage, {}), !ok);
     HelperJob &j = m_jobs[id];
     j.finished = true;
     j.ok = ok;
@@ -660,6 +664,37 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     m_current.clear();
     emit Finished(id, j.ok, j.message);
     touch();
+}
+
+// stateDir()/driver-failed: one driver package per line, readable by everyone; gone when empty.
+void HubService::markDriverFailed(const QString &package, bool failed)
+{
+    if (package.isEmpty())
+        return;
+    const QString file = stateDir() + QStringLiteral("/driver-failed");
+    QSet<QString> marks;
+    QFile in(file);
+    if (in.open(QIODevice::ReadOnly))
+        for (const QString &line : QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            marks.insert(line.trimmed());
+    in.close();
+    if (failed)
+        marks.insert(package);
+    else
+        marks.remove(package);
+    if (marks.isEmpty()) {
+        QFile::remove(file);
+        return;
+    }
+    QStringList lines(marks.begin(), marks.end());
+    lines.sort();
+    QDir().mkpath(stateDir());
+    QSaveFile out(file);
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
+        out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+        out.commit();
+    }
 }
 
 QString HubService::RemoveDeb(const QString &name)

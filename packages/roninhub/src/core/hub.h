@@ -289,7 +289,7 @@ private:
     QSet<QString> m_driverPackages;  // RoninOS driver packages installed
     QSet<QString> m_driverFailed;    // driver packages whose install failed: the row offers it again
     QString m_driverFailedFile;      // where m_driverFailed is kept between runs
-    void saveDriverFailed();
+    void readDriverFailed();
     FileInfo m_fileInfo;
     QString m_fileState;  // "", "checking", "ready", "error"
     bool m_fileInstalled = false;
