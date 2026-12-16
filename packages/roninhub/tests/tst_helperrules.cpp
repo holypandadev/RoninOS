@@ -125,55 +125,77 @@ private slots:
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());
     }
-    // DKMS builds the driver's kernel modules during the install; a build that fails can leave apt
-    // saying it worked (audit 2026-12-15). The kernel that boots next (the newest with headers) must
-    // have all four modules.
-    void nvidia_modules_are_checked_on_the_newest_kernel_with_headers()
+    // audit 2026-12-16 (sixth): the kernels DKMS 3.2.2 itself builds a newly installed module for
+    // (dkms_common.postinst): the running kernel, if installed, and the newest one /boot has a
+    // config for; each only with headers (build/include). A kernel the PC is not running and is not
+    // the newest keeps no module after a kernel update, and that is not a failed build.
+    // A kernel that isn't installed here (a container's): every kernel with headers.
+    void nvidia_modules_are_checked_where_dkms_builds_them()
     {
-        QTemporaryDir root;
-        auto kernel = [&](const QString &k, bool headers, const QStringList &mods) {
+        QTemporaryDir root, boot;
+        auto kernel = [&](const QString &k, bool headers, bool built, bool config = true) {
             QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
             if (headers)
-                QDir().mkpath(root.path() + "/" + k + "/build");
-            for (const QString &m : mods) {
-                QFile f(root.path() + "/" + k + "/updates/dkms/" + m);
-                QVERIFY(f.open(QIODevice::WriteOnly));
+                QDir().mkpath(root.path() + "/" + k + "/build/include");
+            else
+                QDir(root.path() + "/" + k + "/build").removeRecursively();
+            QFile c(boot.path() + "/config-" + k);
+            if (config)
+                QVERIFY(c.open(QIODevice::WriteOnly));
+            else
+                c.remove();
+            for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
+                QFile f(root.path() + "/" + k + "/updates/dkms/" + m + ".ko.xz");
+                if (built)
+                    QVERIFY(f.open(QIODevice::WriteOnly));
+                else
+                    f.remove();
             }
         };
-        const QStringList all{"nvidia.ko.xz", "nvidia-modeset.ko.xz", "nvidia-drm.ko.xz", "nvidia-uvm.ko.xz"};
-        QVERIFY(!nvidiaModulesBuilt(root.path()));   // no kernel at all
-        kernel("7.3.4+deb13-amd64", true, all);
-        QVERIFY(nvidiaModulesBuilt(root.path()));
-        kernel("7.10.1+deb13-amd64", false, {});     // newer, but without headers: DKMS can't build there
-        QVERIFY(nvidiaModulesBuilt(root.path()));
-        kernel("7.10.2+deb13-amd64", true, {"nvidia.ko.xz", "nvidia-modeset.ko.xz"});   // the build stopped halfway
-        QVERIFY(!nvidiaModulesBuilt(root.path()));
-        kernel("7.10.2+deb13-amd64", true, all);
-        QVERIFY(nvidiaModulesBuilt(root.path()));
-    }
-    // audit 2026-12-15 (fifth): every kernel with headers, and the one running now, needs the driver,
-    // not only the newest: the boot menu can start any of them.
-    void nvidia_modules_are_checked_on_every_kernel_with_headers_and_the_running_one()
-    {
-        QTemporaryDir root;
-        auto kernel = [&](const QString &k, bool headers, bool built) {
-            QDir().mkpath(root.path() + "/" + k + "/updates/dkms");
-            if (headers)
-                QDir().mkpath(root.path() + "/" + k + "/build");
-            if (built)
-                for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
-                    QFile f(root.path() + "/" + k + "/updates/dkms/" + m + ".ko.xz");
-                    QVERIFY(f.open(QIODevice::WriteOnly));
-                }
-        };
-        kernel("7.10.2+deb13-amd64", true, true);
-        kernel("7.3.4+deb13-amd64", true, false);   // older, with headers, no build: it can still boot
-        QVERIFY(!nvidiaModulesBuilt(root.path(), "7.10.2+deb13-amd64"));
-        kernel("7.3.4+deb13-amd64", true, true);
-        QVERIFY(nvidiaModulesBuilt(root.path(), "7.10.2+deb13-amd64"));
-        kernel("7.1.0+deb13-amd64", false, false);  // running now, without headers: no driver after a restart into it
-        QVERIFY(!nvidiaModulesBuilt(root.path(), "7.1.0+deb13-amd64"));
-        QVERIFY(nvidiaModulesBuilt(root.path(), "6.0.0-other"));   // a kernel that isn't installed here (a container's)
+        auto built = [&](const QString &running) { return nvidiaModulesBuilt(root.path(), running, boot.path()); };
+        QVERIFY(!built("6.12.57+deb13-amd64"));                // no kernel at all
+        // after a kernel update: running the new one, the old one keeps its headers and no module
+        kernel("6.12.48+deb13-amd64", true, false);
+        kernel("6.12.57+deb13-amd64", true, true);
+        QVERIFY(built("6.12.57+deb13-amd64"));
+        // running the old one, the new one waits: DKMS builds both, so the new one needs it too
+        QVERIFY(!built("6.12.48+deb13-amd64"));
+        kernel("6.12.48+deb13-amd64", true, true);
+        kernel("6.12.57+deb13-amd64", true, false);
+        QVERIFY(!built("6.12.48+deb13-amd64"));
+        kernel("6.12.57+deb13-amd64", true, true);
+        QVERIFY(built("6.12.48+deb13-amd64"));
+        // newest by version, not by name: 6.16 is newer than 6.9
+        kernel("6.9.1+deb13-amd64", true, true);
+        kernel("6.16.3+deb13-amd64", true, false);
+        QVERIFY(!built("6.9.1+deb13-amd64"));
+        kernel("6.16.3+deb13-amd64", true, true);
+        QVERIFY(built("6.9.1+deb13-amd64"));
+        // the ABI counts too, as in DKMS: 6.1.0-28 is newer than 6.1.0-27
+        kernel("6.1.0-27-amd64", true, true);
+        QVERIFY(built("6.1.0-27-amd64"));
+        QDir(root.path()).removeRecursively();
+        QDir(boot.path()).removeRecursively();
+        QDir().mkpath(root.path());
+        QDir().mkpath(boot.path());
+        kernel("6.1.0-27-amd64", true, true);
+        kernel("6.1.0-28-amd64", true, false);
+        QVERIFY(!built("6.1.0-27-amd64"));
+        // a newer kernel without headers, or with no config in /boot, gets nothing from DKMS
+        // (DKMS 3.2.2 picks the newest from /boot/config-*)
+        kernel("6.1.0-28-amd64", false, false);
+        QVERIFY(built("6.1.0-27-amd64"));
+        kernel("6.1.0-29-amd64", true, false, false);
+        QVERIFY(built("6.1.0-27-amd64"));
+        // running a kernel without headers, no newer one: DKMS built nothing, no driver
+        kernel("6.1.0-29-amd64", false, false, false);
+        QVERIFY(!built("6.1.0-28-amd64"));
+        // a container: its kernel isn't installed here, so DKMS builds for every kernel with headers
+        QVERIFY(built("7.0.0-48-generic"));                   // only 6.1.0-27 has headers, and its module
+        kernel("6.1.0-29-amd64", true, false, false);
+        QVERIFY(!built("7.0.0-48-generic"));
+        kernel("6.1.0-29-amd64", true, true, false);
+        QVERIFY(built("7.0.0-48-generic"));
     }
     // apt's preference files without the 580 pin, for the run that plans 620 while 580 is still in.
     void preferences_without_the_580_pin()

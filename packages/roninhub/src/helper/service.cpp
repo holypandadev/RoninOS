@@ -555,9 +555,8 @@ QString HubService::InstallDriver(const QString &driver)
     m_idle.stop();
     // the branch this PC had, put back if the change fails; none: nothing to put back
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
-    const auto before = installedDebs(statusFile());
-    m_driverBefore = QSet<QString>(before.keyBegin(), before.keyEnd());
-    runDriverStep(id, driver, steps, 0, false, before.contains(had));
+    m_driverBefore = presentDebs(statusFile());
+    runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
     });
 }
@@ -579,8 +578,10 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         if (!ok)
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
         // apt can finish even when DKMS built no module (audit 2026-12-15): without them, no driver
-        const bool built = !ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")),
-                                                     qEnvironmentVariable("RONINHUB_RUNNING_KERNEL", QSysInfo::kernelVersion()));
+        // apt stopped on DKMS's failed build: the build failed, whatever else (audit 2026-12-16, sixth)
+        const bool built = !(!aptOk && nvidiaBuildFailed(output)) && (!ok || nvidiaModulesBuilt(qEnvironmentVariable("RONINHUB_MODULES", QStringLiteral("/lib/modules")),
+                                                     qEnvironmentVariable("RONINHUB_RUNNING_KERNEL", QSysInfo::kernelVersion()),
+                                                     qEnvironmentVariable("RONINHUB_BOOT", QStringLiteral("/boot"))));
         if (!built) {
             qWarning("apt finished, but the NVIDIA driver's kernel modules weren't built");
             ok = false;
@@ -595,11 +596,11 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         // a first driver (nothing to put back): what this change installed comes out again, so the
         // PC is as before and the driver can be tried again (audit 2026-12-15, fifth)
         if (!ok && !puttingBack && !canPutBack) {
-            const auto now = installedDebs(statusFile());
+            // also what dpkg left half done: a DKMS package whose build failed stays half configured
             QStringList added;
-            for (auto it = now.keyBegin(); it != now.keyEnd(); ++it)
-                if (!m_driverBefore.contains(*it))
-                    added << *it;
+            for (const QString &p : presentDebs(statusFile()))
+                if (!m_driverBefore.contains(p))
+                    added << p;
             if (!added.isEmpty()) {
                 added.sort();
                 QTimer::singleShot(0, this, [=, this] { takeOutDriver(id, added, built); });
