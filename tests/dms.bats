@@ -195,6 +195,11 @@ JS
   [[ "$output" == *"old/awake icon=sync_problem hidden=false"* ]]
   [[ "$output" == *"never/awake icon=sync_problem hidden=false"* ]]
   [[ "$output" == *"missing/awake icon=sync_problem hidden=false"* ]]
+  # independent audit 2026-12-16: a check dated days ahead (clock wrong before NTP) is unknown, as
+  # if there were none; a minute ahead is clock drift, still a good check
+  [[ "$output" == *"future/awake icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"future/woke icon=sync hidden=true shown=true"* ]]   # as "never": still to come
+  [[ "$output" == *"future-near/awake icon=check_circle hidden=true"* ]]
   # audit 2026-12-16 (sixth): just after login or waking from sleep the check is still to come:
   # pending, not a problem (it runs at login and right after a wake, see roninhub-check.timer)
   [[ "$output" == *"old/woke icon=sync hidden=true shown=true"* ]]
