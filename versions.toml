@@ -97,12 +97,13 @@ list = "packages/roninos-nvidia/mirror.list"
 version = "580.196.11-1"
 list = "packages/roninos-nvidia-legacy/mirror.list"
 
-[mirror.helium-bin]
-version = "0.23.1.1"
+# Firefox, the web browser, and its language packs: copied whole from Mozilla's own apt repository
+# into the RoninOS repository (tools/firefox/make-list.sh); the daily check moves it to each new release.
+[mirrorset.firefox]
+version = "162.0.1"
+list = "mirror/firefox.list"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
-source = ["https://github.com/imputnet/helium-linux/archive/refs/tags/{v}.tar.gz", "https://github.com/imputnet/helium/archive/refs/tags/{v3}.tar.gz"]
-url = "https://github.com/imputnet/helium-linux/releases/download/0.23.1.1/helium-bin_0.23.1.1-1_amd64.deb"
-sha256 = "62c58cb4a6216d7cdd80d71b293fc5decb091c592716fc09f2843fb3edfd646f"
+source = ["https://archive.mozilla.org/pub/firefox/releases/{v}/source/firefox-{v}.source.tar.xz"]
 
 [deb."lua5.5"]
 dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"

@@ -336,9 +336,9 @@ make_dsc() {
   grep -qx 'files/mimeapps.list etc/xdg/' packages/roninos-desktop/debian/install
   grep -qx '\[Default Applications\]' packages/roninos-desktop/files/mimeapps.list
   grep -qx 'x-scheme-handler/trash=org.gnome.Nautilus.desktop' packages/roninos-desktop/files/mimeapps.list
-  # the system's default apps, shown in RoninHub's Settings: Helium, Files, Zed (Zed also claims folders)
+  # the system's default apps, shown in RoninHub's Settings: Firefox, Files, Zed (Zed also claims folders)
   m=packages/roninos-desktop/files/mimeapps.list
-  for t in x-scheme-handler/http x-scheme-handler/https text/html; do grep -qx "$t=helium.desktop" $m; done
+  for t in x-scheme-handler/http x-scheme-handler/https text/html; do grep -qx "$t=firefox.desktop" $m; done
   grep -qx 'inode/directory=org.gnome.Nautilus.desktop' $m
   grep -qx 'text/plain=dev.zed.Zed.desktop' $m
 }

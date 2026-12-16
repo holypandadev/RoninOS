@@ -28,7 +28,9 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^squashfs-root/usr/bin/roninos-session$' "$W/list"
   ! grep -q '^squashfs-root/usr/share/roninde' "$W/list" || false   # RoninDE is gone
   grep -q '^squashfs-root/boot/vmlinuz-7\.3' "$W/list"
-  grep -q '^squashfs-root/usr/bin/helium$' "$W/list"
+  grep -q '^squashfs-root/usr/bin/firefox$' "$W/list"
+  grep -q '^squashfs-root/usr/lib/firefox/distribution/extensions/langpack-es-ES@firefox.mozilla.org.xpi$' "$W/list"
+  ! grep -q '^squashfs-root/usr/bin/helium$' "$W/list" || false
 }
 
 @test "the live system has the gaming, codec and everyday enablers" {
