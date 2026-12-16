@@ -23,7 +23,7 @@ fake_repo() { # <firefox versions...>
 }
 
 sign() { # the Release with the sha256 of each index, clearsigned as InRelease
-  { echo 'Origin: fake'; echo 'SHA256:'
+  { echo 'Origin: fake'; echo "Date: ${DATE:-Tue, 15 Dec 2026 23:07:24 UTC}"; echo 'SHA256:'
     for a in amd64 all; do
       f="$m/repo/dists/mozilla/main/binary-$a/Packages"
       echo " $(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f") main/binary-$a/Packages"
@@ -114,4 +114,19 @@ PY
   for t in x-scheme-handler/http x-scheme-handler/https text/html; do grep -qx "$t=firefox.desktop" $m; done
   [ "$(jq -r '.dockPins.dock[0]' packages/roninos-session/files/home/.local/state/dms/session.json)" = firefox ]
   ! grep -rqi --exclude=changelog helium packages/roninos-desktop packages/roninos-session/files/home/.local/state packages/roninhub/data || false
+}
+
+@test "the list records the date of Mozilla's index, and an index older than the one already taken is refused" {
+  # audit 2026-12-16: nothing stopped an old, still validly signed index from being served again
+  fake_repo 162.0~build1
+  run list
+  [ "$status" -eq 0 ]
+  grep -q '^# Firefox 162.0~build1 from .* index of 2026-12-15T23:07:24Z ' <<<"$output"
+  run env MOZILLA_NOT_BEFORE=2026-12-15T23:07:24Z bash -c "$(declare -f list); m=$m; list"
+  [ "$status" -eq 0 ]
+  DATE='Mon, 14 Dec 2026 10:00:00 UTC' sign
+  run env MOZILLA_NOT_BEFORE=2026-12-15T23:07:24Z bash -c "$(declare -f list); m=$m; list"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"older than the one RoninOS has"* ]]
+  ! grep -q '\.deb' <<<"$output" || false
 }
