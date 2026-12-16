@@ -42,6 +42,19 @@ private slots:
         // - RoninOS's key refused while another source is down: apt prints the signature's errors
         //   and no "Failed to fetch" for the source that's down, so it is never hidden as offline
         QVERIFY(!refreshFailedForNetwork(aptOutput("badkey-nonet")));
+        // audit of main 16d13ae: should apt also print a "Failed to fetch" for the source that's down
+        // beside a refused signature, the signature still decides: a real failure, never offline
+        QVERIFY(!refreshFailedForNetwork(aptOutput("badkey")
+                                         + "W: Failed to fetch http://apt.example.com/dists/stable/InRelease  Could not connect to apt.example.com:80 (203.0.113.7), connection timed out\n"));
+        QVERIFY(!refreshFailedForNetwork(aptOutput("nonet")
+                                         + "W: OpenPGP signature verification failed: https://github.com/holypandadev/RoninOS/releases/latest/download ./ InRelease: Sub-process /usr/bin/sqv returned an error code (1)\n"));
+        QVERIFY(!refreshFailedForNetwork(aptOutput("nonet")
+                                         + "W: GPG error: https://github.com/holypandadev/RoninOS/releases/latest/download ./ InRelease: The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 0E98404D386FA1D9\n"));
+        // review of lab/roninhub-audit8: behind a portal, a source with only Release and Release.gpg gets
+        // the portal's page checked as a signature: the same host's fetch failed for the portal, so
+        // still offline
+        QVERIFY(refreshFailedForNetwork(aptOutput("portal")
+                                        + "W: OpenPGP signature verification failed: http://127.0.0.1:8080/debian trixie Release: Sub-process /usr/bin/sqv returned an error code (1)\n"));
     }
 
     void sources_list_parsing()
