@@ -80,6 +80,7 @@ Hub *makeHub(QObject *parent)
     QFile boot(QStringLiteral("/proc/sys/kernel/random/boot_id"));
     const QString bootId = boot.open(QIODevice::ReadOnly) ? QString::fromLatin1(boot.readAll()).trimmed() : QString();
     hub->setRestartState(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/restart"), bootId);
+    hub->setDriverFailedFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/driver-failed"));
     hub->setStatusFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/updates.json"));
     return hub;
 }

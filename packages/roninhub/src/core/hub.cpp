@@ -1257,6 +1257,7 @@ void Hub::installDriver(int index)
             m_driverFailed.remove(driverPackage(flavour));
         else
             m_driverFailed.insert(driverPackage(flavour));
+        saveDriverFailed();
         refreshInstalled();
         if (ok)
             needRestart(QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
@@ -1667,3 +1668,32 @@ void Hub::openPage(const QString &page, const QString &app)
 }
 
 void Hub::mark(const QString &event) const { timingMark(event); }
+
+// audit 2026-12-16 (sixth): a failed driver install that the helper couldn't take out again still
+// offers "Try again" after RoninHub is opened again.
+void Hub::setDriverFailedFile(const QString &file)
+{
+    m_driverFailedFile = file;
+    QFile f(file);
+    if (f.open(QIODevice::ReadOnly))
+        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            m_driverFailed.insert(line.trimmed());
+}
+
+void Hub::saveDriverFailed()
+{
+    if (m_driverFailedFile.isEmpty())
+        return;
+    if (m_driverFailed.isEmpty()) {
+        QFile::remove(m_driverFailedFile);
+        return;
+    }
+    QDir().mkpath(QFileInfo(m_driverFailedFile).absolutePath());
+    QStringList lines(m_driverFailed.begin(), m_driverFailed.end());
+    lines.sort();
+    QSaveFile f(m_driverFailedFile);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
+        f.commit();
+    }
+}
