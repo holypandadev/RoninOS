@@ -649,6 +649,11 @@ make_dsc() {
   run grep -nE '^\s*! ' tests/*.bats
   bad=$(grep -vE '\|\|' <<<"$output" || true)
   [ -z "$bad" ] || { echo "add '|| false':"; echo "$bad"; false; }
+  # second audit of main 2026-12-16: nor does it fail a test on the first check of 'check && check'
+  # (nvidia.bats: [ -n "$old" ] && [ ... ]); write them as two lines, or one [[ a && b ]]
+  run grep -nE '^\s*(\[\[?|test)\s.*\]\]?\s*&&\s*(\[\[?\s|test\s|grep\s|cmp\s|diff\s|!\s)' tests/*.bats
+  bad=$(grep -vE '\|\|' <<<"$output" || true)
+  [ -z "$bad" ] || { echo "one check per line:"; echo "$bad"; false; }
 }
 
 # audit 2026-12-16 (sixth): RoninHub's helper changes and checks the NVIDIA driver (rules.cpp,

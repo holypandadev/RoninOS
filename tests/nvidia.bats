@@ -201,10 +201,12 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   v=$(apt-cache madison linux-headers-amd64 | awk -F'|' '$3 ~ /trixie\/main/ && $3 !~ /backports/ {gsub(/ /, "", $2); print $2; exit}')
   old=$(apt-cache show "linux-headers-amd64=$v" | sed -n 's/^Depends: //p' | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
-  [ -n "$old" ] && [ "$old" != "$k" ]
+  [ -n "$old" ]
+  [ "$old" != "$k" ]
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "linux-headers-$old"
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  [ -e "/lib/modules/$old/build/include" ] && [ -e "/lib/modules/$k/build/include" ]
+  [ -e "/lib/modules/$old/build/include" ]
+  [ -e "/lib/modules/$k/build/include" ]
   # DKMS without autoinstall_all_kernels (an admin took Debian's file out)
   all=/etc/dkms/framework.conf.d/autoinstall_all_kernels.conf
   grep -q '^autoinstall_all_kernels="yes"' "$all"

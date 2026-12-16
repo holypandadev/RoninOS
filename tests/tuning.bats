@@ -59,7 +59,8 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
   grep -qx bfq "$X/usr/lib/modules-load.d/roninos.conf"
   a=$(grep -n 'IMPORT{builtin}="kmod load bfq"' "$r" | cut -d: -f1)
   b=$(grep -n "RUN+=\"$h %k bfq\"" "$r" | cut -d: -f1)
-  [ -n "$a" ] && [ "$a" -lt "$b" ]
+  [ -n "$a" ]
+  [ "$a" -lt "$b" ]
 }
 
 @test "the scheduler helper retries while the disk is busy, and gives up after its tries" {
@@ -73,7 +74,8 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
   [ "$(cat "$sys/block/sdz/queue/scheduler")" = mq-deadline ]
   # Never writable: exits non-zero after its tries, quickly.
   RONINOS_SYSFS="$sys" RONINOS_IOSCHED_DELAY=0.01 run timeout 10 "$h" sdy bfq
-  [ "$status" -ne 0 ] && [ "$status" -ne 124 ]
+  [ "$status" -ne 0 ]
+  [ "$status" -ne 124 ]
   # Only disk names: nothing else can be written through it.
   RONINOS_SYSFS="$sys" run "$h" ../../etc none
   [ "$status" -ne 0 ]
