@@ -175,17 +175,32 @@ JS
   # clock, which stops while the PC sleeps), not from when DMS or the bar last started
   [[ "$output" == *"session-10min awake=600"* ]]
   [[ "$output" == *"session-2h awake=7200"* ]]
+  # second audit of main 2026-12-16: the monotonic clock keeps the time awake before a sleep, so
+  # the session counts from the later of its start and the last wake (also when DMS restarts after
+  # a wake, or the user manager outlives a logout)
+  [[ "$output" == *"resumed-5min awake=300"* ]]
+  [[ "$output" == *"resumed-before-login awake=600"* ]]
+  [[ "$output" == *"resume-future awake=600"* ]]
   [[ "$output" == *"session-bad awake=null"* ]]
   [[ "$output" == *"session-empty awake=null"* ]]
   [[ "$output" == *"session-zero awake=null"* ]]
+  [[ "$output" == *"session-two-numbers awake=null"* ]]
   # audit of main 2026-12-16: a check that failed for want of internet is no problem while the last
   # good one is under a day old (the service tries again); with none for a day, awake, it is one
   for w in awake woke; do
     [[ "$output" == *"offline/$w icon=sync hidden=true shown=true"* ]]
     [[ "$output" == *"offline-two/$w icon=system_update_alt hidden=false"* ]]
   done
-  [[ "$output" == *"offline-old/awake icon=sync_problem hidden=false"* ]]
-  [[ "$output" == *"offline-old/woke icon=sync hidden=true shown=true"* ]]
+  # second audit of main 2026-12-16: a check that fails only for want of internet is a problem only
+  # after more than a day awake without a good one (the 30 minutes after login or a wake are for a
+  # check that can run): a PC off for two days that starts without Wi-Fi doesn't warn at 30 minutes
+  for w in woke awake; do
+    [[ "$output" == *"offline-old/$w icon=sync hidden=true shown=true"* ]]
+  done
+  [[ "$output" == *"offline-old/day icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"offline/day icon=sync hidden=true shown=true"* ]]   # the last good one is an hour old
+  [[ "$output" == *"old/day icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"failed/day icon=sync_problem hidden=false"* ]]
   # the wake detection and sessionClock, run: a late tick means a wake; the clock gives a real
   # number of seconds from what systemctl says
   [[ "$output" == *"tick-1min awakeSince=kept"* ]]
@@ -193,8 +208,10 @@ JS
   [[ "$output" == *"tick-10min awakeSince=now"* ]]
   [[ "$output" == *"tick-8h awakeSince=now"* ]]
   [[ "$output" =~ clock-fake\ awake=[0-9]+\  ]]
+  # woken 2 s after the session started: 2 s less awake (1 to 2, as each is rounded down)
+  [[ "$output" == *"since-login-minus-since-resume=2"* || "$output" == *"since-login-minus-since-resume=1"* ]]
   # where a user manager runs (systemd --user), the system's own systemctl gives a number too
-  if [ "$(systemctl --user show -p UserspaceTimestampMonotonic --value 2>/dev/null)" -gt 0 ] 2>/dev/null; then
+  if [ "$(systemctl --user show -p ActiveEnterTimestampMonotonic --value graphical-session.target 2>/dev/null)" -gt 0 ] 2>/dev/null; then
     [[ "$output" =~ clock-real\ awake=[0-9]+\  ]]
   fi
   # the widget runs that same command and tick rule

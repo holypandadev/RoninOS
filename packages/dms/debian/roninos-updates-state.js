@@ -25,7 +25,10 @@ function barState(text, nowSeconds, awakeSeconds) {
     var failed = s.failed === true && !offline;
     var old = checked <= 0 || nowSeconds - checked > staleSeconds;
     var settled = !(awakeSeconds < graceSeconds);
-    var problem = failed || (old && settled);
+    // offline: the check can't run, so the 30 minutes for it to run don't apply; a problem once the
+    // PC has been awake more than a day (since login or the last wake) with no good check
+    // (second audit of main 2026-12-16)
+    var problem = failed || (old && (offline ? !(awakeSeconds < staleSeconds) : settled));
     return {
         count: Math.max(0, parseInt(s.count) || 0),
         restart: s.restart === true,
@@ -37,14 +40,20 @@ function barState(text, nowSeconds, awakeSeconds) {
     };
 }
 
-// Seconds the session has been awake, from "<session start µs> <now µs>", both on the system's
-// monotonic clock (it stops while the PC sleeps): systemd's UserspaceTimestampMonotonic for the
-// user's session, and now. null when unknown.
+// Seconds the session has been awake, from "<graphical session start µs> <last wake µs> <now µs>",
+// all on the system's monotonic clock. It stops while the PC sleeps, but keeps the time awake before
+// a sleep, so the session counts from the later of its start and the last wake: systemd's
+// graphical-session.target (entered at each login, also when the user manager outlives a logout)
+// and sleep.target (left on each wake, 0 when the PC never slept). null when unknown.
 function awakeSeconds(text) {
     var parts = String(text || "").trim().split(/\s+/);
-    var start = parseInt(parts[0]), now = parseInt(parts[1]);
+    if (parts.length !== 3)
+        return null;
+    var start = parseInt(parts[0]), woke = parseInt(parts[1]) || 0, now = parseInt(parts[2]);
     if (!(start > 0) || !(now >= start))
         return null;
+    if (woke > start && woke <= now)
+        start = woke;
     return Math.floor((now - start) / 1000000);
 }
 
@@ -55,10 +64,12 @@ function awakeSinceAfterTick(awakeSince, lastTick, nowSeconds) {
     return nowSeconds - lastTick > sleptSeconds ? nowSeconds : awakeSince;
 }
 
-// What the widget runs to read the session's start and now, both in µs on the monotonic clock:
-// "<start> <now>", for awakeSeconds.
+// What the widget runs to read the graphical session's start, the last wake and now, in µs on the
+// monotonic clock: "<start> <wake> <now>", for awakeSeconds.
 var sessionClockCommand = ["sh", "-c",
-    "echo $(systemctl --user show -p UserspaceTimestampMonotonic --value) $(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"];
+    "echo $(systemctl --user show -p ActiveEnterTimestampMonotonic --value graphical-session.target) " +
+    "$(systemctl show -p ActiveExitTimestampMonotonic --value sleep.target) " +
+    "$(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"];
 
 // "Hide when idle" hides only a known "up to date": a problem stays in sight.
 function hidden(state, hideWhenIdle) {
