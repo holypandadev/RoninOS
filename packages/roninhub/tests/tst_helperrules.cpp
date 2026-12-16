@@ -103,6 +103,12 @@ private slots:
     {
         for (const char *p : {"roninos-desktop", "roninos-session", "dms", "roninhub", "roninos-branding", "roninos-archive-keyring", "systemd", "apt", "dpkg"})
             QVERIFY(protectedPackages().contains(QLatin1String(p)));
+        // independent audit of main 2026-12-16: the login screen is the system's too, and the list
+        // is the file the boot repair reads, without its comments
+        QVERIFY(protectedPackages().contains(QStringLiteral("greetd")));
+        QVERIFY(!protectedPackages().contains(QString()));
+        for (const QString &p : protectedPackages())
+            QVERIFY2(validPackageName(p), qPrintable(p));
     }
     // The graphics drivers RoninHub may install, by fixed name only.
     void driver_names_map_to_roninos_packages()
