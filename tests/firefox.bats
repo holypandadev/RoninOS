@@ -126,7 +126,7 @@ PY
   [ "$status" -eq 0 ]
   DATE='Mon, 14 Dec 2026 10:00:00 UTC' sign
   run env MOZILLA_NOT_BEFORE=2026-12-15T23:07:24Z bash -c "$(declare -f list); m=$m; list"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 4 ]     # its own exit: a mirror behind is tried again, not taken for a changed key
   [[ "$output" == *"older than the one RoninOS has"* ]]
   ! grep -q '\.deb' <<<"$output" || false
 }

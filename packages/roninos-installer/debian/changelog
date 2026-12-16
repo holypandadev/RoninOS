@@ -1,3 +1,16 @@
+roninos-installer (0.1.10) trixie; urgency=medium
+
+  * Another RoninOS's boot loader is kept off the EFI partition before
+    grub-install, and the undo gets its arguments only once the copy is
+    whole: a failure while copying no longer deletes it. Putting it back
+    never leaves a half copy.
+  * The firmware's boot entry is made by roninos-install-boot-entry, with
+    grub-install --no-nvram: grub-install deleted every entry naming
+    RoninOS, another disk's RoninOS included. Only an entry on the same EFI
+    partition is replaced now.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 11:09:20 -0400
+
 roninos-installer (0.1.9) trixie; urgency=medium
 
   * After a failed install next to another RoninOS, its boot entry is rebuilt

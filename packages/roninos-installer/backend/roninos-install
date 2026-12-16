@@ -415,18 +415,15 @@ GRUB_TIMEOUT_STYLE=menu
 EOF
 fi
 if [ "$mode" != whole ]; then   # the firmware's boot entries are another system's too (and maybe its EFI partition)
-  # (each part may come out empty, never failing: set -e would stop the install here)
-  boot_undo=("$( { efibootmgr 2>/dev/null || true; } | sed -n 's/^BootOrder: //p')"
-             "$( { efibootmgr 2>/dev/null || true; } | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | tr '\n' ' ')"
-             "$(if [ -d "$T/boot/efi/EFI/RoninOS" ]; then echo /run/roninos-install-efi/RoninOS; fi)"
-             /run/roninos-install-efi/entries)
-  # another RoninOS's boot loader, kept off the EFI partition (often small) to put back on failure,
-  # and every boot entry with its full path: another RoninOS's may point to an EFI partition on another disk
-  rm -rf /run/roninos-install-efi; mkdir -p /run/roninos-install-efi
-  { efibootmgr -v 2>/dev/null || true; } > /run/roninos-install-efi/entries
-  if [ -d "$T/boot/efi/EFI/RoninOS" ]; then cp -a "$T/boot/efi/EFI/RoninOS" /run/roninos-install-efi/; fi
+  # what the undo needs, given only once all of it is kept: a failure there leaves boot_undo empty,
+  # and the cleanup then touches nothing on the EFI partition (grub-install has not run yet)
+  undo_args=$("$(dirname "$0")/roninos-install-keep-boot" "$T/boot/efi" /run/roninos-install-efi)
+  mapfile -t boot_undo <<<"$undo_args"
 fi
-mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot
+# --no-nvram: grub-install would delete every boot entry naming RoninOS, another disk's included;
+# the entry is made by roninos-install-boot-entry, which replaces only one on this EFI partition
+mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
+mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi"
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
 [ "$mode" = whole ] || [ -n "$new_esp" ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram

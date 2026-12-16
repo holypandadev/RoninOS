@@ -38,4 +38,6 @@ for n in $held; do
     gh issue close "$n" -c "A later check passed: published by $run" || echo "could not close issue #$n"
   fi
 done
+"$(dirname "$0")/../issue.sh" close "Daily check could not publish a tested update" "Published by $run" \
+  || echo "could not close the \"Daily check could not publish a tested update\" issue"
 exit 0
