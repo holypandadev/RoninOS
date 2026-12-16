@@ -50,7 +50,7 @@ BasePill {
         root.barState = UpdatesState.barState(text, now, now - root.awakeSince);
     }
 
-    // the session's start and now, on the monotonic clock (it stops while the PC sleeps)
+    // the later of the graphical session's start and the last wake, and now, on the monotonic clock
     Process {
         id: sessionClock
         running: true
