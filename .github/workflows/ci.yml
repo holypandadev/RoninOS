@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # by hand on main: a publish refused because CI's and the ISO's packages differ is redone so
+  workflow_dispatch:
   # the daily check runs the whole CI on its candidate branch before publishing it
   workflow_call:
     inputs:
@@ -37,7 +39,7 @@ jobs:
       - name: Build tool tests
         run: tools/build/run.sh bats tests/build.bats tests/apt-repo.bats tests/tuning.bats
       - name: Installer disk probe tests
-        run: tools/dev/run.sh bats tests/installer-probe.bats tests/third-party.bats
+        run: tools/dev/run.sh bats tests/installer-probe.bats tests/third-party.bats tests/workflows.bats tests/lint.bats
 
   packages:
     runs-on: ubuntu-latest

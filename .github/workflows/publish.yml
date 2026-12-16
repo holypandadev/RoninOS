@@ -40,8 +40,10 @@ jobs:
           main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" -q .sha)
           [ "$main" = "$SHA" ] || { echo "main moved on ($main); its own ISO run publishes it"; exit 1; }
           for _ in $(seq 60); do            # CI may still be running: up to 2 hours
-            ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push" \
-                   -q '[.workflow_runs[] | {id, status, conclusion}] | first | "\(.status) \(.conclusion) \(.id)"')
+            # the newest from a push or run by hand: a run by hand redoes a refused publish
+            ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA" \
+                   -q '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")
+                        | {id, status, conclusion}] | first | "\(.status) \(.conclusion) \(.id)"')
             case "$ci" in
               "completed success "*) echo "CI passed on $SHA"; echo "run=${ci##* }" >> "$GITHUB_OUTPUT"; exit 0 ;;
               completed*) echo "CI did not pass on $SHA: $ci"; exit 1 ;;
@@ -106,7 +108,7 @@ jobs:
         run: tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"
       # The batch is out. From here on nothing fails the job, which would say "not published"
       # (audit 9): each step that fails says so in an issue of its own.
-      - name: The batch is out: an earlier failed publish is settled
+      - name: The batch is out, so an earlier failed publish is settled
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,6 +172,7 @@ jobs:
     if: always() && needs.publish.result == 'failure'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,5 +186,13 @@ jobs:
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           mkdir -p out
-          echo "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run" > out/publish-issue.md
+          # which step failed, as GitHub lists them (a failed job's outputs are not to be counted on)
+          same=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+                   -q '[.jobs[].steps[]? | select(.name == "Every package is the one the tests ran on") | .conclusion] | first' || true)
+          if [ "$same" = failure ]; then
+            # both builds are done: running Publish packages again compares the same two sets
+            echo "main has moved, but its packages were not published: the packages CI tested and the ISO's are not the same files (most likely a Debian build tool changed between the two builds). People keep the batch before. To publish: run CI and ISO on main by hand (Actions, Run workflow), at the same time; once both pass, publishing follows by itself. Run: $run" > out/publish-issue.md
+          else
+            echo "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run" > out/publish-issue.md
+          fi
           tools/issue.sh open "Publishing the packages failed" out/publish-issue.md

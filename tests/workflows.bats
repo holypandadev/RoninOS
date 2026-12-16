@@ -1,0 +1,119 @@
+#!/usr/bin/env bats
+# Every workflow is a file GitHub accepts, with expressions and job outputs that exist (audit 9,
+# 16 Dec: a step name with ": " made publish.yml invalid, and the tests that cut steps out of it
+# with sed passed). actionlint is pinned in tools/dev/Dockerfile.
+
+@test "every workflow passes actionlint" {
+  command -v actionlint            # missing is a failure, not a skip
+  run actionlint -shellcheck= .github/workflows/*.yml
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "a step that only reports to an issue never stops the job it is in" {
+  # audit 10 (16 Dec): a GitHub error on the Firefox or desktop-parts issue stopped the daily check
+  # before it pushed the day's candidate. Jobs whose whole work is the issue (alert, hold, signature)
+  # are left out: their failure is the report.
+  run python3 - <<'PY'
+import re, sys
+bad = []
+for wf, jobs in ((".github/workflows/watch.yml", ("detect",)), (".github/workflows/publish.yml", ("publish",))):
+    job = None; step = []
+    def done(step):
+        text = "\n".join(l.split("#")[0] for l in step)       # a comment says nothing
+        if job in jobs and re.search(r"tools/issue\.sh|gh issue ", text) \
+           and not re.search(r"^\s+continue-on-error: true\s*$", text, re.M):
+            bad.append(f"{wf} {job}: {step[0].strip()}")
+    for line in open(wf).read().splitlines() + ["  end:"]:
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if m or re.match(r"^      - ", line):
+            if step: done(step)
+            step = [line] if not m else []
+            if m: job = m.group(1)
+        elif step:
+            step.append(line)
+print("\n".join(bad)); sys.exit(1 if bad else 0)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+# a fake gh with the open issues in $b/issues/<n> (first line: the title), as in apt-repo.bats
+fake_issue_gh() {  # a fake gh with the open issues in $b/issues/<n> (first line: the title)
+  mkdir -p "$b/issues"
+  cat > "$b/gh" <<'SH'
+#!/bin/bash
+d=$(dirname "$0"); echo "$*" >> "$d/gh-calls"
+case "$1 $2" in
+  "issue list") q=""; while [ $# -gt 0 ]; do [ "$1" != -q ] || q=$2; shift; done
+                for f in "$d"/issues/*; do [ -e "$f" ] || continue
+                  jq -n --arg t "$(head -n1 "$f")" --argjson n "${f##*/}" '{number: $n, title: $t}'; done \
+                | jq -s . | jq -r "$q" ;;
+  "issue edit") cp "$d/issues/$3" "$d/x"; { head -n1 "$d/x"; cat "$5"; } > "$d/issues/$3" ;;
+  "issue create") n=$(( $(ls "$d/issues" | sort -n | tail -n1 || echo 0) + 1 )); { echo "$4"; cat "$6"; } > "$d/issues/$n"; echo "https://x/$n" ;;
+  "issue close") mv "$d/issues/$3" "$d/closed-$3" ;;
+  "api "*/jobs) q=""; while [ $# -gt 0 ]; do [ "$1" != -q ] || q=$2; shift; done
+                jq -r "$q" "$d/jobs.json" ;;
+  *) ;;
+esac
+SH
+  chmod +x "$b/gh"
+}
+
+gate_step() {
+  sed -n '/- name: The tested commit is main.s newest, and CI passed on it/,/^  publish:/p' .github/workflows/publish.yml \
+    | sed -n '/run: |/,$p' | sed '1d' | sed '/^  [a-z]/,$d' | sed 's/^          //'
+}
+
+@test "the gate takes CI's newest run on the commit, one run by hand included, and waits while it runs" {
+  # audit 10 (16 Dec): a publish refused because CI's and the ISO's packages differ is redone by
+  # running CI and ISO by hand on main; the gate only looked at CI's runs from a push
+  b=$(mktemp -d)
+  cat > "$b/gh" <<'SH'
+#!/bin/bash
+d=$(dirname "$0"); url=$2; q=$4
+case "$url" in
+  */commits/main) echo '{"sha":"abc"}' | jq -r "$q" ;;
+  *ci.yml/runs*)
+    n=$(( $(cat "$d/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/calls"
+    s=in_progress c=null; [ "$n" -lt 2 ] || { s=completed c='"success"'; }
+    runs='[{"id":4,"event":"pull_request","status":"completed","conclusion":"failure"},
+           {"id":3,"event":"workflow_dispatch","status":"'$s'","conclusion":'$c'},
+           {"id":1,"event":"push","status":"completed","conclusion":"success"}]'
+    # the API filters by event when asked to
+    [[ $url != *event=push* ]] || runs=$(jq '[.[] | select(.event == "push")]' <<<"$runs")
+    jq -n --argjson r "$runs" '{workflow_runs: $r}' | jq -r "$q" ;;
+esac
+SH
+  printf '#!/bin/sh\necho "slept $1" >> "$(dirname "$0")/slept"\n' > "$b/sleep"
+  chmod +x "$b/gh" "$b/sleep"
+  out=$(mktemp)
+  run env PATH="$b:$PATH" GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$out" SHA=abc bash -e -c "$(gate_step)"
+  echo "$output"; cat "$out"; [ "$status" -eq 0 ]
+  [ "$(cat "$out")" = run=3 ]
+  [ "$(wc -l < "$b/slept")" = 1 ]
+  grep -q '^  workflow_dispatch:' .github/workflows/ci.yml        # CI can be run by hand
+}
+
+@test "a publish refused because CI's and the ISO's packages differ says what to do" {
+  b=$(mktemp -d); fake_issue_gh
+  d=$(mktemp -d); mkdir -p "$d/tools"; cp tools/issue.sh "$d/tools/"
+  alert=$(sed -n '/- name: Say that publishing failed/,$p' .github/workflows/publish.yml | sed -n '/run: |/,$p' | sed '1d' | sed 's/^          //')
+  # a job that never started has no steps (the daily check's hold and next, skipped)
+  jobs() { jq -n --arg c "$1" '{jobs: [{name: "hold"}, {name: "publish", steps: [{name: "Set up job", conclusion: "success"},
+            {name: "Every package is the one the tests ran on", conclusion: $c}]}]}' > "$b/jobs.json"; }
+  jobs failure
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=8 bash -e -c "$alert")
+  grep -q "not the same files" "$b/issues/1"
+  grep -q "run CI and ISO on main by hand" "$b/issues/1"
+  jobs success
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$alert")
+  ! grep -q "not the same files" "$b/issues/1" || false
+  # GitHub not answering: the plain message, still one issue
+  rm "$b/jobs.json"
+  (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=10 bash -e -c "$alert")
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]; grep -q "Run Publish packages again" "$b/issues/1"
+  # the step's name in the alert is the step's name in the job, and the alert may read the run
+  grep -q '      - name: Every package is the one the tests ran on$' .github/workflows/publish.yml
+  sed -n '/^  alert:/,$p' .github/workflows/publish.yml | grep -q 'actions: read'
+}

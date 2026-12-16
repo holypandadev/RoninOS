@@ -552,18 +552,172 @@ keep_boot() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-
   [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = theirs ]
 }
 
-@test "putting another RoninOS's boot loader back never leaves a half copy: on a failed copy the folder stays as it was" {
+@test "putting another RoninOS's boot loader back needs room for one copy only, and never leaves a half copy" {
+  # audit 10 (16 Dec): the folder there now was set aside before the copy, so the EFI partition had
+  # to hold both; on a small one the copy failed and the failed install's GRUB stayed (a dead grub>)
   fake_efibootmgr
   esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo grub-now > "$esp/EFI/RoninOS/grubx64.efi"
   keep=$(mktemp -d); mkdir -p "$keep/RoninOS"; echo before > "$keep/RoninOS/grubx64.efi"
-  printf '#!/bin/sh\nmkdir -p "$3"; exit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  cat > "$fake/cp" <<EOF2
+#!/bin/sh
+# an EFI partition with room for one copy: any other RoninOS folder on it and the copy fails halfway
+for f in "$esp"/EFI/RoninOS*; do [ ! -e "\$f" ] || { mkdir -p "\$3"; echo half > "\$3/half"; exit 1; }; done
+exec /bin/cp "\$@"
+EOF2
+  chmod +x "$fake/cp"
   run undo "$esp" "0003,0000,0001" "0000 0001 0003" "$keep/RoninOS"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = grub-now ]
-  rm "$fake/cp"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = before ]; [ ! -e "$esp/EFI/RoninOS/half" ]
+  [ "$(ls "$esp/EFI")" = RoninOS ]
+  # a copy that fails for good: no half copy, and not the failed install's GRUB either (it starts a
+  # system that is gone); with no folder the firmware goes on to the next boot entry
+  printf '#!/bin/sh\nmkdir -p "$3"; echo half > "$3/half"; exit 1\n' > "$fake/cp"
+  echo grub-now > "$esp/EFI/RoninOS/grubx64.efi"
   run undo "$esp" "0003,0000,0001" "0000 0001 0003" "$keep/RoninOS"
-  [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = before ]
-  [ ! -e "$esp/EFI/RoninOS.was" ]
+  echo "$output"; [ "$status" -eq 0 ]
+  [ -z "$(ls "$esp/EFI")" ]
+  [[ $output == *"could not put back"* ]]
+}
+
+# --- a firmware that keeps its boot entries: efibootmgr adds, deletes and orders them for real.
+# $fake/parts: "<disk> <partition number> <PARTUUID> <partition>"; $fake/state: "NNNN|label|path"
+fake_firmware() {
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/bash
+d=$(dirname "$0"); s=$d/state; echo "efibootmgr $*" >> "$d/calls"
+case "$1" in
+  ""|-v) echo "BootOrder: $(cat "$d/order")"
+         while IFS='|' read -r n l p; do printf 'Boot%s* %s\t%s\n' "$n" "$l" "$p"; done < "$s" ;;
+  -q) shift
+      case "$1" in
+        -b) grep -q "^$2|" "$s" || exit 1
+            grep -v "^$2|" "$s" > "$s.new"; mv "$s.new" "$s"
+            o=",$(cat "$d/order"),"; o=${o//,$2,/,}; o=${o#,}; echo "${o%,}" > "$d/order" ;;
+        -o) echo "$2" > "$d/order" ;;
+        -c) uuid=$(awk -v k="$3" -v p="$5" '$1 == k && $2 == p {print $3}' "$d/parts")
+            for i in $(seq 0 99); do n=$(printf %04X "$i"); grep -q "^$n|" "$s" || break; done
+            echo "$n|$7|HD($5,GPT,$uuid,0x800,0x100000)/$9" >> "$s"
+            o=$(cat "$d/order"); echo "$n${o:+,$o}" > "$d/order" ;;
+      esac ;;
+esac
+EOF2
+  cat > "$fake/lsblk" <<'EOF2'
+#!/bin/bash
+d=$(dirname "$0"); dev=${!#}
+case "$*" in
+  *PATH,PARTUUID*) awk '{print $4, $3}' "$d/parts" ;;
+  *PKNAME*) awk -v x="$dev" '$4 == x {sub("/dev/", "", $1); print $1}' "$d/parts" ;;
+  *PARTN*) awk -v x="$dev" '$4 == x {print $2}' "$d/parts" ;;
+  *PARTUUID*) awk -v x="$dev" '$4 == x {print $3}' "$d/parts" ;;
+esac
+EOF2
+  printf '#!/bin/sh\necho /dev/sdb1\n' > "$fake/findmnt"        # this install's EFI partition
+  chmod +x "$fake/efibootmgr" "$fake/lsblk" "$fake/findmnt"
+}
+
+@test "after a failed install, another RoninOS's entry comes back while a third RoninOS has one on another disk" {
+  # audit 10 (16 Dec): the undo rebuilt an entry only when no RoninOS entry was left (grub-install
+  # used to delete them all); with --no-nvram another disk's stays, and the entry was lost for good
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n/dev/nvme0n1 1 aaaa-0001 /dev/nvme0n1p1\n' > "$fake/parts"
+  printf '%s\n' '0000|Windows Boot Manager|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\Microsoft\Boot\bootmgfw.efi' \
+    '0003|RoninOS|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0004|RoninOS|HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' > "$fake/state"
+  echo 0003,0000,0004 > "$fake/order"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo old > "$esp/EFI/RoninOS/shimx64.efi"
+  # the install, as roninos-install runs it: keep, grub-install, the entry; then it fails
+  args=$(keep_boot "$esp" "$(mktemp -d)/keep"); mapfile -t a <<<"$args"
+  echo new > "$esp/EFI/RoninOS/shimx64.efi"
+  boot_entry "$esp"
+  run undo "$esp" "${a[@]}"
+  echo "$output"; cat "$fake/calls" "$fake/state" "$fake/order"; [ "$status" -eq 0 ]
+  [ "$(grep -c '|RoninOS|HD(1,GPT,bbbb-0001,' "$fake/state")" = 1 ]
+  grep -q '^0004|RoninOS|HD(1,GPT,aaaa-0001,' "$fake/state"
+  n=$(sed -n 's/^\([0-9A-F]*\)|RoninOS|HD(1,GPT,bbbb-0001,.*/\1/p' "$fake/state")
+  [ "$(cat "$fake/order")" = "$n,0000,0004" ]
+  [ "$(cat "$esp/EFI/RoninOS/shimx64.efi")" = old ]
+}
+
+@test "the undo brings back no entry that is still there, even with RoninOS entries on two disks" {
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n/dev/nvme0n1 1 aaaa-0001 /dev/nvme0n1p1\n' > "$fake/parts"
+  printf '%s\n' '0000|Windows Boot Manager|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\Microsoft\Boot\bootmgfw.efi' \
+    '0004|RoninOS|HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' > "$fake/state"
+  echo 0000,0004 > "$fake/order"
+  esp=$(mktemp -d)
+  args=$(keep_boot "$esp" "$(mktemp -d)/keep"); mapfile -t a <<<"$args"
+  mkdir -p "$esp/EFI/RoninOS"; echo new > "$esp/EFI/RoninOS/shimx64.efi"
+  boot_entry "$esp"
+  run undo "$esp" "${a[@]}"
+  echo "$output"; cat "$fake/state"; [ "$status" -eq 0 ]
+  [ "$(cat "$fake/state")" = "$(printf '%s\n' '0000|Windows Boot Manager|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\Microsoft\Boot\bootmgfw.efi' \
+    '0004|RoninOS|HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi')" ]
+  [ "$(cat "$fake/order")" = 0000,0004 ]
+  [ ! -e "$esp/EFI/RoninOS" ]
+}
+
+@test "an entry gone from before is not made twice when its RoninOS still has one on that partition" {
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n/dev/nvme0n1 1 aaaa-0001 /dev/nvme0n1p1\n' > "$fake/parts"
+  printf '%s\n' '0004|RoninOS|HD(1,GPT,AAAA-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0006|RoninOS backup|HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\Tools\backup.efi' > "$fake/state"
+  echo 0004,0006 > "$fake/order"
+  entries=$(mktemp)
+  printf '%s\n' 'BootOrder: 0003,0004' 'Boot0003* RoninOS	HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    'Boot0004* RoninOS	HD(1,GPT,AAAA-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    'Boot0006* RoninOS backup	HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\Tools\backup.efi' > "$entries"
+  run undo "$(mktemp -d)" "0003,0004,0006" "0003 0004 0006" "" "$entries"
+  echo "$output"; cat "$fake/calls" "$fake/state"; [ "$status" -eq 0 ]
+  ! grep -q -- ' -c ' "$fake/calls" || false
+  [ "$(cat "$fake/order")" = 0004,0006 ]
+  # only "RoninOS backup" left on that partition: it is not RoninOS's entry, so one comes back
+  grep -v '^0004|' "$fake/state" > "$fake/s2"; mv "$fake/s2" "$fake/state"; echo 0006 > "$fake/order"; : > "$fake/calls"
+  run undo "$(mktemp -d)" "0003,0004,0006" "0003 0004 0006" "" "$entries"
+  echo "$output"; cat "$fake/calls" "$fake/state"; [ "$status" -eq 0 ]
+  [ "$(grep -c -- ' -c ' "$fake/calls")" = 1 ]
+  grep -q '^0006|RoninOS backup|' "$fake/state"
+}
+
+@test "a whole-disk install replaces the RoninOS entries of the partitions it wiped, and only those" {
+  # audit 10 (16 Dec): the new EFI partition has a new PARTUUID, so the last install's entry on the
+  # same disk never matched it: every reinstall left one more dead "RoninOS" in the firmware's menu
+  fake_firmware
+  printf '/dev/sdb 1 cccc-0001 /dev/sdb1\n/dev/nvme0n1 1 aaaa-0001 /dev/nvme0n1p1\n' > "$fake/parts"
+  printf '%s\n' '0001|RoninOS|HD(1,GPT,DEAD-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0002|RoninOS|HD(1,GPT,aaaa-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0005|Windows Boot Manager|HD(1,GPT,dead-0001,0x800,0x100000)/\EFI\Microsoft\Boot\bootmgfw.efi' > "$fake/state"
+  echo 0001,0005,0002 > "$fake/order"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/shimx64.efi"
+  run boot_entry "$esp" dead-0001 dead-0002
+  echo "$output"; cat "$fake/state"; [ "$status" -eq 0 ]
+  ! grep -q '^0001|' "$fake/state" || false                          # the wiped disk's RoninOS: gone
+  grep -q '^0002|RoninOS|HD(1,GPT,aaaa-0001,' "$fake/state"           # another disk's: stays
+  grep -q '^0005|Windows Boot Manager|' "$fake/state"                 # not RoninOS's to delete
+  [ "$(grep -c '|RoninOS|HD(1,GPT,cccc-0001,' "$fake/state")" = 1 ]
+}
+
+@test "the whole-disk install reads the disk's partitions before wiping it, and the boot entry gets them" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  w=$(grep -n 'wipefs -a "$disk"' "$f" | head -n 1 | cut -d: -f1)
+  # kept on the live system: a try that failed after wiping still has its list on the next try
+  r=$(grep -n 'lsblk -lno PARTUUID "$disk" >> "$wiped_file"' "$f" | head -n 1 | cut -d: -f1)
+  [ -n "$r" ]; [ -n "$w" ]; [ "$r" -lt "$w" ]
+  grep -q '^wiped="" wiped_file=/run/roninos-install-wiped$' "$f"
+  grep -q '"$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped' "$f"
+}
+
+@test "GRUB and shim updates on the installed system never touch the firmware's boot entries" {
+  # audit 10 (16 Dec): grub-efi-amd64's and shim-signed's scripts run grub-install on every update,
+  # without --no-nvram unless grub2/update_nvram is false: each update deleted any entry named
+  # RoninOS, another disk's too (the VM install test checks this on the installed system)
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q "grub-efi-amd64 grub2/update_nvram boolean false" "$f"
+  # shim's script then asks whether to turn Secure Boot's checks off (default yes); unanswered, it
+  # fails, and a shim update left apt broken on every PC with Secure Boot and a driver built here
+  grep -q "shim-signed-common shim/disable_secureboot boolean false" "$f"
+  o=$(grep -n 'mark offline packages' "$f" | cut -d: -f1)
+  s=$(grep -n 'grub2/update_nvram boolean false' "$f" | cut -d: -f1)
+  [ "$s" -gt "$o" ]
 }
 
 # --- audit 9 (16 Dec): grub-install deletes every boot entry with "RoninOS" in its text, any disk
@@ -577,7 +731,8 @@ case "$*" in
       printf 'Boot0000* Windows Boot Manager\tHD(1,GPT,aaaa-0000,0x800,0x100000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi\n'
       printf 'Boot0001* RoninOS\tHD(1,GPT,2222-2222,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n'
       printf 'Boot0002* RoninOS\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n'
-      printf 'Boot0003* My roninos backup tool\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\Tools\\roninos.efi\n' ;;
+      printf 'Boot0003* My roninos backup tool\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\Tools\\roninos.efi\n'
+      printf 'Boot0006* RoninOS backup\tHD(1,GPT,1111-1111,0x800,0x100000)/\\EFI\\Tools\\backup.efi\n' ;;
 esac
 EOF2
   printf '#!/bin/sh\necho /dev/nvme1n1p1\n' > "$fake/findmnt"
@@ -600,6 +755,7 @@ EOF2
   grep -qx 'efibootmgr -q -b 0002 -B' "$fake/calls"               # the one on this EFI partition: replaced
   ! grep -q -- '-b 0001 -B' "$fake/calls" || false                 # another disk's RoninOS: stays
   ! grep -q -- '-b 0003 -B' "$fake/calls" || false                 # names roninos, is not RoninOS: stays
+  ! grep -q -- '-b 0006 -B' "$fake/calls" || false                 # "RoninOS backup" is not RoninOS: stays
   grep -qF 'efibootmgr -q -c -d /dev/nvme1n1 -p 1 -L RoninOS -l \EFI\RoninOS\shimx64.efi' "$fake/calls"
 }
 

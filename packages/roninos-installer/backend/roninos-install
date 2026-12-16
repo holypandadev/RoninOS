@@ -202,8 +202,13 @@ part_dev() {   # the device of partition number <n> of the disk (nothing when th
 trap cleanup EXIT
 
 progress 2 "Preparing the disk"
+# PARTUUIDs of the partitions a whole-disk install wipes: their old boot entries go too. Kept on
+# the live system, so a try that failed after wiping still has the list on the next try.
+wiped="" wiped_file=/run/roninos-install-wiped
 case $mode in
   whole)
+    lsblk -lno PARTUUID "$disk" >> "$wiped_file" 2>/dev/null || true
+    wiped=$(sort -u "$wiped_file" 2>/dev/null | tr '\n' ' ' || true)
     wipefs -a "$disk"
     sgdisk --zap-all "$disk"
     sgdisk -n1:0:+1G -t1:ef00 -c1:"EFI system" -n2:0:0 -t2:8304 -c2:RoninOS "$disk"
@@ -357,6 +362,13 @@ if [ -d "$OFFLINE_DEBS" ] && ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
   mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
   mark offline packages; inroot sh -c 'dpkg -i --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
 fi
+# GRUB's and shim's updates run grub-install, which deletes every boot entry named RoninOS (another
+# disk's too) unless told to leave the firmware's entries alone. RoninOS makes its own entry.
+# shim's script then asks whether to turn Secure Boot's checks off (default yes, for drivers DKMS
+# built here); unanswered, as in every automatic update, it fails and leaves the update half done.
+# No: RoninOS says how to enrol its DKMS key when a driver needs it.
+printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
+  "shim-signed-common shim/disable_secureboot boolean false" | inroot debconf-set-selections
 # Kernel modules built by DKMS (the virtual camera's) are signed with a key of this PC's own: the ISO
 # carries none, since a shared one would be published with it. dkms makes the key while it rebuilds.
 if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
@@ -423,7 +435,8 @@ fi
 # --no-nvram: grub-install would delete every boot entry naming RoninOS, another disk's included;
 # the entry is made by roninos-install-boot-entry, which replaces only one on this EFI partition
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
-mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi"
+# shellcheck disable=SC2086 # one argument per wiped partition
+mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
 [ "$mode" = whole ] || [ -n "$new_esp" ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram

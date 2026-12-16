@@ -8,6 +8,15 @@ roninos-installer (0.1.10) trixie; urgency=medium
     grub-install --no-nvram: grub-install deleted every entry naming
     RoninOS, another disk's RoninOS included. Only an entry on the same EFI
     partition is replaced now.
+  * A whole-disk install also replaces the RoninOS entries of the partitions
+    it wiped, and the undo brings back another RoninOS's entry even while a
+    third RoninOS has one on another disk. Putting another RoninOS's boot
+    loader back needs room for one copy only. An entry named "RoninOS
+    backup" is not RoninOS's.
+  * GRUB's and shim's updates on the installed system leave the firmware's
+    boot entries alone (grub2/update_nvram false), and a shim update no
+    longer fails on a PC with Secure Boot and a driver DKMS built
+    (shim/disable_secureboot false).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 11:09:20 -0400
 

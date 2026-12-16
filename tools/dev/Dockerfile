@@ -10,4 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN curl -fsSLo /tmp/gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
     && echo "${GITLEAKS_SHA256}  /tmp/gl.tgz" | sha256sum -c - \
     && tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks && rm /tmp/gl.tgz
+# actionlint: every workflow is one GitHub accepts (tests/workflows.bats)
+ARG ACTIONLINT_VERSION=1.7.12
+ARG ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+RUN curl -fsSLo /tmp/al.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+    && echo "${ACTIONLINT_SHA256}  /tmp/al.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/al.tgz -C /usr/local/bin actionlint && rm /tmp/al.tgz
 RUN git config --system --add safe.directory '*'
