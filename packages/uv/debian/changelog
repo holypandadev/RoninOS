@@ -1,3 +1,9 @@
+uv (0.13.16) trixie; urgency=medium
+
+  * uv 0.13.16 (was 0.13.15), built and tested by the daily check.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 07:57:03 -0000
+
 uv (0.13.15) trixie; urgency=medium
 
   * uv 0.13.15 (was 0.13.14), built and tested by the daily check.
