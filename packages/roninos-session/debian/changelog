@@ -1,3 +1,10 @@
+roninos-session (0.1.11) trixie; urgency=medium
+
+  * Title bars: Helium, no longer shipped, leaves the list of apps that draw
+    their own.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 07:08:11 -0400
+
 roninos-session (0.1.10) trixie; urgency=medium
 
   * The dock starts with Firefox pinned, in place of Helium.

@@ -335,3 +335,45 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   [ -e "$d/site/$sum" ]
   grep -q 'UPSTREAM_MAX:-900' tools/publish-upstream.sh
 }
+
+@test "publish-upstream.sh makes room before uploading, so a release at GitHub's limit still takes a new Firefox" {
+  # audit 7 (16 Dec): the oldest copies were dropped only after uploading; at the limit the upload
+  # failed first and every later publish failed the same way. A fake gh keeps the release in a folder
+  # and refuses an upload past LIMIT assets, as GitHub does past 1000.
+  d=$(mktemp -d); mkdir -p "$d/site" "$d/bin"
+  printf '#!/bin/sh\necho "$1" > "$2"\n' > "$d/fetch"; chmod +x "$d/fetch"
+  cat > "$d/bin/gh" <<SH
+#!/bin/bash
+site=$d/site
+case "\$*" in
+  "release view upstream"*"--json assets"*) ls "\$site" ;;
+  "release view upstream"*) exit 0 ;;
+  "api repos/"*"/releases/tags/upstream"*) echo 1 ;;
+  "api --paginate repos/"*"/releases/1/assets"*) for f in "\$site"/*; do [ -e "\$f" ] && echo "\$(date -u -r "\$f" +%Y-%m-%dT%H:%M:%SZ) \${f##*/}"; done ;;
+  "release upload upstream"*) [ "\$(ls "\$site" | wc -l)" -lt "\$LIMIT" ] || { echo "HTTP 422: too many assets" >&2; exit 1; }
+                              cp "\${@: -1}" "\$site/" ;;
+  "release delete-asset upstream "*) rm -f "\$site/\$4" ;;
+  *) echo "unexpected gh \$*" >&2; exit 1 ;;
+esac
+SH
+  chmod +x "$d/bin/gh"
+  n=$(UPSTREAM_PUBLISH="local:$d/count" UPSTREAM_FETCH="$d/fetch" tools/publish-upstream.sh | grep -c '^copied')
+  # a full release of old copies nothing pins
+  max=$((n + 10))
+  for i in $(seq 1 "$max"); do echo old > "$d/site/$(printf %064d "$i")"; touch -d "@$((1767225600 + i * 60))" "$d/site/$(printf %064d "$i")"; done
+  PATH="$d/bin:$PATH" LIMIT=$max UPSTREAM_PUBLISH=github UPSTREAM_FETCH="$d/fetch" UPSTREAM_MAX=$max \
+    run tools/publish-upstream.sh
+  echo "$output" | tail -n 5; [ "$status" -eq 0 ]
+  [ "$(grep -c '^copied' <<<"$output")" = "$n" ]
+  [ "$(ls "$d/site" | wc -l)" -le "$max" ]
+  # the oldest went first; the newest old ones stayed
+  [ ! -e "$d/site/$(printf %064d 1)" ]; [ -e "$d/site/$(printf %064d "$max")" ]
+}
+
+@test "a failed copy of the upstream files says so on its own, not as a failed publish of the packages" {
+  step=$(sed -n '/- name: Keep a copy of the pinned upstream files/,/^  [a-z]/p' .github/workflows/publish.yml)
+  grep -q 'id: upstream' <<<"$step"
+  grep -q 'continue-on-error: true' <<<"$step"
+  grep -q "if: steps.upstream.outcome == 'failure'" <<<"$step"
+  grep -q 'Upstream copies were not updated' <<<"$step"
+}

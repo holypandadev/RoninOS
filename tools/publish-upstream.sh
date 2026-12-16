@@ -68,6 +68,35 @@ Not used by apt." \
   *) die "unknown UPSTREAM_PUBLISH target: $target" ;;
 esac
 
+# GitHub takes at most 1000 assets per release, and each Firefox or Nvidia release adds ~100. Room
+# is made before uploading: the copies to add plus those kept stay within UPSTREAM_MAX, dropping the
+# oldest copies nothing pins any more (a build of an old commit then needs the upstream site for those).
+max=${UPSTREAM_MAX:-900}
+pinned=$(cut -f1 <<<"$list")
+case $target in
+  local:*) all=$(cd "$site" && ls -tr) ;;
+  github)
+    rid=$(gh api "repos/$gh_repo/releases/tags/upstream" -q .id) || die "cannot read the release \"upstream\""
+    # oldest first, across every page
+    all=$(gh api --paginate "repos/$gh_repo/releases/$rid/assets?per_page=100" -q '.[] | "\(.created_at) \(.name)"' \
+          | sort | cut -d' ' -f2) || die "cannot list the copies" ;;
+esac
+have=$all
+adding=$(grep -cvxF -f <(printf '%s\n' "$have") <<<"$pinned" || true)
+[ "$(grep -c . <<<"$pinned")" -le "$max" ] || die "more pinned files than UPSTREAM_MAX ($max): raise it or split the release"
+extra=$(( $(grep -c . <<<"$all" || true) + adding - max ))
+while [ "$extra" -gt 0 ] && IFS= read -r name; do
+  [ -n "$name" ] || continue
+  grep -qxF "$name" <<<"$pinned" && continue
+  case $target in
+    local:*) rm -f "$site/$name" ;;
+    github) gh release delete-asset upstream "$name" -R "$gh_repo" -y >/dev/null || continue ;;
+  esac
+  echo "dropped the copy $name: nothing pins it any more"
+  have=$(grep -vxF "$name" <<<"$have" || true)
+  extra=$((extra - 1))
+done <<<"$all"
+
 missed=0
 while IFS=$'\t' read -r sum url; do
   grep -qxF "$sum" <<<"$have" && continue
@@ -87,27 +116,3 @@ while IFS=$'\t' read -r sum url; do
   echo "copied $url"
 done <<<"$list"
 [ "$missed" -eq 0 ] || echo "publish-upstream: $missed file(s) not copied this time" >&2
-
-# GitHub takes at most 1000 assets per release, and each Firefox or Nvidia release adds ~100: above
-# UPSTREAM_MAX, the oldest copies nothing pins any more go (a build of an old commit then needs the
-# upstream site for those).
-max=${UPSTREAM_MAX:-900}
-pinned=$(cut -f1 <<<"$list")
-case $target in
-  local:*) all=$(cd "$site" && ls -tr) ;;
-  github)
-    rid=$(gh api "repos/$gh_repo/releases/tags/upstream" -q .id) || die "cannot read the release \"upstream\""
-    # oldest first, across every page
-    all=$(gh api --paginate "repos/$gh_repo/releases/$rid/assets?per_page=100" -q '.[] | "\(.created_at) \(.name)"' \
-          | sort | cut -d' ' -f2) || die "cannot list the copies" ;;
-esac
-extra=$(( $(grep -c . <<<"$all" || true) - max ))
-while [ "$extra" -gt 0 ] && IFS= read -r name; do
-  grep -qxF "$name" <<<"$pinned" && continue
-  case $target in
-    local:*) rm -f "$site/$name" ;;
-    github) gh release delete-asset upstream "$name" -R "$gh_repo" -y >/dev/null || continue ;;
-  esac
-  echo "dropped the copy $name: nothing pins it any more"
-  extra=$((extra - 1))
-done <<<"$all"

@@ -88,9 +88,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-sources.sh
       - name: Keep a copy of the pinned upstream files, for when their sites are down
+        id: upstream
+        # the batch is already out: a failure here is said on its own, not as a failed publish
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-upstream.sh
+      - name: Say that the upstream copies were not updated
+        if: steps.upstream.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue create -t "Upstream copies were not updated" -b "The batch was published, but keeping copies of the pinned upstream files failed: a build may need those sites until the next publish. Run: $run"
 
   # main has already moved to what this was publishing: a failure here must not go unseen
   alert:

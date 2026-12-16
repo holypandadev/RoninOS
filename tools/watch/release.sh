@@ -18,7 +18,11 @@ for c in leaks tool-tests packages; do
   gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success \
     -f context="$c" -f target_url="$run" -f description="Passed in the daily check" >/dev/null
 done
-git push -q "$REMOTE" HEAD:refs/heads/main
+git push -q "$REMOTE" HEAD:refs/heads/main || {
+  echo "main moved just before it was moved to the candidate: nothing published, the next check starts from main"
+  git push -q "$REMOTE" --delete "refs/heads/$BRANCH"
+  exit 1
+}
 git push -q "$REMOTE" --delete "refs/heads/$BRANCH"
 for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
   # a part alone passed: the issue stays open for the parts still held back

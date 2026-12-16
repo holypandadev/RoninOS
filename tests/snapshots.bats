@@ -479,3 +479,26 @@ SH
   [[ $output == *"/srv/stuck"* ]]
   [ ! -e "$t/@restored" ]
 }
+
+@test "Keep this version: a replaced system that could not be deleted, with nothing left in it, is said as such" {
+  # audit 7 (16 Dec): it said "could not be moved out of it:" followed by an empty list
+  r=packages/roninos-snapshots/files/roninos-restore
+  t=$W/top; mkdir -p "$t/@snapshots/4/snapshot/usr" "$t/@/usr" "$t/@previous/usr"
+  b=$W/bin; mkdir -p "$b"
+  cat > "$b/btrfs" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+  "subvolume list") exit 0 ;;
+  "subvolume delete") exit 0 ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod 755 "$b/btrfs"
+  echo "root=UUID=x ro roninos.snapshot=4" > "$W/cmdline"
+  run env PATH="$b:$PATH" RONINOS_CMDLINE="$W/cmdline" RONINOS_RESTORE_TOP="$t" bash "$r" 4 --no-reboot
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ $output != *"could not be moved out of it"* ]]
+  [[ $output == *"could not be deleted"* ]]
+  [ ! -e "$t/@restored" ]
+}

@@ -34,7 +34,8 @@ for n in $before; do [[ $now == *" $n "* ]] || gone="$gone $n"; done
 if [ -n "$gone" ] && [ -z "$(roninos)" ]; then
   for n in $gone; do
     line="" dev="" loader=""
-    if [ -n "$entries" ] && [ -r "$entries" ]; then
+    # the saved `efibootmgr -v` is used when it lists entries; empty (it failed), the kept folder is
+    if [ -n "$entries" ] && grep -qE '^Boot[0-9A-Fa-f]{4}' "$entries" 2>/dev/null; then
       line=$(grep -m1 -E "^Boot$n\*? +RoninOS[[:space:]]" "$entries" || true)
       [ -n "$line" ] || continue                       # not a RoninOS entry: not ours to bring back
       if [[ $line =~ HD\([0-9]+,GPT,([0-9A-Fa-f-]+), ]]; then

@@ -52,7 +52,7 @@ hl.plugin.hyprbars.add_button({
 -- Before 2026-12-10 every window had one, so Discord, the browser and GNOME apps showed two.
 for _, class in ipairs({
     "^(discord|vesktop|Slack|spotify|obsidian|code|Code|code-oss|VSCodium)$",  -- Electron apps
-    "^(helium|Helium|chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
+    "^(chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
     "^(org\\.gnome\\..*|gnome-.*|nautilus|org\\.gnome\\.Nautilus|org\\.gnome\\.Terminal)$",  -- GTK/libadwaita
     "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client|com\\.valvesoftware\\.Steam|steam)$",
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header

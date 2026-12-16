@@ -7,6 +7,11 @@
 # Commits the staged and changed files with out/watch.md as the message; prints branch=<name> when
 # it pushed one.
 set -euo pipefail
+# one check runs at a time (concurrency group "watch"): any watch/ branch left by an earlier one
+# (cancelled, or its push of main failed) goes now
+git ls-remote "$REMOTE" 'refs/heads/watch/*' | cut -f2 | while read -r old; do
+  git push -q "$REMOTE" --delete "$old" && echo "deleted ${old#refs/heads/}, left by an earlier check"
+done
 now=$(git ls-remote "$REMOTE" refs/heads/main | cut -f1)
 [ -n "$now" ] || { echo "push-candidate: cannot read main" >&2; exit 1; }
 if [ "$now" != "$BASE" ]; then

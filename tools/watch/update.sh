@@ -55,6 +55,8 @@ if wanted firefox; then
     { echo "Firefox stays at ${have%%~*}: what Mozilla's repository served could not be trusted."; echo
       sed 's/^/    /' "$err"; } > out/firefox-held.md
   else
+    # checked and trusted: the check may close an open "Firefox held back"
+    : > out/firefox-trusted
     want=$(awk '/\/firefox_/{print $3; exit}' "$new")
     if [ -n "$want" ] && [ "$want" != "$have" ]; then
       cp "$new" mirror/firefox.list

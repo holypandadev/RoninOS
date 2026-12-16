@@ -460,3 +460,43 @@ PY
   step=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml)
   grep -q 'gh issue close' <<<"$step"
 }
+
+@test "update.sh marks Firefox as checked and trusted only when it was: a part alone or no answer from Mozilla leaves the issue open" {
+  # audit 7 (16 Dec): the issue was closed whenever firefox-held.md was missing, also when Firefox
+  # was not checked at all
+  fake_tree
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]; [ -e "$t/out/firefox-trusted" ]
+  rm -f "$t/out/firefox-trusted"
+  run env WATCH_ONLY=backports "$t/tools/watch/update.sh" "$t"
+  [ ! -e "$t/out/firefox-trusted" ]
+  printf '#!/bin/sh\nexit 3\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ ! -e "$t/out/firefox-trusted" ]
+  step=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml)
+  grep -q 'if \[ -e out/firefox-trusted \]' <<<"$step"
+  [ "$(grep -n 'gh issue close' <<<"$step" | cut -d: -f1)" -gt "$(grep -n 'firefox-trusted' <<<"$step" | head -n1 | cut -d: -f1)" ]
+}
+
+@test "a candidate branch left by an earlier check goes at the next one, and a failed push of main deletes its candidate" {
+  # audit 7 (16 Dec): a cancelled run, or main moving between the checkout and the push, left watch/ branches
+  r=$(mktemp -d); trunk=main
+  printf '#!/bin/sh\nexit 0\n' > "$b/gh"; chmod +x "$b/gh"
+  git init -q --bare -b "$trunk" "$r/o.git"
+  git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; base=$(git rev-parse HEAD)
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk" "+$base:refs/heads/watch/left-behind"
+  echo v2 > versions.toml; git add versions.toml
+  run env REMOTE="$r/o.git" BASE="$base" BRANCH=watch/new "$BATS_TEST_DIRNAME/../tools/watch/push-candidate.sh"
+  echo "$output"; [ "$status" -eq 0 ]
+  ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/left-behind || false
+  git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/new
+  # release: main cannot take the push (a hook stands for main moving at that moment)
+  printf '#!/bin/sh\nwhile read o n ref; do [ "$ref" = refs/heads/main ] && exit 1; done; exit 0\n' > "$r/o.git/hooks/pre-receive"
+  chmod +x "$r/o.git/hooks/pre-receive"
+  git fetch -q "$r/o.git" "refs/heads/$trunk"; git checkout -q FETCH_HEAD
+  run env PATH="$b:$PATH" REMOTE="$r/o.git" BRANCH=watch/new ONLY= GITHUB_SERVER_URL=https://github.com \
+    GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"
+  echo "$output"; [ "$status" -eq 1 ]
+  ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/new || false
+}
