@@ -526,7 +526,7 @@ QString HubService::InstallDeb(const QString &name)
     if (!m_catalog.debAppPackages().contains(name))
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     return startJob(aptInstallArgs(name), AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
@@ -547,7 +547,7 @@ QString HubService::InstallDriver(const QString &driver)
         return reject(QStringLiteral("UnknownDriver"), QStringLiteral("RoninHub doesn't offer that driver.")), QString();
     // a kernel driver: always the admin password, never the store's no-password rule
     return authorize(QStringLiteral("org.roninos.hub.driver"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     if (!preferencesWithout580Pin(qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")), prefsWithout580Dir()))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't install the NVIDIA driver. Try again later.")), QString();
@@ -707,7 +707,7 @@ QString HubService::RemoveDeb(const QString &name)
     if (!m_catalog.debAppPackages().contains(name) && !fromFile)
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     const RemovalVerdict verdict = checkRemoval(AptRunner::simulate({QStringLiteral("remove"), QStringLiteral("--"), name}),
                                                 protectedPackages(), importantInstalledPackages(statusFile()));
@@ -753,12 +753,12 @@ QString HubService::InstallFile(const QString &path)
     const QString problem = checkCallerFile({S_ISREG(st.st_mode), uint(st.st_mode & 07777), uint(st.st_uid), qint64(st.st_size)}, callerUid());
     if (!problem.isEmpty())
         return reject(QStringLiteral("BadFile"), problem), QString();
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     return authorize(QStringLiteral("org.roninos.hub.install-file"), true, [=, this] {
         (void)closer;  // the file stays open until polkit has answered
     // asked again: another job may have started while the password was asked
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
 
     // Every check below, and apt, see only the helper's own copy.
@@ -820,7 +820,7 @@ QString HubService::Refresh()
 {
     touch();
     return authorize(QStringLiteral("org.roninos.hub.refresh"), false, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // A source from outside RoninOS that fails (unreachable, bad signature) is left out of the
     // batch and said plainly; it never fails the check for RoninOS's own updates.
@@ -944,7 +944,7 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     if (const QString problem = chosenUpdatesProblem(packages); !problem.isEmpty())
         return reject(QStringLiteral("InvalidName"), problem), QString();
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // An update from an outside source that can't go in with the rest stays out of the batch, and
     // so does a source that makes the whole upgrade fail; each is said plainly in Updates.
@@ -1064,7 +1064,7 @@ QString HubService::RestartToUpdate()
     if (QFileInfo(stateDir() + QStringLiteral("/staged")).size() == 0)
         return reject(QStringLiteral("NothingStaged"), QStringLiteral("There's no downloaded update to install.")), QString();
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // systemd boots into system-update.target when /system-update exists; the update service
     // removes it before anything else.
@@ -1099,7 +1099,7 @@ QString HubService::RemoveSource(const QString &file)
         || !isExternalSourceFile(fi.fileName()) || ::lstat(QFile::encodeName(file).constData(), &st) != 0 || !S_ISREG(st.st_mode))
         return reject(QStringLiteral("NotASource"), refused), QString();
     return authorize(QStringLiteral("org.roninos.hub.install-file"), true, [=, this] {
-    if (m_apt.isRunning())
+    if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     QFile f(file);
     const QList<AptSource> entries = f.open(QIODevice::ReadOnly) ? parseSourceFile(file, QString::fromUtf8(f.read(1 << 20))) : QList<AptSource>{};
