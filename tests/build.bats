@@ -419,6 +419,18 @@ make_dsc() {
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
 }
 
+@test "a package named the way Mozilla names it reaches the ISO: live-build takes only <name>_<version>_<arch>.deb" {
+  # 2026-12-15: firefox_162.0.1~build1_amd64_<hash>.deb was left out ("firefox is not installable")
+  d=$(mktemp -d); o=$(mktemp -d); p=$(mktemp -d)
+  for a in amd64 all; do
+    mkdir -p "$p/$a/DEBIAN"
+    printf 'Package: ff-%s\nVersion: 1:2.0~build1\nArchitecture: %s\nMaintainer: t <t@example.org>\nDescription: t\n' "$a" "$a" > "$p/$a/DEBIAN/control"
+    dpkg-deb -b -Zgzip "$p/$a" "$d/ff-${a}_2.0~build1_${a}_9ad28bc7df840f0e8b34ffdcf0d46138.deb" >/dev/null
+  done
+  live/select-debs.sh "$d" "$o"
+  [ "$(ls "$o" | sort | tr '\n' ' ')" = "ff-all_2.0~build1_all.deb ff-amd64_2.0~build1_amd64.deb " ]
+}
+
 @test "the ISO build uses only tracked files: every RoninOS hook and the live user's package are in git" {
   # 2026-12-11: CI built an ISO without the boot-ready hook and user-setup, which only existed locally
   for h in live/config/hooks/normal/*; do
