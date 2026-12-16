@@ -52,6 +52,8 @@ struct FakeDebs : IDebs {
     // What apt says a choice of updates needs: the plan for "a b" is plans["a b"], else the choice itself.
     QHash<QString, QList<UpgradeInfo>> plans;
     QString planError;
+    qint64 listsFetched = 0;
+    qint64 listsFetchedAt() const override { return listsFetched; }
     QStringList planCalls;
     QList<UpgradeInfo> planUpgrades(const QStringList &packages, QString *error) override
     {

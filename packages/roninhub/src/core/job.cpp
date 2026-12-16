@@ -13,14 +13,15 @@ void Job::reportProgress(int percent, const QString &phase)
     }, Qt::QueuedConnection);
 }
 
-void Job::finish(bool ok, const QString &message)
+void Job::finish(bool ok, const QString &message, const QString &refusal)
 {
-    QMetaObject::invokeMethod(this, [this, ok, message] {
+    QMetaObject::invokeMethod(this, [this, ok, message, refusal] {
         if (m_finished)
             return;
         m_finished = true;
         m_ok = ok;
         m_message = message;
+        m_refusal = refusal;
         if (ok)
             m_percent = 100;
         emit finished(ok, message);

@@ -860,6 +860,10 @@ QString HubService::Refresh()
                     QStringLiteral("Couldn't check for updates. Check your internet connection."), [this] {
         unpackIcons();
         m_upgradesStamp.clear();
+        // when the system last checked: what someone who may not refresh reads as their check's time
+        QSaveFile stamp(stateDir() + QStringLiteral("/refreshed"));
+        if (stamp.open(QIODevice::WriteOnly) && stamp.commit())
+            QFile::setPermissions(stateDir() + QStringLiteral("/refreshed"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
     }, {}, [](bool ok, const QString &output) {
         const QList<SkippedSource> failed = failedSources(output, allSources());
         bool onlyExternal = !failed.isEmpty();

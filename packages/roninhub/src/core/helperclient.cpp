@@ -1,5 +1,7 @@
 #include "helperclient.h"
 
+#include <QDateTime>
+#include <QFileInfo>
 #include <QProcess>
 
 #include <QDBusReply>
@@ -67,7 +69,8 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
         if (reply.isError()) {
             const auto e = reply.error();
             const bool ours = e.name().startsWith(QLatin1String("org.roninos.Hub1.Error."));
-            job->finish(false, ours ? e.message() : QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
+            job->finish(false, ours ? e.message() : QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."),
+                        ours ? e.name().mid(int(qstrlen("org.roninos.Hub1.Error."))) : QString());
             return;
         }
         if (m_early.contains(reply.value())) {
@@ -181,6 +184,13 @@ QHash<QString, QStringList> HelperClient::installedFromFiles() const
         out.insert(name, sources);
     }
     return out;
+}
+
+// The helper's mark of its last good refresh (anyone's): the system's lists date from then.
+qint64 HelperClient::listsFetchedAt() const
+{
+    const QFileInfo stamp(stateDir() + QStringLiteral("/refreshed"));
+    return stamp.exists() ? stamp.lastModified().toSecsSinceEpoch() : 0;
 }
 
 QList<SkippedSource> HelperClient::skippedSources() const
