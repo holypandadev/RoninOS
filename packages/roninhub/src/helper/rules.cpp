@@ -278,8 +278,10 @@ QString dkmsKernelKey(const QString &kernel)
     return version + QLatin1Char('-') + abi;
 }
 
-// DKMS's autoinstall_all_kernels, as its postinst reads it: /etc/dkms/framework.conf, then
-// framework.conf.d/*.conf in order, each a shell file; the last assignment wins, set means non-empty.
+// DKMS's autoinstall_all_kernels, as its postinst reads it (dkms_common.postinst.in lines 117-122,
+// tested at line 191 with [ -z ... ]): /etc/dkms/framework.conf, then framework.conf.d/*.conf in
+// order, each sourced as a shell file; the last assignment or unset wins, and any non-empty value
+// ("no" too) turns it on.
 bool dkmsAutoinstallAllKernels(const QString &confDir)
 {
     QStringList files{confDir + QStringLiteral("/framework.conf")};
@@ -287,12 +289,17 @@ bool dkmsAutoinstallAllKernels(const QString &confDir)
     for (const QString &f : d.entryList({QStringLiteral("*.conf")}, QDir::Files, QDir::Name))
         files << d.filePath(f);
     static const QRegularExpression assign(QStringLiteral("^\\s*(?:export\\s+)?autoinstall_all_kernels=(\\S*)"));
+    static const QRegularExpression unset(QStringLiteral("^\\s*unset\\s+(?:\\S+\\s+)*autoinstall_all_kernels(?:\\s|$)"));
     QString value;
     for (const QString &file : std::as_const(files)) {
         QFile f(file);
         if (!f.open(QIODevice::ReadOnly))
             continue;
         for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+            if (unset.match(line).hasMatch()) {
+                value.clear();
+                continue;
+            }
             const auto m = assign.match(line);
             if (!m.hasMatch())
                 continue;

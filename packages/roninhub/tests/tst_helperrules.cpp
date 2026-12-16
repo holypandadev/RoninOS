@@ -238,6 +238,16 @@ private slots:
         QVERIFY(built());                        // framework.conf is read first, the .d files after it
         QFile::remove(conf.path() + "/framework.conf.d/zz-local.conf");
         QVERIFY(!built());
+        // DKMS tests it with [ -z "$autoinstall_all_kernels" ]: any non-empty value turns it on,
+        // "no" too; empty or unset turns it off
+        write("framework.conf.d/zz-local.conf", "autoinstall_all_kernels=no\n");
+        QVERIFY(!built());
+        write("framework.conf.d/zz-local.conf", "autoinstall_all_kernels=\"\"   # off\n");
+        QVERIFY(built());
+        write("framework.conf.d/zz-local.conf", "unset autoinstall_all_kernels\n");
+        QVERIFY(built());
+        write("framework.conf.d/zz-local.conf", "# autoinstall_all_kernels=\"\"\n");   // a comment changes nothing
+        QVERIFY(!built());
     }
     // review of audit 2026-12-16 (sixth): only the NVIDIA DKMS package failing to configure (its
     // build) is a failed build; a removal that fails, or another module's build, is not.
