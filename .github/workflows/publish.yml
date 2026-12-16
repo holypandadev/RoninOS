@@ -94,14 +94,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-upstream.sh
-      - name: Say that the upstream copies were not updated
-        if: steps.upstream.outcome == 'failure'
+      - name: Say how the upstream copies went
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.upstream.outcome }}
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          gh issue create -t "Upstream copies were not updated" -b "The batch was published, but keeping copies of the pinned upstream files failed: a build may need those sites until the next publish. Run: $run"
+          t="Upstream copies were not updated"
+          mkdir -p out
+          if [ "$OUTCOME" = failure ]; then
+            echo "The batch was published, but keeping copies of the pinned upstream files failed: a build may need those sites until a later publish copies them. Run: $run" > out/upstream-issue.md
+          elif [ -s out/upstream-missed.txt ]; then
+            { echo "The batch was published, but these pinned files were not copied this time, as their sites did not answer: a build needs those sites until a later publish copies them. Run: $run"
+              echo; sed 's/^/- /' out/upstream-missed.txt; } > out/upstream-issue.md
+          else
+            tools/issue.sh close "$t" "Every pinned upstream file is copied: $run"
+            exit 0
+          fi
+          tools/issue.sh open "$t" out/upstream-issue.md
 
   # main has already moved to what this was publishing: a failure here must not go unseen
   alert:

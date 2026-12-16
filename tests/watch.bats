@@ -60,7 +60,7 @@ fake_tree() {
   printf '#!/bin/sh\nprintf "# Firefox\\nhttps://m/firefox_162.0.1~build1_amd64.deb 22 162.0.1~build1\\nhttps://m/firefox-l10n-fr_162.0.1~build1_all.deb 33 162.0.1~build1\\n"\n' > "$t/tools/firefox/make-list.sh"
   chmod +x "$t"/tools/*/*.sh
   printf '# gate\nhttp://x/libfoo_1.0_amd64.deb 11 1.0\n' > "$t/mirror/backports.list"
-  printf '# Firefox\nhttps://m/firefox_161.0~build2_amd64.deb 44 161.0~build2\n' > "$t/mirror/firefox.list"
+  printf '# Firefox 161.0~build2 from https://m, index of 2026-12-01T00:00:00Z (x)\nhttps://m/firefox_161.0~build2_amd64.deb 44 161.0~build2\n' > "$t/mirror/firefox.list"
   printf '[mirrorset.backports]\nlist = "mirror/backports.list"\n\n[mirrorset.firefox]\nversion = "161.0"\nlist = "mirror/firefox.list"\n\n[pkg.other]\nversion = "161.0"\n' > "$t/versions.toml"
   echo "https://x/nvidia-driver_620.70.10-1_amd64.deb 00 620.70.10-1" > "$t/packages/roninos-nvidia/mirror.list"
   echo "https://x/nvidia-driver_580.196.11-1_amd64.deb 00 580.196.11-1" > "$t/packages/roninos-nvidia-legacy/mirror.list"
@@ -456,11 +456,6 @@ PY
   [ "$status" -ne 0 ]
 }
 
-@test "the Firefox held back issue is closed once a later index is trusted" {
-  step=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml)
-  grep -q 'gh issue close' <<<"$step"
-}
-
 @test "update.sh marks Firefox as checked and trusted only when it was: a part alone or no answer from Mozilla leaves the issue open" {
   # audit 7 (16 Dec): the issue was closed whenever firefox-held.md was missing, also when Firefox
   # was not checked at all
@@ -473,9 +468,7 @@ PY
   printf '#!/bin/sh\nexit 3\n' > "$t/tools/firefox/make-list.sh"
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
   [ ! -e "$t/out/firefox-trusted" ]
-  step=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml)
-  grep -q 'if \[ -e out/firefox-trusted \]' <<<"$step"
-  [ "$(grep -n 'gh issue close' <<<"$step" | cut -d: -f1)" -gt "$(grep -n 'firefox-trusted' <<<"$step" | head -n1 | cut -d: -f1)" ]
+  # what the check's step then does with it: "the Firefox step of the check, run as written"
 }
 
 @test "a candidate branch left by an earlier check goes at the next one, and a failed push of main deletes its candidate" {
@@ -499,4 +492,87 @@ PY
     GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"
   echo "$output"; [ "$status" -eq 1 ]
   ! git --git-dir="$r/o.git" rev-parse -q --verify refs/heads/watch/new || false
+}
+
+fake_issue_gh() {  # a fake gh with the open issues in $b/issues/<n> (first line: the title)
+  mkdir -p "$b/issues"
+  cat > "$b/gh" <<'SH'
+#!/bin/bash
+d=$(dirname "$0"); echo "$*" >> "$d/gh-calls"
+case "$1 $2" in
+  "issue list") q=$(sed -n 's/.*select(.title == "\(.*\)") .*/\1/p' <<<"$*")
+                for f in "$d"/issues/*; do [ -e "$f" ] && [ "$(head -n1 "$f")" = "$q" ] && echo "${f##*/}"; done; true ;;
+  "issue edit") cp "$d/issues/$3" "$d/x"; { head -n1 "$d/x"; cat "$5"; } > "$d/issues/$3" ;;
+  "issue create") n=$(( $(ls "$d/issues" | sort -n | tail -n1 || echo 0) + 1 )); { echo "$4"; cat "$6"; } > "$d/issues/$n"; echo "https://x/$n" ;;
+  "issue close") mv "$d/issues/$3" "$d/closed-$3" ;;
+  *) ;;
+esac
+SH
+  chmod +x "$b/gh"
+}
+
+@test "tools/issue.sh keeps one open issue per subject: updated, not duplicated, and closed when settled" {
+  # audit 8 (16 Dec): "Upstream copies were not updated" was created anew on every failure
+  fake_issue_gh
+  echo first > "$b/body"
+  PATH="$b:$PATH" tools/issue.sh open "Upstream copies were not updated" "$b/body"
+  echo second > "$b/body"
+  PATH="$b:$PATH" tools/issue.sh open "Upstream copies were not updated" "$b/body"
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]
+  grep -qx second "$b/issues/1"
+  # another subject with a title that contains this one is not touched
+  echo other > "$b/body"; PATH="$b:$PATH" tools/issue.sh open "Upstream copies were not updated (old)" "$b/body"
+  PATH="$b:$PATH" tools/issue.sh close "Upstream copies were not updated" "settled"
+  [ -e "$b/closed-1" ]; [ -e "$b/issues/2" ]
+}
+
+@test "the Firefox step of the check, run as written: opens the issue when held, closes it only when trusted, leaves it otherwise" {
+  # audit 8 (16 Dec): the step was only checked by grep
+  fake_issue_gh
+  body=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml \
+         | sed -n '/run: |/,/- name: List desktop parts/p' | sed '1d;$d' | sed 's/^          //')
+  d=$(mktemp -d); mkdir -p "$d/out" "$d/tools"; cp tools/issue.sh "$d/tools/"
+  step() { (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$body"); }
+  echo "Firefox stays at 162.0.1: the key changed" > "$d/out/firefox-held.md"
+  step; [ "$(ls "$b/issues" | wc -l)" = 1 ]; grep -q "key changed" "$b/issues/1"
+  rm "$d/out/firefox-held.md"
+  step; [ -e "$b/issues/1" ]                       # not checked this run: stays open
+  : > "$d/out/firefox-trusted"
+  step; [ -e "$b/closed-1" ]
+}
+
+@test "the daily check never moves Firefox back to an older version, and a list without its index date holds Firefox" {
+  # audit 8 (16 Dec): Mozilla pulling a release made the newest in a newer index older than ours
+  fake_tree
+  printf '# Firefox 162.0.1~build1 from https://m, index of 2026-12-16T00:00:00Z (x)\nhttps://m/firefox_162.0.1~build1_amd64.deb 22 162.0.1~build1\n' > "$t/mirror/firefox.list"
+  printf '#!/bin/sh\necho "# Firefox 162.0 from https://m, index of 2026-12-20T00:00:00Z (x)"\necho "https://m/firefox_162.0~build1_amd64.deb 44 162.0~build1"\n' > "$t/tools/firefox/make-list.sh"
+  before=$(cat "$t/mirror/firefox.list")
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(cat "$t/mirror/firefox.list")" = "$before" ]
+  [ ! -s "$t/out/watch-parts" ]; [ ! -e "$t/out/firefox-trusted" ]
+  grep -q "older than" "$t/out/firefox-held.md"
+  # the list RoninOS has carries no index date: nothing to compare with, so Firefox waits, loudly
+  rm -f "$t/out/firefox-held.md"
+  sed -i '1s/ index of [^ ]* / /' "$t/mirror/firefox.list"
+  printf '#!/bin/sh\necho "should not run" >&2; exit 0\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]
+  grep -q "no index date" "$t/out/firefox-held.md"
+  [[ $output != *"should not run"* ]]
+}
+
+@test "release: once main has moved, a failure deleting the branch or writing issues does not stop the publish" {
+  # audit 8 (16 Dec): those steps ran under set -e after main moved; a GitHub API error skipped publish
+  r=$(mktemp -d); trunk=main
+  printf '#!/bin/sh\ncase "$1 $2" in "issue list") echo 5 ;; "issue close"|"issue comment") exit 1 ;; esac\nexit 0\n' > "$b/gh"; chmod +x "$b/gh"
+  git init -q --bare -b "$trunk" "$r/o.git"; git init -q -b "$trunk" "$r/w"; cd "$r/w"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; base=$(git rev-parse HEAD)
+  cand=$(git -c user.name=t -c user.email=t@t commit-tree -p "$base" -m c "$(git rev-parse "$base^{tree}")")
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk" "+$cand:refs/heads/watch/1"
+  run env PATH="$b:$PATH" REMOTE="$r/o.git" BRANCH=watch/1 ONLY= GITHUB_SERVER_URL=https://github.com \
+    GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 "$BATS_TEST_DIRNAME/../tools/watch/release.sh"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(git --git-dir="$r/o.git" rev-parse "refs/heads/$trunk")" = "$cand" ]
+  [[ $output == *"could not"* ]]
 }

@@ -12,6 +12,8 @@
 # down must not fail the publish of a batch that is already out.
 # UPSTREAM_PUBLISH: github (default, the release "upstream" in $APT_GITHUB_REPO) or local:<dir> (tests).
 # UPSTREAM_FETCH: the download command, <url> <file> (default tools/fetch-pinned).
+# UPSTREAM_MISSED: where the URLs not copied this time are listed (default out/upstream-missed.txt),
+# which the publish puts in an issue.
 set -euo pipefail
 
 die() { echo "publish-upstream: $*" >&2; exit 1; }
@@ -98,11 +100,13 @@ while [ "$extra" -gt 0 ] && IFS= read -r name; do
 done <<<"$all"
 
 missed=0
+missed_list=${UPSTREAM_MISSED:-$root/out/upstream-missed.txt}
+mkdir -p "$(dirname "$missed_list")"; : > "$missed_list"
 while IFS=$'\t' read -r sum url; do
   grep -qxF "$sum" <<<"$have" && continue
   if ! "$fetch" "$url" "$work/$sum"; then
     echo "publish-upstream: $url not copied this time: its site did not answer" >&2
-    missed=$((missed + 1)); continue
+    echo "$url" >> "$missed_list"; missed=$((missed + 1)); continue
   fi
   # a fake fetch in the tests writes the URL; a real one must give the pinned file
   if [ "$fetch" = "$root/tools/fetch-pinned" ]; then
