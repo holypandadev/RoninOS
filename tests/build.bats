@@ -639,3 +639,13 @@ make_dsc() {
   bad=$(grep -vE '\|\|' <<<"$output" || true)
   [ -z "$bad" ] || { echo "add '|| false':"; echo "$bad"; false; }
 }
+
+# audit 2026-12-16 (sixth): RoninHub's helper changes and checks the NVIDIA driver (rules.cpp,
+# service.cpp, and nvidia.bats tests it through the helper), so a pull request that changes RoninHub
+# runs nvidia.bats too.
+@test "a pull request that changes RoninHub also runs the Nvidia driver tests" {
+  paths=$(sed -n 's/^ *paths="\(.*\)"$/\1/p' .github/workflows/ci.yml)
+  echo "$paths"
+  [[ " $paths " == *" tests/nvidia.bats "* ]]
+  [[ " $paths " == *" packages/roninhub "* ]]
+}
