@@ -186,11 +186,19 @@ QHash<QString, QStringList> HelperClient::installedFromFiles() const
     return out;
 }
 
-// The helper's mark of its last good refresh (anyone's): the system's lists date from then.
+// The system's lists date from their last good refresh: the helper's (anyone's, through RoninHub)
+// or apt's own daily one, marked by roninos-desktop's Post-Invoke-Success (audit of
+// lab/roninhub-audit8: without it, the bar of anyone who isn't an administrator warned after a day).
 qint64 HelperClient::listsFetchedAt() const
 {
-    const QFileInfo stamp(stateDir() + QStringLiteral("/refreshed"));
-    return stamp.exists() ? stamp.lastModified().toSecsSinceEpoch() : 0;
+    qint64 at = 0;
+    for (const QString &path : {stateDir() + QStringLiteral("/refreshed"),
+                                qEnvironmentVariable("RONINHUB_APT_SUCCESS_STAMP", QStringLiteral("/var/lib/apt/periodic/update-success-stamp"))}) {
+        const QFileInfo stamp(path);
+        if (stamp.exists())
+            at = qMax(at, stamp.lastModified().toSecsSinceEpoch());
+    }
+    return at;
 }
 
 QList<SkippedSource> HelperClient::skippedSources() const
