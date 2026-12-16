@@ -846,18 +846,22 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
 # audit 2026-12-15 (fifth): only the driver asked every time; removing, updating and installing a
 # downloaded file kept the password for a few minutes. Now all four ask every time (the active
 # administrator's no-password rule still covers removing and updating).
-@test "the installed policy asks the password every time to remove, update, install a file or change the driver" {
+@test "the installed policy asks the password every time to remove, update, install a file, change the driver or how you log in" {
   p=$(mktemp -d); dpkg-deb -x "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" "$p"
   run python3 - "$p/usr/share/polkit-1/actions/org.roninos.hub.policy" <<'PY'
 import sys, xml.etree.ElementTree as ET
 actions = {a.get("id"): a.findtext("defaults/allow_active") for a in ET.parse(sys.argv[1]).getroot().iter("action")}
-for name in ("remove", "update", "install-file", "driver"):
+for name in ("remove", "update", "install-file", "driver", "settings", "install", "refresh", "list-updates"):
     print(name, actions["org.roninos.hub." + name])
 PY
   echo "$output"; rm -rf "$p"
   [ "$status" -eq 0 ]
-  for a in remove update install-file driver; do grep -qx "$a auth_admin" <<< "$output"; done
-  ! [[ "$output" == *auth_admin_keep* ]] || false
+  # sixth audit: how you log in (settings) asks every time too
+  for a in remove update install-file driver settings; do grep -qx "$a auth_admin" <<< "$output"; done
+  # an app from the catalogue, and a check started by hand: once, kept a few minutes
+  grep -qx "install auth_admin_keep" <<< "$output"
+  grep -qx "refresh auth_admin_keep" <<< "$output"
+  grep -qx "list-updates yes" <<< "$output"
 }
 
 @test "a downloaded .deb that needs downloads fails plainly offline" {
@@ -871,11 +875,20 @@ PY
   [ -z "$(ls -A /var/lib/roninhub/spool)" ]
 }
 
+# audit 2026-12-16 (sixth): the rule names what goes without a password, and nothing else: checking
+# (refresh, list), which runs on its own from a timer and must never end in a dialog, and updating
+# (signed packages from the sources the system already has). Everything else of RoninHub's asks,
+# also any action added later.
 @test "the polkit rule lets active local admins act without a password, nobody else" {
   apt-get install -y -qq nodejs >/dev/null
   run node tests/fixtures/polkit-rule-test.js packages/roninhub/data/polkit/50-roninhub.rules
+  echo "$output"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"admin-install yes"* ]]
+  [[ "$output" == *"admin-refresh yes"* ]]
+  [[ "$output" == *"admin-list-updates yes"* ]]
+  [[ "$output" == *"not-sudo-refresh none"* ]]
+  [[ "$output" == *"admin-install none"* ]]       # an app from the catalogue: the password, kept a few minutes
+  [[ "$output" == *"admin-future none"* ]]        # an action added later asks until it is named here
   [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
   [[ "$output" == *"admin-driver none"* ]]        # a kernel driver: always the password

@@ -1,3 +1,26 @@
+roninhub (0.1.17) trixie; urgency=medium
+
+  * The NVIDIA driver counts as built when its modules are where DKMS builds
+    them: the running kernel and the newest one, each with headers (DKMS 3.2.2).
+    An older kernel kept after a kernel update no longer makes a first driver
+    look failed and taken out, nor a branch change look not put back.
+  * A first NVIDIA driver whose DKMS build fails with an error says the build
+    failed, not to check the internet, and the packages dpkg left half
+    configured are taken out with the rest.
+  * A failed driver that couldn't be taken out again keeps its "Try again"
+    after RoninHub is closed and opened again.
+  * The update check catches up right after the PC wakes up or starts, waits
+    a little for the network at login, and a failed check runs again within
+    minutes instead of in 4 hours.
+  * Passwords: the polkit rule names what an active administrator does
+    without one, checking for updates and updating, and nothing else.
+    Installing an app from the catalogue asks (once, kept a few minutes), and
+    any action added later asks until it is named. Changing how you log in
+    asks every time, like removing, installing a downloaded .deb and the
+    driver.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 00:45:28 -0400
+
 roninhub (0.1.16) trixie; urgency=medium
 
   * Helium is no longer among the apps shown first: RoninOS ships Firefox.

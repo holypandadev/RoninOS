@@ -1,11 +1,12 @@
-// RoninHub's fixed actions, and the Flatpak actions it uses, need no password for an
-// administrator (a member of "sudo") sitting at the computer in an active session.
-// Everyone else gets polkit's defaults. Not covered, so they ask for the admin password: installing a
-// downloaded .deb (org.roninos.hub.install-file), how you log in (org.roninos.hub.settings: any
-// program of yours could otherwise switch on logging in without a password), the graphics
-// driver (org.roninos.hub.driver: a kernel driver changes the system's core), and removing a
-// RoninOS app (org.roninos.hub.remove). Updating stays without one: only signed packages from
-// the sources the system already has.
+// Without a password, for an administrator (a member of "sudo") sitting at the computer in an
+// active session, and only the actions named here (audit 2026-12-16, sixth):
+// - checking for updates (org.roninos.hub.refresh, org.roninos.hub.list-updates): the check runs on
+//   its own from a timer and must never end in a password dialog;
+// - updating (org.roninos.hub.update): only signed packages from the sources the system already has.
+// Every other RoninHub action asks for the admin password, and so does any action added later until
+// it is named here: an app from the catalogue (once, kept a few minutes), and every time a
+// downloaded .deb, removing a RoninOS app, the graphics driver and how you log in (see
+// org.roninos.hub.policy). Everyone else gets polkit's defaults.
 // Flatpak apps install, update and uninstall without a password on purpose, as in GNOME Software
 // and Discover: they run sandboxed and never touch the system. A .deb is part of the system: its
 // removal runs root scripts and can take other packages with it, so removing one asks.
@@ -20,11 +21,8 @@ polkit.addRule(function (action, subject) {
         "org.freedesktop.Flatpak.appstream-update",
         "org.freedesktop.Flatpak.metadata-update"
     ];
-    // The exceptions always ask for the password.
-    var asks = ["org.roninos.hub.install-file", "org.roninos.hub.settings", "org.roninos.hub.driver",
-                "org.roninos.hub.remove"];
-    var ours = action.id.indexOf("org.roninos.hub.") === 0 && asks.indexOf(action.id) < 0;
-    if ((ours || flatpak.indexOf(action.id) >= 0) &&
+    var ours = ["org.roninos.hub.refresh", "org.roninos.hub.list-updates", "org.roninos.hub.update"];
+    if ((ours.indexOf(action.id) >= 0 || flatpak.indexOf(action.id) >= 0) &&
         subject.local && subject.active && subject.isInGroup("sudo")) {
         return polkit.Result.YES;
     }
