@@ -32,6 +32,16 @@ private slots:
                                          + "E: Failed to fetch http://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz  Hash Sum mismatch\n"));
         QVERIFY(!refreshFailedForNetwork(aptOutput("portal").replace("Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)",
                                                                      "Clearsigned file isn't valid, got 'NOSPLIT'")));
+        // review of the offline change (2026-12-16), with what apt really prints:
+        // - a portal that also takes HTTPS: Debian's http source gets the sign-in page and says so;
+        //   apt prints no "Failed to fetch" for RoninOS's https source (only an "Err:" detail)
+        QVERIFY(refreshFailedForNetwork(aptOutput("portal-https")));
+        // - only an https source, its certificate refused: a portal can't be told from someone in
+        //   the middle (or a clock before NTP), so it is a real failure
+        QVERIFY(!refreshFailedForNetwork(aptOutput("tls-only")));
+        // - RoninOS's key refused while another source is down: apt prints the signature's errors
+        //   and no "Failed to fetch" for the source that's down, so it is never hidden as offline
+        QVERIFY(!refreshFailedForNetwork(aptOutput("badkey-nonet")));
     }
 
     void sources_list_parsing()

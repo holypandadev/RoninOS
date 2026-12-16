@@ -1,0 +1,12 @@
+Ign:1 http://127.0.0.3:9/debian trixie InRelease
+Get:2 http://127.0.0.1:8080 trixie InRelease [366 B]
+Err:2 http://127.0.0.1:8080 trixie InRelease
+  Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key ECF6677C2B1DA249E97A253C71DD1B1C40D86ACF, which is needed to verify signature.
+Ign:1 http://127.0.0.3:9/debian trixie InRelease
+Ign:1 http://127.0.0.3:9/debian trixie InRelease
+Err:1 http://127.0.0.3:9/debian trixie InRelease
+  Could not connect to 127.0.0.3:9 (127.0.0.3). - connect (111: Connection refused)
+  Unable to connect to 127.0.0.3:9:
+Reading package lists...
+W: OpenPGP signature verification failed: http://127.0.0.1:8080 trixie InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key ECF6677C2B1DA249E97A253C71DD1B1C40D86ACF, which is needed to verify signature.
+E: The repository 'http://127.0.0.1:8080 trixie InRelease' is not signed.
