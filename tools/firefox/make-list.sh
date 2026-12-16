@@ -22,10 +22,15 @@ gpgv --keyring "$keyring" --output "$t/Release" "$t/InRelease" 2>/dev/null \
 # the index's own date, signed with it: an index older than the one RoninOS already took is refused,
 # so an old Firefox cannot be served again under a still valid signature
 when=$(sed -n 's/^Date: //p' "$t/Release" | head -n 1)
-iso=$(date -u -d "$when" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) \
+# date -d "" means today: an index with no date line is refused, not dated now
+[ -n "$when" ] && iso=$(date -u -d "$when" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) \
   || { echo "make-list: Mozilla's index has no readable date" >&2; exit 1; }
-if [ -n "${MOZILLA_NOT_BEFORE:-}" ] && [ "$(date -u -d "$iso" +%s)" -lt "$(date -u -d "$MOZILLA_NOT_BEFORE" +%s)" ]; then
-  echo "make-list: Mozilla's index of $iso is older than the one RoninOS has ($MOZILLA_NOT_BEFORE)" >&2; exit 1
+if [ -n "${MOZILLA_NOT_BEFORE:-}" ]; then
+  floor=$(date -u -d "$MOZILLA_NOT_BEFORE" +%s 2>/dev/null) \
+    || { echo "make-list: cannot read the date to compare with ($MOZILLA_NOT_BEFORE)" >&2; exit 1; }
+  if [ "$(date -u -d "$iso" +%s)" -lt "$floor" ]; then
+    echo "make-list: Mozilla's index of $iso is older than the one RoninOS has ($MOZILLA_NOT_BEFORE)" >&2; exit 1
+  fi
 fi
 for a in amd64 all; do
   get "$repo/dists/mozilla/main/binary-$a/Packages" "$t/Packages-$a"

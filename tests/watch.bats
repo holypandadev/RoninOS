@@ -442,3 +442,21 @@ PY
   cd "$BATS_TEST_DIRNAME/.."
   grep -q 'tools/watch/push-candidate.sh' .github/workflows/watch.yml
 }
+
+@test "a candidate push that fails makes the detect job fail, so the hold step says so" {
+  # review of 16 Dec: '| tee' took the script's exit code; a refused push passed unnoticed
+  step=$(sed -n '/- name: Put them on a candidate branch/,/^  iso:/p' .github/workflows/watch.yml)
+  grep -q 'tools/watch/push-candidate.sh' <<<"$step"
+  ! grep -qE 'push-candidate.sh[^|]*\|' <<<"$step" || false
+  # the step's own commands, run as GitHub runs them (bash -e), with a push that fails
+  d=$(mktemp -d); mkdir -p "$d/tools/watch" "$d/out"
+  printf '#!/bin/sh\necho "push refused" >&2\nexit 1\n' > "$d/tools/watch/push-candidate.sh"; chmod +x "$d/tools/watch/push-candidate.sh"
+  body=$(sed -n '/tools\/watch\/push-candidate.sh/,/GITHUB_OUTPUT/p' <<<"$step" | sed 's/^          //')
+  run bash -e -c "cd '$d'; GITHUB_OUTPUT='$d/o' GITHUB_STEP_SUMMARY='$d/s' GITHUB_RUN_ID=1 GH_TOKEN=x GITHUB_REPOSITORY=o/r; export GITHUB_OUTPUT GITHUB_STEP_SUMMARY; $body"
+  [ "$status" -ne 0 ]
+}
+
+@test "the Firefox held back issue is closed once a later index is trusted" {
+  step=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml)
+  grep -q 'gh issue close' <<<"$step"
+}

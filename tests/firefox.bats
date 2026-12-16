@@ -23,7 +23,7 @@ fake_repo() { # <firefox versions...>
 }
 
 sign() { # the Release with the sha256 of each index, clearsigned as InRelease
-  { echo 'Origin: fake'; echo "Date: ${DATE:-Tue, 15 Dec 2026 23:07:24 UTC}"; echo 'SHA256:'
+  { echo 'Origin: fake'; [ -n "${NODATE:-}" ] || echo "Date: ${DATE:-Tue, 15 Dec 2026 23:07:24 UTC}"; echo 'SHA256:'
     for a in amd64 all; do
       f="$m/repo/dists/mozilla/main/binary-$a/Packages"
       echo " $(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f") main/binary-$a/Packages"
@@ -129,4 +129,15 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"older than the one RoninOS has"* ]]
   ! grep -q '\.deb' <<<"$output" || false
+}
+
+@test "an index with no date, or a date to compare with that cannot be read, is refused" {
+  # review of 16 Dec: date -d "" is today, and a bad MOZILLA_NOT_BEFORE switched the check off
+  fake_repo 162.0~build1
+  NODATE=1 sign
+  run list
+  [ "$status" -eq 1 ]; [[ "$output" == *"no readable date"* ]]
+  sign
+  run env MOZILLA_NOT_BEFORE=garbage bash -c "$(declare -f list); m=$m; list"
+  [ "$status" -eq 1 ]; [[ "$output" == *"cannot read the date"* ]]
 }

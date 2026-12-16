@@ -474,7 +474,7 @@ SH
   [ "$status" -eq 1 ]
   [ "$(cat "$t/@/srv/data/f")" = mine ]
   [[ $output != *"nothing was changed"* ]]
-  [[ $output == *"moved into the system running now: /srv/data"* ]]
+  [[ $output == *"moved into the system RoninOS starts by default: /srv/data"* ]]
   [[ $output == *"the earlier version was not kept"* ]]
   [[ $output == *"/srv/stuck"* ]]
   [ ! -e "$t/@restored" ]

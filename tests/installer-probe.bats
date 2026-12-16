@@ -410,6 +410,23 @@ EOF2
   grep -qx 'efibootmgr -q -o 0002,0000' "$fake/calls"
 }
 
+@test "the undo never deletes an entry from before when the saved list has no line for it" {
+  # review of 16 Dec: an empty saved list (efibootmgr -v failed at install) made every RoninOS
+  # entry from before look changed; it was deleted and nothing could bring it back
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+d=$(dirname "$0"); echo "efibootmgr $*" >> "$d/calls"
+case "$*" in
+  ""|"-v") printf 'BootOrder: 0002,0000\nBoot0000* Windows Boot Manager\tHD(1)\nBoot0002* RoninOS\tHD(1,GPT,0a0b0c0d-1111-2222-3333-444455556666,0x800,0x100000)/\\EFI\\RoninOS\\shimx64.efi\n' ;;
+esac
+EOF2
+  chmod +x "$fake/efibootmgr"
+  esp=$(mktemp -d); entries=$(mktemp)
+  run undo "$esp" "0002,0000" "0000 0002" "" "$entries"
+  echo "$output"; cat "$fake/calls"; [ "$status" -eq 0 ]
+  ! grep -q -- '-B' "$fake/calls" || false
+}
+
 @test "the install keeps the firmware's boot entries with their full paths for the undo" {
   grep -q 'efibootmgr -v' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q '/run/roninos-install-efi/entries' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
