@@ -217,7 +217,7 @@ private:
     {
         const QString modules = state.path() + "/modules";
         QDir(modules).removeRecursively();
-        QDir().mkpath(modules + "/7.3.4+deb13-amd64/build");
+        QDir().mkpath(modules + "/7.3.4+deb13-amd64/build/include");
         QDir().mkpath(modules + "/7.3.4+deb13-amd64/updates/dkms");
         if (built)
             for (const char *m : {"nvidia", "nvidia-modeset", "nvidia-drm", "nvidia-uvm"}) {
@@ -618,7 +618,8 @@ private:
     QStringList lastAsked;  // what polkit was asked during the last driverRuns()
 private slots:
     QStringList driverRuns(const QString &failOn, const QString &target, bool *ok, QString *message, const QString &had = {},
-                           bool modulesBuild = true, const QStringList &installs = {})
+                           bool modulesBuild = true, const QStringList &installs = {}, const QStringList &halfConfigured = {},
+                           const QString &failOutput = {})
     {
         fakeModules(modulesBuild);
         const QString log = state.path() + "/apt-rb.log", apt = state.path() + "/apt-get-rb";
@@ -636,9 +637,18 @@ private slots:
         QString added;
         for (const QString &p : installs)
             added += QStringLiteral("Package: %1\\nStatus: install ok installed\\nVersion: 1\\n\\n").arg(p);
+        // a package dpkg stopped on: unpacked, its configure (DKMS's build) failed
+        for (const QString &p : halfConfigured)
+            added += QStringLiteral("Package: %1\\nStatus: install ok half-configured\\nVersion: 1\\n\\n").arg(p);
+        // what apt prints when the failing run fails
+        const QString out = state.path() + "/apt-rb.out";
+        QFile o(out);
+        o.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        o.write(failOutput.toUtf8());
+        o.close();
         script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in *install\\ --no-remove*) printf '%3' >> %4;; esac\n"
-                                    "case \"$*\" in %2) exit 100;; esac\nexit 0\n")
-                         .arg(log, failOn, added, status).toUtf8());
+                                    "case \"$*\" in %2) cat %5; exit 100;; esac\nexit 0\n")
+                         .arg(log, failOn, added, status, out).toUtf8());
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
@@ -787,6 +797,28 @@ private slots:
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver, so what it had installed was taken out again. "
                                          "Check your internet connection and try again."));
+    }
+    // audit 2026-12-16 (sixth): DKMS's build fails with an error, so dpkg stops with the DKMS package
+    // half configured. The message says the build failed (not the internet), and that package comes
+    // out with the rest.
+    void a_first_driver_whose_dkms_build_fails_says_so_and_takes_out_the_half_configured_package()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove*"), QStringLiteral("nvidia"), &ok, &message, {}, false,
+                                            {"roninos-nvidia", "nvidia-driver"}, {"nvidia-kernel-open-dkms"},
+                                            QStringLiteral("Building initial module nvidia-current-open/620.1 for 6.12.57+deb13-amd64\n"
+                                                           "Error! Bad return status for module build on kernel: 6.12.57+deb13-amd64 (x86_64)\n"
+                                                           "dpkg: error processing package nvidia-kernel-open-dkms (--configure):\n"
+                                                           " installed nvidia-kernel-open-dkms package post-installation script subprocess "
+                                                           "returned error exit status 10\n"
+                                                           "E: Sub-process /usr/bin/dpkg returned an error code (1)\n"));
+        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs[3].endsWith("purge -- nvidia-driver nvidia-kernel-open-dkms roninos-nvidia"), qPrintable(runs[3]));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel, so it was taken out again. "
+                                         "Try again after the next update."));
     }
     void a_first_driver_that_cannot_be_taken_out_says_so()
     {

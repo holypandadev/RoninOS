@@ -45,11 +45,13 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580);
 // Copies apt's preference files (etcDir) to outDir, made fresh, leaving out the 580 pin.
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
-// modulesDir: /lib/modules. True when the newest kernel there with headers (the one DKMS builds for
-// and the next boot uses) has the NVIDIA driver's four modules.
-// DKMS built the NVIDIA driver's four modules for every kernel that has headers, and for the one
-// running now if it is installed; false when there is none of them.
-bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel = {});
+// modulesDir: /lib/modules, bootDir: /boot. True when the NVIDIA driver's four modules are in every
+// kernel DKMS builds a newly installed module for: the running kernel and the newest one, each with
+// headers (every kernel with headers when the running one isn't installed); false when there is none.
+bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel = {}, const QString &bootDir = QStringLiteral("/boot"));
+// apt's output says dpkg stopped because the NVIDIA driver's DKMS package failed to configure (its
+// module build failed), not because something couldn't be downloaded.
+bool nvidiaBuildFailed(const QString &aptOutput);
 
 // apt-get arguments for installing a RoninOS app; never removes anything to make room.
 QStringList aptInstallArgs(const QString &name);

@@ -48,6 +48,17 @@ QHash<QString, QString> installedDebs(const QString &statusFile)
     return out;
 }
 
+QSet<QString> presentDebs(const QString &statusFile)
+{
+    QSet<QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        const QStringList status = s.value(QStringLiteral("Status")).split(QLatin1Char(' '));
+        if (status.size() == 3 && status.at(2) != QLatin1String("not-installed") && !s.value(QStringLiteral("Package")).isEmpty())
+            out.insert(s.value(QStringLiteral("Package")));
+    });
+    return out;
+}
+
 QSet<QString> importantInstalledPackages(const QString &statusFile)
 {
     QSet<QString> out;

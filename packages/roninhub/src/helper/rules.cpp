@@ -201,6 +201,13 @@ QString greetdWithAutologin(const QString &config, const QString &user, bool on)
     return out;
 }
 
+bool nvidiaBuildFailed(const QString &aptOutput)
+{
+    static const QRegularExpression dkms(QStringLiteral("error processing package nvidia-kernel(-open)?-dkms\\b|"
+                                                        "Bad return status for module build"));
+    return dkms.match(aptOutput).hasMatch();
+}
+
 QString copyFailureMessage(int error)
 {
     if (error == ENOSPC || error == EDQUOT)
@@ -208,14 +215,97 @@ QString copyFailureMessage(int error)
     return QStringLiteral("RoninHub couldn't read this file.");
 }
 
-bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel)
+namespace {
+
+// dpkg's comparison of two version strings without an epoch (lib/dpkg/version.c verrevcmp): runs of
+// non-digits compare character by character, '~' first, letters before other characters; runs of
+// digits compare as numbers.
+int dpkgOrder(QChar c)
 {
-    // every kernel DKMS can build for (it has headers), and the one running now if it is installed:
-    // the boot menu can start any of them
+    if (c.isDigit())
+        return 0;
+    if (c.isLetter())
+        return c.unicode();
+    if (c == QLatin1Char('~'))
+        return -1;
+    if (!c.isNull())
+        return c.unicode() + 256;
+    return 0;
+}
+
+int dpkgCompare(const QString &a, const QString &b)
+{
+    qsizetype i = 0, j = 0;
+    auto at = [](const QString &s, qsizetype k) { return k < s.size() ? s.at(k) : QChar(); };
+    while (i < a.size() || j < b.size()) {
+        int firstDiff = 0;
+        while ((i < a.size() && !a.at(i).isDigit()) || (j < b.size() && !b.at(j).isDigit())) {
+            const int ac = dpkgOrder(at(a, i)), bc = dpkgOrder(at(b, j));
+            if (ac != bc)
+                return ac - bc;
+            ++i;
+            ++j;
+        }
+        while (at(a, i) == QLatin1Char('0'))
+            ++i;
+        while (at(b, j) == QLatin1Char('0'))
+            ++j;
+        while (at(a, i).isDigit() && at(b, j).isDigit()) {
+            if (!firstDiff)
+                firstDiff = a.at(i).unicode() - b.at(j).unicode();
+            ++i;
+            ++j;
+        }
+        if (at(a, i).isDigit())
+            return 1;
+        if (at(b, j).isDigit())
+            return -1;
+        if (firstDiff)
+            return firstDiff;
+    }
+    return 0;
+}
+
+// DKMS's key for a kernel name (dkms_common.postinst _get_newest_kernel_debian): "<version>-<abi>",
+// the text before the first '-', then the part after it up to the next '-'.
+QString dkmsKernelKey(const QString &kernel)
+{
+    const qsizetype dash = kernel.indexOf(QLatin1Char('-'));
+    const QString version = dash < 0 ? kernel : kernel.left(dash);
+    QString abi = dash < 0 ? kernel : kernel.mid(dash + 1);
+    abi = abi.left(abi.indexOf(QLatin1Char('-')) < 0 ? abi.size() : abi.indexOf(QLatin1Char('-')));
+    return version + QLatin1Char('-') + abi;
+}
+
+} // namespace
+
+bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel, const QString &bootDir)
+{
+    // The kernels DKMS 3.2.2 builds a newly installed module for (dkms_common.postinst), each only
+    // if it has headers: the running kernel and the newest one /boot has a config for, both
+    // installed; when the running kernel isn't installed (a container's), every kernel with headers.
+    // Older kernels get their module only from the kernel update that installs them, so a kernel
+    // that is neither is not where a failed build shows (audit 2026-12-16, sixth).
+    auto installed = [&](const QString &k) { return !k.isEmpty() && QFileInfo::exists(modulesDir + QLatin1Char('/') + k); };
+    auto headers = [&](const QString &k) { return QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build/include")); };
     QStringList kernels;
-    for (const QString &k : QDir(modulesDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-        if (QFileInfo::exists(modulesDir + QLatin1Char('/') + k + QStringLiteral("/build")) || k == runningKernel)
-            kernels << k;
+    if (installed(runningKernel)) {
+        QString newest;
+        QString newestKey = dkmsKernelKey(runningKernel);
+        for (const QString &f : QDir(bootDir).entryList({QStringLiteral("config-*")}, QDir::Files)) {
+            const QString k = f.mid(7);
+            if (dpkgCompare(dkmsKernelKey(k), newestKey) >= 0) {
+                newest = k;
+                newestKey = dkmsKernelKey(k);
+            }
+        }
+        kernels << runningKernel;
+        if (installed(newest) && newest != runningKernel)
+            kernels << newest;
+    } else {
+        kernels = QDir(modulesDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    }
+    kernels.removeIf([&](const QString &k) { return !headers(k); });
     if (kernels.isEmpty())
         return false;
     for (const QString &k : std::as_const(kernels)) {

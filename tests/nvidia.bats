@@ -188,3 +188,44 @@ all_at() { # list: each package at the version the list gives
   [[ $r == "bbs true false "* ]]
   [[ $r == *"the one you had was put back"* ]]
 }
+
+# audit 2026-12-16 (sixth): a PC after its first kernel update keeps the old kernel, headers
+# included. DKMS (3.2.2, dkms_common.postinst) builds a newly installed driver only for the running
+# kernel and the newest one, so the old kernel gets no module, and that is not a failed build.
+# Two real kernels: RoninOS's (backports) runs, trixie's older one stays installed with its headers.
+@test "a PC with an older kernel still installed moves to 620 through RoninHub's helper: DKMS builds where it builds, the change holds" {
+  repo
+  dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 7 left 580 in
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  v=$(apt-cache madison linux-headers-amd64 | awk -F'|' '$3 ~ /trixie\/main/ && $3 !~ /backports/ {gsub(/ /, "", $2); print $2; exit}')
+  old=$(apt-cache show "linux-headers-amd64=$v" | sed -n 's/^Depends: //p' | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  [ -n "$old" ] && [ "$old" != "$k" ]
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "linux-headers-$old"
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  [ -e "/lib/modules/$old/build/include" ] && [ -e "/lib/modules/$k/build/include" ]
+  # this container's own kernel isn't installed; on the PC, the running kernel is RoninOS's
+  dpkg-divert --local --rename --add /usr/bin/uname >/dev/null
+  printf '#!/bin/sh\n[ "$1" = -r ] && { echo %s; exit 0; }\nexec /usr/bin/uname.distrib "$@"\n' "$k" > /usr/bin/uname
+  chmod 755 /usr/bin/uname
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
+  mkdir -p /run/dbus; rm -f /run/dbus/pid; dbus-daemon --system --fork 3>&-
+  RONINHUB_RUNNING_KERNEL=$k /usr/libexec/roninhub-helper 3>&- & h=$!
+  for _ in $(seq 30); do busctl --system status org.roninos.Hub1 >/dev/null 2>&1 && break; sleep 1; done
+  r=$(busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallDriver s nvidia)
+  j=$(echo "$r" | sed -E 's/^s "(.*)"$/\1/')
+  for _ in $(seq 1800); do
+    r=$(busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 JobStatus s "$j")
+    case $r in "bbs true "*) break ;; esac
+    sleep 1
+  done
+  kill "$h" 2>/dev/null || true; kill "$(cat /run/dbus/pid)" 2>/dev/null || true
+  rm -f /usr/bin/uname; dpkg-divert --local --rename --remove /usr/bin/uname >/dev/null
+  echo "$r"
+  ls -R "/lib/modules/$old/updates" "/lib/modules/$k/updates" 2>&1 || true
+  # the change held: 620 whole, built for the running kernel
+  [[ $r == "bbs true true "* ]]
+  run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  built_for_kernel 'Dual MIT/GPL'
+  # and DKMS really left the older kernel without it
+  ! ls /lib/modules/$old/updates/dkms/nvidia.ko* 2>/dev/null || false
+}
