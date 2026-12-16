@@ -1,3 +1,10 @@
+roninos-installer (0.1.9) trixie; urgency=medium
+
+  * After a failed install next to another RoninOS, its boot entry is rebuilt
+    from the kept EFI folder also when the saved list of entries is empty.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 07:08:11 -0400
+
 roninos-installer (0.1.8) trixie; urgency=medium
 
   * After a failed install next to another RoninOS, its boot entry comes back

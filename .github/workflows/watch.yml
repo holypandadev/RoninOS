@@ -69,11 +69,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           n=$(gh issue list --state open --search 'in:title "Firefox held back"' --json number -q '.[0].number')
-          if [ ! -s out/firefox-held.md ]; then
-            # Mozilla's index is trusted again: the issue is settled
+          if [ -e out/firefox-trusted ]; then
+            # Mozilla's index was checked and trusted in this run: the issue is settled
             [ -z "$n" ] || gh issue close "$n" -c "Mozilla's index was trusted again by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             exit 0
           fi
+          # not checked this run (a part alone, Mozilla did not answer): the issue stays as it is
+          [ -s out/firefox-held.md ] || exit 0
           body="$(cat out/firefox-held.md)
 
           Check Mozilla's announcements (a new signing key?) before changing tools/firefox/mozilla-repo.gpg."

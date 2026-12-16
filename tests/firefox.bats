@@ -141,3 +141,14 @@ PY
   run env MOZILLA_NOT_BEFORE=garbage bash -c "$(declare -f list); m=$m; list"
   [ "$status" -eq 1 ]; [[ "$output" == *"cannot read the date"* ]]
 }
+
+@test "Helium is gone from everything RoninOS ships and from its documents" {
+  # audit 7 (16 Dec): titlebars.lua and the RoninHub concept still named it
+  # what ships (packages, the live system, the mirror lists) and the documents that describe the
+  # product now; the dated implementation plans are history, and one line says Helium is gone
+  # only files git tracks: a local build leaves live/chroot and old file lists behind
+  run bash -c "git grep -niE 'helium|net\.imput' -- packages live mirror versions.toml docs \
+    ':!packages/*/tests/*' ':!*/changelog' ':!docs/*-plan.md' ':!docs/*/*-plan.md' | grep -v 'is no longer shipped'"
+  echo "$output"
+  [ -z "$output" ]
+}

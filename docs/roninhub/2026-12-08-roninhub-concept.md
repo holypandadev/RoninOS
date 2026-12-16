@@ -2,7 +2,7 @@
 
 Status: concept for the owner's decision · 2026-12-08 · Sub-project 3 of the RoninOS design
 
-RoninHub is the one RoninOS app for **getting software, keeping the system up to date and changing system settings**. It ships in the default install next to Helium and is the only place a RoninOS user ever needs to go for those jobs. Nothing in it requires a terminal.
+RoninHub is the one RoninOS app for **getting software, keeping the system up to date and changing system settings**. It ships in the default install next to Firefox and is the only place a RoninOS user ever needs to go for those jobs. Nothing in it requires a terminal.
 
 Mockups of the main screens: the "RoninHub concept mockups" canvas (link sent with this document).
 
@@ -140,7 +140,7 @@ Each card shows what it changes on the desktop and a small preview; Install/Remo
 
 ## 7. Where software comes from
 
-- **RoninOS apt repository** (signed, GitHub Releases): the system, drivers, RoninDE and its add-ons, Helium, RoninHub itself. Updated in batches every 2–4 weeks.
+- **RoninOS apt repository** (signed, GitHub Releases): the system, drivers, RoninDE and its add-ons, Firefox, RoninHub itself. Updated in batches every 2–4 weeks.
 - **Flathub** (already configured on RoninOS): where the Flatpak apps come from, behind the scenes. Updated as Flathub publishes them. The UI never shows the name Flathub as a store; it says "Flatpak".
 - **Debian trixie and trixie-backports**: the base the repo builds on; not shown as a separate store. Debian apps are not offered in Discover (old versions, no sandbox), so the store stays one clean catalogue. A user who double-clicks a downloaded `.deb` still gets its page with **Install**, plus a warning that software from outside RoninOS can break updates.
 - One catalogue: AppStream metadata from both sources is merged by app ID; one card per app. When an app exists in both, the Flatpak is preselected and the user can pick the RoninOS .deb on the app page. The system, drivers and RoninDE add-ons come only from the RoninOS repo and offer no choice.

@@ -31,7 +31,10 @@ inside() { [ ! -e "$top/@previous" ] || btrfs subvolume list -o "$top/@previous"
 had=$(inside) || had=""
 /usr/lib/roninos-snapshots/carry-subvolumes "$top" @previous @ || true
 /usr/lib/roninos-snapshots/drop-previous "$top"
-if [ -e "$top/@previous" ]; then
+if [ -e "$top/@previous" ] && [ -z "$(inside 2>/dev/null || true)" ]; then
+    say "nothing was changed: the system replaced last time could not be deleted (see the error above); try again, or restart and try again"
+    exit 1
+elif [ -e "$top/@previous" ]; then
     left=$(inside)
     moved=$(grep -vxF -f <(printf '%s\n' "$left") <<<"$had" || true)
     if [ -n "$moved" ]; then

@@ -1,3 +1,10 @@
+roninos-snapshots (0.1.6) trixie; urgency=medium
+
+  * Keep this version: a replaced system that could not be deleted, with
+    nothing left in it, is said as such instead of an empty list.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 16 Dec 2026 07:08:11 -0400
+
 roninos-snapshots (0.1.5) trixie; urgency=medium
 
   * Keep this version: when only some subvolumes could be moved out of the

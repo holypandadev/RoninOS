@@ -427,6 +427,31 @@ EOF2
   ! grep -q -- '-B' "$fake/calls" || false
 }
 
+@test "with an empty saved list, another RoninOS's entry is still rebuilt from the kept EFI folder" {
+  # audit 7 (16 Dec): the saved list always exists; empty (efibootmgr -v failed), the entry was skipped
+  cat > "$fake/efibootmgr" <<'EOF2'
+#!/bin/sh
+d=$(dirname "$0"); echo "efibootmgr $*" >> "$d/calls"
+case "$*" in
+  ""|"-v") printf 'BootOrder: 0004,0000\nBoot0000* Windows Boot Manager\tHD(1)\n'
+      [ -e "$d/deleted" ] || printf 'Boot0004* RoninOS\tHD(1)\n'
+      [ ! -e "$d/created" ] || printf 'Boot0005* RoninOS\tHD(1)/File(\\EFI\\RoninOS\\shimx64.efi)\n' ;;
+  "-q -b 0004 -B") touch "$d/deleted" ;;
+  *" -c "*) touch "$d/created" ;;
+esac
+EOF2
+  printf '#!/bin/sh\necho /dev/nvme0n1p1\n' > "$fake/findmnt"
+  printf '#!/bin/sh\ncase "$*" in *PKNAME*) echo nvme0n1 ;; *PARTN*) echo 1 ;; esac\n' > "$fake/lsblk"
+  chmod +x "$fake/efibootmgr" "$fake/findmnt" "$fake/lsblk"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo new > "$esp/EFI/RoninOS/grubx64.efi"
+  keep=$(mktemp -d); mkdir -p "$keep/RoninOS"; echo old > "$keep/RoninOS/shimx64.efi"
+  entries=$(mktemp)
+  run undo "$esp" "0002,0000" "0000 0002" "$keep/RoninOS" "$entries"
+  echo "$output"; cat "$fake/calls"; [ "$status" -eq 0 ]
+  grep -qx 'efibootmgr -q -b 0004 -B' "$fake/calls"
+  grep -q -- '-c -d /dev/nvme0n1 -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$fake/calls"
+}
+
 @test "the install keeps the firmware's boot entries with their full paths for the undo" {
   grep -q 'efibootmgr -v' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q '/run/roninos-install-efi/entries' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
