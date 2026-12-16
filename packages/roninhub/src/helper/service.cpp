@@ -9,6 +9,9 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -1085,14 +1088,66 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     });
 }
 
+// What holds off a restart now: "<who>: <why>" for each program blocking shutdown, from
+// systemd-inhibit --list (a delay, or a block on the power keys, doesn't hold a restart).
+static QStringList shutdownBlockers()
+{
+    QStringList out;
+    const QStringList lines = run(qEnvironmentVariable("RONINHUB_SYSTEMD_INHIBIT", QStringLiteral("/usr/bin/systemd-inhibit")),
+                                  {QStringLiteral("--list"), QStringLiteral("--no-pager")}).split(QLatin1Char('\n'));
+    // fixed columns, as the header lays them out
+    qsizetype uid = -1, what = -1, why = -1, mode = -1;
+    for (const QString &line : lines) {
+        if (line.startsWith(QLatin1String("WHO "))) {
+            uid = line.indexOf(QLatin1String(" UID ")) + 1;
+            what = line.indexOf(QLatin1String(" WHAT ")) + 1;
+            why = line.indexOf(QLatin1String(" WHY ")) + 1;
+            mode = line.indexOf(QLatin1String(" MODE"));
+            mode = mode < 0 ? -1 : mode + 1;
+            continue;
+        }
+        if (uid <= 0 || what <= 0 || why <= 0 || mode <= 0 || line.size() <= mode)
+            continue;
+        const QStringList whats = line.mid(what, why - what).trimmed().split(QLatin1Char(':'));
+        if (line.mid(mode).trimmed() == QLatin1String("block") && whats.contains(QLatin1String("shutdown")))
+            out << line.left(uid).trimmed() + QStringLiteral(": ") + line.mid(why, mode - why).trimmed();
+    }
+    return out;
+}
+
+// The other people signed in now (not `uid`, nor the login screen), from loginctl's sessions.
+static QStringList othersSignedIn(uint uid)
+{
+    QStringList out;
+    const QJsonArray sessions = QJsonDocument::fromJson(run(qEnvironmentVariable("RONINHUB_LOGINCTL", QStringLiteral("/usr/bin/loginctl")),
+                                                           {QStringLiteral("list-sessions"), QStringLiteral("-j")}).toUtf8()).array();
+    for (const QJsonValue &v : sessions) {
+        const QJsonObject o = v.toObject();
+        const QString user = o.value(QLatin1String("user")).toString();
+        if (o.value(QLatin1String("class")).toString().startsWith(QLatin1String("user")) && o.value(QLatin1String("uid")).toInteger(-1) != qint64(uid)
+            && !user.isEmpty() && !out.contains(user))
+            out << user;
+    }
+    return out;
+}
+
 QString HubService::RestartToUpdate()
 {
     touch();
     if (QFileInfo(stateDir() + QStringLiteral("/staged")).size() == 0)
         return reject(QStringLiteral("NothingStaged"), QStringLiteral("There's no downloaded update to install.")), QString();
+    const uint uid = callerUid();   // after polkit, the call being answered is gone
     return authorize(QStringLiteral("org.roninos.hub.update"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+    // the restart goes past systemd's inhibitors and other people's sessions when root asks for it:
+    // RoninHub asks them first (independent audit of main 2026-12-16)
+    if (const QStringList blockers = shutdownBlockers(); !blockers.isEmpty())
+        return reject(QStringLiteral("Inhibited"), QStringLiteral("Something is holding off restarting (%1). Restart to update once it's done.")
+                                                       .arg(blockers.join(QStringLiteral("; ")))), QString();
+    if (const QStringList others = othersSignedIn(uid); !others.isEmpty())
+        return reject(QStringLiteral("OthersSignedIn"), QStringLiteral("%1 %2 still signed in. Restarting would close their work, so ask them to sign out first.")
+                                                            .arg(others.join(QStringLiteral(", ")), others.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"))), QString();
     // systemd boots into system-update.target when /system-update exists; the update service
     // removes it before anything else.
     const QString link = qEnvironmentVariable("RONINHUB_SYSTEM_UPDATE", QStringLiteral("/system-update"));
