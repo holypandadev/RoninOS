@@ -1128,6 +1128,22 @@ private slots:
         QVERIFY2(e.message().contains("luis") && !e.message().contains("_greetd"), qPrintable(e.message()));
         QVERIFY(!QFile::exists(log));
         QVERIFY(!QFileInfo(link).isSymLink());
+        // review of lab/roninhub-audit8: a block-weak inhibitor holds off a restart too (real
+        // systemd 259 output)
+        sessions("sessions-alone.json");
+        inhibitors("inhibit-weak.txt");
+        restart(&e);
+        QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Inhibited"));
+        QVERIFY2(e.message().contains("Backup: Copying your files") && !e.message().contains("Screen Locker"), qPrintable(e.message()));
+        QVERIFY(!QFile::exists(log));
+        // ...and someone who signed out, leaving a process behind ("closing"), isn't signed in
+        inhibitors("inhibit-none.txt");
+        sessions("sessions-two.json", QStringLiteral("7"));
+        restart(&e);
+        QVERIFY2(!e.isValid(), qPrintable(e.message()));
+        QCOMPARE(text(log), QStringLiteral("reboot\n"));
+        QFile::remove(log);
+        QFile::remove(link);
         // nothing in the way (delay inhibitors and handle-* blocks don't hold a restart)
         sessions("sessions-alone.json");
         restart(&e);
