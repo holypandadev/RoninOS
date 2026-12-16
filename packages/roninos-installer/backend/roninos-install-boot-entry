@@ -8,7 +8,11 @@
 #   roninos-install-boot-entry <EFI partition mount> [<PARTUUID of a wiped partition>...]
 set -euo pipefail
 esp=$1; shift
-wiped=" ${*,,} "
+# a partition on the list that is still on a disk was not wiped (a try that failed before wiping):
+# its entry is a system's that is still there (audit 11, 16 Dec)
+present=" $(lsblk -rno PARTUUID 2>/dev/null | tr 'A-Z\n' 'a-z ' || true) "
+wiped=" "
+for u in "${@,,}"; do [[ $present == *" $u "* ]] || wiped="$wiped$u "; done
 dev=$(findmnt -no SOURCE --target "$esp")
 disk=$(lsblk -no PKNAME "$dev" | head -n 1)
 part=$(lsblk -no PARTN "$dev" | head -n 1)

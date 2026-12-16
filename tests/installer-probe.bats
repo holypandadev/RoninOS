@@ -519,6 +519,8 @@ keep_boot() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-
 
 @test "keeping another RoninOS's boot loader gives the undo its arguments only once all of it is kept" {
   fake_efibootmgr
+  printf '#!/bin/sh\necho /dev/sdb1\n' > "$fake/findmnt"; printf '#!/bin/sh\necho BBBB-0001\n' > "$fake/lsblk"
+  chmod +x "$fake/findmnt" "$fake/lsblk"
   esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo old > "$esp/EFI/RoninOS/grubx64.efi"
   k=$(mktemp -d)/keep
   run keep_boot "$esp" "$k"
@@ -526,13 +528,19 @@ keep_boot() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-
   mapfile -t a <<<"$output"
   [ "${#a[@]}" = 4 ]
   [ "${a[0]}" = "0003,0000,0001" ]; [ "${a[1]}" = "0000 0001 0003 " ]
-  [ "${a[2]}" = "$k/RoninOS" ]; [ "$(cat "$k/RoninOS/grubx64.efi")" = old ]
-  [ "${a[3]}" = "$k/entries" ]; grep -qx 'efibootmgr -v' "$fake/calls"   # every entry with its full path
-  # the copy fails halfway (a full /run): nothing for the undo, so the install's cleanup leaves the EFI partition alone
-  printf '#!/bin/sh\nmkdir -p "$3"; exit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  [ "${a[2]}" = "$k/bbbb-0001/RoninOS" ]; [ "$(cat "${a[2]}/grubx64.efi")" = old ]
+  [ "${a[3]}" = "$k/bbbb-0001/entries" ]; grep -qx 'efibootmgr -v' "$fake/calls"   # every entry with its full path
+  # an EFI partition whose PARTUUID cannot be read: no shared folder, no arguments, no undo
+  printf '#!/bin/sh\nexit 0\n' > "$fake/lsblk"
   run keep_boot "$esp" "$k"
   [ "$status" -ne 0 ]; [ -z "$output" ]
-  [ ! -e "$k/RoninOS" ]
+  printf '#!/bin/sh\necho BBBB-0001\n' > "$fake/lsblk"
+  # the copy fails halfway (a full /run): nothing for the undo, so the install's cleanup leaves the EFI partition alone
+  printf '#!/bin/sh\nmkdir -p "$3"; exit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  k=$(mktemp -d)/keep
+  run keep_boot "$esp" "$k"
+  [ "$status" -ne 0 ]; [ -z "$output" ]
+  [ -z "$(find "$k" -name RoninOS)" ]
   [ "$(cat "$esp/EFI/RoninOS/grubx64.efi")" = old ]
 }
 
@@ -606,6 +614,7 @@ EOF2
 d=$(dirname "$0"); dev=${!#}
 case "$*" in
   *PATH,PARTUUID*) awk '{print $4, $3}' "$d/parts" ;;
+  "-rno PARTUUID") awk '{print $3}' "$d/parts" ;;
   *PKNAME*) awk -v x="$dev" '$4 == x {sub("/dev/", "", $1); print $1}' "$d/parts" ;;
   *PARTN*) awk -v x="$dev" '$4 == x {print $2}' "$d/parts" ;;
   *PARTUUID*) awk -v x="$dev" '$4 == x {print $3}' "$d/parts" ;;
@@ -676,6 +685,90 @@ EOF2
   echo "$output"; cat "$fake/calls" "$fake/state"; [ "$status" -eq 0 ]
   [ "$(grep -c -- ' -c ' "$fake/calls")" = 1 ]
   grep -q '^0006|RoninOS backup|' "$fake/state"
+}
+
+@test "a try that failed to put another RoninOS's boot loader back: the next try still has its copy" {
+  # audit 11 (16 Dec): the next try's keep-boot began by deleting the folder with the only copy
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n/dev/sdc 1 cccc-0001 /dev/sdc1\n' > "$fake/parts"
+  printf '%s\n' '0003|RoninOS|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' > "$fake/state"
+  echo 0003 > "$fake/order"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo theirs > "$esp/EFI/RoninOS/shimx64.efi"
+  k=$(mktemp -d)/keep
+  mapfile -t a < <(keep_boot "$esp" "$k")
+  # the first try fails; its undo cannot put the folder back (the copy fails)
+  echo new > "$esp/EFI/RoninOS/shimx64.efi"
+  printf '#!/bin/sh\nexit 1\n' > "$fake/cp"; chmod +x "$fake/cp"
+  undo "$esp" "${a[@]}"; rm "$fake/cp"
+  [ ! -e "$esp/EFI/RoninOS" ]
+  # the next try keeps that copy, and reads the boot entries again
+  printf '%s\n' '0003|RoninOS|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0005|Windows Boot Manager|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\Microsoft\Boot\bootmgfw.efi' > "$fake/state"
+  echo 0005,0003 > "$fake/order"
+  run keep_boot "$esp" "$k"
+  echo "$output"; [ "$status" -eq 0 ]
+  mapfile -t b <<<"$output"
+  [ "${b[0]}" = 0005,0003 ]; [ "${b[1]}" = "0003 0005 " ]
+  [ "$(cat "${b[2]}/shimx64.efi")" = theirs ]
+  # its undo puts it back this time, and the mark goes
+  echo new > "$esp/EFI/RoninOS/shimx64.efi" 2>/dev/null || { mkdir -p "$esp/EFI/RoninOS"; echo new > "$esp/EFI/RoninOS/shimx64.efi"; }
+  undo "$esp" "${b[@]}"
+  [ "$(cat "$esp/EFI/RoninOS/shimx64.efi")" = theirs ]
+  [ ! -e "$(dirname "${b[2]}")/restore-failed" ]
+}
+
+@test "the failed install's boot loader that cannot be deleted is never taken for the other RoninOS's" {
+  # review of 16 Dec: a rm that failed left the folder, mv put the copy inside it and the undo said it worked
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n' > "$fake/parts"
+  : > "$fake/state"; : > "$fake/order"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; echo theirs > "$esp/EFI/RoninOS/shimx64.efi"
+  k=$(mktemp -d)/keep
+  mapfile -t a < <(keep_boot "$esp" "$k")
+  echo broken > "$esp/EFI/RoninOS/shimx64.efi"
+  printf '#!/bin/sh\nexit 1\n' > "$fake/rm"; chmod +x "$fake/rm"      # an EFI partition gone read-only
+  run undo "$esp" "${a[@]}"
+  /bin/rm -f "$fake/rm"
+  echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *"could not put back"* ]]
+  [ ! -e "$esp/EFI/RoninOS/RoninOS.part" ]; [ ! -e "$esp/EFI/RoninOS/RoninOS" ]
+  [ -e "$(dirname "${a[2]}")/restore-failed" ]
+  [ "$(cat "${a[2]}/shimx64.efi")" = theirs ]
+}
+
+@test "a try after one whose undo worked, or after a RoninOS was installed since, keeps what is there now" {
+  # review of 16 Dec: reusing an earlier try's state took a RoninOS installed since for this try's
+  fake_firmware
+  printf '/dev/sdb 1 bbbb-0001 /dev/sdb1\n' > "$fake/parts"
+  : > "$fake/state"; : > "$fake/order"
+  esp=$(mktemp -d); k=$(mktemp -d)/keep
+  mapfile -t a < <(keep_boot "$esp" "$k")
+  [ -z "${a[2]}" ]                                                  # nothing to keep the first time
+  # a RoninOS was installed here since (same live session): the next try keeps that one
+  mkdir -p "$esp/EFI/RoninOS"; echo installed > "$esp/EFI/RoninOS/shimx64.efi"
+  printf '%s\n' '0001|RoninOS|HD(1,GPT,bbbb-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' > "$fake/state"; echo 0001 > "$fake/order"
+  mapfile -t b < <(keep_boot "$esp" "$k")
+  [ "${b[1]}" = "0001 " ]; [ "$(cat "${b[2]}/shimx64.efi")" = installed ]
+  # a mark from an older failed undo does not count while the EFI partition has a folder
+  touch "$(dirname "${b[2]}")/restore-failed"; echo installed2 > "$esp/EFI/RoninOS/shimx64.efi"
+  mapfile -t c < <(keep_boot "$esp" "$k")
+  [ "$(cat "${c[2]}/shimx64.efi")" = installed2 ]
+  [ ! -e "$(dirname "${c[2]}")/restore-failed" ]
+}
+
+@test "a partition on the list of wiped ones that is still on a disk is not wiped: its entry stays" {
+  # audit 11 (16 Dec): the list is written before wipefs; a try that failed before wiping, then an
+  # install on another disk, deleted the first disk's RoninOS entry
+  fake_firmware
+  printf '/dev/sdb 1 cccc-0001 /dev/sdb1\n/dev/sda 1 eeee-0001 /dev/sda1\n' > "$fake/parts"
+  printf '%s\n' '0001|RoninOS|HD(1,GPT,dead-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' \
+    '0002|RoninOS|HD(1,GPT,EEEE-0001,0x800,0x100000)/\EFI\RoninOS\shimx64.efi' > "$fake/state"
+  echo 0001,0002 > "$fake/order"
+  esp=$(mktemp -d); mkdir -p "$esp/EFI/RoninOS"; touch "$esp/EFI/RoninOS/shimx64.efi"
+  run boot_entry "$esp" dead-0001 eeee-0001
+  echo "$output"; cat "$fake/state"; [ "$status" -eq 0 ]
+  ! grep -q '^0001|' "$fake/state" || false
+  grep -q '^0002|RoninOS|HD(1,GPT,EEEE-0001,' "$fake/state"
 }
 
 @test "a whole-disk install replaces the RoninOS entries of the partitions it wiped, and only those" {

@@ -29,9 +29,16 @@ elif [ -d "$kept" ]; then
   # (it starts a system that is gone), so an EFI partition with room for one copy takes it; the copy
   # is named only once it is whole. A copy that fails leaves no folder: the firmware then goes on
   # to the next boot entry instead of a GRUB with nothing behind it.
+  # (a folder that could not be deleted is never written into: the failed install's boot loader
+  # would pass for the other RoninOS's)
   rm -rf "${esp:?}/EFI/RoninOS" "$esp/EFI/RoninOS.was" "$esp/EFI/RoninOS.part"
-  if cp -a "$kept" "$esp/EFI/RoninOS.part" && mv "$esp/EFI/RoninOS.part" "$esp/EFI/RoninOS"; then :; else
+  if [ ! -e "$esp/EFI/RoninOS" ] && [ ! -e "$esp/EFI/RoninOS.part" ] \
+     && cp -a "$kept" "$esp/EFI/RoninOS.part" && mv -T "$esp/EFI/RoninOS.part" "$esp/EFI/RoninOS"; then
+    rm -f "$(dirname "$kept")/restore-failed"
+  else
     rm -rf "$esp/EFI/RoninOS.part"
+    # the mark tells the next try's roninos-install-keep-boot this copy is the only one left
+    touch "$(dirname "$kept")/restore-failed" 2>/dev/null || true
     echo "could not put back the other RoninOS's boot loader on the EFI partition (a copy is in $kept until the PC restarts)"
   fi
 fi
