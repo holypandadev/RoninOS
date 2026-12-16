@@ -1,0 +1,24 @@
+# Packages RoninHub never removes, and the boot repair never takes out when a power cut left one half
+# installed: the one list both read (the helper from its resources, the repair from
+# /usr/share/roninhub/protected-packages). Kernels (linux-image-*) are protected by pattern too.
+roninos-desktop
+roninos-session
+roninos-branding
+roninos-archive-keyring
+roninhub
+dms
+greetd
+hyprland
+quickshell
+systemd
+systemd-sysv
+apt
+dpkg
+polkitd
+flatpak
+network-manager
+pipewire
+sudo
+linux-image-amd64
+grub-efi-amd64
+shim-signed

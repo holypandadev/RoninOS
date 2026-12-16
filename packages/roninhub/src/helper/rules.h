@@ -17,7 +17,8 @@ constexpr int kMaxChosenUpdates = 20000;
 QString chosenUpdatesProblem(const QStringList &names);
 
 // Packages whose removal would break RoninOS.
-QSet<QString> protectedPackages();
+QSet<QString> protectedPackages();   // data/protected-packages, built in
+const char *protectedPackagesList();  // that file as it is (protected.cpp, made by CMake)
 
 struct RemovalVerdict {
     bool allowed = false;

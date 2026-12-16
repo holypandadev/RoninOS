@@ -9,6 +9,8 @@ dpkg --configure -a
 # Packages dpkg was cut off while unpacking ("reinstall required"). One from a downloaded file
 # can't be fetched again, and apt then refuses everything: reinstall it from the copy apt keeps,
 # or remove just that app. Never a package the system needs: those come from RoninOS's sources.
+# RoninHub's list of packages it never removes is the helper's own (one file for both).
+protected=" $(grep -v '^#' /usr/share/roninhub/protected-packages 2>/dev/null | tr '\n' ' ') "
 dpkg-query -W -f='${db:Status-Eflag} ${Package} ${Version} ${Architecture} ${Essential} ${Priority}\n' 2>/dev/null |
   while read -r flag pkg ver arch essential priority; do
     [ "$flag" = reinstreq ] || continue
@@ -28,6 +30,7 @@ dpkg-query -W -f='${db:Status-Eflag} ${Package} ${Version} ${Architecture} ${Ess
       # it; only a copy that couldn't even unpack leaves it to be removed
       [ "$(dpkg-query -W -f='${db:Status-Eflag}' "$pkg" 2>/dev/null)" = reinstreq ] || continue
     fi
+    case "$protected" in *" $pkg "*) continue ;; esac
     case "$essential $priority $pkg" in
       yes*|*" required "*|*" important "*|*" roninos-"*|*" roninhub"|*" linux-"*|*" dms"|*" hyprland"*|*" systemd"*|*" apt"|*" dpkg") continue ;;
     esac

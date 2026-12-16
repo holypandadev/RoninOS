@@ -674,6 +674,33 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   sed -i "/^Package: bash\$/,/^\$/ s/^Status: .*/Status: install ok installed/" /var/lib/dpkg/status
 }
 
+# independent audit of main 2026-12-16: the repair's list was shorter than the helper's (sudo,
+# network-manager, pipewire, polkitd, flatpak, quickshell, greetd, grub, shim): a power cut while
+# one of them unpacked, with no copy in apt's cache, and the repair removed it. One list now, read
+# by both; every name on it survives the repair (each a stand-in package of that name).
+@test "the repair keeps every package on RoninHub's protected list" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  tried=0
+  for p in $(grep -v '^#' packages/roninhub/data/protected-packages); do
+    dpkg -s "$p" >/dev/null 2>&1 && continue   # this container's own: never replaced here
+    WORK=$(mktemp -d); d=$WORK/pkg; mkdir -p "$d/DEBIAN"
+    # a high version and Breaks overridden: this container's own packages may break an old one of
+    # that name (libspa-0.2-modules breaks pipewire << 0.3.5)
+    printf 'Package: %s\nVersion: 99\nArchitecture: all\nMaintainer: Example <e@example.org>\nPriority: optional\nDescription: stand-in\n stand-in\n' "$p" > "$d/DEBIAN/control"
+    dpkg-deb --build --root-owner-group "$d" "$WORK/s.deb" >/dev/null
+    dpkg -i --force-breaks "$WORK/s.deb" >/dev/null
+    rm -f /var/cache/apt/archives/"${p}"_*.deb
+    half_installed "$p"
+    run /usr/libexec/roninhub-boot-repair
+    dpkg -s "$p" | grep -q '^Status: install reinstreq' || { echo "the repair took out $p"; echo "$output"; false; }
+    dpkg --force-remove-reinstreq --purge "$p" >/dev/null 2>&1
+    tried=$((tried + 1))
+  done
+  echo "stand-ins tried: $tried"
+  [ "$tried" -ge 8 ]
+  cmp <(grep -v '^#' packages/roninhub/data/protected-packages) <(grep -v '^#' /usr/share/roninhub/protected-packages)
+}
+
 # The bar's updates icon reads updates.json; a user timer checks while RoninHub is closed.
 @test "the update check writes updates.json and runs for every user from a timer" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null

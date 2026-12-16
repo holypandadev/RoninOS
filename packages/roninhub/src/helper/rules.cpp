@@ -38,13 +38,13 @@ QString chosenUpdatesProblem(const QStringList &names)
 
 QSet<QString> protectedPackages()
 {
-    return {
-        QStringLiteral("roninos-desktop"), QStringLiteral("roninos-session"), QStringLiteral("dms"), QStringLiteral("roninhub"), QStringLiteral("roninos-branding"),
-        QStringLiteral("roninos-archive-keyring"), QStringLiteral("systemd"), QStringLiteral("systemd-sysv"), QStringLiteral("apt"),
-        QStringLiteral("dpkg"), QStringLiteral("hyprland"), QStringLiteral("quickshell"), QStringLiteral("polkitd"),
-        QStringLiteral("flatpak"), QStringLiteral("network-manager"), QStringLiteral("pipewire"), QStringLiteral("sudo"),
-        QStringLiteral("linux-image-amd64"), QStringLiteral("grub-efi-amd64"), QStringLiteral("shim-signed"),
-    };
+    QSet<QString> out;
+    for (const QString &line : QString::fromUtf8(protectedPackagesList()).split(QLatin1Char('\n'))) {
+        const QString name = line.trimmed();
+        if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
+            out.insert(name);
+    }
+    return out;
 }
 
 RemovalVerdict checkRemoval(const QString &simulation, const QSet<QString> &protectedNames, const QSet<QString> &importantPackages)
