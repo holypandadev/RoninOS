@@ -431,7 +431,7 @@ publish_step() { # <step name> <next step name or job>: the step's run block, as
   [ -n "$alert" ]
   for _ in 1 2; do (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=8 bash -e -c "$alert"); done
   [ "$(ls "$b/issues" | wc -l)" = 1 ]; [ "$(head -n1 "$b/issues/1")" = "Publishing the packages failed" ]
-  ok=$(publish_step "The batch is out: an earlier failed publish is settled" "Publish the source code")
+  ok=$(publish_step "The batch is out, so an earlier failed publish is settled" "Publish the source code")
   [ -n "$ok" ]
   (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$ok")
   [ -e "$b/closed-1" ]

@@ -531,6 +531,24 @@ check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed syste
 current = sh.run("efibootmgr | sed -n 's/^BootCurrent: //p'")
 check(bool(current) and re.search(rf"^Boot{current}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None,
       "it started from the RoninOS boot entry the install made")
+# A GRUB or shim update runs grub-install; it must leave every boot entry alone (audit 10: without
+# grub2/update_nvram false it deleted each entry named RoninOS, another disk's too). A second
+# "RoninOS" entry stands in for another disk's; the order is put back after.
+order = sh.run("efibootmgr | sed -n 's/^BootOrder: //p'")
+other = "0077"
+sh.run(f"efibootmgr -q -c -b {other} -d /dev/vda -p 1 -L RoninOS -l '\\EFI\\Other\\other.efi'")
+check(re.search(rf"^Boot{other}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None, "a second RoninOS entry is made for the check")
+# an automatic update: no one to answer a question (shim's asked about Secure Boot and failed)
+up = sh.run("DEBIAN_FRONTEND=noninteractive dpkg-reconfigure grub-efi-amd64 shim-signed-common shim-signed > /tmp/reconf.log 2>&1; "
+            "echo RC=$?; tail -n 6 /tmp/reconf.log", 600)
+log("GRUB and shim set up again:\n" + up)
+check(up.startswith("RC=0") and sh.run("dpkg --audit | wc -l") == "0", "GRUB's and shim's updates finish on their own, Secure Boot on")
+after = sh.run("efibootmgr")
+check(re.search(rf"^Boot{other}\*? +RoninOS\b", after, re.M) is not None and
+      re.search(rf"^Boot{current}\*? +RoninOS\b", after, re.M) is not None,
+      "a GRUB update leaves the boot entries alone, another RoninOS's included")
+sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
+check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
 time.sleep(25)
 check("dms-greeter" in sh.run("ps -eo args | grep -v grep | grep -m1 dms-greeter || true"), "the login screen runs")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))

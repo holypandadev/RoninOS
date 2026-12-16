@@ -64,6 +64,8 @@ jobs:
           tools/watch/upstream.py versions.toml
           { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: Say when Firefox is held back
+        # only says it: a GitHub error here must not stop the day's candidate
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -78,6 +80,8 @@ jobs:
           # otherwise not checked this run (a part alone, Mozilla did not answer): the issue stays as it is
       - name: List desktop parts with a newer version, for a person to try
         if: inputs.only == ''
+        # only says it: a GitHub error here must not stop the day's candidate
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

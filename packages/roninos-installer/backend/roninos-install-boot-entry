@@ -3,10 +3,12 @@
 # grub-install deletes every entry whose efibootmgr line contains its --bootloader-id, on any disk
 # (GRUB 2.12, grub-core/osdep/unix/platform.c), so another RoninOS on another disk lost its entry
 # (audit 9, 16 Dec). Here only a RoninOS entry on this same EFI partition is replaced; efibootmgr -c
-# puts the new entry first in the boot order.
-#   roninos-install-boot-entry <EFI partition mount>
+# puts the new entry first in the boot order. A whole-disk install also names the PARTUUIDs of the
+# partitions it wiped: the last install's entry on that disk pointed there (audit 10, 16 Dec).
+#   roninos-install-boot-entry <EFI partition mount> [<PARTUUID of a wiped partition>...]
 set -euo pipefail
-esp=$1
+esp=$1; shift
+wiped=" ${*,,} "
 dev=$(findmnt -no SOURCE --target "$esp")
 disk=$(lsblk -no PKNAME "$dev" | head -n 1)
 part=$(lsblk -no PARTN "$dev" | head -n 1)
@@ -14,11 +16,13 @@ uuid=$(lsblk -no PARTUUID "$dev" | head -n 1)
 [ -n "$disk" ] && [ -n "$part" ] && [ -n "$uuid" ] || { echo "cannot tell the EFI partition's disk ($dev)" >&2; exit 1; }
 loader='\EFI\RoninOS\grubx64.efi'
 [ ! -e "$esp/EFI/RoninOS/shimx64.efi" ] || loader='\EFI\RoninOS\shimx64.efi'
-# an earlier RoninOS entry on this partition: the folder it starts is the one just written
+# an earlier RoninOS entry on this partition (the folder it starts is the one just written), or on
+# one that is gone
 efibootmgr -v | while IFS= read -r line; do
-  [[ $line =~ ^Boot([0-9A-Fa-f]{4})\*?\ +RoninOS[[:space:]] ]] || continue
+  [[ $line =~ ^Boot([0-9A-Fa-f]{4})\*?\ +RoninOS$'\t' ]] || continue      # a tab ends the name
   n=${BASH_REMATCH[1]}
-  if [[ ${line,,} =~ hd\([0-9]+,gpt,([0-9a-f-]+), ]] && [ "${BASH_REMATCH[1]}" = "${uuid,,}" ]; then
+  if [[ ${line,,} =~ hd\([0-9]+,gpt,([0-9a-f-]+), ]] \
+     && { [ "${BASH_REMATCH[1]}" = "${uuid,,}" ] || [[ $wiped == *" ${BASH_REMATCH[1]} "* ]]; }; then
     efibootmgr -q -b "$n" -B
   fi
 done
