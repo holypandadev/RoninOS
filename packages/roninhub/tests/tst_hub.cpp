@@ -1252,6 +1252,29 @@ private slots:
         QCOMPARE(driverRow().value("failed").toBool(), false);
         QVERIFY(QFile::exists(failedFile));   // the helper's file: RoninHub only reads it
     }
+    // independent audit of main 2026-12-16: with Secure Boot on, the driver's module can't load, so
+    // neither "Try again" (it would install a module that doesn't load) nor "Restart your PC to
+    // finish" (forever): Secure Boot is said first.
+    void secure_boot_comes_before_a_failed_or_half_installed_driver()
+    {
+        const QString failedFile = stateDir.path() + "/driver-failed-sb";
+        {
+            QFile f(failedFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("roninos-nvidia\n");
+        }
+        hub->setDriverFailedFile(failedFile);
+        machine(rtx3080("nouveau"), true);
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("secure-boot"));
+        make();
+        machine(rtx3080("nouveau"), true);
+        debs->installedList.insert("roninos-nvidia", "1");
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("secure-boot"));
+        hub->installDriver(0);   // nothing to install from that state
+        QVERIFY(!debs->calls.contains("driver nvidia"));
+    }
     void driver_install_asks_for_a_restart()
     {
         QFile::remove(restartFile());
