@@ -1230,19 +1230,23 @@ QVariantList Hub::drivers() const
         } else if (g.vendor == QLatin1String("nvidia") && !g.flavour.isEmpty()) {
             title = QStringLiteral("NVIDIA driver");
             recommended = true;
-            if (m_driverFailed.contains(driverPackage(g.flavour)) && m_driverAvailable.value(driverPackage(g.flavour))) {
-                // the install failed: never "restart to finish"; it can be tried again
-                state = QStringLiteral("install");
-                detail = QStringLiteral("Couldn't install it. Try again.");
-            } else if (m_driverPackages.contains(driverPackage(g.flavour))) {
-                state = QStringLiteral("restart");
-                detail = QStringLiteral("Restart your PC to finish installing it");
-            } else if (!m_driverAvailable.value(driverPackage(g.flavour))) {
+            const bool there = m_driverPackages.contains(driverPackage(g.flavour)), available = m_driverAvailable.value(driverPackage(g.flavour));
+            // Secure Boot before a failed or a half installed driver: with it on the module can't
+            // load, so "Try again" would install one that doesn't load and "Restart" would be asked
+            // for ever (independent audit of main 2026-12-16)
+            if (!there && !available) {
                 state = QStringLiteral("coming");
                 detail = QStringLiteral("The NVIDIA driver comes in a RoninOS update soon");
             } else if (m_secureBoot) {
                 state = QStringLiteral("secure-boot");
                 detail = QStringLiteral("Turn off Secure Boot in your PC's settings to use it");
+            } else if (m_driverFailed.contains(driverPackage(g.flavour)) && available) {
+                // the install failed: never "restart to finish"; it can be tried again
+                state = QStringLiteral("install");
+                detail = QStringLiteral("Couldn't install it. Try again.");
+            } else if (there) {
+                state = QStringLiteral("restart");
+                detail = QStringLiteral("Restart your PC to finish installing it");
             } else {
                 state = QStringLiteral("install");
                 detail = QStringLiteral("For your %1 · better games and video").arg(g.name);
