@@ -34,8 +34,11 @@ function barState(text, nowSeconds, awakeSeconds) {
     // offline: the check can't run, so the 30 minutes for it to run don't apply; a problem once the
     // PC has been awake more than a day (since login or the last wake) with no good check
     // (second audit of main 2026-12-16)
-    // or, settled, once the last good check is more than three days old by the clock
-    var longOffline = checked > 0 && nowSeconds - checked > offlineLimitSeconds && settled;
+    // or, settled, once the last good check is more than three days old by the clock, or when there
+    // never was one (none, or one dated in the future): a PC switched off or put to sleep every
+    // night is never a day awake, and is never left without a warning (audit of main 16d13ae)
+    var unknown = checked <= 0 || checked - nowSeconds > driftSeconds;
+    var longOffline = settled && (unknown || nowSeconds - checked > offlineLimitSeconds);
     var problem = failed || (old && (offline ? !(awakeSeconds < staleSeconds) || longOffline : settled));
     return {
         count: Math.max(0, parseInt(s.count) || 0),
