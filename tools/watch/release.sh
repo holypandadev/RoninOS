@@ -23,9 +23,19 @@ git push -q "$REMOTE" HEAD:refs/heads/main || {
   git push -q "$REMOTE" --delete "refs/heads/$BRANCH"
   exit 1
 }
-git push -q "$REMOTE" --delete "refs/heads/$BRANCH"
-for n in $(gh issue list --state open --search 'in:title "Update held back"' --json number -q '.[].number'); do
+# main has moved: from here on nothing may fail this step, or the publish that follows would not run
+# (eighth audit, 16 Dec). What cannot be done is said, and a later check or a person finishes it.
+git push -q "$REMOTE" --delete "refs/heads/$BRANCH" \
+  || echo "could not delete the branch $BRANCH: the next check deletes it"
+held=$(gh issue list --state open --search 'in:title "Update held back"' --json number,title \
+  -q '.[] | select(.title | startswith("Update held back")) | .number') \
+  || { echo "could not read the open \"Update held back\" issues: settle them by hand"; held=""; }
+for n in $held; do
   # a part alone passed: the issue stays open for the parts still held back
-  if [ -n "${ONLY:-}" ]; then gh issue comment "$n" -b "Published on its own: $ONLY ($run)"
-  else gh issue close "$n" -c "A later check passed: published by $run"; fi
+  if [ -n "${ONLY:-}" ]; then
+    gh issue comment "$n" -b "Published on its own: $ONLY ($run)" || echo "could not comment on issue #$n"
+  else
+    gh issue close "$n" -c "A later check passed: published by $run" || echo "could not close issue #$n"
+  fi
 done
+exit 0

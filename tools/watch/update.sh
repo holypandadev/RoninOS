@@ -42,22 +42,40 @@ done
 
 # Firefox: Mozilla's newest release, with its language packs. Out of reach, it waits for the next
 # check. An index that cannot be trusted (not signed with Mozilla's key, not matching, older than the
-# one already taken) holds only Firefox back: out/firefox-held.md, which the check puts in an issue.
+# one already taken, or a list without the date of its index) holds only Firefox back, and so does a
+# newest release older than the one RoninOS has: out/firefox-held.md, which the check puts in an issue.
 if wanted firefox; then
   have=$(awk '/\/firefox_/{print $3; exit}' mirror/firefox.list)
+  since=$(sed -n '1s/.* index of \([^ ]*\) .*/\1/p' mirror/firefox.list)
   new=$(mktemp); err=$(mktemp); rc=0
-  MOZILLA_NOT_BEFORE=$(sed -n '1s/.* index of \([^ ]*\) .*/\1/p' mirror/firefox.list) \
-    tools/firefox/make-list.sh > "$new" 2> "$err" || rc=$?
+  if [ -z "$since" ]; then
+    # without it an older index (a replayed one) could not be told apart (eighth audit, 16 Dec)
+    { echo "Firefox stays at ${have%%~*}: mirror/firefox.list has no index date (its first line says"
+      echo "\"index of <date>\"), so an older index from Mozilla could not be told apart."; echo
+      echo "Make the list again with tools/firefox/make-list.sh in a pull request."; } > out/firefox-held.md
+    rc=held
+  else
+    MOZILLA_NOT_BEFORE=$since tools/firefox/make-list.sh > "$new" 2> "$err" || rc=$?
+  fi
   cat "$err" >&2
-  if [ "$rc" = 3 ]; then
+  want=$(awk '/\/firefox_/{print $3; exit}' "$new")
+  if [ "$rc" = held ]; then
+    :
+  elif [ "$rc" = 3 ]; then
     echo "Firefox: Mozilla's repository did not answer, tried again on the next check" >&2
   elif [ "$rc" != 0 ]; then
     { echo "Firefox stays at ${have%%~*}: what Mozilla's repository served could not be trusted."; echo
-      sed 's/^/    /' "$err"; } > out/firefox-held.md
+      sed 's/^/    /' "$err"; echo
+      echo "Check Mozilla's announcements (a new signing key?) before changing tools/firefox/mozilla-repo.gpg."
+    } > out/firefox-held.md
+  elif [ -n "$want" ] && dpkg --compare-versions "$want" lt "$have"; then
+    # Mozilla pulled a release: RoninOS keeps the one it has until a newer one is out
+    { echo "Firefox stays at ${have%%~*}: the newest Firefox in Mozilla's index is ${want%%~*}, older than"
+      echo "the ${have%%~*} RoninOS has. Mozilla may have pulled ${have%%~*}; RoninOS keeps it until a newer one is out."
+    } > out/firefox-held.md
   else
     # checked and trusted: the check may close an open "Firefox held back"
     : > out/firefox-trusted
-    want=$(awk '/\/firefox_/{print $3; exit}' "$new")
     if [ -n "$want" ] && [ "$want" != "$have" ]; then
       cp "$new" mirror/firefox.list
       # the source code published for it (tools/publish-sources.sh) follows the upstream version

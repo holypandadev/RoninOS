@@ -374,6 +374,42 @@ SH
   step=$(sed -n '/- name: Keep a copy of the pinned upstream files/,/^  [a-z]/p' .github/workflows/publish.yml)
   grep -q 'id: upstream' <<<"$step"
   grep -q 'continue-on-error: true' <<<"$step"
-  grep -q "if: steps.upstream.outcome == 'failure'" <<<"$step"
+  grep -q 'OUTCOME: ${{ steps.upstream.outcome }}' <<<"$step"
   grep -q 'Upstream copies were not updated' <<<"$step"
+}
+
+fake_issue_gh() {  # a fake gh with the open issues in $b/issues/<n> (first line: the title)
+  mkdir -p "$b/issues"
+  cat > "$b/gh" <<'SH'
+#!/bin/bash
+d=$(dirname "$0"); echo "$*" >> "$d/gh-calls"
+case "$1 $2" in
+  "issue list") q=$(sed -n 's/.*select(.title == "\(.*\)") .*/\1/p' <<<"$*")
+                for f in "$d"/issues/*; do [ -e "$f" ] && [ "$(head -n1 "$f")" = "$q" ] && echo "${f##*/}"; done; true ;;
+  "issue edit") cp "$d/issues/$3" "$d/x"; { head -n1 "$d/x"; cat "$5"; } > "$d/issues/$3" ;;
+  "issue create") n=$(( $(ls "$d/issues" | sort -n | tail -n1 || echo 0) + 1 )); { echo "$4"; cat "$6"; } > "$d/issues/$n"; echo "https://x/$n" ;;
+  "issue close") mv "$d/issues/$3" "$d/closed-$3" ;;
+  *) ;;
+esac
+SH
+  chmod +x "$b/gh"
+}
+
+@test "copies not taken because a site was down are said in one issue, closed once a publish takes them all" {
+  # audit 8 (16 Dec): missed copies raised nothing, and a failure opened a new issue every time
+  b=$(mktemp -d); fake_issue_gh
+  d=$(mktemp -d); mkdir -p "$d/site"
+  printf '#!/bin/sh\nexit 1\n' > "$d/down"; chmod +x "$d/down"
+  printf '#!/bin/sh\necho "$1" > "$2"\n' > "$d/up"; chmod +x "$d/up"
+  step=$(sed -n '/- name: Say how the upstream copies went/,/^  [a-z]/p' .github/workflows/publish.yml \
+         | sed -n '/run: |/,$p' | sed '1d' | sed '/^  [a-z]/,$d' | sed 's/^          //')
+  [ -n "$step" ]
+  run_step() { o=0; env PATH="$b:$PATH" UPSTREAM_PUBLISH="local:$d/site" UPSTREAM_FETCH="$1" tools/publish-upstream.sh > /dev/null 2>&1 || o=$?
+               env PATH="$b:$PATH" OUTCOME=$([ $o = 0 ] && echo success || echo failure) GITHUB_SERVER_URL=https://github.com \
+                 GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=3 bash -e -c "$step"; }
+  run_step "$d/down"; run_step "$d/down"
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]
+  grep -q 'not copied' "$b/issues/1"
+  run_step "$d/up"
+  [ -e "$b/closed-1" ]
 }
