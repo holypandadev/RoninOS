@@ -763,6 +763,27 @@ private slots:
                                          "in the boot menu."));
     }
 
+    // second audit of main 2026-12-16: the driver is the system's, so its failed mark is too: the
+    // helper keeps it in its state folder (/var/lib/roninhub/driver-failed), where every user's
+    // RoninHub reads it; an install that works clears it.
+    void a_failed_driver_is_marked_for_every_user_until_an_install_works()
+    {
+        const QString mark = state.path() + "/driver-failed";
+        QFile::remove(mark);
+        bool ok = true;
+        QString message;
+        driverRuns(QStringLiteral("*install\\ --no-remove\\ --\\ roninos-nvidia*"), QStringLiteral("nvidia"), &ok, &message);
+        QVERIFY(!ok);
+        QFile f(mark);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()), QStringLiteral("roninos-nvidia\n"));
+        f.close();
+        QCOMPARE(QFileInfo(mark).permissions() & QFileDevice::ReadOther, QFileDevice::ReadOther);   // every user reads it
+        driverRuns(QStringLiteral("*never*"), QStringLiteral("nvidia"), &ok, &message);
+        QVERIFY(ok);
+        QVERIFY(!QFile::exists(mark));
+    }
+
     // audit 2026-12-15: the old driver was purged before the new one was even downloaded. Now the new
     // branch is downloaded first; a download that fails has removed nothing.
     void a_failed_download_removes_nothing()

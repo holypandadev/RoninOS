@@ -338,12 +338,10 @@ void Hub::refreshInstalled()
             m_driverPackages.insert(p);
     // a kept failure ends once the driver is installed and in use, however it got there (review of
     // audit 2026-12-16, sixth)
-    bool cleared = false;
+    readDriverFailed();   // the helper's mark, also from another user's RoninHub
     for (const Gpu &g : std::as_const(m_gpus))
         if (g.driver == QLatin1String("nvidia") && !g.flavour.isEmpty() && m_driverPackages.contains(driverPackage(g.flavour)))
-            cleared = m_driverFailed.remove(driverPackage(g.flavour)) || cleared;
-    if (cleared)
-        saveDriverFailed();
+            m_driverFailed.remove(driverPackage(g.flavour));
     for (auto it = all.cbegin(); it != all.cend(); ++it)
         if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
@@ -1271,11 +1269,11 @@ void Hub::installDriver(int index)
         return;
     const QString flavour = m_gpus[index].flavour;
     enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
+        // the helper has already written or cleared the system's mark; this is what shows now
         if (ok)
             m_driverFailed.remove(driverPackage(flavour));
         else
             m_driverFailed.insert(driverPackage(flavour));
-        saveDriverFailed();
         refreshInstalled();
         if (ok)
             needRestart(QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
@@ -1705,30 +1703,18 @@ void Hub::openPage(const QString &page, const QString &app)
 void Hub::mark(const QString &event) const { timingMark(event); }
 
 // audit 2026-12-16 (sixth): a failed driver install that the helper couldn't take out again still
-// offers "Try again" after RoninHub is opened again.
+// offers "Try again" after RoninHub is opened again. The mark is the system's (second audit of main
+// 2026-12-16): the helper keeps it in /var/lib/roninhub/driver-failed, every user's RoninHub reads it.
 void Hub::setDriverFailedFile(const QString &file)
 {
     m_driverFailedFile = file;
-    QFile f(file);
-    if (f.open(QIODevice::ReadOnly))
-        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-            m_driverFailed.insert(line.trimmed());
+    readDriverFailed();
 }
 
-void Hub::saveDriverFailed()
+void Hub::readDriverFailed()
 {
-    if (m_driverFailedFile.isEmpty())
-        return;
-    if (m_driverFailed.isEmpty()) {
-        QFile::remove(m_driverFailedFile);
-        return;
-    }
-    QDir().mkpath(QFileInfo(m_driverFailedFile).absolutePath());
-    QStringList lines(m_driverFailed.begin(), m_driverFailed.end());
-    lines.sort();
-    QSaveFile f(m_driverFailedFile);
-    if (f.open(QIODevice::WriteOnly)) {
-        f.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
-        f.commit();
-    }
+    QFile f(m_driverFailedFile);
+    if (!m_driverFailedFile.isEmpty() && f.open(QIODevice::ReadOnly))
+        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            m_driverFailed.insert(line.trimmed());
 }
