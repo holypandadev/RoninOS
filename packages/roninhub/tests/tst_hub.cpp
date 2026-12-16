@@ -677,6 +677,69 @@ private slots:
         QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
     }
 
+    // audit of main 2026-12-16: a laptop with no network at login failed its check ~4 minutes in, and
+    // the bar showed a problem at once. A check that fails while the PC has no internet says so
+    // ("offline"), apart from a real failure; a refresh that fails with the network up is a real one.
+    void a_check_that_fails_without_a_network_says_offline()
+    {
+        const QString status = stateDir.path() + "/nonet/updates.json";
+        wireRestart();
+        hub->setStatusFile(status);
+        bool online = true;
+        hub->setOnlineProbe([&online] { return online; });
+        debs->upgradeList = {{"app-dummy", "1.0", "1.1", 10}};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(readStatus(status).value("count").toInt(), 1);
+        QCOMPARE(readStatus(status).value("offline").toBool(), false);
+        const qint64 good = readStatus(status).value("checked").toInteger();
+        online = false;
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("no network"));
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), true);
+        QCOMPARE(readStatus(status).value("offline").toBool(), true);
+        QCOMPARE(readStatus(status).value("checked").toInteger(), good);
+        QCOMPARE(readStatus(status).value("count").toInt(), 1);
+        QCOMPARE(hub->listFailed(), true);   // the timer's service still tries again soon
+        // opening RoninHub afterwards (no check) keeps that word
+        make();
+        hub->setStatusFile(status);
+        QSignalSpy listed(hub, &Hub::updatesRefreshed);
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(listed.size(), 1);
+        QCOMPARE(readStatus(status).value("offline").toBool(), true);
+        // with the network up, a failed refresh is a real failure
+        make();
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->setOnlineProbe([] { return true; });
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, QStringLiteral("NO_PUBKEY"));
+        QTRY_COMPARE(readStatus(status).value("offline").toBool(), false);
+        QCOMPARE(readStatus(status).value("failed").toBool(), true);
+        // a list that can't be read is never "offline"
+        make();
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->setOnlineProbe([] { return false; });
+        debs->upgradeError = QStringLiteral("apt is busy");
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), true);
+        QCOMPARE(readStatus(status).value("offline").toBool(), false);
+        // the next good check clears both
+        debs->upgradeError.clear();
+        hub->setOnlineProbe([] { return true; });
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(readStatus(status).value("failed").toBool(), false);
+        QCOMPARE(readStatus(status).value("offline").toBool(), false);
+    }
+
     // audit 2026-12-15 (fifth): opening RoninHub reads the list apt already has, without checking:
     // that is no check, so the bar keeps what the last check said and when.
     void opening_roninhub_without_a_check_keeps_what_the_last_check_said()

@@ -109,8 +109,10 @@ public:
     IDebs *debs() const { return m_debs; }
     Q_INVOKABLE void restartNow();
     Q_INVOKABLE void mark(const QString &event) const;  // RONINHUB_TIMING marks from the pages
-    // updates.json for the bar's updates icon: {"count", "restart", "checked"}.
+    // updates.json for the bar's updates icon: {"count", "restart", "checked", "failed", "offline"}.
     void setStatusFile(const QString &file) { m_statusFile = file; }
+    // whether the PC reaches the internet now; by default NetworkManager's word (QNetworkInformation)
+    void setOnlineProbe(std::function<bool()> probe) { m_onlineProbe = std::move(probe); }
     // Opens a page: in the app, that page; from the background check, `roninhub --page`.
     void setPageOpener(std::function<void(const QString &page, const QString &app)> opener) { m_pageOpener = std::move(opener); }
     Q_INVOKABLE void setWindowActive(bool active) { m_windowActive = active; }
@@ -208,6 +210,7 @@ private:
     void writeStatus();
     void announceMoreUpdates();
     QString m_statusFile;
+    std::function<bool()> m_onlineProbe;
     std::function<void(const QString &, const QString &)> m_pageOpener;
     bool m_windowActive = true;
     bool m_backgroundCheck = false;
@@ -215,6 +218,8 @@ private:
     bool m_listKnown = false;
     qint64 m_checkedAt = 0;
     bool m_listFailed = false;  // the last check couldn't read the system's list
+    bool m_listOffline = false; // ...because its refresh failed while the PC had no internet
+    bool online() const;
     // the list on screen came from a check (a refresh first): only then does the bar get a new time
     // or "up to date"; a list read without one (RoninHub opening) keeps what the last check said
     bool m_listChecked = false;

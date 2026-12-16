@@ -151,6 +151,7 @@ JS
 # audit 2026-12-15: a failed check showed a problem, but "hide when idle" hid it like "up to date"
 # (fifth audit), and a state nobody refreshed (no system bus) stayed "up to date" for ever.
 @test "the bar's updates icon: a failed or old check shows a problem, also with hide when idle" {
+  command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3-minimal >/dev/null; }
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
   run node tests/fixtures/updates-state-test.js "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/roninos-updates-state.js"
   echo "$output"
@@ -177,9 +178,30 @@ JS
   [[ "$output" == *"session-bad awake=null"* ]]
   [[ "$output" == *"session-empty awake=null"* ]]
   [[ "$output" == *"session-zero awake=null"* ]]
+  # audit of main 2026-12-16: a check that failed for want of internet is no problem while the last
+  # good one is under a day old (the service tries again); with none for a day, awake, it is one
+  for w in awake woke; do
+    [[ "$output" == *"offline/$w icon=sync hidden=true shown=true"* ]]
+    [[ "$output" == *"offline-two/$w icon=system_update_alt hidden=false"* ]]
+  done
+  [[ "$output" == *"offline-old/awake icon=sync_problem hidden=false"* ]]
+  [[ "$output" == *"offline-old/woke icon=sync hidden=true shown=true"* ]]
+  # the wake detection and sessionClock, run: a late tick means a wake; the clock gives a real
+  # number of seconds from what systemctl says
+  [[ "$output" == *"tick-1min awakeSince=kept"* ]]
+  [[ "$output" == *"tick-4min awakeSince=kept"* ]]
+  [[ "$output" == *"tick-10min awakeSince=now"* ]]
+  [[ "$output" == *"tick-8h awakeSince=now"* ]]
+  [[ "$output" =~ clock-fake\ awake=[0-9]+\  ]]
+  # where a user manager runs (systemd --user), the system's own systemctl gives a number too
+  if [ "$(systemctl --user show -p UserspaceTimestampMonotonic --value 2>/dev/null)" -gt 0 ] 2>/dev/null; then
+    [[ "$output" =~ clock-real\ awake=[0-9]+\  ]]
+  fi
+  # the widget runs that same command and tick rule
   w="$x/usr/share/quickshell/dms/Modules/DBar/Widgets/SystemUpdate.qml"
-  grep -q 'UserspaceTimestampMonotonic' "$w"
+  grep -q 'command: UpdatesState.sessionClockCommand' "$w"
   grep -q 'UpdatesState.awakeSeconds(' "$w"
+  grep -q 'UpdatesState.awakeSinceAfterTick(root.awakeSince, root.lastTick, now)' "$w"
 }
 
 @test "DMS opens none of its own windows or notices: no welcome, no What's New, no updater (RoninHub updates the system)" {

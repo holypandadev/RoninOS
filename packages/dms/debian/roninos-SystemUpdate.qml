@@ -2,6 +2,7 @@
 // updater, which RoninOS turns off. RoninHub writes ~/.local/state/roninhub/updates.json:
 // {"count": <rows on its Updates page>, "restart": <something waits for a restart>,
 //  "failed": <the last check couldn't read the list: count is from the one before>,
+//  "offline": <that failure was for want of internet: RoninHub tries again soon>,
 //  "checked": <when the last check that worked ran, in seconds>}.
 // What it shows comes from roninos-updates-state.js: a failed or old check shows a problem.
 // A click opens RoninHub on its Updates page. Installed over DMS's SystemUpdate.qml by debian/rules.
@@ -53,7 +54,7 @@ BasePill {
     Process {
         id: sessionClock
         running: true
-        command: ["sh", "-c", "echo $(systemctl --user show -p UserspaceTimestampMonotonic --value) $(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"]
+        command: UpdatesState.sessionClockCommand
         stdout: StdioCollector {
             onStreamFinished: {
                 const awake = UpdatesState.awakeSeconds(text);
@@ -85,8 +86,7 @@ BasePill {
         onTriggered: {
             // a tick far later than a minute: the PC slept in between
             const now = Date.now() / 1000;
-            if (now - root.lastTick > 5 * 60)
-                root.awakeSince = now;
+            root.awakeSince = UpdatesState.awakeSinceAfterTick(root.awakeSince, root.lastTick, now);
             root.lastTick = now;
             root.readState(root.stateText);
             stateFile.reload();
