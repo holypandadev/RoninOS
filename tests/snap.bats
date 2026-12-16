@@ -56,7 +56,8 @@ setup() {
 
 @test "roninos-snap has no Overview (owner 2026-12-11: removed, fewer parts that can break)" {
   d="$x/usr/share/roninos/snap"
-  [ ! -e "$d/Overview.qml" ] && [ ! -e "$d/OverviewScreen.qml" ]
+  [ ! -e "$d/Overview.qml" ]
+  [ ! -e "$d/OverviewScreen.qml" ]
   ! grep -qi 'overview' "$d/shell.qml" || false
 }
 

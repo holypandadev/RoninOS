@@ -739,7 +739,8 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   echo "$output"
   [[ "$output" == *"name: Vendor Web"* ]]
   icon=$(sed -n 's/^icon: //p' <<<"$output")
-  [ -n "$icon" ] && cmp -s "$icon" packages/roninhub/data/looks/dark.png
+  [ -n "$icon" ]
+  cmp -s "$icon" packages/roninhub/data/looks/dark.png
 }
 
 @test "a .deb with an oversized launcher or icon inside: neither is read into memory" {
@@ -1013,7 +1014,8 @@ chain_deb() {
   apt-mark showmanual chain-app | grep -qx chain-app
   [ "$(cat /var/lib/roninhub/offline-result)" = ok ]
   grep -qx 'systemctl reboot' "$WORK/stub.log"
-  [ ! -e /var/lib/roninhub/staged ] && [ ! -e /var/lib/roninhub/staged-command ]
+  [ ! -e /var/lib/roninhub/staged ]
+  [ ! -e /var/lib/roninhub/staged-command ]
 }
 
 # breaker 1.1 conflicts with solo-tool: choosing it alone is refused, naming what it would remove,

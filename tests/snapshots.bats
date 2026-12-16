@@ -54,7 +54,10 @@ menu() {
   systemctl is-enabled roninos-boot-ok.service
   # the values as snapper reads them (a shell-style file), not the text of one line
   ( . /usr/share/roninos-snapshots/snapper-root.conf
-    [ "$TIMELINE_CREATE" = no ] && [ "$NUMBER_LIMIT" = 10 ] && [ "$NUMBER_LIMIT_IMPORTANT" = 4 ] && [ -z "$QGROUP" ] )
+    [ "$TIMELINE_CREATE" = no ]
+    [ "$NUMBER_LIMIT" = 10 ]
+    [ "$NUMBER_LIMIT_IMPORTANT" = 4 ]
+    [ -z "$QGROUP" ] )
 }
 
 @test "the boot menu lists the last five updates, newest first, each with its own kernel and a readable date" {

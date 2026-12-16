@@ -66,7 +66,8 @@ teardown() { rm -rf "${W:-}"; }
   [ "$(ver libgl1-mesa-dri i386)" = "$(ver libgl1-mesa-dri amd64)" ]
   [ "$(ver mesa-vulkan-drivers i386)" = "$(ver mesa-vulkan-drivers amd64)" ]
   # winetricks installs old Windows runtimes (VC++, DirectX 9, .NET) from cabinet files
-  [ -n "$(ver cabextract amd64)" ] && [ -n "$(ver fonts-wine all)" ]
+  [ -n "$(ver cabextract amd64)" ]
+  [ -n "$(ver fonts-wine all)" ]
 }
 
 @test "the live user may administer the system and printers: sudo and lpadmin are default groups" {
