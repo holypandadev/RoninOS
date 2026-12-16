@@ -434,10 +434,10 @@ helper_teardown() {
   # a helper stopped mid-job can leave apt running; the next test needs its lock
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
-  rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /run/dbus/pid
+  rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /etc/apt/sources.list.d/theirs.list /etc/apt/sources.list.d/fake.list /run/dbus/pid
   dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib breaker solo-tool >/dev/null 2>&1 || true
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
-  rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.1*
+  rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.*
   HELPER_UP=
 }
 # runs after every test, failed or not, so one failure cannot poison the next
@@ -520,6 +520,44 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
   [ ! -d /var/lib/roninhub/icons/64x64 ] || [ -z "$(ls -A /var/lib/roninhub/icons/64x64)" ]
   rm -f /etc/apt/sources.list.d/fake.list
+}
+
+# review of lab/roninhub-audit8: InstallDeb installed a RoninOS app by name, so a third party's
+# source with the same package in a newer version won apt's choice, with no password asked. The
+# helper installs the version RoninOS's signed lists have, and refuses when another source offers
+# that same version (apt could take either).
+@test "a RoninOS app is installed from RoninOS, never from another source that has it too" {
+  helper_setup
+  other=$(mktemp -d)
+  GNUPGHOME=$other gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Someone Else" ed25519 sign 1d
+  GNUPGHOME=$other gpg --batch --export > "$WORK/other.pgp"; chmod 644 "$WORK/other.pgp"
+  src=$(mktemp -d); cp -a tests/fixtures/app-dummy/. "$src/app-dummy"
+  sed -i '1s/(1.0)/(2.0)/' "$src/app-dummy/debian/changelog"
+  mkdir -p "$WORK/theirs-debs" "$WORK/theirs"
+  tools/build-package.sh "$src/app-dummy" --out "$WORK/theirs-debs" >/dev/null
+  APT_SIGNING_KEY=$(GNUPGHOME=$other gpg --batch --armor --export-secret-keys) APT_PUBLISH="local:$WORK/theirs" tools/publish-apt.sh "$WORK/theirs-debs" batch-20261216-2 >/dev/null
+  (cd "$WORK/theirs" && exec python3 -m http.server 8771 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/theirs.pid"
+  echo "deb [signed-by=$WORK/other.pgp] http://127.0.0.5:8771/latest/ ./" > /etc/apt/sources.list.d/theirs.list
+  sleep 1
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-cache policy app-dummy | grep -q 'Candidate: 2.0'   # apt alone would take theirs
+  j=$(hub InstallDeb s app-dummy | jobid); r=$(wait_job "$j"); echo "$r"
+  [[ "$r" == "true "* ]]
+  dpkg -s app-dummy | grep -q '^Version: 1.0$'
+  j=$(hub RemoveDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  # the same version from both: apt could take either, so nothing is installed
+  rm "$WORK"/theirs-debs/*.deb; cp "$WORK"/debs/app-dummy_1.0_*.deb "$WORK/theirs-debs/"
+  rm -rf "$WORK/theirs"/*
+  APT_SIGNING_KEY=$(GNUPGHOME=$other gpg --batch --armor --export-secret-keys) APT_PUBLISH="local:$WORK/theirs" tools/publish-apt.sh "$WORK/theirs-debs" batch-20261216-3 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  run hub InstallDeb s app-dummy
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"127.0.0.5"* ]]
+  ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
+  kill "$(cat "$WORK/theirs.pid")" 2>/dev/null || true
+  rm -f /etc/apt/sources.list.d/theirs.list
+  helper_teardown
 }
 
 @test "names that are not RoninOS apps are refused before apt runs" {

@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QRegularExpression>
@@ -59,19 +60,89 @@ bool isRoninosRelease(const QString &path)
     return saysRoninos(path) && signedByRoninos(path);
 }
 
-} // namespace
-
-QStringList roninosComponentFiles(const QString &aptListsDir)
+// The list-file prefixes ("host_path_") of RoninOS's sources in the apt lists directory.
+QStringList roninosPrefixes(const QDir &dir)
 {
-    QDir dir(aptListsDir);
-    if (!dir.exists())
-        return {};
     QStringList prefixes;
     for (const auto &name : dir.entryList({QStringLiteral("*_InRelease"), QStringLiteral("*_Release")}, QDir::Files)) {
         const QString prefix = name.left(name.lastIndexOf(QLatin1Char('_')) + 1);
         if (isRoninosRelease(dir.filePath(name)) && !prefixes.contains(prefix))
             prefixes << prefix;
     }
+    return prefixes;
+}
+
+// The versions of `package` in one Packages list.
+QStringList versionsIn(const QString &path, const QString &package)
+{
+    QStringList out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return out;
+    const QByteArray name = package.toUtf8();
+    bool ours = false;
+    while (!f.atEnd()) {
+        const QByteArray raw = f.readLine();
+        const QByteArray line = raw.trimmed();
+        if (line.isEmpty())
+            ours = false;
+        else if (raw.startsWith(' ') || raw.startsWith('\t'))
+            continue;   // a field's continuation (a description's lines), never a field
+        else if (line.startsWith("Package:"))
+            ours = line.mid(8).trimmed() == name;
+        else if (ours && line.startsWith("Version:"))
+            out << QString::fromUtf8(line.mid(8).trimmed());
+    }
+    return out;
+}
+
+// a newer than b, as dpkg orders versions
+bool newerVersion(const QString &a, const QString &b)
+{
+    return QProcess::execute(QStringLiteral("dpkg"), {QStringLiteral("--compare-versions"), a, QStringLiteral("gt"), b}) == 0;
+}
+
+} // namespace
+
+StoreCandidate roninosCandidate(const QString &aptListsDir, const QString &package)
+{
+    StoreCandidate c;
+    QDir dir(aptListsDir);
+    if (!dir.exists())
+        return c;
+    const QStringList prefixes = roninosPrefixes(dir);
+    QHash<QString, QStringList> others;   // host -> versions
+    for (const auto &name : dir.entryList({QStringLiteral("*_Packages")}, QDir::Files, QDir::Name)) {
+        const QStringList versions = versionsIn(dir.filePath(name), package);
+        bool ours = false;
+        for (const auto &prefix : prefixes)
+            ours = ours || name.startsWith(prefix);
+        if (!ours) {
+            // the source's host, or the list's name for one with none (file:/srv/repo)
+            QString host = name.section(QLatin1Char('_'), 0, 0).replace(QLatin1String("%3a"), QLatin1String(":"));
+            others[host.isEmpty() ? name : host] += versions;
+            continue;
+        }
+        for (const QString &v : versions)
+            if (c.version.isEmpty() || newerVersion(v, c.version))
+                c.version = v;
+    }
+    if (c.version.isEmpty())
+        return c;
+    for (auto it = others.cbegin(); it != others.cend(); ++it)
+        if (it.value().contains(c.version, Qt::CaseInsensitive)) {   // apt matches versions so
+            c.otherSource = it.key();
+            break;
+        }
+    return c;
+}
+
+QStringList roninosComponentFiles(const QString &aptListsDir)
+{
+    QDir dir(aptListsDir);
+    if (!dir.exists())
+        return {};
+    const QStringList prefixes = roninosPrefixes(dir);
     static const QRegularExpression components(QStringLiteral("Components-[a-z0-9_]+\\.(yml|xml)(\\.gz)?$"));
     QStringList out;
     for (const auto &name : dir.entryList(QDir::Files, QDir::Name)) {

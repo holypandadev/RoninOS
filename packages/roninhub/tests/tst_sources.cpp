@@ -85,6 +85,36 @@ private slots:
         write(l + "/b.example_r_Components-amd64.yml", "x");
         QCOMPARE(roninosComponentFiles(l), QStringList{l + "/a.example_r_Components-amd64.yml"});
     }
+    // review of lab/roninhub-audit8: a RoninOS app is installed in the version RoninOS's signed lists
+    // have, never a newer one from another source; the same version elsewhere is named, since apt
+    // could take either
+    void a_roninos_app_comes_in_the_version_roninos_lists_have()
+    {
+        const QString l = tmp.path() + "/lists-candidate";
+        write(l + "/a.example_r_InRelease", read(FIXTURES "/signed/roninos_InRelease"));
+        write(l + "/a.example_r_._Packages", "Package: app-dummy\nVersion: 1.0\nArchitecture: all\n\n"
+                                              "Package: app-dummy\nVersion: 1.0+1\nArchitecture: all\n\n"
+                                              "Package: other\nVersion: 9\n\n");
+        write(l + "/evil.example%3a8080_r_InRelease", read(FIXTURES "/signed/other_InRelease"));
+        write(l + "/evil.example%3a8080_r_._Packages", "Package: app-dummy\nVersion: 2.0\nArchitecture: all\n\n");
+        StoreCandidate c = roninosCandidate(l, "app-dummy");
+        QCOMPARE(c.version, QStringLiteral("1.0+1"));
+        QCOMPARE(c.otherSource, QString());
+        QVERIFY(roninosCandidate(l, "nothing-here").version.isEmpty());
+        QVERIFY(roninosCandidate(tmp.path() + "/nope", "app-dummy").version.isEmpty());
+        // the same version from both
+        write(l + "/evil.example%3a8080_r_._Packages", "Package: app-dummy\nVersion: 1.0+1\nArchitecture: all\n\n");
+        c = roninosCandidate(l, "app-dummy");
+        QCOMPARE(c.version, QStringLiteral("1.0+1"));
+        QCOMPARE(c.otherSource, QStringLiteral("evil.example:8080"));
+        // second review: a description's lines are never fields, and a source with no host
+        // (file:/srv/repo) is named by its list
+        write(l + "/evil.example%3a8080_r_._Packages", "Package: other-thing\nVersion: 3\nDescription: x\n"
+                                                        " Package: app-dummy\n Version: 1.0+1\n\n");
+        QCOMPARE(roninosCandidate(l, "app-dummy").otherSource, QString());
+        write(l + "/_srv_repo_._Packages", "Package: app-dummy\nVersion: 1.0+1\n\n");
+        QCOMPARE(roninosCandidate(l, "app-dummy").otherSource, QStringLiteral("_srv_repo_._Packages"));
+    }
     void missing_lists_dir_gives_empty_list()
     {
         QVERIFY(roninosComponentFiles(tmp.path() + "/nope").isEmpty());
