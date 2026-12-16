@@ -107,7 +107,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   setup_home
   t="$home/.config/hypr/roninos/titlebars.lua"
   [ -f "$t" ]
-  for app in discord helium Nautilus Terminal quickshell duxlabs Zed zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
+  for app in discord firefox Nautilus Terminal quickshell duxlabs Zed zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
     grep -q "$app" "$t"
   done
 }
