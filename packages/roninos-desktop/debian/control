@@ -10,7 +10,7 @@ Package: roninos-desktop
 Architecture: all
 Depends: ${misc:Depends},
  roninos-branding, roninos-archive-keyring, roninos-tuning, roninos-snapshots,
- roninos-session, roninhub, helium-bin, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
+ roninos-session, roninhub, firefox, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
  zed, roninos-snap, ca-certificates, xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-utils, zenity, hyprland-guiutils,
  gnome-keyring, libpam-gnome-keyring, upower, wl-clipboard, brightnessctl, xwayland, os-prober,
  showtime, loupe, decibels, papers, flatseal, gnome-disk-utility, peazip, libqt6widgets6, libqt6printsupport6, xdg-terminal-exec,
@@ -34,7 +34,7 @@ Depends: ${misc:Depends},
  ntfs-3g, exfatprogs, dosfstools, libfuse2t64, 7zip, unrar-free, fwupd
 Description: the RoninOS desktop
  Everything a RoninOS install has: the RoninOS desktop (Hyprland with Dux Modular Shell), the
- Helium browser, the Zed code editor, a current kernel and graphics stack, audio, networking,
+ Firefox web browser, the Zed code editor, a current kernel and graphics stack, audio, networking,
  Bluetooth and Flatpak with Flathub. Firmware covers desktop and laptop
  graphics, Wi-Fi, Bluetooth and audio; server and capture-card firmware is
  left out. Games, media, printers, Windows and camera drives, AppImages

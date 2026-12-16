@@ -1,13 +1,12 @@
 #!/bin/bash
 # Publish the source code of the programs RoninOS ships as upstream binaries under a copyleft
-# licence (GPL, LGPL, AGPL): every `source` URL of versions.toml, for the version pinned there,
+# licence (GPL, LGPL, AGPL, MPL): every `source` URL of versions.toml, for the version pinned there,
 # goes into the GitHub release "sources", next to the package batches. Files already there stay;
 # old versions are kept, so the source of anything a PC may still run stays available.
 #
 #   tools/publish-sources.sh
 #
-# In a source URL, {v} is the entry's version and {v3} its first three parts (Helium's Chromium
-# patches are tagged 0.23.1 for helium-bin 0.23.1.1).
+# In a source URL, {v} is the entry's version and {v3} its first three parts.
 # SOURCES_PUBLISH: github (default, the release "sources" in $APT_GITHUB_REPO) or local:<dir> (tests).
 # SOURCES_FETCH: the download command, <url> <file> (default tools/fetch-pinned).
 set -euo pipefail
@@ -47,11 +46,7 @@ case $target in
       # a pre-release that is never "latest": every PC reads its updates from .../releases/latest/
       gh release create sources -R "$gh_repo" --prerelease --latest=false --title "Source code" --notes \
 "Source code of the programs RoninOS ships as upstream binaries under a copyleft licence (fnm, matugen,
-Zed, Helium, PeaZip), for every version RoninOS has shipped. Not used by apt.
-
-Helium is built on Chromium: Helium's own code is here; the Chromium release it builds on is named in
-helium-linux's downloads.ini and is published by the Chromium project at
-https://commondatastorage.googleapis.com/chromium-browser-official/chromium-<version>.tar.xz" \
+Zed, Firefox, PeaZip, and Helium in earlier batches), for every version RoninOS has shipped. Not used by apt." \
         || die "cannot create the release \"sources\""
     fi
     have=$(gh release view sources -R "$gh_repo" --json assets -q '.assets[].name') ;;

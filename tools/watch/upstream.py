@@ -17,7 +17,7 @@ Network errors skip an entry, never fail the check.
 """
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
-MOVE = {"mirror.helium-bin", "mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
+MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
         'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
 # decibels: a new GNOME version wants GNOME libraries newer than Debian stable's. Reviewed 2026-12-14:

@@ -38,7 +38,6 @@ of them follows. `tests/third-party.bats` checks the rules that a machine can ch
 | `files.dms-greeter` | the login screen | one binary with its UI inside, released with the shell |
 | `files.matugen` | colour scheme generator | the shell needs the version it was made for |
 | `files.zed` | Zed editor | a very large Rust build |
-| `mirror.helium-bin` | Helium browser | a Chromium build: hours of building on every update |
 | `mirror.peazip` | PeaZip archive manager | its Qt6 build needs a Free Pascal/Lazarus toolchain |
 | `pkg.uv` | uv, Python package manager (developer tools) | releases every few days; Debian 13 lags far behind or has none |
 | `pkg.fnm` | fnm, Node.js version manager (developer tools) | same |
@@ -50,6 +49,12 @@ loads only on PCs with one of the older Broadcom cards that no free driver handl
 
 The Nvidia driver comes from NVIDIA's own apt repository, signed by NVIDIA, with its versions pinned in
 `packages/roninos-nvidia*/mirror.list`.
+
+Firefox, the web browser, and its language packs come from Mozilla's own apt repository
+(`[mirrorset.firefox]`, `mirror/firefox.list`, written by `tools/firefox/make-list.sh`): its index must be
+signed with Mozilla's key kept in `tools/firefox/mozilla-repo.gpg`, and each package's sha256 comes from
+that signed index. The daily check moves it to each new Firefox release, like the apps above, and its
+source code is published next to the packages. Helium, the browser before it, is no longer shipped.
 
 ## Built here from source
 

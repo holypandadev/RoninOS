@@ -1,11 +1,12 @@
 #!/bin/bash
 # The daily check's first half (.github/workflows/watch.yml): look for a newer kernel, Mesa,
-# firmware, Wayland ... in trixie-backports and a newer Nvidia driver in each branch, and write
+# firmware, Wayland ... in trixie-backports, a newer Nvidia driver in each branch and a new
+# Firefox release, and write
 # what changed into the tree (mirror lists, the apt gate, package versions and changelogs).
 # The workflow then builds and tests RoninOS with it and publishes it only if every test passes.
 #
 #   tools/build/run.sh tools/watch/update.sh <dir with RoninOS .debs>
-#   WATCH_ONLY=<part> ...      only that part: nvidia, nvidia-legacy or backports
+#   WATCH_ONLY=<part> ...      only that part: nvidia, nvidia-legacy, firefox or backports
 #
 # Prints a short Markdown summary of what changed (nothing when nothing did) to out/watch.md, and
 # the name of each part that changed to out/watch-parts: a candidate that fails is tried again one
@@ -38,6 +39,29 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
     echo "${pkg#roninos-}" >> out/watch-parts
   fi
 done
+
+# Firefox: Mozilla's newest release, with its language packs. Out of reach, it waits for the next
+# check; an index Mozilla did not sign stops the check (tools/firefox/make-list.sh exits 1).
+if wanted firefox; then
+  have=$(awk '/\/firefox_/{print $3; exit}' mirror/firefox.list)
+  new=$(mktemp); rc=0
+  tools/firefox/make-list.sh > "$new" || rc=$?
+  if [ "$rc" = 3 ]; then
+    echo "Firefox: Mozilla's repository did not answer, tried again on the next check" >&2
+  elif [ "$rc" != 0 ]; then
+    rm -f "$new"; exit "$rc"
+  else
+    want=$(awk '/\/firefox_/{print $3; exit}' "$new")
+    if [ -n "$want" ] && [ "$want" != "$have" ]; then
+      cp "$new" mirror/firefox.list
+      # the source code published for it (tools/publish-sources.sh) follows the upstream version
+      sed -i "/^\[mirrorset\.firefox\]\$/,/^\[/ s/^version = .*/version = \"${want%%~*}\"/" versions.toml
+      echo "- Firefox: ${have%%~*} → ${want%%~*}" >> out/watch.md
+      echo firefox >> out/watch-parts
+    fi
+  fi
+  rm -f "$new"
+fi
 
 # trixie-backports: the newest of everything RoninOS takes from it.
 wanted backports || { cat out/watch.md; exit 0; }

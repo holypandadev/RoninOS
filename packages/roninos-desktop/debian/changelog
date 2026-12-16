@@ -1,3 +1,14 @@
+roninos-desktop (0.7.11) trixie; urgency=medium
+
+  * Firefox is the web browser, in place of Helium: it opens links and web
+    pages. Mozilla's builds, copied into the RoninOS repository with their
+    signature and sha256 checked. The ISO brings every language pack, so
+    Firefox follows the system's language. A PC updated from Helium gets
+    Firefox in English (its language pack: apt install firefox-l10n-<lang>)
+    and keeps Helium, without updates.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 15 Dec 2026 20:52:00 -0400
+
 roninos-desktop (0.7.10) trixie; urgency=medium
 
   * The notice that says why Broadcom's WiFi driver did not load waits for

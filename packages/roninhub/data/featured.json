@@ -8,8 +8,7 @@
     "com.discordapp.Discord",
     "com.obsproject.Studio",
     "com.heroicgameslauncher.hgl",
-    "org.gimp.GIMP",
-    "net.imput.helium"
+    "org.gimp.GIMP"
   ],
   "gaming": [
     "net.lutris.Lutris",

@@ -164,11 +164,11 @@ teardown_file() {
 # --- the source code of the copyleft programs RoninOS ships as finished binaries (audit 2026-12-12)
 
 @test "every program shipped as an upstream binary under a copyleft licence lists its source code" {
-  # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Helium GPL-3, PeaZip LGPL-3
+  # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Firefox MPL-2.0 (with LGPL parts), PeaZip LGPL-3
   run python3 - <<'PY'
 import tomllib
 d = tomllib.load(open("versions.toml", "rb"))
-need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirror", "helium-bin"), ("mirror", "peazip")}
+need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirrorset", "firefox"), ("mirror", "peazip")}
 bad = [f"{k}.{n}" for k, n in sorted(need) if not d.get(k, {}).get(n, {}).get("source")]
 print("no source:", bad) if bad else None
 raise SystemExit(1 if bad else 0)
@@ -184,9 +184,8 @@ PY
   echo "$output"; [ "$status" -eq 0 ]
   v=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["fnm"]["version"])')
   grep -qx "https://github.com/Schniz/fnm/archive/refs/tags/v$v.tar.gz" "$d/site/fnm-v$v.tar.gz"
-  h=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirror"]["helium-bin"]["version"])')
-  [ -s "$d/site/helium-linux-$h.tar.gz" ]
-  [ -s "$d/site/helium-${h%.*}.tar.gz" ]           # the Chromium patches, tagged without the Linux revision
+  f=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirrorset"]["firefox"]["version"])')
+  grep -qx "https://archive.mozilla.org/pub/firefox/releases/$f/source/firefox-$f.source.tar.xz" "$d/site/firefox-$f.source.tar.xz"
   n=$(wc -l < "$d/fetched")
   SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
   [ "$status" -eq 0 ]

@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Try only this part (nvidia, nvidia-legacy, backports, an app's name, base-image)"
+        description: "Try only this part (nvidia, nvidia-legacy, firefox, backports, an app's name, base-image)"
         type: string
         default: ""
       queue:

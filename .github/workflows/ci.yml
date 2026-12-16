@@ -57,8 +57,8 @@ jobs:
           retention-days: 14
       - name: Test the desktop shell and session (DMS, login screen, snap layouts, themes, roninos-session)
         run: tools/build/run.sh env DEBS=out/debs bats tests/dms.bats tests/dms-greeter.bats tests/snap.bats tests/themes.bats tests/session.bats
-      - name: Test the daily check's tools
-        run: tools/build/run.sh env DEBS=out/debs bats tests/watch.bats
+      - name: Test the daily check's tools and the copy of Firefox
+        run: tools/build/run.sh env DEBS=out/debs bats tests/watch.bats tests/firefox.bats
       - name: Test the packages RoninOS builds for the desktop
         run: tools/build/run.sh env DEBS=out/debs bats tests/ours.bats
       - name: Test the desktop meta package and apt pinning

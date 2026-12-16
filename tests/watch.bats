@@ -46,18 +46,22 @@ flathub() { # the GL extensions the fake Flathub has
   [ "$output" = None ]
 }
 
-# A copy of the tree update.sh works on, with Nvidia's index, Flathub and backports faked:
-# Nvidia 620.70.10 → 620.80.01, 580.196.11 → 580.200.02, libfoo 1.0 → 2.0 in backports.
+# A copy of the tree update.sh works on, with Nvidia's index, Flathub, backports and Mozilla faked:
+# Nvidia 620.70.10 → 620.80.01, 580.196.11 → 580.200.02, libfoo 1.0 → 2.0 in backports,
+# Firefox 161.0 → 162.0.1.
 fake_tree() {
   t=$(mktemp -d); git -C "$t" init -q
-  mkdir -p "$t/tools/watch" "$t/tools/nvidia" "$t/tools/stack" "$t/mirror" \
+  mkdir -p "$t/tools/watch" "$t/tools/nvidia" "$t/tools/stack" "$t/tools/firefox" "$t/mirror" \
            "$t/packages/roninos-nvidia/debian" "$t/packages/roninos-nvidia-legacy/debian" "$t/packages/roninos-branding/debian"
   cp tools/watch/update.sh "$t/tools/watch/"
   printf '#!/bin/sh\ncase $1 in 13) echo 620.80.01-1;; 12) echo 580.200.02-1;; esac\n' > "$t/tools/watch/nvidia-newest.sh"
   printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\n' > "$t/tools/nvidia/make-list.sh"
   printf '#!/bin/sh\nr=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)\nprintf "# gate\\nhttp://x/libfoo_2.0_amd64.deb 11 2.0\\n" > "$r/mirror/backports.list"\n' > "$t/tools/stack/make-list.sh"
+  printf '#!/bin/sh\nprintf "# Firefox\\nhttps://m/firefox_162.0.1~build1_amd64.deb 22 162.0.1~build1\\nhttps://m/firefox-l10n-fr_162.0.1~build1_all.deb 33 162.0.1~build1\\n"\n' > "$t/tools/firefox/make-list.sh"
   chmod +x "$t"/tools/*/*.sh
   printf '# gate\nhttp://x/libfoo_1.0_amd64.deb 11 1.0\n' > "$t/mirror/backports.list"
+  printf '# Firefox\nhttps://m/firefox_161.0~build2_amd64.deb 44 161.0~build2\n' > "$t/mirror/firefox.list"
+  printf '[mirrorset.backports]\nlist = "mirror/backports.list"\n\n[mirrorset.firefox]\nversion = "161.0"\nlist = "mirror/firefox.list"\n\n[pkg.other]\nversion = "161.0"\n' > "$t/versions.toml"
   echo "https://x/nvidia-driver_620.70.10-1_amd64.deb 00 620.70.10-1" > "$t/packages/roninos-nvidia/mirror.list"
   echo "https://x/nvidia-driver_580.196.11-1_amd64.deb 00 580.196.11-1" > "$t/packages/roninos-nvidia-legacy/mirror.list"
   for p in roninos-nvidia:620.70.10 roninos-nvidia-legacy:580.196.11 roninos-branding:0.6.8; do
@@ -67,11 +71,41 @@ fake_tree() {
   git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm base
 }
 
-@test "the daily check names each part it moved: each Nvidia branch, backports" {
+@test "the daily check names each part it moved: each Nvidia branch, backports, Firefox" {
   fake_tree
   run "$t/tools/watch/update.sh" "$t"
   [ "$status" -eq 0 ]
-  [ "$(sort "$t/out/watch-parts" | tr '\n' ' ')" = "backports nvidia nvidia-legacy " ]
+  [ "$(sort "$t/out/watch-parts" | tr '\n' ' ')" = "backports firefox nvidia nvidia-legacy " ]
+}
+
+@test "the daily check moves Firefox to Mozilla's newest release, and the version of its source code with it" {
+  fake_tree
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(cat "$t/out/watch-parts")" = firefox ]
+  grep -qx 'https://m/firefox-l10n-fr_162.0.1~build1_all.deb 33 162.0.1~build1' "$t/mirror/firefox.list"
+  ! grep -q 161.0 "$t/mirror/firefox.list" || false
+  grep -qx -- '- Firefox: 161.0 → 162.0.1' "$t/out/watch.md"
+  # only the Firefox entry's version moves
+  [ "$(git -C "$t" diff -U0 versions.toml | grep '^[-+]v')" = "$(printf -- '-version = "161.0"\n+version = "162.0.1"')" ]
+  [ "$(git -C "$t" diff --name-only | sort | tr '\n' ' ')" = "mirror/firefox.list versions.toml " ]
+  # the same release again: nothing moves
+  git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm moved
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]; git -C "$t" diff --quiet -- mirror versions.toml
+}
+
+@test "Mozilla's repository out of reach skips Firefox; an index it did not sign stops the check" {
+  fake_tree
+  printf '#!/bin/sh\necho "make-list: cannot download x" >&2\nexit 3\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]
+  [[ "$output" == *"Firefox: Mozilla's repository did not answer"* ]]
+  grep -q 161.0 "$t/mirror/firefox.list"
+  printf '#!/bin/sh\necho "make-list: InRelease is not signed with Mozilla'"'"'s key" >&2\nexit 1\n' > "$t/tools/firefox/make-list.sh"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ "$status" -ne 0 ]
+  grep -q 161.0 "$t/mirror/firefox.list"
 }
 
 @test "WATCH_ONLY: the daily check moves one part and leaves the rest as they are" {
