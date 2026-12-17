@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch the Nvidia driver's graphics libraries for Flatpak apps
+Wants=network-online.target
+After=network-online.target flatpak-system-helper.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/flatpak-nvidia-gl
+
+[Install]
+WantedBy=multi-user.target

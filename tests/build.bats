@@ -882,3 +882,33 @@ cache_pkg() {
   [ -n "$n_ref" ]
   [ "$n_ref" -lt "$n_dep" ]
 }
+
+nvgl() { # <driver version or ""> <installed apps> → the flatpak calls the helper made
+  n=$(mktemp -d); mkdir -p "$n/bin"
+  [ -n "$1" ] && echo "$1" > "$n/version"
+  cat > "$n/bin/flatpak" <<SH
+#!/bin/sh
+echo "flatpak \$*" >> "$n/calls"
+case "\$*" in
+  *"list --system --app"*) printf '%s' "$2" ;;
+  *"info --system"*) exit 1 ;;
+esac
+SH
+  chmod +x "$n/bin/flatpak"
+  PATH="$n/bin:$PATH" RONINOS_NVIDIA_VERSION="$n/version" "$3" >/dev/null 2>&1; echo "rc=$?"
+  grep -v -e 'list --system' -e 'info --system' "$n/calls" 2>/dev/null || true
+}
+
+@test "Flatpak games (Steam from Flathub) get the Nvidia driver's own graphics libraries at once after a driver change" {
+  # Bazzite's workaround for flatpak issue 3907: Flatpak fetches the matching GL.nvidia only on its
+  # next update, so a new driver left Steam on software rendering until then
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    h=packages/$p/files/flatpak-nvidia-gl
+    [ "$(nvgl 620.70.10 org.example.Game "$h")" = "$(printf 'rc=0\nflatpak install --system -y --noninteractive flathub org.freedesktop.Platform.GL.nvidia-620-70-10//1.4 org.freedesktop.Platform.GL32.nvidia-620-70-10//1.4')" ]
+    [ "$(nvgl 620.70.10 "" "$h")" = "rc=0" ]           # no apps: nothing to fetch
+    [ "$(nvgl "" org.example.Game "$h")" = "rc=0" ]    # the driver is not loaded: nothing
+    grep -q 'Wants=network-online.target' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    grep -q 'dh_installsystemd --name=roninos-flatpak-nvidia-gl --no-start' packages/$p/debian/rules
+    cat packages/$p/debian/*install | grep -q 'files/flatpak-nvidia-gl usr/lib/roninos/'
+  done
+}

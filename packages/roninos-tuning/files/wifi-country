@@ -1,0 +1,16 @@
+#!/bin/sh
+# Sets the WiFi country from the time zone, so the radio uses the channels allowed there (5 GHz,
+# WiFi 6E) and not only the world-wide ones (roninos-tuning, as CachyOS and Fedora do). Runs when a
+# WiFi card appears and whenever the time zone changes. A zone with no single country sets nothing.
+zoneinfo=${RONINOS_ZONEINFO:-/usr/share/zoneinfo}
+zone=$(readlink "${RONINOS_LOCALTIME:-/etc/localtime}" 2>/dev/null)   # ../usr/share/zoneinfo/Europe/Madrid
+zone=${zone#*zoneinfo/}
+country() { awk -v z="$1" '$1 !~ /^#/ && $3 == z {print $1; exit}' "$zoneinfo/zone.tab" 2>/dev/null; }
+c=$(country "$zone")
+if [ -z "$c" ]; then   # an old name (US/Pacific): its current one
+  real=$(awk -v z="$zone" '$1 == "L" && $3 == z {print $2; exit}' "$zoneinfo/tzdata.zi" 2>/dev/null)
+  [ -z "$real" ] || c=$(country "$real")
+fi
+[ -n "$c" ] || { echo "no country for the time zone ${zone:-?}: WiFi country left as it is"; exit 0; }
+echo "WiFi country $c (time zone $zone)"
+iw reg set "$c" || true

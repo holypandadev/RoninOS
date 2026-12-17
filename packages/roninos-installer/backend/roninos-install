@@ -98,8 +98,13 @@ swapoff -a 2>/dev/null || true
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" new_esp="" installed="" boot_undo=()
+new_part="" new_esp="" installed="" boot_undo=() made_fallback=""
 cleanup() {
+  # the default path RoninOS took on another system's EFI partition (no boot entry): not left behind
+  if [ -z "$installed" ] && [ -n "$made_fallback" ]; then
+    echo "--- taking RoninOS's default boot path off the EFI partition again"
+    rm -rf "$T/boot/efi/EFI/BOOT" || true
+  fi
   # the boot loader already went onto an EFI partition shared with another system: undo that first
   if [ -z "$installed" ] && [ ${#boot_undo[@]} -gt 0 ]; then
     echo "--- putting the other system's boot back as it was"
@@ -435,11 +440,26 @@ fi
 # --no-nvram: grub-install would delete every boot entry naming RoninOS, another disk's included;
 # the entry is made by roninos-install-boot-entry, which replaces only one on this EFI partition
 mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
+# Firmware with full or faulty boot-entry memory refuses the entry (CachyOS issue 98): RoninOS then
+# starts from the default path, which firmware starts when it has no entry to follow.
+entry_ok=1
 # shellcheck disable=SC2086 # one argument per wiped partition
-mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped
+mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped || entry_ok=""
+[ -n "$entry_ok" ] || echo "--- the firmware did not take RoninOS's boot entry: RoninOS starts from the default path"
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
-[ "$mode" = whole ] || [ -n "$new_esp" ] && inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+if [ "$mode" = whole ] || [ -n "$new_esp" ]; then
+  inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+elif [ -z "$entry_ok" ]; then
+  # another system's EFI partition: its default path only when nobody uses it (taken away again if
+  # the install fails later); otherwise there is no way to start RoninOS, and nothing is kept
+  if [ ! -e "$T/boot/efi/EFI/BOOT" ]; then
+    made_fallback=1
+    inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
+  else
+    fail "Your PC did not accept RoninOS's boot entry (its firmware's list may be full). Nothing was changed. Remove old boot entries in the firmware settings and try again, or install on a whole disk."
+  fi
+fi
 # A snapshot of the system before every update; earlier versions in the boot menu.
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
