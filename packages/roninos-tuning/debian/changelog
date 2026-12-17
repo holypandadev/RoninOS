@@ -1,3 +1,11 @@
+roninos-tuning (0.1.4) trixie; urgency=medium
+
+  * The login screen no longer hangs for a second when docker, podman or
+    an AppImage mount many things at once: systemd's mount rate limit
+    burst is raised to 200 (from PikaOS).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:45:03 -0400
+
 roninos-tuning (0.1.3) trixie; urgency=medium
 
   * Removing the package takes preempt=full out of the boot menu.

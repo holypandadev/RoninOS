@@ -22,7 +22,7 @@ Depends: ${misc:Depends},
  firmware-cirrus, firmware-iwlwifi, firmware-realtek, firmware-atheros, firmware-ath9k-htc,
  firmware-brcm80211, firmware-mediatek, firmware-libertas, broadcom-sta-dkms, libnotify-bin,
  mesa-vulkan-drivers, libgl1-mesa-dri, mesa-va-drivers, intel-media-va-driver, i965-va-driver,
- pipewire, pipewire-pulse, wireplumber, pipewire-jack, pipewire-alsa, rtkit, v4l2loopback-dkms, linux-headers-amd64,
+ pipewire, pipewire-pulse, wireplumber, pipewire-jack, pipewire-alsa, rtkit, alsa-ucm-conf, alsa-topology-conf, pipewire-libcamera, v4l2loopback-dkms, linux-headers-amd64,
  network-manager, wpasupplicant, wireless-regdb, systemd-timesyncd, bluez, flatpak, greetd, dms-greeter,
  xdg-desktop-portal-hyprland, fonts-noto-color-emoji,
  steam-devices, game-devices-udev, mangohud, vulkan-tools, wine, wine64, winetricks, cabextract, fonts-wine,
@@ -31,7 +31,9 @@ Depends: ${misc:Depends},
  fonts-liberation, fonts-crosextra-carlito, fonts-crosextra-caladea,
  cups, cups-filters, cups-browsed, ipp-usb, printer-driver-gutenprint,
  ufw, unattended-upgrades,
- ntfs-3g, exfatprogs, dosfstools, libfuse2t64, 7zip, unrar-free, fwupd
+ ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, lvm2, libfuse2t64, 7zip, unrar-free, fwupd,
+ console-setup, kbd, libnss-mdns, switcheroo-control, fprintd, libpam-fprintd,
+ spice-vdagent, qemu-guest-agent, open-vm-tools
 Description: the RoninOS desktop
  Everything a RoninOS install has: the RoninOS desktop (Hyprland with Dux Modular Shell), the
  Firefox web browser, the Zed code editor, a current kernel and graphics stack, audio, networking,

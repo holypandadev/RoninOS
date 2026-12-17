@@ -270,10 +270,11 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '/overlay.ko' "$W/initrd.list"
 }
 
-@test "the live system can join a WiFi network and set its clock: wpasupplicant, wireless-regdb and systemd-timesyncd are in it" {
-  # 17 Dec: built without Recommends, the ISO had network-manager but neither of these
+@test "the live system can join a WiFi network, set its clock, play sound on Intel laptops and type on the chosen keyboard in a console" {
+  # 17 Dec: built without Recommends, the ISO had network-manager but not its WiFi supplicant, no
+  # time sync, no ALSA UCM profiles (SOF laptops: no speakers or microphone) and no console keymaps
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
-  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd; do
-    grep -q "^$p[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
+  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd alsa-ucm-conf alsa-topology-conf console-setup kbd; do
+    grep -qE "^$p(:[a-z0-9]+)?[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
   done
 }

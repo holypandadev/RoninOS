@@ -4,6 +4,15 @@ roninos-desktop (0.7.14) trixie; urgency=medium
     wireless-regdb and systemd-timesyncd come with the desktop (the ISO is
     built without Recommends, so network-manager came without its WiFi
     supplicant and systemd without time sync).
+  * Sound on Intel laptops with SOF and on many USB audio devices:
+    alsa-ucm-conf and alsa-topology-conf (without them only "Dummy Output").
+  * The text console and the emergency shell use the keyboard chosen in
+    the installer: console-setup and kbd.
+  * From a comparison with PikaOS: .local names resolve (libnss-mdns), the
+    second GPU of a laptop can be picked (switcheroo-control), fingerprint
+    readers (fprintd), newer laptop cameras (pipewire-libcamera), guest
+    tools that start only inside their VM (spice-vdagent, qemu-guest-agent,
+    open-vm-tools), and tools for XFS, F2FS and LVM disks.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:35:02 +0000
 

@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {"pattern": {"feature": "procname", "matches": "qs"}, "profile": "RoninOS: limit the free buffer pool of the shell"},
+    {"pattern": {"feature": "procname", "matches": "quickshell"}, "profile": "RoninOS: limit the free buffer pool of the shell"}
+  ],
+  "profiles": [
+    {"name": "RoninOS: limit the free buffer pool of the shell", "settings": [{"key": "GLVidHeapReuseRatio", "value": 1}]}
+  ]
+}
