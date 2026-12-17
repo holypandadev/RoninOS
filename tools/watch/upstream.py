@@ -18,7 +18,7 @@ Network errors skip an entry, never fail the check.
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.wayland-protocols",
+        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
 REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "files.matugen",
           "pkg.decibels"}

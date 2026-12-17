@@ -1,0 +1,3 @@
+# RoninOS: emulators read a PlayStation controller's motion sensors (gyro aiming); Steam uses hidraw
+# and has them already (from Bazzite). Before 73-seat-late, which applies uaccess.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*Motion Sensors", TAG+="uaccess"

@@ -122,6 +122,11 @@ sha256 = "3dc04b0560451de37f44a92c4e2440750e557e620cc85e54976c7921ed412002"
 dsc = "https://deb.debian.org/debian/pool/main/v/v4l2loopback/v4l2loopback_0.15.4-2.dsc"
 sha256 = "77d139b54b13a660c99fb22bd1d5fb7cd92fa63dc62ca5767fb154c79b732494"
 
+[deb.xone-dkms]
+# Xbox Wireless Adapter driver (GPL-2+), DKMS; trixie has no xone-dkms
+dsc = "https://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.5.8-2.dsc"
+sha256 = "c8e409b8374b6e981a48f2f1b1b983df600cde9a9527d0811f85bce8c21f3ffc"
+
 [deb.wayland-protocols]
 dsc = "https://deb.debian.org/debian/pool/main/w/wayland-protocols/wayland-protocols_1.50-1.dsc"
 sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"

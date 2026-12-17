@@ -1,0 +1,9 @@
+[Unit]
+Description=Set the WiFi country again when the time zone changes
+
+[Timer]
+OnTimezoneChange=yes
+Unit=roninos-wifi-country.service
+
+[Install]
+WantedBy=timers.target

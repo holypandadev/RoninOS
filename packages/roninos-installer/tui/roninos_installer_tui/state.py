@@ -186,6 +186,16 @@ class Model:
         return None
 
     @property
+    def bitlocker_note(self) -> str:
+        """Why Windows cannot stay on the chosen disk, when BitLocker locks it; empty otherwise."""
+        d = self.disk
+        if not d or d.windows or "BitLocker" not in d.contents or self.mode == "free":
+            return ""
+        return ("This disk has a drive locked with BitLocker (Windows' encryption), so RoninOS can't make room "
+                "next to it. To keep it: start Windows, turn off BitLocker (or Device encryption), wait until it "
+                "has finished decrypting (pausing it is not enough), then start this installer again.")
+
+    @property
     def windows(self) -> Optional[pr.WindowsInfo]:
         return self.disk.windows if self.disk else None
 

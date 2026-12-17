@@ -6,6 +6,21 @@ override_dh_auto_install:
 	install -Dm644 files/modules-load.conf debian/roninos-tuning/usr/lib/modules-load.d/roninos.conf
 	install -Dm644 files/watchdog.conf debian/roninos-tuning/usr/lib/modprobe.d/roninos-watchdog.conf
 	install -Dm644 files/limits.conf debian/roninos-tuning/usr/lib/systemd/system.conf.d/10-roninos-limits.conf
+	install -Dm644 files/system.conf.d/50-roninos-mount-burst.conf debian/roninos-tuning/usr/lib/systemd/system.conf.d/50-roninos-mount-burst.conf
 	install -Dm644 files/thp.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-thp.conf
 	install -Dm644 files/journald.conf debian/roninos-tuning/usr/lib/systemd/journald.conf.d/roninos.conf
 	install -Dm644 files/grub.cfg debian/roninos-tuning/etc/default/grub.d/roninos-tuning.cfg
+	install -Dm644 files/earlyoom.conf debian/roninos-tuning/usr/lib/systemd/system/earlyoom.service.d/10-roninos.conf
+	for s in roninhub-offline-update roninhub-helper unattended-upgrades apt-daily-upgrade; do \
+	  install -Dm644 files/oom-low.conf debian/roninos-tuning/usr/lib/systemd/system/$$s.service.d/10-roninos-oom.conf; done
+	install -Dm644 files/roninhub-helper-timeout.conf debian/roninos-tuning/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf
+	install -Dm644 files/timeouts.conf debian/roninos-tuning/usr/lib/systemd/system.conf.d/20-roninos-timeouts.conf
+	install -Dm644 files/timeouts.conf debian/roninos-tuning/usr/lib/systemd/user.conf.d/20-roninos-timeouts.conf
+	install -Dm644 files/btrfs-reclaim.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-btrfs-reclaim.conf
+	install -Dm644 files/mt7921.conf debian/roninos-tuning/usr/lib/modprobe.d/roninos-mt7921.conf
+	install -Dm644 files/memlock.conf debian/roninos-tuning/etc/security/limits.d/roninos-memlock.conf
+	install -Dm644 files/wireplumber/51-roninos-hdmi-awake.conf debian/roninos-tuning/usr/share/roninos/wireplumber/51-roninos-hdmi-awake.conf
+
+override_dh_installsystemd:
+	dh_installsystemd --name=roninos-wifi-country --no-start
+	dh_installsystemd --name=roninos-hdmi-audio --no-start

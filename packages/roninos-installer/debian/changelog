@@ -6,6 +6,31 @@ roninos-installer (0.1.13) trixie; urgency=medium
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:48:23 -0400
 
+roninos-installer (0.1.12) trixie; urgency=medium
+
+  * With two or more screens, the installer shows on the biggest one and
+    the others are turned off while it is open (the kept one is turned on
+    first), also a screen plugged in meanwhile; it was cut in half across two monitors (cage spreads one
+    window over all of them). A laptop's own screen is left out while its
+    lid is closed. Needs wlr-randr.
+  * The keyboard chosen in the installer is the one the password is typed
+    on: from the USB stick (cage, which cannot change its keyboard while it
+    runs), going on from the keyboard step with another keyboard reopens
+    the installer with it on the next step, every answer but the password
+    kept. Before, the password was typed on a US layout while the installed
+    login screen used the chosen one. The desktop started after the
+    installer does not inherit its switches.
+  * A Windows locked with BitLocker: the installer says why it can't stay
+    and how to turn BitLocker off, on the "Where" and the last screens.
+  * The last screen no longer says to remove the USB stick before
+    restarting (the live system runs from it): take it out once the screen
+    goes dark.
+  * Firmware that refuses the boot entry no longer fails the install:
+    RoninOS starts from the default path (on another system's EFI
+    partition only when that path is free; from CachyOS).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:13:07 +0000
+
 roninos-installer (0.1.11) trixie; urgency=medium
 
   * A try whose undo could not put another RoninOS's boot loader back no

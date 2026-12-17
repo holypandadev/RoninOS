@@ -1,3 +1,11 @@
+roninos-branding (0.6.11) trixie; urgency=medium
+
+  * The kernel's harmless notices ("SGX disabled or unsupported by BIOS")
+    no longer show on the screen while it starts: loglevel=3, unless a
+    loglevel is already set.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:13:07 +0000
+
 roninos-branding (0.6.10) trixie; urgency=medium
 
   * Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check.

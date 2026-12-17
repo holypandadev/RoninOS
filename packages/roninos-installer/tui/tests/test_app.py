@@ -72,7 +72,8 @@ async def finish_install(app, pilot, seen, env):
     await wait_for(pilot, lambda: m.step == "done", what="done step")
     await wait_for(pilot, lambda: "RoninOS is installed." in screen_text(app), what="done screen drawn")
     seen.append(screen_text(app))
-    assert "RoninOS is installed." in seen[-1] and "Remove the USB stick." in seen[-1]
+    assert "RoninOS is installed." in seen[-1] and "take out the USB stick when the screen goes dark" in seen[-1]
+    assert "Remove the USB stick." not in seen[-1]   # the live system runs from it until the restart (review 17 Dec)
     assert "Restarting in" not in seen[-1]              # no countdown: the person restarts
     assert "It took " in seen[-1] and app.model.install_seconds is not None   # how long the install took
     await pilot.pause(1.5)

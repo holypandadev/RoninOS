@@ -114,6 +114,9 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+  # the suspend services NVreg_PreserveVideoMemoryAllocations needs are on
+  ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-suspend.service /etc/systemd/system/systemd-hibernate.service.wants/nvidia-hibernate.service
+  ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-resume.service
 }
 
 # RoninHub's steps when the card changes branch (helper rules.cpp driverSteps): first the new branch is

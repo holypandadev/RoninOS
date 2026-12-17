@@ -13,8 +13,59 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
 done
 grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
 sed -i 's/set gfxmode=\(800x600\|auto\)$/set gfxmode=2560x1440,1920x1200,1920x1080,1680x1050,1600x900,1440x900,1366x768,1280x800,1280x720,auto/' "$dir/config.cfg"
+# The theme: live-build's (a stock "Live Boot Menu with GRUB" title, the menu at the left edge, a white
+# countdown bar across the screen) looked unfinished (owner 17 Dec). The 800x600 picture is drawn
+# centred and its logo ends 25 px above the middle of the screen, so the menu starts at the middle,
+# centred under the logo, with a red countdown below it (26 px high: GRUB draws it no thinner) and
+# the keys' help in grey at the bottom.
 t="$dir/live-theme/theme.txt"
-if [ -f "$t" ]; then
-  sed -i '/^desktop-color:/d; /^desktop-image-scale-method:/d' "$t"
-  printf 'desktop-color: "#000000"\ndesktop-image-scale-method: "padding"\n' >> "$t"
+if [ -d "$dir/live-theme" ]; then
+  cat > "$t" <<'EOF'
+desktop-image: "../splash.png"
+desktop-color: "#000000"
+desktop-image-scale-method: "padding"
+title-text: ""
+message-font: "Unifont Regular 16"
+message-color: "#a8a8a8"
+terminal-font: "Unifont Regular 16"
+
++ boot_menu {
+        left = 50%-120
+        width = 240
+        top = 50%+10
+        height = 120
+        item_font = "Unifont Regular 16"
+        item_color = "#8a8a8a"
+        selected_item_font = "Unifont Regular 16"
+        selected_item_color = "#ffffff"
+        item_height = 20
+        item_padding = 0
+        item_spacing = 6
+        icon_width = 0
+        icon_height = 0
+        item_icon_space = 0
+}
+
++ progress_bar {
+        id = "__timeout__"
+        left = 50%-120
+        width = 240
+        top = 50%+150
+        height = 26
+        fg_color = "#e3141f"
+        bg_color = "#262626"
+        border_color = "#000000"
+}
+
++ label {
+        top = 100%-40
+        left = 0
+        width = 100%
+        height = 20
+        text = "@KEYMAP_SHORT@"
+        align = "center"
+        color = "#5c5c5c"
+        font = "Unifont Regular 16"
+}
+EOF
 fi

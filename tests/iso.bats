@@ -139,7 +139,9 @@ teardown() { rm -rf "${W:-}"; }
 @test "the live system boots into the RoninOS splash: the theme is in the initrd and the menu asks for it" {
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
   initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)
-  grep -qE '^[[:space:]]*linux[[:space:]].* quiet splash' "$W/grub.cfg"
+  # quiet, splash and a quiet kernel (loglevel=3: no driver warnings over the splash), in any order
+  line=$(grep -m1 -E '^[[:space:]]*linux[[:space:]]' "$W/grub.cfg")
+  for w in quiet splash loglevel=3; do [[ " $line " == *" $w "* ]] || { echo "no $w in: $line"; false; }; done
   xorriso -osirrox on -indev "$ISO" -extract "$initrd" "$W/initrd.img" >/dev/null 2>&1
   lsinitramfs "$W/initrd.img" > "$W/ilist"
   grep -q 'usr/share/plymouth/themes/roninos/roninos.script$' "$W/ilist"
@@ -268,4 +270,13 @@ teardown() { rm -rf "${W:-}"; }
   lsinitramfs "$i" > "$W/initrd.list"
   grep -q 'scripts/local-bottom/roninos-snapshot$' "$W/initrd.list"
   grep -q '/overlay.ko' "$W/initrd.list"
+}
+
+@test "the live system can join a WiFi network, set its clock, play sound on Intel laptops and type on the chosen keyboard in a console" {
+  # 17 Dec: built without Recommends, the ISO had network-manager but not its WiFi supplicant, no
+  # time sync, no ALSA UCM profiles (SOF laptops: no speakers or microphone) and no console keymaps
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
+  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd alsa-ucm-conf alsa-topology-conf console-setup kbd; do
+    grep -qE "^$p(:[a-z0-9]+)?[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
+  done
 }

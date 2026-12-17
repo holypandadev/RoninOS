@@ -1,0 +1,2 @@
+# RoninOS: the WiFi country from the time zone, as soon as a WiFi card appears.
+SUBSYSTEM=="ieee80211", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="roninos-wifi-country.service"

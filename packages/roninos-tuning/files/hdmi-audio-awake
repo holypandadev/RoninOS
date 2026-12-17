@@ -1,0 +1,10 @@
+#!/bin/sh
+# HDMI outputs kept awake on desktops, not on laptops (roninos-tuning): links the WirePlumber setting
+# into /etc/wireplumber, or takes the link away. Chassis types: SMBIOS (8-11, 14, 30-32 portable).
+dir=${RONINOS_WIREPLUMBER_DIR:-/etc/wireplumber/wireplumber.conf.d}
+conf=${RONINOS_HDMI_CONF:-/usr/share/roninos/wireplumber/51-roninos-hdmi-awake.conf}
+link=$dir/51-roninos-hdmi-awake.conf
+case $(cat "${RONINOS_CHASSIS:-/sys/class/dmi/id/chassis_type}" 2>/dev/null) in
+  8|9|10|11|14|30|31|32) rm -f "$link" ;;
+  *) mkdir -p "$dir" && ln -sfn "$conf" "$link" ;;
+esac

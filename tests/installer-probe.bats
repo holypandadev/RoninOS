@@ -874,3 +874,16 @@ EOF2
   grep -q '"$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi"' "$f"
   grep -q 'roninos-install-boot-entry' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }
+
+@test "firmware that refuses the boot entry does not fail the install: RoninOS starts from the default path (CachyOS issue 98)" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  # the entry's failure is caught, never the ERR trap's
+  grep -q '"$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped || entry_ok=""' "$f"
+  # an EFI partition shared with another system: the default path only when nobody else uses it,
+  # and taken away again if the install fails later
+  grep -q '\[ ! -e "$T/boot/efi/EFI/BOOT" \]' "$f"
+  grep -q 'made_fallback=1' "$f"
+  c=$(sed -n '/^cleanup() {/,/^}/p' "$f")
+  grep -q 'made_fallback' <<<"$c"
+  grep -q 'fail "Your PC did not accept RoninOS' "$f"
+}

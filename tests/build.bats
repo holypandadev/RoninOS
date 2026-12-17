@@ -476,6 +476,98 @@ cache_pkg() {
   grep -q 'update-grub' packages/roninos-branding/debian/postinst
 }
 
+@test "WiFi connects and the clock keeps itself right: the WiFi supplicant, its regulatory database and time sync come with the desktop" {
+  # 17 Dec: the ISO (built without Recommends) had network-manager but no wpasupplicant, so no WiFi
+  # could connect, and no systemd-timesyncd, so a wrong clock was never corrected
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in wpasupplicant wireless-regdb systemd-timesyncd; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
+@test "sound works on Intel laptops (SOF) and USB audio: ALSA's UCM and topology profiles come with the desktop" {
+  # PikaOS's base audio depends on alsa-ucm-conf; without it SOF laptops show only "Dummy Output"
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in alsa-ucm-conf alsa-topology-conf; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
+@test "the text console and the emergency shell use the keyboard chosen in the installer: console-setup and kbd" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in console-setup kbd; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
+@test "everyday hardware just works: .local names, the second GPU of a laptop, fingerprint readers, newer laptop cameras, VM guests, other disks' file systems" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in libnss-mdns switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools; do
+    grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
+  done
+  # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111
+  ! grep -qw -- nfs-common <<<"$deps" || false
+  # not lvm2: its udev rules switch on an old system's volume groups in the live system, and the
+  # installer's wipe of that disk then fails with "device busy" (review 17 Dec)
+  ! grep -qw -- lvm2 <<<"$deps" || false
+}
+
+@test "the login screen never hangs on a burst of mounts (docker, podman, AppImages): systemd's mount rate limit is raised" {
+  f=packages/roninos-tuning/files/system.conf.d/50-roninos-mount-burst.conf
+  grep -qx '\[Manager\]' "$f"
+  grep -qx 'ManagerEnvironment=SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=200' "$f"
+  grep -rq "system.conf.d/50-roninos-mount-burst.conf" packages/roninos-tuning/debian/
+}
+
+@test "GTX 900 and 10 cards wake from suspend: the 580 driver's suspend, resume and hibernate services are turned on" {
+  # NVreg_PreserveVideoMemoryAllocations=1 needs them; Nvidia's package ships them with a preset
+  # that Debian never applies, and has no postinst
+  f=packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.postinst
+  for u in nvidia-suspend nvidia-resume nvidia-hibernate nvidia-suspend-then-hibernate; do
+    grep -q "$u" "$f" || { echo "missing $u"; false; }
+  done
+  grep -q '#DEBHELPER#' "$f"
+  grep -q '\[ -z "\$2" \]' "$f"     # first install only: a unit its owner turned off stays off
+  # removed and installed again: prerm turned them off, so they come back on (review 17 Dec)
+  grep -q 'touch /var/lib/roninos-nvidia-legacy/suspend-units-off' packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.prerm
+  grep -q '\[ -e /var/lib/roninos-nvidia-legacy/suspend-units-off \]' "$f"
+  grep -q 'rm -rf /var/lib/roninos-nvidia-legacy' packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.postrm   # purge leaves nothing
+  ! grep -q 'nvidia-powerd' "$f" || false
+}
+
+@test "the shell and the login screen keep less video memory on Nvidia: quickshell gets the driver's Wayland compositor profile" {
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    f=packages/$p/files/50-roninos-quickshell.json
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 0}' "$f"
+    cat packages/$p/debian/*install | grep -q "50-roninos-quickshell.json etc/nvidia/nvidia-application-profiles-rc.d/"
+  done
+}
+
+@test "the kernel's harmless notices (SGX off in the BIOS) stay off the screen while it starts, live and installed" {
+  # owner 17 Dec: "x86/cpu: SGX disabled or unsupported by BIOS." on a black screen before the installer
+  grep -q -- '--bootappend-live "boot=live components quiet loglevel=3 splash ' live/auto/config
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7" ]
+}
+
+@test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g/live-theme"
+  printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
+  printf 'menuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"
+  printf 'title-text: "Live Boot Menu with GRUB"\n+ progress_bar {\n fg_color = "#ffffff"\n}\n' > "$g/live-theme/theme.txt"
+  (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
+  t="$g/live-theme/theme.txt"
+  ! grep -q 'Live Boot Menu' "$t" || false
+  ! sed -n '/+ progress_bar/,/}/p' "$t" | grep -q '#ffffff' || false     # no white bar
+  grep -qx 'title-text: ""' "$t"
+  grep -qx 'desktop-image: "../splash.png"' "$t"
+  grep -qx 'desktop-color: "#000000"' "$t"
+  grep -qx 'desktop-image-scale-method: "padding"' "$t"
+  # the 800x600 picture is centred, its logo ends 25 px above the middle: the menu starts at the middle
+  sed -n '/+ boot_menu/,/}/p' "$t" | grep -qx ' *left = 50%-120'
+  sed -n '/+ boot_menu/,/}/p' "$t" | grep -qx ' *top = 50%+10'
+  sed -n '/+ progress_bar/,/}/p' "$t" | grep -qx ' *fg_color = "#e3141f"'
+  grep -q '"Start RoninOS"' "$g/grub.cfg"
+}
+
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
   grep -qw showtime <<<"$deps"
@@ -793,4 +885,40 @@ cache_pkg() {
   n_dep=$(grep -n 'mk-build-deps -i' tools/build-package.sh | cut -d: -f1)
   [ -n "$n_ref" ]
   [ "$n_ref" -lt "$n_dep" ]
+}
+
+nvgl() { # <driver version or ""> <installed apps> → the flatpak calls the helper made
+  n=$(mktemp -d); mkdir -p "$n/bin"
+  [ -n "$1" ] && echo "$1" > "$n/version"
+  cat > "$n/bin/flatpak" <<SH
+#!/bin/sh
+echo "flatpak \$*" >> "$n/calls"
+case "\$*" in
+  *"list --system --app"*) printf '%s' "$2" ;;
+  *"info --system"*) exit 1 ;;
+esac
+SH
+  chmod +x "$n/bin/flatpak"
+  PATH="$n/bin:$PATH" RONINOS_NVIDIA_VERSION="$n/version" "$3" >/dev/null 2>&1; echo "rc=$?"
+  grep -v -e 'list --system' -e 'info --system' "$n/calls" 2>/dev/null || true
+}
+
+@test "Flatpak games (Steam from Flathub) get the Nvidia driver's own graphics libraries at once after a driver change" {
+  # Bazzite's workaround for flatpak issue 3907: Flatpak fetches the matching GL.nvidia only on its
+  # next update, so a new driver left Steam on software rendering until then
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    h=packages/$p/files/flatpak-nvidia-gl
+    [ "$(nvgl 620.70.10 org.example.Game "$h")" = "$(printf 'rc=0\nflatpak install --system -y --noninteractive flathub org.freedesktop.Platform.GL.nvidia-620-70-10//1.4 org.freedesktop.Platform.GL32.nvidia-620-70-10//1.4')" ]
+    [ "$(nvgl 620.70.10 "" "$h")" = "rc=0" ]           # no apps: nothing to fetch
+    [ "$(nvgl "" org.example.Game "$h")" = "rc=0" ]    # the driver is not loaded: nothing
+    # two minutes after boot, at idle priority, with a time limit: never in the way of the boot,
+    # and no wait for the network on every start (review 17 Dec)
+    grep -qx 'OnBootSec=2min' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.timer
+    grep -qx 'TimeoutStartSec=15min' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    grep -qx 'IOSchedulingClass=idle' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    ! grep -q 'network-online' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service || false
+    ! grep -q '^\[Install\]' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service || false
+    grep -q 'dh_installsystemd --name=roninos-flatpak-nvidia-gl --no-start' packages/$p/debian/rules
+    cat packages/$p/debian/*install | grep -q 'files/flatpak-nvidia-gl usr/lib/roninos/'
+  done
 }

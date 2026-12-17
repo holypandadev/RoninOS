@@ -89,6 +89,11 @@ override_dh_auto_install:
 	# RoninOS floats windows on Hyprland, so DMS's minimize (window controls, dock) is offered there too.
 	sed -i 's/readonly property bool supportsMinimize: !tiling$$/readonly property bool supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")/' $(Q)/DCommon/Common/Compositor.qml
 	grep -q 'supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")' $(Q)/DCommon/Common/Compositor.qml
+	# DMS's own drawn wallpaper (shown when none is set) carries no DMS mascot: not in its default
+	# "dank" layout, not among the shapes offered in its editor (owner 17 Dec).
+	sed -i 's/, layer("dankLogo", 0\.842, 0\.45, 0\.38, 0, "primary")//' $(Q)/DCommon/Common/MaterialWallpaper.js
+	sed -i '/^    dankLogo: Logo\.cubics$$/d' $(Q)/DCommon/Widgets/MaterialShapes.js
+	! grep -q dankLogo $(Q)/DCommon/Common/MaterialWallpaper.js $(Q)/DCommon/Widgets/MaterialShapes.js
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \

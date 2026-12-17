@@ -1,11 +1,28 @@
 #!/bin/sh
 # The RoninOS USB stick's first screen: the installer, full screen, before the desktop (greetd's
 # initial session). "Try RoninOS first", or closing the installer, starts the live desktop.
+# On one screen only: cage alone spreads the window across all of them (roninos-installer-one-screen).
 # Booting with roninos.desktop on the kernel line goes straight to the desktop.
 session=${RONINOS_SESSION:-/usr/bin/roninos-session}
 case " ${RONINOS_CMDLINE:-$(cat /proc/cmdline)} " in
     *" roninos.desktop "*) exec "$session" ;;
 esac
 export RONINOS_INSTALLER_FIRST=1
-cage -s -- foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
+# cage cannot change the keyboard while it runs: a keyboard chosen in the installer closes it with
+# the keyboard in $dir/keyboard, and cage opens again with it, so the password is typed on the
+# keyboard the installed system will use. The installer finds its answers in $dir/state.json.
+dir=${XDG_RUNTIME_DIR:-/tmp}/roninos-installer
+rm -rf "$dir"; mkdir -p -m 700 "$dir"
+export RONINOS_INSTALLER_RESTART_DIR="$dir"
+layout=us variant=
+while :; do
+    XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant \
+        cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
+    [ -f "$dir/keyboard" ] || break
+    { read -r layout; read -r variant; } < "$dir/keyboard"
+    rm -f "$dir/keyboard"
+    [ -n "$layout" ] || break
+done
+# the desktop is not the installer's: an installer opened there is the desktop's own
+unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST
 exec "$session"

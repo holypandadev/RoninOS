@@ -11,3 +11,6 @@ execute_before_dh_install:
 
 execute_after_dh_clean:
 	rm -f debian/roninos-nvidia-legacy.pref
+
+override_dh_installsystemd:
+	dh_installsystemd --name=roninos-flatpak-nvidia-gl --no-start

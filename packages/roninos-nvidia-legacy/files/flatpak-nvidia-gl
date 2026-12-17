@@ -1,0 +1,17 @@
+#!/bin/sh
+# Flatpak apps (Steam from Flathub) need the Flathub build of the running Nvidia driver's graphics
+# libraries. Flatpak fetches it only on its next update, so after a driver change games ran without
+# them until then (flatpak issue 3907; Bazzite does the same at boot). Never fails the boot.
+v=$(cat "${RONINOS_NVIDIA_VERSION:-/sys/module/nvidia/version}" 2>/dev/null) || exit 0
+[ -n "$v" ] && command -v flatpak >/dev/null || exit 0
+[ -n "$(flatpak list --system --app --columns=application 2>/dev/null)" ] || exit 0   # no apps yet
+v=$(echo "$v" | tr . -)
+refs=""
+for gl in GL GL32; do
+  ref=org.freedesktop.Platform.$gl.nvidia-$v//1.4
+  flatpak info --system "$ref" >/dev/null 2>&1 || refs="$refs $ref"
+done
+[ -n "$refs" ] || exit 0
+# shellcheck disable=SC2086 # one argument per ref
+flatpak install --system -y --noninteractive flathub $refs || echo "could not fetch$refs (offline?): Flatpak's next update fetches it"
+exit 0

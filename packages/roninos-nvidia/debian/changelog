@@ -1,3 +1,13 @@
+roninos-nvidia (620.70.10+3) trixie; urgency=medium
+
+  * The shell and the login screen (quickshell) keep less free video
+    memory: the driver's free buffer pool limit for Wayland compositors.
+  * Flatpak apps (Steam from Flathub) get the running driver's Flathub
+    graphics libraries two minutes after boot, at idle priority, not only
+    at Flatpak's next update (from Bazzite).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:45:03 -0400
+
 roninos-nvidia (620.70.10+2) trixie; urgency=medium
 
   * apt show says how to switch to this driver with apt.

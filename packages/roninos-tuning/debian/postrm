@@ -4,4 +4,8 @@ set -e
 if [ "$1" = remove ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
   update-grub >/dev/null 2>&1 || true
 fi
+# The HDMI setting linked into WirePlumber's folder on desktops goes with the package.
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  rm -f /etc/wireplumber/wireplumber.conf.d/51-roninos-hdmi-awake.conf
+fi
 #DEBHELPER#

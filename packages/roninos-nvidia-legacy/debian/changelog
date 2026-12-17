@@ -1,3 +1,16 @@
+roninos-nvidia-legacy (580.196.11+3) trixie; urgency=medium
+
+  * GTX 900 and 10 cards wake from suspend: the driver's suspend, resume
+    and hibernate services are turned on (video memory is kept across
+    suspend through them); Nvidia's preset for them is never applied.
+  * The shell and the login screen (quickshell) keep less free video
+    memory: the driver's free buffer pool limit for Wayland compositors.
+  * Flatpak apps (Steam from Flathub) get the running driver's Flathub
+    graphics libraries two minutes after boot, at idle priority, not only
+    at Flatpak's next update (from Bazzite).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:45:03 -0400
+
 roninos-nvidia-legacy (580.196.11+2) trixie; urgency=medium
 
   * apt show says how to switch to this driver with apt, and that the pin
