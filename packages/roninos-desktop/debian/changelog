@@ -1,3 +1,12 @@
+roninos-desktop (0.7.15) trixie; urgency=medium
+
+  * Xbox Wireless Adapters (the USB dongle for Xbox One and Series
+    controllers) work on every install: roninos-xone, which brings the
+    xone driver and fetches Microsoft's firmware the first time an adapter
+    is plugged in.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 19:39:25 +0000
+
 roninos-desktop (0.7.14) trixie; urgency=medium
 
   * WiFi can connect and the clock sets itself: wpasupplicant,
