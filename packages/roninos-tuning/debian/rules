@@ -10,11 +10,8 @@ override_dh_auto_install:
 	install -Dm644 files/thp.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-thp.conf
 	install -Dm644 files/journald.conf debian/roninos-tuning/usr/lib/systemd/journald.conf.d/roninos.conf
 	install -Dm644 files/grub.cfg debian/roninos-tuning/etc/default/grub.d/roninos-tuning.cfg
-	install -Dm644 files/oomd-slice.conf debian/roninos-tuning/usr/lib/systemd/system/system.slice.d/10-roninos-oomd.conf
-	install -Dm755 files/roninos-oomd debian/roninos-tuning/usr/lib/systemd/user-generators/roninos-oomd
-	install -Dm644 files/oomd-user-slice.conf debian/roninos-tuning/usr/lib/roninos/oomd-user-slice.conf
-	for s in roninhub-offline-update unattended-upgrades apt-daily-upgrade; do \
-	  install -Dm644 files/oomd-omit.conf debian/roninos-tuning/usr/lib/systemd/system/$$s.service.d/10-roninos-oomd.conf; done
+	install -Dm644 files/earlyoom.conf debian/roninos-tuning/usr/lib/systemd/system/earlyoom.service.d/10-roninos.conf
+	install -Dm644 files/roninhub-helper-timeout.conf debian/roninos-tuning/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf
 	install -Dm644 files/timeouts.conf debian/roninos-tuning/usr/lib/systemd/system.conf.d/20-roninos-timeouts.conf
 	install -Dm644 files/timeouts.conf debian/roninos-tuning/usr/lib/systemd/user.conf.d/20-roninos-timeouts.conf
 	install -Dm644 files/btrfs-reclaim.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-btrfs-reclaim.conf

@@ -124,39 +124,39 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 
 # --- from CachyOS and Bazzite (17 Dec), each checked against RoninOS first ---
 
-@test "a program that eats all the memory is closed instead of the whole desktop freezing: systemd-oomd watches the user's programs" {
-  dpkg-deb -f "$deb" Depends | grep -qw systemd-oomd
-  # the user's slices: memory pressure over 80% for a while, or swap nearly full
-  u="$X/usr/lib/roninos/oomd-user-slice.conf"
-  grep -qx '\[Slice\]' "$u"
-  grep -qx 'ManagedOOMSwap=kill' "$u"
-  grep -qx 'ManagedOOMMemoryPressure=kill' "$u"
-  grep -qx 'ManagedOOMMemoryPressureLimit=80%' "$u"
-  # the system's services only when swap is really full: memory pressure alone could stop an update
-  f="$X/usr/lib/systemd/system/system.slice.d/10-roninos-oomd.conf"
-  grep -qx 'ManagedOOMSwap=kill' "$f"
-  ! grep -q 'MemoryPressure' "$f" || false
-  # and never the updates themselves: a half-done upgrade is worse than a slow PC
-  for s in roninhub-offline-update unattended-upgrades apt-daily-upgrade; do
-    grep -qx 'ManagedOOMPreference=omit' "$X/usr/lib/systemd/system/$s.service.d/10-roninos-oomd.conf"
-  done
-  # the user's slices through a generator, not a fixed drop-in: with /proc hiding PID 1 a fixed one
-  # makes every user slice fail to load, the whole session with it (CachyOS 9e6603a)
-  g="$X/usr/lib/systemd/user-generators/roninos-oomd"
-  [ -x "$g" ]
-  out=$(mktemp -d); RONINOS_OOMD_USER_CONF="$u" "$g" "$out"; cmp "$u" "$out/slice.d/10-roninos-oomd.conf"
-  out=$(mktemp -d); RONINOS_OOMD_USER_CONF="$u" RONINOS_PID1_CGROUP=/nonexistent "$g" "$out"; [ ! -e "$out/slice.d" ]
+@test "a program that eats all the memory is closed instead of the whole desktop freezing: earlyoom, set for zram" {
+  # not systemd-oomd: it closes whole cgroups, and Hyprland runs every app in the session's own scope,
+  # so it would close the whole desktop (review 17 Dec)
+  dpkg-deb -f "$deb" Depends | grep -qw earlyoom
+  ! dpkg-deb -f "$deb" Depends | grep -qw systemd-oomd || false
+  f="$X/usr/lib/systemd/system/earlyoom.service.d/10-roninos.conf"
+  grep -qx 'ExecStart=' "$f"
+  args=$(sed -n 's|^ExecStart=/usr/bin/earlyoom ||p' "$f")
+  grep -qF ")\$\$'" <<<"$args"            # systemd's literal dollar
+  args=${args//\$\$/\$}                   # what earlyoom is given
+  # by memory alone: zram swap of RAM size is seldom full while the PC freezes
+  grep -q -- '-m 5 -s 100' <<<"$args"
+  # updates are never closed; the desktop itself only last
+  grep -qF -- "--ignore '(^|/)(dpkg|apt|apt-get|unattended-upgr|roninhub.*)\$'" <<<"$args"
+  grep -qF -- "--avoid '(^|/)(Hyprland|start-hyprland|qs|quickshell|Xwayland|greetd|pipewire|wireplumber|dbus-daemon|dbus-broker)\$'" <<<"$args"
+  # earlyoom itself takes them
+  apt-get update -qq; apt-get install -y -qq --no-install-recommends earlyoom >/dev/null
+  out=$(eval "timeout 2 /usr/bin/earlyoom --dryrun $args" 2>&1 || true)
+  grep -q 'Will ignore process names' <<<"$out" && grep -q 'Will avoid killing process names' <<<"$out" || { echo "$out"; false; }
+  # and roninhub's helper is given time to finish a package install at shutdown
+  grep -qx 'TimeoutStopSec=30min' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
 }
 
-@test "systemd-oomd is on once the package installs" {
+@test "earlyoom is on once the package installs" {
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends "$deb" >/dev/null
-  [ -L /etc/systemd/system/multi-user.target.wants/systemd-oomd.service ] || [ -L /etc/systemd/system/sysinit.target.wants/systemd-oomd.service ] || { ls /etc/systemd/system/*.wants/; false; }
+  [ -L /etc/systemd/system/multi-user.target.wants/earlyoom.service ]
 }
 
 @test "a copy to a USB stick or hard disk is really done when it says so: slow disks get a cap on unwritten data" {
   f="$X/usr/lib/udev/rules.d/61-roninos-writeback.rules"
-  grep -q 'ENV{ID_BUS}=="usb".*ATTR{bdi/strict_limit}="1", ATTR{bdi/max_bytes}="16777216"' "$f"
+  # 64 MiB, not 16: an install on a USB SSD keeps this cap for its system disk (review 17 Dec)
+  grep -q 'ENV{ID_BUS}=="usb".*ATTR{bdi/strict_limit}="1", ATTR{bdi/max_bytes}="67108864"' "$f"
   grep -q 'ATTR{queue/rotational}=="1".*ATTR{bdi/max_bytes}="268435456"' "$f"
   grep -q 'ATTR{removable}=="1".*ATTR{bdi/max_bytes}="268435456"' "$f"
   # the USB rule last: a USB disk also matches the removable or rotational ones
@@ -194,8 +194,10 @@ wifi_country() { # <zone> → what the script did
   [ "$(wifi_country Nowhere/Atlantis)" = "rc=0" ]                           # unknown: nothing set, no failure
   # when a WiFi card appears and whenever the time zone changes
   grep -q 'SUBSYSTEM=="ieee80211", ACTION=="add".*SYSTEMD_WANTS}+="roninos-wifi-country.service"' "$X/usr/lib/udev/rules.d/85-roninos-wifi-country.rules"
-  grep -qx 'PathChanged=/etc/localtime' "$X/usr/lib/systemd/system/roninos-wifi-country.path"
-  dpkg-deb -e "$deb" "$X/ctl"; grep -q 'roninos-wifi-country.path' "$X/ctl/postinst"
+  # a timer on time zone changes: timedatectl renames a new link over /etc/localtime, which a path
+  # unit watching the old link's target misses (review 17 Dec)
+  grep -qx 'OnTimezoneChange=yes' "$X/usr/lib/systemd/system/roninos-wifi-country.timer"
+  dpkg-deb -e "$deb" "$X/ctl"; grep -q 'roninos-wifi-country.timer' "$X/ctl/postinst"
 }
 
 @test "btrfs gives back unused space on its own, so it never says the disk is full while it is not" {
@@ -206,7 +208,8 @@ wifi_country() { # <zone> → what the script did
 
 @test "editors, Steam and Electron apps can watch all their files: inotify limits raised" {
   [ "$(val fs.inotify.max_user_instances)" = 8192 ]
-  [ "$(val fs.inotify.max_user_watches)" = 524288 ]
+  # the kernel's own default grows with RAM up to 1048576: never lower than that (review 17 Dec)
+  [ "$(val fs.inotify.max_user_watches)" = 1048576 ]
 }
 
 @test "MediaTek MT7921/MT7922 WiFi (many AMD laptops) does not drop: its link power saving is off" {
@@ -246,4 +249,5 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   RONINOS_CHASSIS="$h/chassis" RONINOS_WIREPLUMBER_DIR="$h/wp" "$X/usr/lib/roninos/hdmi-audio-awake"
   [ ! -e "$h/wp/51-roninos-hdmi-awake.conf" ] && [ ! -L "$h/wp/51-roninos-hdmi-awake.conf" ]
   grep -q 'Before=.*greetd.service' "$X/usr/lib/systemd/system/roninos-hdmi-audio.service"
+  grep -q 'wireplumber.conf.d/51-roninos-hdmi-awake.conf' packages/roninos-tuning/debian/postrm   # removed with the package
 }

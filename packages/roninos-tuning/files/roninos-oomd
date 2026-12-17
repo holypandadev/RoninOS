@@ -1,8 +1,0 @@
-#!/bin/sh
-# Lets systemd-oomd close a program in any of the user's slices (roninos-tuning). A generator, not a
-# fixed drop-in: systemd reads /proc/1/cgroup to set these up, and where /proc hides PID 1 a fixed
-# drop-in makes every user slice, the whole session with it, fail to load (found by CachyOS).
-[ -n "$1" ] || exit 1
-cat "${RONINOS_PID1_CGROUP:-/proc/1/cgroup}" >/dev/null 2>&1 || exit 0
-mkdir -p "$1/slice.d"
-cat "${RONINOS_OOMD_USER_CONF:-/usr/lib/roninos/oomd-user-slice.conf}" > "$1/slice.d/10-roninos-oomd.conf"

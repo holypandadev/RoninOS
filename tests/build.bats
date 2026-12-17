@@ -522,6 +522,9 @@ cache_pkg() {
   done
   grep -q '#DEBHELPER#' "$f"
   grep -q '\[ -z "\$2" \]' "$f"     # first install only: a unit its owner turned off stays off
+  # removed and installed again: prerm turned them off, so they come back on (review 17 Dec)
+  grep -q 'touch /var/lib/roninos-nvidia-legacy/suspend-units-off' packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.prerm
+  grep -q '\[ -e /var/lib/roninos-nvidia-legacy/suspend-units-off \]' "$f"
   ! grep -q 'nvidia-powerd' "$f" || false
 }
 
@@ -907,7 +910,13 @@ SH
     [ "$(nvgl 620.70.10 org.example.Game "$h")" = "$(printf 'rc=0\nflatpak install --system -y --noninteractive flathub org.freedesktop.Platform.GL.nvidia-620-70-10//1.4 org.freedesktop.Platform.GL32.nvidia-620-70-10//1.4')" ]
     [ "$(nvgl 620.70.10 "" "$h")" = "rc=0" ]           # no apps: nothing to fetch
     [ "$(nvgl "" org.example.Game "$h")" = "rc=0" ]    # the driver is not loaded: nothing
-    grep -q 'Wants=network-online.target' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    # two minutes after boot, at idle priority, with a time limit: never in the way of the boot,
+    # and no wait for the network on every start (review 17 Dec)
+    grep -qx 'OnBootSec=2min' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.timer
+    grep -qx 'TimeoutStartSec=15min' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    grep -qx 'IOSchedulingClass=idle' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service
+    ! grep -q 'network-online' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service || false
+    ! grep -q '^\[Install\]' packages/$p/debian/$p.roninos-flatpak-nvidia-gl.service || false
     grep -q 'dh_installsystemd --name=roninos-flatpak-nvidia-gl --no-start' packages/$p/debian/rules
     cat packages/$p/debian/*install | grep -q 'files/flatpak-nvidia-gl usr/lib/roninos/'
   done
