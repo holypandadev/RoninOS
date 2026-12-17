@@ -269,3 +269,11 @@ teardown() { rm -rf "${W:-}"; }
   grep -q 'scripts/local-bottom/roninos-snapshot$' "$W/initrd.list"
   grep -q '/overlay.ko' "$W/initrd.list"
 }
+
+@test "the live system can join a WiFi network and set its clock: wpasupplicant, wireless-regdb and systemd-timesyncd are in it" {
+  # 17 Dec: built without Recommends, the ISO had network-manager but neither of these
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
+  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd; do
+    grep -q "^$p[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
+  done
+}

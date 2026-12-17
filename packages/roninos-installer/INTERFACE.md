@@ -1,6 +1,6 @@
 # roninos-installer: how the app and the backend talk
 
-The app (Qt6/QML, runs as the live user) only asks questions and shows progress.
+The app (a Textual text app in foot, runs as the live user) only asks questions and shows progress.
 The backend (shell, runs as root through pkexec) does the work.
 
 ## 1. Disks: `/usr/lib/roninos-installer/roninos-install-probe`

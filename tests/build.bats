@@ -476,6 +476,13 @@ cache_pkg() {
   grep -q 'update-grub' packages/roninos-branding/debian/postinst
 }
 
+@test "WiFi connects and the clock keeps itself right: the WiFi supplicant, its regulatory database and time sync come with the desktop" {
+  # 17 Dec: the ISO (built without Recommends) had network-manager but no wpasupplicant, so no WiFi
+  # could connect, and no systemd-timesyncd, so a wrong clock was never corrected
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in wpasupplicant wireless-regdb systemd-timesyncd; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
 @test "the kernel's harmless notices (SGX off in the BIOS) stay off the screen while it starts, live and installed" {
   # owner 17 Dec: "x86/cpu: SGX disabled or unsupported by BIOS." on a black screen before the installer
   grep -q -- '--bootappend-live "boot=live components quiet loglevel=3 splash ' live/auto/config
