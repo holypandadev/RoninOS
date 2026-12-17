@@ -250,6 +250,12 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *greetd'
 }
 
+@test "an Xbox Wireless Adapter works on every install: roninos-desktop pulls in roninos-xone and its driver" {
+  # roninos-xone brings xone-dkms (the driver) and fetches Microsoft's firmware at first plug
+  dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx ' *roninos-xone'
+  dpkg-deb -f "$DEBS"/roninos-xone_*_all.deb Depends | tr ',' '\n' | grep -qE '^ *xone-dkms( |$)'
+}
+
 @test "a new backports version the RoninOS repository serves is taken in one update, with the pins already installed" {
   # audit 2026-12-15 (N3): the gate pinned exact versions, so the first update only brought the new
   # pins and the new kernel or firmware came in a second one; the daily check's upgrade test failed.
