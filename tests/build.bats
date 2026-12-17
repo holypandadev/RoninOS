@@ -500,7 +500,7 @@ cache_pkg() {
     grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
   done
   # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111
-  ! grep -qw -- nfs-common <<<"$deps"
+  ! grep -qw -- nfs-common <<<"$deps" || false
 }
 
 @test "the login screen never hangs on a burst of mounts (docker, podman, AppImages): systemd's mount rate limit is raised" {
@@ -518,7 +518,7 @@ cache_pkg() {
     grep -q "$u" "$f" || { echo "missing $u"; false; }
   done
   grep -q '#DEBHELPER#' "$f"
-  ! grep -q 'nvidia-powerd' "$f"
+  ! grep -q 'nvidia-powerd' "$f" || false
 }
 
 @test "the shell and the login screen keep less video memory on Nvidia: quickshell gets the driver's Wayland compositor profile" {
