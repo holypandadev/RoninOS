@@ -1,3 +1,10 @@
+roninos-session (0.1.13) trixie; urgency=medium
+
+  * The power menu offers Hibernate; DMS shows it only when the kernel can
+    hibernate (Secure Boot off, a swap file to resume from).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:48:23 -0400
+
 roninos-session (0.1.12) trixie; urgency=medium
 
   * Dock: the trash goes back to the end, right after the apps, as before

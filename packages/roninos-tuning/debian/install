@@ -7,3 +7,4 @@ files/85-roninos-wifi-country.rules usr/lib/udev/rules.d/
 files/70-roninos-motion-sensors.rules usr/lib/udev/rules.d/
 files/wifi-country usr/lib/roninos/
 files/hdmi-audio-awake usr/lib/roninos/
+files/roninos-swapfile usr/lib/roninos/

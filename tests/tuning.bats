@@ -7,7 +7,7 @@ setup_file() {
 }
 teardown_file() { rm -rf "$TUNE_OUT"; }
 setup() { deb=$(ls "$TUNE_OUT"/roninos-tuning_*_all.deb); X=$(mktemp -d); dpkg-deb -x "$deb" "$X"; }
-teardown() { rm -rf "$X"; }
+teardown() { rm -rf "$X" "${W:-}"; }
 
 val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 
@@ -101,6 +101,83 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 
 @test "roninos-desktop pulls in roninos-tuning" {
   grep -q 'roninos-tuning' packages/roninos-desktop/debian/control
+}
+
+# ---- hibernation: a swap file on its own subvolume (roninos-swapfile, run by the installer) ------
+# btrfs stand-in: mkswapfile makes the file; map-swapfile -r prints only the offset, as the real one
+# does (btrfs-progs 6.14, cmds/inspect.c, "-r: print only the value for resume_offset"; same output
+# recorded in the VM round of tests/vm/install-test.py). stat -f stands in for the disk's size.
+swapfile() {   # swapfile MEM_KIB FS_BYTES [the btrfs command that fails: mkswapfile or map-swapfile]
+  W=$(mktemp -d); mkdir -p "$W/bin" "$W/swap" "$W/grub.d"
+  printf 'MemTotal:       %s kB\nMemFree:          123456 kB\n' "$1" > "$W/meminfo"
+  printf 'UUID=1111-aaaa / btrfs subvol=@ 0 0\n' > "$W/fstab"
+  cat > "$W/bin/btrfs" <<EOF
+#!/bin/sh
+echo "\$*" >> "$W/btrfs.log"
+case "\$1 \$2" in
+  "filesystem mkswapfile") [ "${3:-}" != mkswapfile ] || { echo "ERROR: cannot make it" >&2; exit 1; }
+    eval "f=\\\${\$#}"; : > "\$f"; chmod 600 "\$f" ;;
+  "inspect-internal map-swapfile") [ "${3:-}" != map-swapfile ] || { echo "ERROR: not a swap file" >&2; exit 1; }
+    echo 533760 ;;
+esac
+EOF
+  printf '#!/bin/sh\n[ "$1" = -f ] || exec /usr/bin/stat "$@"\necho "%s 4096"\n' $(($2 / 4096)) > "$W/bin/stat"
+  chmod 755 "$W/bin/btrfs" "$W/bin/stat"
+  run env PATH="$W/bin:$PATH" RONINOS_SWAP_DIR="$W/swap" RONINOS_MEMINFO="$W/meminfo" RONINOS_FSTAB="$W/fstab" \
+    RONINOS_HIBERNATE_CFG="$W/grub.d/roninos-hibernate.cfg" "$X/usr/lib/roninos/roninos-swapfile" 2222-bbbb
+}
+cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; ${2:-}echo \$GRUB_CMDLINE_LINUX"; }
+
+@test "hibernation: a swap file as big as the RAM, used after zram, and resume= in the boot menu" {
+  swapfile 16318460 $((500 * 1000 ** 3))      # 16 GB of RAM (15.6 GiB), a 500 GB disk
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -qx "filesystem mkswapfile --size 16g $W/swap/swapfile" "$W/btrfs.log"
+  grep -qx "inspect-internal map-swapfile -r $W/swap/swapfile" "$W/btrfs.log"
+  grep -qx "$W/swap/swapfile none swap defaults,pri=10 0 0" "$W/fstab"
+  # zram (priority 100) fills first; the file below it takes what zram cannot, and the hibernation image
+  [ "$(sed -n 's/^swap-priority = //p' "$X/usr/lib/systemd/zram-generator.conf.d/50-roninos.conf")" -gt 10 ]
+  [ "$(cmdline "")" = "resume=UUID=2222-bbbb resume_offset=533760" ]
+  # read twice (update-grub may): no second copy; the line keeps what was there
+  [ "$(cmdline "quiet" ". '$W/grub.d/roninos-hibernate.cfg'; ")" = "quiet resume=UUID=2222-bbbb resume_offset=533760" ]
+}
+
+@test "hibernation: on a small disk the swap file takes at most a quarter of it, and no less than half the RAM" {
+  swapfile $((16 * 1024 * 1024)) $((40 * 1000 ** 3))   # 16 GiB of RAM, the smallest disk RoninOS takes
+  [ "$status" -eq 0 ]
+  grep -qx "filesystem mkswapfile --size 9g $W/swap/swapfile" "$W/btrfs.log"   # 40 GB / 4 = 9.3 GiB
+  # 32 GiB of RAM there: 9 GiB would often not hold the image, so no file and no hibernation
+  swapfile $((32 * 1024 * 1024)) $((40 * 1000 ** 3))
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/btrfs.log" ]
+  [ ! -e "$W/swap/swapfile" ]
+  [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+}
+
+@test "hibernation: without a swap file the kernel offers no hibernation (the power menu shows none)" {
+  for fails in mkswapfile map-swapfile; do     # map-swapfile failing: the file made just before goes
+    swapfile 16318460 $((500 * 1000 ** 3)) $fails
+    [ "$status" -ne 0 ]
+    grep -q "filesystem mkswapfile" "$W/btrfs.log"
+    [ ! -e "$W/swap/swapfile" ]
+    ! grep -q swapfile "$W/fstab" || false
+    [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+  done
+  grep -q "inspect-internal map-swapfile" "$W/btrfs.log"
+}
+
+@test "hibernation: the installer makes the @swap subvolume, mounts it and runs roninos-swapfile" {
+  b=packages/roninos-installer/backend/roninos-install
+  grep -q 'btrfs subvolume create "$T/@swap"' $b
+  grep -q 'mount -o "subvol=@swap,noatime" "$root" "$T/swap"' $b
+  grep -q 'UUID=$(uuid "$root") /swap .*btrfs subvol=@swap,noatime ' $b
+  grep -q 'inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")"' $b
+  # it runs before the boot menu is made, and the target's /swap is unmounted on the way out
+  [ "$(grep -n 'inroot /usr/lib/roninos/roninos-swapfile' $b | cut -d: -f1)" -lt "$(grep -n '^inroot update-grub$' $b | cut -d: -f1)" ]
+  grep -q 'boot/efi swap var/lib/flatpak' $b
+}
+
+@test "hibernation: the USB stick's live system offers none (it has no swap to hibernate to)" {
+  grep -q -- '--bootappend-live "[^"]* nohibernate' live/auto/config
 }
 
 @test "the kernel preempts fully, for low audio latency; GRUB picks it up when the package installs" {
