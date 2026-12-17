@@ -175,6 +175,15 @@ make_dsc() {
     || [ "$(zcat "$x"/usr/share/doc/deb-dummy/changelog*.gz | sed -n '/^ -- /{s/.*>  //p;q}')" = "Tue, 08 Dec 2026 12:00:00 +0000" ]
 }
 
+@test "a package that keeps the folder it was built in is still the same file, byte for byte" {
+  # 16 Dec: quickshell keeps its compiler flags, whose -ffile-prefix-map names the build folder;
+  # a new random folder each build made CI's and the ISO's quickshell differ, so nothing published
+  tools/build-package.sh tests/fixtures/path-dummy --out "$OUT"
+  one=$(sha256sum < "$OUT/path-dummy_1.0_all.deb")
+  tools/build-package.sh tests/fixtures/path-dummy --out "$OUT"
+  [ "$(sha256sum < "$OUT/path-dummy_1.0_all.deb")" = "$one" ]
+}
+
 @test "[deb.*] applies the package directory's patches/ before building" {
   src=$(mktemp -d); echo one > "$src/one.txt"
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
