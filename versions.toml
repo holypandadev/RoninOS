@@ -66,9 +66,9 @@ url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.L
 sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
 
 [pkg.uv]
-version = "0.13.16"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-unknown-linux-gnu.tar.gz"
-sha256 = "26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806"
+version = "0.13.17"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
 
 [pkg.fnm]
 version = "1.39.0"
@@ -139,11 +139,11 @@ dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugi
 sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
 
 [files.zed]
-version = "1.32.0"
+version = "1.33.0"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/zed-industries/zed/archive/refs/tags/v{v}.tar.gz"]
 fetch = [
-  { url = "https://github.com/zed-industries/zed/releases/download/v1.32.0/zed-linux-x86_64.tar.gz", sha256 = "ce164b3f1f92cc947379c6c1dad359d0d7ac05fe1439a5ef387f4ddbc2a8221c", dest = "fetched/zed/" },
+  { url = "https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz", sha256 = "6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba", dest = "fetched/zed/" },
 ]
 
 [files.roninos-themes]
