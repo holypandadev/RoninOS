@@ -1,0 +1,20 @@
+Source: roninos-xone
+Section: misc
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/holypandadev/RoninOS
+Rules-Requires-Root: no
+
+Package: roninos-xone
+Architecture: all
+Depends: ${misc:Depends}, xone-dkms (>= 0.5.8), cabextract, curl, ca-certificates, kmod
+Description: Xbox Wireless Adapter support for RoninOS
+ Makes the Xbox Wireless Adapter (the USB dongle for Xbox One and Xbox Series
+ controllers) work when it is plugged in: xone's xone_dongle driver loads
+ before the WiFi driver mt76x2u, which lists two of the adapters too, and the
+ first time an adapter is plugged in its firmware is downloaded from
+ Microsoft's Windows Update servers and checked against a pinned sha256.
+ The firmware is Microsoft's and subject to Microsoft's terms of use; it is
+ not part of this package.

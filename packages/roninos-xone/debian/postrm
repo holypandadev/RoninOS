@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# The firmware files were downloaded on this PC, not installed by the package: purge takes them away.
+if [ "$1" = purge ]; then
+  rm -f /usr/lib/firmware/xone_dongle_02e6.bin /usr/lib/firmware/xone_dongle_02fe.bin \
+    /usr/lib/firmware/xone_dongle_02f9.bin /usr/lib/firmware/xone_dongle_091e.bin
+fi
+#DEBHELPER#

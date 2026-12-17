@@ -1,0 +1,9 @@
+[Unit]
+Description=Firmware for the Xbox Wireless Adapter, from Microsoft
+Documentation=file:/usr/share/doc/roninos-xone/README
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/xone-firmware

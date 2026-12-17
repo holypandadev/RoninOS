@@ -1,0 +1,18 @@
+Debian's xone-dkms source package from sid, rebuilt for Debian 13 trixie by tools/build-package.sh.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.xone-dkms].
+xone is the driver for the Xbox Wireless Adapter (the USB dongle for Xbox One and Series controllers,
+045e:02e6, 02fe, 02f9, 091e); wired Xbox One / Series controllers keep xpad, the kernel's own
+driver, which usually takes them first. No kernel has a driver for
+the adapter (checked up to 7.4-rc7), and trixie has no xone-dkms.
+
+patches/01-roninos-keep-xpad-and-mt76x2u.patch:
+  - Debian's package blacklists xpad and mt76x2u on every PC. xpad is the driver of Xbox 360
+    controllers, and mt76x2u of MT7612U WiFi adapters, so neither is blacklisted here.
+    roninos-xone loads xone_dongle before mt76x2u instead (softdep), so xone takes the Xbox adapter
+    (mt76x2u lists 02e6 and 02fe too: its chip is a MediaTek WiFi chip).
+
+The adapter also needs Microsoft's firmware, which may not be redistributed: roninos-xone downloads it
+on the PC the first time an adapter is plugged in.
+
+Kernel updates and Secure Boot: as for broadcom-sta and v4l2loopback, DKMS builds xone again for every
+new kernel and signs it with the PC's own key (the installer makes it).
