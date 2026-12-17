@@ -139,7 +139,9 @@ teardown() { rm -rf "${W:-}"; }
 @test "the live system boots into the RoninOS splash: the theme is in the initrd and the menu asks for it" {
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
   initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)
-  grep -qE '^[[:space:]]*linux[[:space:]].* quiet splash' "$W/grub.cfg"
+  # quiet, splash and a quiet kernel (loglevel=3: no driver warnings over the splash), in any order
+  line=$(grep -m1 -E '^[[:space:]]*linux[[:space:]]' "$W/grub.cfg")
+  for w in quiet splash loglevel=3; do [[ " $line " == *" $w "* ]] || { echo "no $w in: $line"; false; }; done
   xorriso -osirrox on -indev "$ISO" -extract "$initrd" "$W/initrd.img" >/dev/null 2>&1
   lsinitramfs "$W/initrd.img" > "$W/ilist"
   grep -q 'usr/share/plymouth/themes/roninos/roninos.script$' "$W/ilist"
