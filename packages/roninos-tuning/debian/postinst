@@ -4,6 +4,9 @@ if [ "$1" = configure ]; then
   # Weekly TRIM for SSDs (the timer comes with util-linux).
   if [ -d /run/systemd/system ]; then
     systemctl enable --now fstrim.timer >/dev/null 2>&1 || true
+    # earlyoom takes RoninOS's arguments at once on a running PC (they come in a drop-in)
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl try-restart earlyoom.service >/dev/null 2>&1 || true
   else
     systemctl enable fstrim.timer >/dev/null 2>&1 || true
   fi
