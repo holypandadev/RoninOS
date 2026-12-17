@@ -276,7 +276,7 @@ teardown() { rm -rf "${W:-}"; }
   # 17 Dec: built without Recommends, the ISO had network-manager but not its WiFi supplicant, no
   # time sync, no ALSA UCM profiles (SOF laptops: no speakers or microphone) and no console keymaps
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
-  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd alsa-ucm-conf alsa-topology-conf console-setup kbd; do
+  for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd alsa-ucm-conf alsa-topology-conf console-setup kbd avahi-daemon dnsmasq-base; do
     grep -qE "^$p(:[a-z0-9]+)?[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
   done
 }

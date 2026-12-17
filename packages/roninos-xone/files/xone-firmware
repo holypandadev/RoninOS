@@ -50,6 +50,11 @@ fetch() {
   say "installed the firmware for the Xbox Wireless Adapter (045e:$pid)"
 }
 
+# Secure Boot on (the firmware's SecureBoot variable: 4 bytes of attributes, then 1)
+secure_boot() {
+  [ "$(od -An -t u1 -j 4 -N 1 "${RONINOS_SECUREBOOT_VAR:-/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c}" 2>/dev/null | tr -d ' ')" = 1 ]
+}
+
 driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
 
 rc=0
@@ -62,9 +67,15 @@ for d in "$SYS"/bus/usb/devices/*; do
     [ "$(driver_of "$i")" = mt76x2u ] && taken=1
   done
   if [ -n "$taken" ]; then
-    # its chip then runs the WiFi firmware, which xone cannot replace without a power cycle
-    say "the Xbox Wireless Adapter (045e:$pid) was taken by the WiFi driver mt76x2u;" \
-      "unplug it and plug it in again"
+    if secure_boot; then
+      # xone is a DKMS module signed with this PC's own key, which Secure Boot does not know
+      say "the Xbox Wireless Adapter (045e:$pid) needs Secure Boot off: its driver (xone) cannot" \
+        "load while Secure Boot is on, so the WiFi driver mt76x2u took it"
+    else
+      # its chip then runs the WiFi firmware, which xone cannot replace without a power cycle
+      say "the Xbox Wireless Adapter (045e:$pid) was taken by the WiFi driver mt76x2u;" \
+        "unplug it and plug it in again"
+    fi
     rc=1; continue
   fi
   [ -s "$FW/xone_dongle_$pid.bin" ] && continue

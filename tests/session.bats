@@ -467,3 +467,24 @@ PY
   HOME="$home" RONINOS_CMDLINE="$BATS_TEST_TMPDIR/cmdline" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "$x/usr/bin/roninos-session-setup"
   [ "$(jq .acLockTimeout "$home/.config/dms/settings.json")" = 600 ]
 }
+
+@test "the login screen types on the keyboard chosen when installing (Hyprland ignores XKB_DEFAULT_*: VM 17 Dec)" {
+  # dms-greeter runs this file (-C) before its own start-up; it reads /etc/default/keyboard
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  [ -f "$g" ]
+  command -v lua5.4 >/dev/null || { apt-get update -qq && apt-get install -y -qq lua5.4 >/dev/null; }
+  stub='hl = {env = function(k, v) print("env " .. k .. "=" .. v) end,
+              config = function(c) print("kb " .. c.input.kb_layout .. "/" .. c.input.kb_variant
+                                         .. " logo " .. tostring(c.misc.disable_hyprland_logo)) end}'
+  printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT="nodeadkeys"\nXKBOPTIONS=""\n' > "$home/kb"
+  run env RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'env DMS_RUN_GREETER=1\nkb es/nodeadkeys logo true')" ]
+  # unquoted values, as setupcon writes them too
+  printf 'XKBLAYOUT=de\nXKBVARIANT=\n' > "$home/kb"
+  run env RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
+  [ "${lines[1]}" = "kb de/ logo true" ]
+  # no keyboard file: US, as before
+  run env RONINOS_KEYBOARD_FILE="$home/none" lua5.4 -e "$stub" "$g"
+  [ "${lines[1]}" = "kb us/ logo true" ]
+}

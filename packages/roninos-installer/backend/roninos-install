@@ -399,17 +399,20 @@ XKBVARIANT="$kbv"
 XKBOPTIONS=""
 BACKSPACE="guess"
 EOF
+# the console's keymap for that keyboard, cached for the initramfs made below (emergency shell)
+inroot setupcon --force --save-only >/dev/null 2>&1 || true
 ln -sf "/usr/share/zoneinfo/$tz" "$T/etc/localtime"
 echo "$tz" > "$T/etc/timezone"
 
-# Login screen with a password (the live system logged straight in), typing in the chosen keyboard.
+# Login screen with a password (the live system logged straight in), typing in the chosen keyboard
+# (its Hyprland reads /etc/default/keyboard: roninos-session's greeter/hyprland.lua).
 cat > "$T/etc/greetd/config.toml" <<EOF
 # RoninOS: the login screen (dms-greeter on Hyprland); the session is the RoninOS desktop.
 [terminal]
 vt = 7
 
 [default_session]
-command = "env XKB_DEFAULT_LAYOUT=$kb XKB_DEFAULT_VARIANT=$kbv dms-greeter --command hyprland --cache-dir /var/cache/dms-greeter"
+command = "dms-greeter --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter"
 user = "greeter"
 EOF
 
