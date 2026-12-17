@@ -483,6 +483,52 @@ cache_pkg() {
   for p in wpasupplicant wireless-regdb systemd-timesyncd; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
 }
 
+@test "sound works on Intel laptops (SOF) and USB audio: ALSA's UCM and topology profiles come with the desktop" {
+  # PikaOS's base audio depends on alsa-ucm-conf; without it SOF laptops show only "Dummy Output"
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in alsa-ucm-conf alsa-topology-conf; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
+@test "the text console and the emergency shell use the keyboard chosen in the installer: console-setup and kbd" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in console-setup kbd; do grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }; done
+}
+
+@test "everyday hardware just works: .local names, the second GPU of a laptop, fingerprint readers, newer laptop cameras, VM guests, other disks' file systems" {
+  deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
+  for p in libnss-mdns switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools lvm2; do
+    grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
+  done
+  # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111
+  ! grep -qw -- nfs-common <<<"$deps"
+}
+
+@test "the login screen never hangs on a burst of mounts (docker, podman, AppImages): systemd's mount rate limit is raised" {
+  f=packages/roninos-tuning/files/system.conf.d/50-roninos-mount-burst.conf
+  grep -qx '\[Manager\]' "$f"
+  grep -qx 'ManagerEnvironment=SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=200' "$f"
+  grep -rq "system.conf.d/50-roninos-mount-burst.conf" packages/roninos-tuning/debian/
+}
+
+@test "GTX 900 and 10 cards wake from suspend: the 580 driver's suspend, resume and hibernate services are turned on" {
+  # NVreg_PreserveVideoMemoryAllocations=1 needs them; Nvidia's package ships them with a preset
+  # that Debian never applies, and has no postinst
+  f=packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.postinst
+  for u in nvidia-suspend nvidia-resume nvidia-hibernate nvidia-suspend-then-hibernate; do
+    grep -q "$u" "$f" || { echo "missing $u"; false; }
+  done
+  grep -q '#DEBHELPER#' "$f"
+  ! grep -q 'nvidia-powerd' "$f"
+}
+
+@test "the shell and the login screen keep less video memory on Nvidia: quickshell gets the driver's Wayland compositor profile" {
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    f=packages/$p/files/50-roninos-quickshell.json
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 1}' "$f"
+    cat packages/$p/debian/*install | grep -q "50-roninos-quickshell.json etc/nvidia/nvidia-application-profiles-rc.d/"
+  done
+}
+
 @test "the kernel's harmless notices (SGX off in the BIOS) stay off the screen while it starts, live and installed" {
   # owner 17 Dec: "x86/cpu: SGX disabled or unsupported by BIOS." on a black screen before the installer
   grep -q -- '--bootappend-live "boot=live components quiet loglevel=3 splash ' live/auto/config

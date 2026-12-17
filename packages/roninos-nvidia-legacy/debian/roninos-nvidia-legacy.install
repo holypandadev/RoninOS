@@ -1,2 +1,3 @@
 files/roninos-nvidia.conf etc/modprobe.d/
 files/50-nvidia.sh usr/lib/roninos/session-env.d/
+files/50-roninos-quickshell.json etc/nvidia/nvidia-application-profiles-rc.d/
