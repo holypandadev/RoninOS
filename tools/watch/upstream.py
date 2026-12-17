@@ -20,10 +20,13 @@ import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
         'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
-# decibels: a new GNOME version wants GNOME libraries newer than Debian stable's. Reviewed 2026-12-14:
-# 49.x needs libadwaita >= 1.8 (Debian 13 has 1.7), and 49.0-49.6.1 fix no security issue; 48.0 stays.
 REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "files.matugen",
           "pkg.decibels"}
+# Versions from <from> on build only on a Debian library newer than stable's: listed to try only once
+# trixie or trixie-backports has <source> at <minimum> or newer, so the issue does not ask for what no
+# one can build. Reviewed 2026-12-14 and 17 Dec: Decibels 49 needs libadwaita >= 1.8 (Debian 13 has
+# 1.7.6, no backport), and 49.0-49.6.1 fix no security issue; 48.0 is the last of its series and stays.
+HELD = {"pkg.decibels": ("49", "libadwaita-1", "1.8")}
 
 
 def get(url, accept=None):
@@ -89,6 +92,28 @@ def sid_version(source):
                     if "source" in info.get("architectures", ["source"]) or info.get("source"):
                         return version
     return None
+
+
+def stable_version(source):
+    """The newest version of a Debian source in trixie or trixie-backports, without epoch or revision."""
+    out = json.loads(get(f"https://api.ftp-master.debian.org/madison?package={urllib.parse.quote(source)}&s=trixie,trixie-backports&f=json"))
+    versions = [v for table in out for pkg in table.values() for suite in pkg.values() for v in suite]
+    if not versions:
+        raise KeyError(f"{source}: not in trixie")
+    return max((v.split(":", 1)[-1].rsplit("-", 1)[0] for v in versions), key=vkey)
+
+
+def held(header, want):
+    """Why a newer version is not listed to try (HELD), or None."""
+    if header not in HELD:
+        return None
+    start, source, minimum = HELD[header]
+    if newer(start, want):
+        return None
+    have = stable_version(source)
+    if not newer(minimum, have):
+        return None
+    return f"needs {source} >= {minimum}, Debian 13 has {have}"
 
 
 class ChecksumMismatch(Exception):
@@ -239,6 +264,9 @@ def main():
                     want = latest(url)
                 is_newer = want and newer(want, have)
                 line = f"{name}: {have} → {want}"
+                if is_newer and header in REPORT and (why := held(header, want)):
+                    print(f"{header}: {want} not listed ({why})", file=sys.stderr)
+                    is_newer = False
                 if is_newer and header in MOVE:
                     text = move_url_entry(text, header, have, want)
                     if kind in ("pkg", "files"):
