@@ -41,6 +41,13 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(jq -c .dockPins.dock "$home/.local/state/dms/session.json")" = '["firefox","org.roninos.Hub","org.gnome.Terminal","org.gnome.Nautilus","dms_settings"]' ]
 }
 
+@test "the power menu offers Hibernate, which DMS shows only when the kernel can hibernate" {
+  # DMS's own list leaves Hibernate out; it shows it when /sys/power/state says "disk", which the
+  # kernel says only with Secure Boot off (lockdown) and RoninOS only with a swap file to resume from
+  setup_home
+  [ "$(jq -c .powerMenuActions "$home/.config/dms/settings.json")" = '["reboot","logout","poweroff","lock","suspend","hibernate","restart"]' ]
+}
+
 @test "setup never overwrites what the user already has" {
   mkdir -p "$home/.config/dms" "$home/.config/hypr"
   echo '{"mine":true}' > "$home/.config/dms/settings.json"
