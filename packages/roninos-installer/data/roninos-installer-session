@@ -23,4 +23,6 @@ while :; do
     rm -f "$dir/keyboard"
     [ -n "$layout" ] || break
 done
+# the desktop is not the installer's: an installer opened there is the desktop's own
+unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST
 exec "$session"

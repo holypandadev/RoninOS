@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import Optional
 
 from rich.table import Table
 from rich.text import Text
@@ -231,7 +232,8 @@ class KeyboardScreen(ListStepScreen):
         return self.model.keyboard_key
 
     def choose(self, key):
-        if self.model.choose_keyboard(key):
+        # in Hyprland the keyboard changes at once; in cage (from the USB) only on going on: go_next
+        if self.model.choose_keyboard(key) and not self.app.paths.restart_dir:
             self.app.apply_keyboard()
 
 
@@ -579,8 +581,6 @@ class ConfirmScreen(StepScreen):
             small = "Nothing else on the disk is changed. Still, back up anything important first."
         else:
             gone = f"{m.windows.name} and your files." if m.windows else "your files."
-            if m.bitlocker_note:
-                gone = "Windows and your files."
             main = Text.assemble(("Everything", "bold"), " on ", (pr.disk_title(m.disk), "bold"),
                                  f" will be erased, including {gone}")
             small = "This can't be undone. Back up anything important first."
@@ -734,7 +734,7 @@ class InstallerApp(App):
 
     def on_mount(self):
         self.theme = "textual-dark"
-        self.go(st.KEYBOARD if self.resume() else st.LANGUAGE)
+        self.go(self.resume() or st.LANGUAGE)
         if self.start_jobs:
             self.probe_disks()
             self.guess_timezone()
@@ -744,8 +744,6 @@ class InstallerApp(App):
         """Shows the screen of a step. The result can be awaited until the screen is up."""
         self.model.step = step
         if step == st.KEYBOARD:
-            if self.needs_reopen() and self.reopen_with_keyboard():
-                return None          # closing: cage opens again with this keyboard, on this step
             self.apply_keyboard()
         screen = SCREENS[step]()
         if len(self.screen_stack) <= 1:
@@ -753,7 +751,10 @@ class InstallerApp(App):
         return self.switch_screen(screen)
 
     def go_next(self):
+        on_keyboard = self.model.step == st.KEYBOARD
         step = self.model.next_step()
+        if on_keyboard and step and self.needs_reopen() and self.reopen_with_keyboard(step):
+            return               # closing: cage opens again with this keyboard, on the next step
         if step == st.DISK:
             self.go(step)
             self.probe_disks()
@@ -820,40 +821,49 @@ class InstallerApp(App):
             self.sync_screen()
 
     # ---- the keyboard on the USB stick ----
-    # cage cannot change the keyboard while it runs: the installer leaves its answers and the keyboard
-    # in restart_dir and closes; roninos-installer-session opens cage again with that keyboard and the
-    # installer comes back on the keyboard step, where it can be tried before going on.
-    RESUMED = ("locale", "layout", "variant", "keyboard_chosen", "secure_boot_seen")
+    # cage cannot change the keyboard while it runs: going on from the keyboard step with another
+    # keyboard, the installer leaves its answers and the keyboard in restart_dir and closes;
+    # roninos-installer-session opens cage again with that keyboard and the installer goes on from
+    # the next step. Never the password: typed on the old keyboard, it is typed again.
+    RESUMED = {"locale": str, "layout": str, "variant": str, "keyboard_chosen": bool, "secure_boot_seen": bool,
+               "timezone": str, "timezone_chosen": bool, "timezone_detected": bool,
+               "username": str, "hostname": str, "hostname_edited": bool}
+    RESUME_STEPS = (st.TIMEZONE, st.ACCOUNT, st.SUMMARY)
 
-    def resume(self) -> bool:
+    def resume(self) -> Optional[str]:
+        """The step to go on from, with the answers left by the installer that closed; None: start."""
         d = self.paths.restart_dir
         if not d:
-            return False
+            return None
         path = os.path.join(d, "state.json")
         try:
             with open(path) as f:
                 saved = json.load(f)
             os.unlink(path)
         except (OSError, ValueError):
-            return False
+            return None
         m = self.model
-        if not isinstance(saved, dict) or not m.language(saved.get("locale")):
-            return False
+        if (not isinstance(saved, dict) or saved.get("step") not in self.RESUME_STEPS
+                or not isinstance(saved.get("locale"), str) or not m.language(saved["locale"])
+                or any(k in saved and not isinstance(saved[k], t) for k, t in self.RESUMED.items())):
+            return None
+        m.choose_language(saved["locale"])      # the language's own guesses first (time zone)
         for key in self.RESUMED:
             if key in saved:
                 setattr(m, key, saved[key])
-        return True
+        return saved["step"]
 
     def needs_reopen(self) -> bool:
         m = self.model
         return bool(self.paths.restart_dir and m.layout and (m.layout, m.variant) != tuple(self.paths.keyboard_now))
 
-    def reopen_with_keyboard(self) -> bool:
-        """Leaves the answers and the keyboard for the session and closes; False when it could not."""
+    def reopen_with_keyboard(self, step: str) -> bool:
+        """Leaves the answers, the step to go on from and the keyboard for the session and closes;
+        False when it could not."""
         m, d = self.model, self.paths.restart_dir
         try:
             with open(os.path.join(d, "state.json"), "w") as f:
-                json.dump({k: getattr(m, k) for k in self.RESUMED}, f)
+                json.dump({"step": step, **{k: getattr(m, k) for k in self.RESUMED}}, f)
             with open(os.path.join(d, "keyboard"), "w") as f:
                 f.write(f"{m.layout}\n{m.variant}\n")
         except OSError:
@@ -867,9 +877,7 @@ class InstallerApp(App):
         if not m.layout:
             return
         if self.paths.restart_dir:
-            if self.needs_reopen():
-                self.reopen_with_keyboard()
-            return
+            return               # cage: the keyboard changes on going on (go_next)
         args = [self.paths.probe, "--keyboard", m.layout] + ([m.variant] if m.variant else [])
         try:
             proc = await asyncio.create_subprocess_exec(

@@ -56,10 +56,11 @@ def keep_one(keep):
         usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
     if keep not in [s["name"] for s in usable]:
         keep = max(usable, key=area)["name"] if usable else None   # max keeps the first of equals
+    # the kept one on first: turning the others off first could leave no screen at all
+    if any(s["name"] == keep and not s.get("enabled") for s in all_):
+        randr("--output", keep, "--on")
     for s in all_:
-        if s["name"] == keep and not s.get("enabled"):
-            randr("--output", keep, "--on")
-        elif s["name"] != keep and s.get("enabled"):
+        if s["name"] != keep and s.get("enabled"):
             randr("--output", s["name"], "--off")
     return keep
 

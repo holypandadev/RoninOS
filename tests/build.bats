@@ -496,11 +496,14 @@ cache_pkg() {
 
 @test "everyday hardware just works: .local names, the second GPU of a laptop, fingerprint readers, newer laptop cameras, VM guests, other disks' file systems" {
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
-  for p in libnss-mdns switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools lvm2; do
+  for p in libnss-mdns switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools; do
     grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
   done
   # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111
   ! grep -qw -- nfs-common <<<"$deps" || false
+  # not lvm2: its udev rules switch on an old system's volume groups in the live system, and the
+  # installer's wipe of that disk then fails with "device busy" (review 17 Dec)
+  ! grep -qw -- lvm2 <<<"$deps" || false
 }
 
 @test "the login screen never hangs on a burst of mounts (docker, podman, AppImages): systemd's mount rate limit is raised" {
@@ -518,13 +521,14 @@ cache_pkg() {
     grep -q "$u" "$f" || { echo "missing $u"; false; }
   done
   grep -q '#DEBHELPER#' "$f"
+  grep -q '\[ -z "\$2" \]' "$f"     # first install only: a unit its owner turned off stays off
   ! grep -q 'nvidia-powerd' "$f" || false
 }
 
 @test "the shell and the login screen keep less video memory on Nvidia: quickshell gets the driver's Wayland compositor profile" {
   for p in roninos-nvidia roninos-nvidia-legacy; do
     f=packages/$p/files/50-roninos-quickshell.json
-    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 1}' "$f"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 0}' "$f"
     cat packages/$p/debian/*install | grep -q "50-roninos-quickshell.json etc/nvidia/nvidia-application-profiles-rc.d/"
   done
 }

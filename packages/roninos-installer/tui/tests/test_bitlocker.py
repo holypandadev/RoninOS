@@ -30,6 +30,9 @@ async def test_a_bitlocker_disk_says_why_windows_cannot_stay_and_what_to_do(fake
     m.apply_probe(bitlocker_probe(fake_env["tmp"]).read_text())
     m.choose_disk(0)
     assert "BitLocker" in m.bitlocker_note and "turn off" in m.bitlocker_note
+    m.mode = "free"                     # RoninOS goes in free space: nothing is said about making room
+    assert m.bitlocker_note == ""
+    m.mode = "whole"
     m.choose_disk(1)
     assert m.bitlocker_note == ""
 

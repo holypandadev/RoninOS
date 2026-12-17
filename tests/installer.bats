@@ -135,3 +135,23 @@ SH
   [ "${lines[2]}" = desktop ]
   [ ! -e "$run_dir/roninos-installer/keyboard" ]
 }
+
+@test "the screen kept is turned on before the others go off, so there is never no screen at all (review 17 Dec)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  echo "[$(screen eDP-1 2560 1600 true),$(screen HDMI-A-1 1920 1080 false)]" > "$d/screens"
+  printf 'state:      closed\n' > "$d/lid"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid" "$one" true
+  [ "$status" -eq 0 ]
+  [ "$(cat "$d/log")" = "$(printf -- '--output HDMI-A-1 --on\n--output eDP-1 --off')" ]
+}
+
+@test "the desktop after the installer does not inherit its switches: an installer opened there is the desktop's own (review 17 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d)
+  printf '#!/bin/sh\nexit 0\n' > "$bin/cage"
+  printf '#!/bin/sh\necho "dir=${RONINOS_INSTALLER_RESTART_DIR-unset} first=${RONINOS_INSTALLER_FIRST-unset}"\n' > "$bin/session"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  [ "$output" = "dir=unset first=unset" ]
+}
