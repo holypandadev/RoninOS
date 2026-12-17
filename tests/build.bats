@@ -525,6 +525,7 @@ cache_pkg() {
   # removed and installed again: prerm turned them off, so they come back on (review 17 Dec)
   grep -q 'touch /var/lib/roninos-nvidia-legacy/suspend-units-off' packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.prerm
   grep -q '\[ -e /var/lib/roninos-nvidia-legacy/suspend-units-off \]' "$f"
+  grep -q 'rm -rf /var/lib/roninos-nvidia-legacy' packages/roninos-nvidia-legacy/debian/roninos-nvidia-legacy.postrm   # purge leaves nothing
   ! grep -q 'nvidia-powerd' "$f" || false
 }
 

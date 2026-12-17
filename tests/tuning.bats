@@ -135,7 +135,15 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
   grep -qF ")\$\$'" <<<"$args"            # systemd's literal dollar
   args=${args//\$\$/\$}                   # what earlyoom is given
   # by memory alone: zram swap of RAM size is seldom full while the PC freezes
-  grep -q -- '-m 5 -s 100' <<<"$args"
+  # both thresholds: one value sets the SIGKILL one at half, which a mostly free zram never meets
+  grep -q -- '-m 5 -s 100,100 ' <<<"$args"
+  # an update's children (zstd, mkinitramfs, maintainer scripts, flatpak) inherit a low score, so
+  # earlyoom never picks them: it closes the highest score (review 17 Dec)
+  for s in roninhub-offline-update roninhub-helper unattended-upgrades apt-daily-upgrade; do
+    grep -qx 'OOMScoreAdjust=-900' "$X/usr/lib/systemd/system/$s.service.d/10-roninos-oom.conf"
+  done
+  # an upgrade of a running PC takes the new arguments at once
+  dpkg-deb -e "$deb" "$X/ctl2"; grep -q 'try-restart earlyoom.service' "$X/ctl2/postinst"
   # updates are never closed; the desktop itself only last
   grep -qF -- "--ignore '(^|/)(dpkg|apt|apt-get|unattended-upgr|roninhub.*)\$'" <<<"$args"
   grep -qF -- "--avoid '(^|/)(Hyprland|start-hyprland|qs|quickshell|Xwayland|greetd|pipewire|wireplumber|dbus-daemon|dbus-broker)\$'" <<<"$args"
