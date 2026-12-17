@@ -148,7 +148,8 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   # 32 GiB of RAM there: 9 GiB would often not hold the image, so no file and no hibernation
   swapfile $((32 * 1024 * 1024)) $((40 * 1000 ** 3))
   [ "$status" -ne 0 ]
-  [ ! -e "$W/btrfs.log" ] && [ ! -e "$W/swap/swapfile" ]
+  [ ! -e "$W/btrfs.log" ]
+  [ ! -e "$W/swap/swapfile" ]
   [ "$(cmdline "quiet")" = "quiet nohibernate" ]
 }
 
