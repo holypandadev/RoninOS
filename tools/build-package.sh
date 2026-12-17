@@ -176,7 +176,47 @@ elif [ -f debian/build-from-backports ]; then
   target="-t trixie-backports"
 fi
 mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends $target" debian/control >/dev/null
-DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+
+# Build cache ($RONINOS_DEB_CACHE, a directory; CI and the ISO keep it between runs): the packages a
+# build made, under a key of everything the build reads. The source as built (patches applied),
+# every package installed in the container with its version (the build dependencies just installed
+# included), the exact file of each package built here that is installed (its version alone can stay
+# while its contents change), this script, the refused versions, the container's Dockerfile and base
+# image, and the build options. The same key means the same build; with reproducible builds that is
+# the same file, and a cached file is used only if it still has the checksum it was stored with.
+cache=; key=
+if [ -n "${RONINOS_DEB_CACHE:-}" ]; then
+  cache=$RONINOS_DEB_CACHE; [[ $cache == /* ]] || cache="$root/$cache"
+  # each part checked on its own: a part that failed would give a key of what is left
+  k="$work/cache-key"
+  { echo "build-package 2"; echo "kind=$kind target=$target opts=$opts"; } > "$k"
+  sha256sum "$root/tools/build-package.sh" "$root/tools/build/refused-backports" "$root/tools/build/Dockerfile" \
+    "$root/tools/base-image" >> "$k" || die "cannot read the build tools for the cache key"
+  dpkg-query -W -f '${Package} ${Version} ${Architecture}\n' > "$work/installed" || die "cannot list the installed packages"
+  LC_ALL=C sort "$work/installed" >> "$k"
+  while read -r p v ar; do
+    f="$out/${p}_${v#*:}_${ar}.deb"
+    if [ -f "$f" ]; then s=$(sha256sum < "$f") || die "cannot read $f"; echo "built here: $p $s" >> "$k"; fi
+  done < "$work/installed"
+  tar -C "$src" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$work/src.tar" . || die "cannot read the source of $name"
+  sha256sum < "$work/src.tar" >> "$k"; rm -f "$work/src.tar"
+  key=$(sha256sum < "$k" | cut -c1-64)
+  [ ${#key} -eq 64 ] || die "cannot make the build cache key for $name"
+fi
+if [ -n "$key" ] && [ -s "$cache/$key/SHA256SUMS" ] && (cd "$cache/$key" && sha256sum --quiet -c SHA256SUMS) >/dev/null 2>&1; then
+  echo "build-package: $name from the cache (${key:0:12})" >&2
+  awk '{print $2}' "$cache/$key/SHA256SUMS" | while read -r f; do cp "$cache/$key/$f" "$work/" || die "cannot copy $f from the cache"; done
+  touch "$cache/$key/used"
+else
+  DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+  if [ -n "$key" ]; then
+    # written beside, then renamed: an entry is whole or absent
+    rm -rf "$cache/$key"; mkdir -p "$cache"; tmp=$(mktemp -d "$cache/.new.XXXXXX")
+    cp "$work"/*.deb "$tmp/"; (cd "$tmp" && sha256sum -- *.deb > SHA256SUMS); touch "$tmp/used"
+    chmod 755 "$tmp"; mv -T "$tmp" "$cache/$key"
+    [ -n "${HOST_UID:-}" ] && chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$cache"
+  fi
+fi
 cp "$work"/*.deb "$out"/
 [ -n "${HOST_UID:-}" ] && chown "$HOST_UID:${HOST_GID:-$HOST_UID}" "$out" "$out"/*.deb
 ls "$work"/*.deb | xargs -n1 basename

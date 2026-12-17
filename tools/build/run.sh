@@ -16,4 +16,4 @@ git=(); common=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$root
 if [ "$common" = "$root/.git" ]; then git=(-v "$common:/src/.git:ro"); else git=(-v "$common:$common:ro"); fi
 exec docker run --rm "${tty[@]}" \
   -v "$root:/src" "${git[@]}" -v "$root/tools/hooks:/src/tools/hooks:ro" -w /src \
-  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" roninos-build "$@"
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e RONINOS_DEB_CACHE roninos-build "$@"

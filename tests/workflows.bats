@@ -173,3 +173,38 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   # a change to it runs the ISO workflow too
   [ "$(grep -c '"tools/pull-base"' .github/workflows/iso.yml)" -eq 2 ]
 }
+
+@test "the build cache CI saves keeps only the entries this build used, never a half-written one" {
+  # 17 Dec: build cache; without this it would grow with every entry any build ever made
+  s=$(sed -n '/- name: Keep in the build cache only what this build used/,/- name: Save the build cache/p' .github/workflows/ci.yml \
+    | sed -n '/run: |/,$p' | sed '1d;$d' | sed 's/^          //')
+  [ -n "$s" ]
+  w=$(mktemp -d); b=$(mktemp -d)
+  printf '#!/bin/sh\nexec "$@"\n' > "$b/sudo"; chmod +x "$b/sudo"
+  mkdir -p "$w/out/deb-cache/old" "$w/out/deb-cache/used" "$w/out/deb-cache/.new.x1"
+  touch "$w/out/deb-cache/old/used"; sleep 1; touch "$w/out/build-start"; sleep 1
+  touch "$w/out/deb-cache/used/used"
+  (cd "$w" && PATH="$b:$PATH" bash -euo pipefail -c "$s")
+  [ -d "$w/out/deb-cache/used" ]
+  [ ! -e "$w/out/deb-cache/old" ]
+  [ ! -e "$w/out/deb-cache/.new.x1" ]
+  # the first run has no cache at all
+  w2=$(mktemp -d); mkdir -p "$w2/out"; touch "$w2/out/build-start"
+  (cd "$w2" && PATH="$b:$PATH" bash -euo pipefail -c "$s")
+}
+
+@test "only main's own builds save the build cache; the ISO and the daily check only read it" {
+  # review 17 Dec: a daily-check candidate runs CI in main's name with new upstream sources; had it
+  # saved, a rejected candidate could have left packages that main's next build took and published
+  [ "$(grep -c 'actions/cache/save@' .github/workflows/ci.yml)" -eq 1 ]
+  sed -n '/- name: Save the build cache/,/uses:/p' .github/workflows/ci.yml \
+    | grep -qx "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
+  sed -n '/- name: Keep in the build cache only what this build used/,/run:/p' .github/workflows/ci.yml \
+    | grep -qx "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
+  for w in .github/workflows/*.yml; do
+    [ "$w" = .github/workflows/ci.yml ] && continue
+    ! grep -q 'actions/cache/save@\|actions/cache@' "$w" || false
+  done
+  # every build that sets the cache restores it first
+  for w in ci iso watch; do grep -q 'actions/cache/restore@' ".github/workflows/$w.yml"; done
+}

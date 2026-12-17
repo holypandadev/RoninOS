@@ -49,8 +49,30 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Restore the build cache (packages built before from the same inputs; tools/build-package.sh)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/deb-cache
+          key: debs-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: debs-
       - name: Build all packages
-        run: tools/build-all.sh
+        env:
+          RONINOS_DEB_CACHE: out/deb-cache
+        run: mkdir -p out && touch out/build-start && tools/build-all.sh
+      - name: Keep in the build cache only what this build used
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          shopt -s nullglob
+          for e in out/deb-cache/*/; do [ "$e/used" -nt out/build-start ] || sudo rm -rf "$e"; done
+          sudo rm -rf out/deb-cache/.new.*
+      - name: Save the build cache
+        # only main's own builds, of code already merged: a daily-check candidate (run in main's name,
+        # with new upstream sources) or a pull request never puts anything in what main restores
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/deb-cache
+          key: debs-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debs
