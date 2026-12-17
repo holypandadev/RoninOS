@@ -283,5 +283,6 @@
   "batteryLockTimeout": 600,
   "batterySuspendTimeout": 1800,
   "batteryPostLockMonitorTimeout": 60,
-  "lockBeforeSuspend": true
+  "lockBeforeSuspend": true,
+  "powerMenuActions": ["reboot", "logout", "poweroff", "lock", "suspend", "hibernate", "restart"]
 }

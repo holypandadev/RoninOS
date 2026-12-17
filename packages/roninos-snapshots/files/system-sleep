@@ -1,0 +1,14 @@
+#!/bin/sh
+# roninos-snapshots: systemd-sleep runs this before and after each sleep ($1 pre|post, $2 the kind).
+# Waking from hibernation goes through GRUB, which marks the start as begun (05_roninos_bootcheck);
+# roninos-boot-ok.service, which marks a start as good, ran before the PC hibernated and does not
+# run again. Back in the session, the start was good: say so, or the next start shows the menu of
+# earlier versions as if this one had failed. Suspend to RAM never passes through GRUB.
+[ "$1" = post ] || exit 0
+case $2 in
+    hibernate | suspend-then-hibernate | hybrid-sleep) ;;
+    *) exit 0 ;;
+esac
+env=${RONINOS_BOOT_ENV:-/boot/efi/EFI/RoninOS/roninos.env}
+[ -f "$env" ] || exit 0
+grub-editenv "$env" set roninos_boot=ok || true

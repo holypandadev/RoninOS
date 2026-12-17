@@ -11,6 +11,7 @@ override_dh_auto_install:
 	install -Dm755 files/what-changes $(L)/what-changes
 	install -Dm755 files/label-snapshot $(L)/label-snapshot
 	install -Dm755 files/boot-ok $(L)/boot-ok
+	install -Dm755 files/system-sleep $(D)/usr/lib/systemd/system-sleep/roninos-snapshots
 	install -Dm755 files/after-restore $(L)/after-restore
 	install -Dm755 files/carry-subvolumes $(L)/carry-subvolumes
 	install -Dm755 files/make-room $(L)/make-room

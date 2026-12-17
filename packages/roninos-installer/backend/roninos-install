@@ -120,7 +120,7 @@ cleanup() {
       kill -9 "${p#/proc/}" 2>/dev/null || true
     fi
   done
-  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
+  for m in sys/firmware/efi/efivars sys proc dev/pts dev run boot/efi swap var/lib/flatpak var/log home; do umount -q "$T/$m" 2>/dev/null || true; done
   umount -q "$T" 2>/dev/null || true
   if findmnt -R "$T" >/dev/null 2>&1; then
     echo "--- still mounted:"; findmnt -R "$T" || true
@@ -299,13 +299,17 @@ chmod 750 "$T/@snapshots"
 # never fill the disk with old copies) and the logs (they show what went wrong).
 btrfs subvolume create "$T/@flatpak"
 btrfs subvolume create "$T/@log"
+# The swap file the PC hibernates to (roninos-tuning's roninos-swapfile makes it, below): a
+# subvolume of its own, as btrfs needs (no snapshot may hold the file), and out of the snapshots.
+btrfs subvolume create "$T/@swap"
 umount "$T"
 opts=compress=zstd:1,noatime
 mount -o "subvol=@,$opts" "$root" "$T"
-mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots" "$T/var/lib/flatpak" "$T/var/log"
+mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots" "$T/var/lib/flatpak" "$T/var/log" "$T/swap"
 mount -o "subvol=@home,$opts" "$root" "$T/home"
 mount -o "subvol=@flatpak,$opts" "$root" "$T/var/lib/flatpak"
 mount -o "subvol=@log,$opts" "$root" "$T/var/log"
+mount -o "subvol=@swap,noatime" "$root" "$T/swap"
 mount "$esp" "$T/boot/efi"
 
 # ---- copy the system --------------------------------------------------------------------------
@@ -326,13 +330,14 @@ inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 
 uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
-# RoninOS: btrfs root, home, snapshots, Flathub apps and logs (subvolumes @, @home, @snapshots,
-# @flatpak, @log), EFI system partition.
+# RoninOS: btrfs root, home, snapshots, Flathub apps, logs and the swap file (subvolumes @, @home,
+# @snapshots, @flatpak, @log, @swap), EFI system partition.
 UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
 UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
 UUID=$(uuid "$root") /var/lib/flatpak btrfs subvol=@flatpak,$opts 0 0
 UUID=$(uuid "$root") /var/log  btrfs subvol=@log,$opts  0 0
 UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev 0 0
+UUID=$(uuid "$root") /swap     btrfs subvol=@swap,noatime 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
 EOF
 
@@ -464,6 +469,11 @@ fi
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
 progress 94 "Finishing"
+# The swap file to hibernate to, as big as this PC's RAM, and where the kernel resumes from (read
+# by update-grub below). Without it RoninOS works the same, only without hibernation.
+if [ -x "$T/usr/lib/roninos/roninos-swapfile" ]; then
+  mark swapfile; inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")" || echo "roninos-install: no swap file, no hibernation" >&2
+fi
 sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"
 for k in "$T"/boot/vmlinuz-*; do
   v=${k#"$T"/boot/vmlinuz-}

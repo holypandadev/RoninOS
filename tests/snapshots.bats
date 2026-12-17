@@ -399,6 +399,27 @@ SH
   [ "$(cat "$W/calls")" = "$W/env set roninos_boot=ok" ]
 }
 
+@test "back from hibernation, the start counts as good: no failure menu at the next start" {
+  # GRUB marks every start as begun, the one that wakes the PC from hibernation too; boot-ok ran
+  # before the PC hibernated, so systemd's sleep hook marks it instead. Other sleeps leave the mark.
+  h=/usr/lib/systemd/system-sleep/roninos-snapshots
+  [ -x "$h" ]
+  mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"; chmod 755 "$W/bin/grub-editenv"
+  : > "$W/env"
+  for a in "pre hibernate" "post suspend" "pre suspend-then-hibernate"; do
+    env PATH="$W/bin:$PATH" RONINOS_BOOT_ENV="$W/env" "$h" $a
+  done
+  [ ! -e "$W/calls" ]
+  for a in "post hibernate" "post suspend-then-hibernate" "post hybrid-sleep"; do
+    env PATH="$W/bin:$PATH" RONINOS_BOOT_ENV="$W/env" "$h" $a
+  done
+  [ "$(sort -u "$W/calls")" = "$W/env set roninos_boot=ok" ]
+  [ "$(wc -l < "$W/calls")" -eq 3 ]
+  # a PC without the mark (not installed by RoninOS) is left alone
+  rm "$W/calls"; env PATH="$W/bin:$PATH" RONINOS_BOOT_ENV="$W/none" "$h" post hibernate
+  [ ! -e "$W/calls" ]
+}
+
 @test "Keep this version never deletes a system kept from last time while something of the person's is still in it" {
   # audit 2026-12-15: an earlier @previous was deleted whole (btrfs subvolume delete -R), with any
   # subvolume carry-subvolumes could not move out of it. Fifth audit: it stopped and asked the

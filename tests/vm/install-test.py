@@ -17,6 +17,8 @@ free-new-esp  the same with no EFI partition on the disk: RoninOS makes its own 
 In every layout the installed system then boots with Secure Boot ON (Microsoft keys), from the
 RoninOS boot entry the install left in the firmware (shim -> GRUB -> kernel).
 
+"whole" then starts it with Secure Boot off, hibernates it and wakes it up (phase 4).
+
 Phase 1 runs the live system from the ISO's kernel (the installer's backend is driven from a root
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
 Exit 0 and "RONINOS-INSTALL-TEST: PASS" only when every check passed. Needs qemu, ovmf, xorriso.
@@ -593,6 +595,23 @@ else:
 check(sh.run(f"test -e {mark} && echo MA''RK") == "MARK", "RoninHub's first-login welcome ran")
 time.sleep(10); qmp.shot("13-desktop")
 
+# The swap file the PC hibernates to: its own subvolume, as big as the RAM, used after zram, and the
+# kernel told where to resume from. With Secure Boot on the kernel (lockdown) cannot hibernate, so
+# /sys/power/state has no "disk" and DMS shows no Hibernate (it asks that file).
+swaps = sh.run("swapon --show=NAME,PRIO --noheadings --raw")
+log("swap:\n" + swaps)
+check(re.search(r"^/swap/swapfile 10$", swaps, re.M) is not None and re.search(r"^/dev/zram0 100$", swaps, re.M) is not None,
+      "the swap file is on, after zram (priority 10 and 100)")
+check(sh.run("findmnt -no SOURCE /swap").endswith("[/@swap]"), "the swap file has its own subvolume, out of the snapshots")
+ram_gib = -(-int(sh.run("awk '/^MemTotal:/ {print $2}' /proc/meminfo")) * 1024 // GiB)
+check(sh.run("stat -c %s /swap/swapfile") == str(ram_gib * GiB), f"the swap file is as big as the RAM ({ram_gib} GiB)")
+resume = f"resume=UUID={sh.run('findmnt -no UUID /')} resume_offset={sh.run('btrfs inspect-internal map-swapfile -r /swap/swapfile')}"
+log("resume: " + resume)
+check(f" {resume} " in f" {sh.run('cat /proc/cmdline')} ", "the kernel is told to resume from the swap file")
+check("disk" not in sh.run("cat /sys/power/state").split(), "with Secure Boot on the kernel offers no hibernation")
+check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "na"'),
+      "with Secure Boot on, logind says hibernation is not available")
+
 # ---- phase 3: an update that breaks the start, the earlier version, Keep this version -------
 if MODE == "whole":
     log("phase 3: snapshots")
@@ -700,6 +719,63 @@ if MODE == "whole":
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed after keeping the earlier version")
     qmp.shot("19-after-keep")
 stop(q, sh)
+
+# ---- phase 4: hibernation, with Secure Boot off ---------------------------------------------
+# The same firmware with no keys enrolled (Secure Boot off) and the boot entries the install made.
+if MODE == "whole":
+    log("phase 4: hibernate and wake up, Secure Boot off")
+    vars3 = f"{OUT}/vars-nosb.fd"
+    subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.fd", "-o", vars3, "--set-json", f"{OUT}/vars-boot.json"],
+                   capture_output=True, check=True)
+    def kernel_up(name):
+        # nothing typed into the shell's serial port while GRUB may read it as keys (see next_boot)
+        for _ in range(240):
+            if os.path.exists(f"{OUT}/serial-{name}.log") and b"Linux version" in open(f"{OUT}/serial-{name}.log", "rb").read(): break
+            time.sleep(0.5)
+        return Shell(f"{OUT}/shell.sock")
+    q = qemu("nosb", f"{OVMF}/OVMF_CODE_4M.secboot.fd", vars3, [])
+    qmp = Qmp(f"{OUT}/qmp.sock")
+    sh = kernel_up("nosb")
+    check(sh.up(), "the installed system starts with Secure Boot off")
+    check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}'") in ("0", ""),
+          "Secure Boot is off")
+    check("disk" in sh.run("cat /sys/power/state").split(), "the kernel offers hibernation (DMS shows Hibernate)")
+    check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "yes"'),
+          "logind says the PC can hibernate")
+    time.sleep(25)
+    qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
+    hypr_pid = sh.run(f"pgrep -o -u {USER} -x Hyprland")
+    check(hypr_pid.isdigit(), "the desktop is up before hibernating")
+    boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
+    sh.run("echo still-here > /dev/shm/hibernate-test")       # RAM only: back only if the PC resumed
+    env_list = "grub-editenv /boot/efi/EFI/RoninOS/roninos.env list | grep roninos_boot"
+    check(settles(env_list, "roninos_boot=ok"), "this start is marked good before hibernating")
+    qmp.shot("20-before-hibernate")
+    sh.run("systemctl hibernate", 5)
+    try:
+        q.wait(300); off = True
+    except subprocess.TimeoutExpired:
+        off = False
+    check(off, "the PC hibernates and powers off")
+    if not off:
+        log("what the hibernating PC said:\n" + open(f"{OUT}/serial-nosb.log", errors="replace").read()[-3000:])
+        q.kill(); q.wait()
+    time.sleep(2)
+    q = qemu("resume", f"{OVMF}/OVMF_CODE_4M.secboot.fd", vars3, [])
+    qmp = Qmp(f"{OUT}/qmp.sock")
+    sh = kernel_up("resume")
+    check(sh.up(), "the PC starts again")
+    check(sh.run("cat /proc/sys/kernel/random/boot_id") == boot_id and sh.run("cat /dev/shm/hibernate-test") == "still-here",
+          "it wakes up from hibernation: the same start, what was in RAM is back")
+    check(sh.run(f"pgrep -o -u {USER} -x Hyprland") == hypr_pid, "the desktop session is still there")
+    log("resume in the journal:\n" + sh.run("journalctl -b -k --no-pager | grep -iE 'hibernat|restor|resum|image' | tail -n 12"))
+    # GRUB wrote "started" to the disk while waking; the woken kernel may still hold the file as it
+    # was before (ok): read what is on the disk
+    check(settles("sync; echo 3 > /proc/sys/vm/drop_caches; " + env_list, "roninos_boot=ok"),
+          "the wake-up counts as a good start: no failure menu next time")
+    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed after waking up")
+    time.sleep(5); qmp.shot("21-after-resume")
+    stop(q, sh)
 
 result = "PASS" if not failures else "FAIL " + "; ".join(failures)
 log("RONINOS-INSTALL-TEST: " + result)
