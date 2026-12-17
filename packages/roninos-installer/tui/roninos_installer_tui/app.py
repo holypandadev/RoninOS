@@ -1,5 +1,6 @@
 """RoninOS installer: one question per screen, full screen, in the terminal."""
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -526,6 +527,8 @@ class HowScreen(StepScreen):
         cards.append(Card("whole", "Use a whole disk", "Erase one disk completely and put only RoninOS on it.",
                           id="mode-whole"))
         yield CardList(cards, m.mode, id="modes")
+        if m.bitlocker_note:
+            yield Static(Text(m.bitlocker_note, style="#e3a7a6"), id="bitlocker-note")
 
     def on_mount(self):
         self.query_one("#modes").focus()
@@ -576,9 +579,13 @@ class ConfirmScreen(StepScreen):
             small = "Nothing else on the disk is changed. Still, back up anything important first."
         else:
             gone = f"{m.windows.name} and your files." if m.windows else "your files."
+            if m.bitlocker_note:
+                gone = "Windows and your files."
             main = Text.assemble(("Everything", "bold"), " on ", (pr.disk_title(m.disk), "bold"),
                                  f" will be erased, including {gone}")
             small = "This can't be undone. Back up anything important first."
+        if m.bitlocker_note:
+            small = m.bitlocker_note + "\n\n" + small
         main.stylize(WHITE)
         yield Static(Text.assemble(main, "\n\n", (small, "#e3a7a6")), id="confirm-box")
 
@@ -663,7 +670,7 @@ class FailedScreen(StepScreen):
 
 class DoneScreen(StepScreen):
     title_text = "RoninOS is installed."
-    subtitle_text = "Remove the USB stick."
+    subtitle_text = "Restart now, and take out the USB stick when the screen goes dark."
     show_footer = False
     centered = True
     BINDINGS = [Binding("escape", "nothing", show=False)]
@@ -727,7 +734,7 @@ class InstallerApp(App):
 
     def on_mount(self):
         self.theme = "textual-dark"
-        self.go(st.LANGUAGE)
+        self.go(st.KEYBOARD if self.resume() else st.LANGUAGE)
         if self.start_jobs:
             self.probe_disks()
             self.guess_timezone()
@@ -737,6 +744,8 @@ class InstallerApp(App):
         """Shows the screen of a step. The result can be awaited until the screen is up."""
         self.model.step = step
         if step == st.KEYBOARD:
+            if self.needs_reopen() and self.reopen_with_keyboard():
+                return None          # closing: cage opens again with this keyboard, on this step
             self.apply_keyboard()
         screen = SCREENS[step]()
         if len(self.screen_stack) <= 1:
@@ -810,10 +819,56 @@ class InstallerApp(App):
             self.screen.refresh_choice()
             self.sync_screen()
 
+    # ---- the keyboard on the USB stick ----
+    # cage cannot change the keyboard while it runs: the installer leaves its answers and the keyboard
+    # in restart_dir and closes; roninos-installer-session opens cage again with that keyboard and the
+    # installer comes back on the keyboard step, where it can be tried before going on.
+    RESUMED = ("locale", "layout", "variant", "keyboard_chosen", "secure_boot_seen")
+
+    def resume(self) -> bool:
+        d = self.paths.restart_dir
+        if not d:
+            return False
+        path = os.path.join(d, "state.json")
+        try:
+            with open(path) as f:
+                saved = json.load(f)
+            os.unlink(path)
+        except (OSError, ValueError):
+            return False
+        m = self.model
+        if not isinstance(saved, dict) or not m.language(saved.get("locale")):
+            return False
+        for key in self.RESUMED:
+            if key in saved:
+                setattr(m, key, saved[key])
+        return True
+
+    def needs_reopen(self) -> bool:
+        m = self.model
+        return bool(self.paths.restart_dir and m.layout and (m.layout, m.variant) != tuple(self.paths.keyboard_now))
+
+    def reopen_with_keyboard(self) -> bool:
+        """Leaves the answers and the keyboard for the session and closes; False when it could not."""
+        m, d = self.model, self.paths.restart_dir
+        try:
+            with open(os.path.join(d, "state.json"), "w") as f:
+                json.dump({k: getattr(m, k) for k in self.RESUMED}, f)
+            with open(os.path.join(d, "keyboard"), "w") as f:
+                f.write(f"{m.layout}\n{m.variant}\n")
+        except OSError:
+            return False
+        self.exit(0)
+        return True
+
     @work(group="keyboard", exclusive=True)
     async def apply_keyboard(self):
         m = self.model
         if not m.layout:
+            return
+        if self.paths.restart_dir:
+            if self.needs_reopen():
+                self.reopen_with_keyboard()
             return
         args = [self.paths.probe, "--keyboard", m.layout] + ([m.variant] if m.variant else [])
         try:

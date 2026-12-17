@@ -116,3 +116,22 @@ screen() { # <name> <width> <height> <enabled>
     [ "$output" = "app ran" ]
   done
 }
+
+@test "a keyboard chosen in the installer reopens cage with that keyboard, so the password is typed on it (owner 17 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d)
+  # the first cage: the installer asks for Spanish and closes; the second: it finishes
+  cat > "$bin/cage" <<SH
+#!/bin/sh
+n=\$(cat "$bin/n" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$bin/n"
+echo "cage \$n layout=\${XKB_DEFAULT_LAYOUT-unset} variant=\${XKB_DEFAULT_VARIANT-unset} dir=\$RONINOS_INSTALLER_RESTART_DIR"
+[ \$n = 1 ] && printf 'es\nnodeadkeys\n' > "\$RONINOS_INSTALLER_RESTART_DIR/keyboard"
+exit 0
+SH
+  printf '#!/bin/sh\necho desktop\n' > "$bin/session"; chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  [ "${lines[0]}" = "cage 1 layout=us variant= dir=$run_dir/roninos-installer" ]
+  [ "${lines[1]}" = "cage 2 layout=es variant=nodeadkeys dir=$run_dir/roninos-installer" ]
+  [ "${lines[2]}" = desktop ]
+  [ ! -e "$run_dir/roninos-installer/keyboard" ]
+}

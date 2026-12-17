@@ -19,6 +19,10 @@ class Paths:
     no_pkexec: bool = False
     first: bool = False           # opened by the USB stick before the desktop (RONINOS_INSTALLER_FIRST=1)
     runtime_dir: str = ""
+    # From the USB (cage): where the installer leaves its answers and the keyboard to reopen with,
+    # and the keyboard cage runs with now (XKB_DEFAULT_LAYOUT/VARIANT). Empty: not in cage.
+    restart_dir: str = ""
+    keyboard_now: tuple = ("us", "")
     log: str = "/var/log/roninos-install.log"
     logo: str = "/usr/share/roninos-installer/roninos-logo.png"
     reboot: List[str] = field(default_factory=lambda: ["systemctl", "reboot"])
@@ -47,6 +51,8 @@ class Paths:
         if env.get("RONINOS_FIRMWARE_SETUP_COMMAND"):
             p.firmware_setup = shlex.split(env["RONINOS_FIRMWARE_SETUP_COMMAND"])
         p.runtime_dir = env.get("XDG_RUNTIME_DIR", "")
+        p.restart_dir = env.get("RONINOS_INSTALLER_RESTART_DIR", "")
+        p.keyboard_now = (env.get("XKB_DEFAULT_LAYOUT") or "us", env.get("XKB_DEFAULT_VARIANT", ""))
         return p
 
     def install_command(self, config_path: str, euid: int = None) -> List[str]:
