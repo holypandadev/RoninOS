@@ -48,7 +48,10 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 versions=${VERSIONS_FILE:-$root/versions.toml}
 name=$(basename "$dir")
 mkdir -p "$out"; out=$(realpath "$out"); dir=$(realpath "$dir")
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+# Always the same folder (this runs only in the build container, one build at a time): a package
+# that keeps the folder it was built in (quickshell, in its compiler flags) is then the same file
+# in every build, CI's and the ISO's alike (16 Dec: CI's and the ISO's quickshell differed).
+work=/tmp/roninos-build; rm -rf "$work"; mkdir "$work"; trap 'rm -rf "$work"' EXIT
 src="$work/$name"
 
 # kind<TAB>a<TAB>b<TAB>c  from versions.toml

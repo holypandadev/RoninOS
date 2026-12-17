@@ -1,0 +1,7 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p debian/path-dummy/usr/share/path-dummy
+	pwd > debian/path-dummy/usr/share/path-dummy/built-in
