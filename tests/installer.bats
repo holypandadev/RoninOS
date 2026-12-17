@@ -30,8 +30,89 @@ needs_debs() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built pack
   printf '#!/bin/sh\necho desktop\n' > "$bin/session"
   chmod +x "$bin"/*
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" sh "$s"
-  [ "${lines[0]}" = "cage -s -- foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer first=1" ]
+  [ "${lines[0]}" = "cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer first=1" ]
   [ "${lines[1]}" = desktop ]
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.desktop quiet" sh "$s"
   [ "$output" = desktop ]
+}
+
+# A fake wlr-randr: lists the screens in $SCREENS (JSON, as wlr-randr --json), logs every change.
+fake_randr() { # <dir>
+  cat > "$1/wlr-randr" <<'SH'
+#!/bin/sh
+if [ "$1" = --json ]; then cat "$SCREENS"; else echo "$*" >> "$RANDR_LOG"; fi
+SH
+  chmod +x "$1/wlr-randr"
+}
+screen() { # <name> <width> <height> <enabled>
+  printf '{"name":"%s","enabled":%s,"modes":[{"width":%s,"height":%s,"refresh":60.0,"preferred":true,"current":true}]}' "$1" "$4" "$2" "$3"
+}
+
+@test "with two screens the installer shows on the bigger one only, not cut in half across both (owner's PC, 17 Dec)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  echo "[$(screen HDMI-A-1 1920 1080 true),$(screen DP-1 2560 1440 true)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" sh -c 'echo app ran; exit 3'
+  [ "$status" -eq 3 ]                        # the installer's own exit status
+  [ "$output" = "app ran" ]
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+}
+
+@test "a screen plugged in while the installer is open is turned off too; one screen alone is left as it is" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  echo "[$(screen eDP-1 1920 1200 true)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_SCREEN_POLL=0.2 "$one" \
+    sh -c "sleep 0.5; echo '[$(screen eDP-1 1920 1200 true),$(screen HDMI-A-1 1280 720 true)]' > '$d/screens'; sleep 1"
+  [ "$status" -eq 0 ]
+  [ "$(sort -u "$d/log")" = "--output HDMI-A-1 --off" ]
+}
+
+@test "the installer opens all the same when the screens cannot be listed" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); printf '#!/bin/sh\nexit 1\n' > "$d/wlr-randr"; chmod +x "$d/wlr-randr"
+  run env PATH="$d:$PATH" "$one" echo app ran
+  [ "$status" -eq 0 ]
+  [ "$output" = "app ran" ]
+}
+
+@test "the installer's package brings wlr-randr and installs the one-screen helper" {
+  grep -q 'wlr-randr' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/control"
+  grep -q 'data/roninos-installer-one-screen $(D)/usr/lib/roninos-installer/roninos-installer-one-screen' \
+    "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+}
+
+@test "with three screens the installer shows on the biggest one and the other two are turned off" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  echo "[$(screen HDMI-A-1 1920 1080 true),$(screen DP-1 3840 2160 true),$(screen DP-2 2560 1440 true)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+  [ "$status" -eq 0 ]
+  [ "$(sort "$d/log" | tr '\n' ' ')" = "--output DP-2 --off --output HDMI-A-1 --off " ]
+}
+
+@test "a laptop with its lid closed shows the installer on the monitor, even when its own screen is bigger (review 17 Dec)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"; mkdir -p "$d/lid/LID0"
+  echo "[$(screen eDP-1 2560 1600 true),$(screen HDMI-A-1 1920 1080 true)]" > "$d/screens"
+  echo "state:      closed" > "$d/lid/LID0/state"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" "$one" true
+  [ "$(cat "$d/log")" = "--output eDP-1 --off" ]
+  : > "$d/log"; echo "state:      open" > "$d/lid/LID0/state"      # lid open: the bigger one, as always
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" "$one" true
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  : > "$d/log"; echo "[$(screen eDP-1 2560 1600 true)]" > "$d/screens"; echo "state:      closed" > "$d/lid/LID0/state"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" "$one" true
+  [ ! -s "$d/log" ]                                      # its own screen alone stays on, lid or not
+}
+
+@test "an answer from wlr-randr it cannot read never stops the installer" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  for bad in '[{"name":"DP-1","enabled":true,"modes":[{"width":null,"height":1080,"current":true}]}]' '["DP-1"]' '{"DP-1":1}'; do
+    echo "$bad" > "$d/screens"
+    run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" sh -c 'echo app ran; exit 4'
+    [ "$status" -eq 4 ] || { echo "$bad: $output"; false; }
+    [ "$output" = "app ran" ]
+  done
 }
