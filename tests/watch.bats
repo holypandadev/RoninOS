@@ -173,6 +173,22 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -q '^- decibels: 48.0 → 48.1$' "$d/out/upstream-report.md"
 }
 
+@test "stable_version reads Debian's answer: epoch and revision dropped; an answer it cannot read skips the part" {
+  run python3 -I -c "
+import sys, json; sys.path.insert(0, 'tools/watch'); import upstream as u
+def answer(a): u.get = lambda *x, **k: json.dumps(a).encode()
+answer([{'libadwaita-1': {'stable': {'1.7.6-1~deb13u1': {}}, 'trixie-backports': {'1:1.8.0-1~bpo13+1': {}}}}])
+assert u.stable_version('libadwaita-1') == '1.8.0', u.stable_version('libadwaita-1')
+for bad in ([], {'error': 'x'}, [{'libadwaita-1': {'stable': {'1.8.rc1-1': {}, '1.8.0-1': {}}}}]):
+    answer(bad)
+    try:
+        u.stable_version('libadwaita-1'); print('read', bad); sys.exit(1)
+    except (KeyError, ValueError):
+        pass      # caught by main(): the part goes to the skipped list
+"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
 @test "WATCH_ONLY: upstream.py moves only the named part" {
   d=$(mktemp -d); upstream_fake "$d" uv
   [ "$(cat "$d/out/watch-parts")" = uv ]

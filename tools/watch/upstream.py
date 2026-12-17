@@ -97,10 +97,15 @@ def sid_version(source):
 def stable_version(source):
     """The newest version of a Debian source in trixie or trixie-backports, without epoch or revision."""
     out = json.loads(get(f"https://api.ftp-master.debian.org/madison?package={urllib.parse.quote(source)}&s=trixie,trixie-backports&f=json"))
-    versions = [v for table in out for pkg in table.values() for suite in pkg.values() for v in suite]
-    if not versions:
-        raise KeyError(f"{source}: not in trixie")
-    return max((v.split(":", 1)[-1].rsplit("-", 1)[0] for v in versions), key=vkey)
+    try:
+        versions = [v for table in out for pkg in table.values() for suite in pkg.values() for v in suite]
+        if not versions:
+            raise KeyError(f"{source}: not in trixie")
+        return max((v.split(":", 1)[-1].rsplit("-", 1)[0] for v in versions), key=vkey)
+    except (AttributeError, TypeError) as err:
+        # an answer of another shape, or versions vkey cannot order (1.8.rc1 beside 1.8.0): the part
+        # is skipped, not the whole step
+        raise ValueError(f"{source}: cannot read Debian's answer ({err})") from err
 
 
 def held(header, want):
