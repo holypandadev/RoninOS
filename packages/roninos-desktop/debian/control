@@ -31,7 +31,7 @@ Depends: ${misc:Depends},
  fonts-liberation, fonts-crosextra-carlito, fonts-crosextra-caladea,
  cups, cups-filters, cups-browsed, ipp-usb, printer-driver-gutenprint,
  ufw, unattended-upgrades,
- ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, lvm2, libfuse2t64, 7zip, unrar-free, fwupd,
+ ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, libfuse2t64, 7zip, unrar-free, fwupd,
  console-setup, kbd, libnss-mdns, switcheroo-control, fprintd, libpam-fprintd,
  spice-vdagent, qemu-guest-agent, open-vm-tools
 Description: the RoninOS desktop

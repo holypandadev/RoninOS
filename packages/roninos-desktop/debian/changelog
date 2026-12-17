@@ -12,7 +12,7 @@ roninos-desktop (0.7.14) trixie; urgency=medium
     second GPU of a laptop can be picked (switcheroo-control), fingerprint
     readers (fprintd), newer laptop cameras (pipewire-libcamera), guest
     tools that start only inside their VM (spice-vdagent, qemu-guest-agent,
-    open-vm-tools), and tools for XFS, F2FS and LVM disks.
+    open-vm-tools), and tools for XFS and F2FS disks.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:35:02 +0000
 
