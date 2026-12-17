@@ -139,8 +139,9 @@ upstream_fake() { # <dir> [WATCH_ONLY]
 import sys; sys.path.insert(0, '$src/tools/watch'); import upstream
 upstream.github_latest = lambda url: '999.0.0'
 upstream.codeberg_latest = lambda url: '999.0'
-upstream.gnome_latest = lambda url: '999.0'
+upstream.gnome_latest = lambda url: '${FAKE_GNOME:-999.0}'
 upstream.sid_version = lambda source: '999.0-1'
+upstream.stable_version = lambda source: '${FAKE_STABLE:-1.7.6-1~deb13u1}'
 upstream.sha256 = lambda url: 'f' * 64
 upstream.registry_digest = lambda: 'sha256:' + 'e' * 64
 upstream.get = lambda *a, **k: b'[{\"version\": \"go1.25.999\"}, {\"version\": \"go1.99.0\"}]'
@@ -157,9 +158,19 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
     grep -qx "$p" "$d/out/watch-parts" || { echo "$p is not watched"; false; }
   done
   grep -q 'game-devices-udev/archive/999.0.tar.gz' "$d/versions.toml"
-  # a GNOME app needs GNOME libraries newer than Debian stable's: listed for a person to try
-  grep -q '^- decibels: 48.0 → 999.0$' "$d/out/upstream-report.md"
+  # never moved by the check: a GNOME app's new version is for a person to try
   ! grep -qx decibels "$d/out/watch-parts" || false
+}
+
+@test "a Decibels that needs a libadwaita newer than Debian stable's is not listed to try; one that can be built is" {
+  # 17 Dec: issue #26 sat open for days over Decibels 49, which no one can build on Debian 13
+  d=$(mktemp -d); upstream_fake "$d"
+  ! grep -q decibels "$d/out/upstream-report.md" || false
+  [ ! -s "$d/out/upstream-skipped.txt" ]           # held is not "could not look": the issue can close
+  d=$(mktemp -d); FAKE_STABLE=1.8.0-1~bpo13+1 upstream_fake "$d"
+  grep -q '^- decibels: 48.0 → 999.0$' "$d/out/upstream-report.md"
+  d=$(mktemp -d); FAKE_GNOME=48.1 upstream_fake "$d"   # a fix of the 48 series needs nothing newer
+  grep -q '^- decibels: 48.0 → 48.1$' "$d/out/upstream-report.md"
 }
 
 @test "WATCH_ONLY: upstream.py moves only the named part" {
