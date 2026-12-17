@@ -128,11 +128,12 @@ echo "cage \$n layout=\${XKB_DEFAULT_LAYOUT-unset} variant=\${XKB_DEFAULT_VARIAN
 [ \$n = 1 ] && printf 'es\nnodeadkeys\n' > "\$RONINOS_INSTALLER_RESTART_DIR/keyboard"
 exit 0
 SH
-  printf '#!/bin/sh\necho desktop\n' > "$bin/session"; chmod +x "$bin"/*
+  printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset}"\n' > "$bin/session"; chmod +x "$bin"/*
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
   [ "${lines[0]}" = "cage 1 layout=us variant= dir=$run_dir/roninos-installer" ]
   [ "${lines[1]}" = "cage 2 layout=es variant=nodeadkeys dir=$run_dir/roninos-installer" ]
-  [ "${lines[2]}" = desktop ]
+  # "Try RoninOS first" after choosing a keyboard: the live desktop types on it too (VM 17 Dec)
+  [ "${lines[2]}" = "desktop layout=es variant=nodeadkeys" ]
   [ ! -e "$run_dir/roninos-installer/keyboard" ]
 }
 
@@ -150,8 +151,9 @@ SH
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
   bin=$(mktemp -d); run_dir=$(mktemp -d)
   printf '#!/bin/sh\nexit 0\n' > "$bin/cage"
-  printf '#!/bin/sh\necho "dir=${RONINOS_INSTALLER_RESTART_DIR-unset} first=${RONINOS_INSTALLER_FIRST-unset}"\n' > "$bin/session"
+  printf '#!/bin/sh\necho "dir=${RONINOS_INSTALLER_RESTART_DIR-unset} first=${RONINOS_INSTALLER_FIRST-unset} layout=${XKB_DEFAULT_LAYOUT-unset}"\n' > "$bin/session"
   chmod +x "$bin"/*
-  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
-  [ "$output" = "dir=unset first=unset" ]
+  run env -u XKB_DEFAULT_LAYOUT PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  # no keyboard chosen: the desktop reads the system's own (/etc/default/keyboard), as before
+  [ "$output" = "dir=unset first=unset layout=unset" ]
 }
