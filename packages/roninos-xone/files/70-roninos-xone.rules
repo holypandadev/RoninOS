@@ -1,0 +1,2 @@
+# Xbox Wireless Adapter (roninos-xone): get its firmware from Microsoft when one is plugged in.
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02fe|02f9|091e", TAG+="systemd", ENV{SYSTEMD_WANTS}+="roninos-xone-firmware.service"

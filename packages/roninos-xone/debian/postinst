@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# An adapter already plugged in gets its firmware now (on a running system only: never while an
+# image is built, so Microsoft's firmware never ends up in one).
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  udevadm control --reload >/dev/null 2>&1 || true
+  systemctl start --no-block roninos-xone-firmware.service >/dev/null 2>&1 || true
+fi
+#DEBHELPER#

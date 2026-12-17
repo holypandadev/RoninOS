@@ -1,0 +1,6 @@
+files/roninos-xone.conf usr/lib/modprobe.d/
+files/70-roninos-xone.rules usr/lib/udev/rules.d/
+files/roninos-xone-firmware.service usr/lib/systemd/system/
+files/xone-firmware usr/lib/roninos/
+files/firmware.list usr/share/roninos-xone/
+files/90-roninos-xone usr/lib/NetworkManager/dispatcher.d/

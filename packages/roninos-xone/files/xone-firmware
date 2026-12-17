@@ -1,0 +1,95 @@
+#!/bin/sh
+# Firmware for the Xbox Wireless Adapter (roninos-xone-firmware.service, which udev starts when one is
+# plugged in). Its driver, xone_dongle, needs Microsoft's firmware, which RoninOS may not copy: for each
+# adapter plugged in whose file is missing, this downloads Microsoft's .cab from Windows Update, checks
+# it and the file inside against the sha256 pinned in firmware.list, and installs that file.
+# xone_dongle asks for the file for about 33 s after the adapter shows up; if it gave up before the
+# download ended, the adapter is handed to it again. Being offline is not an error (exit 0: the
+# NetworkManager hook runs this again once online); a file that fails its sha256 is (exit 1).
+set -u
+LIST=${RONINOS_XONE_LIST:-/usr/share/roninos-xone/firmware.list}
+FW=${RONINOS_FIRMWARE:-/usr/lib/firmware}
+SYS=${RONINOS_SYSFS:-/sys}
+TRIES=${RONINOS_XONE_TRIES:-6}      # downloads tried, RONINOS_XONE_WAIT seconds apart
+WAIT=${RONINOS_XONE_WAIT:-10}
+SETTLE=${RONINOS_XONE_SETTLE:-45}   # seconds the driver gets to load the new file by itself: it asks
+                                    # for ~33 s, loading takes a few more (the chip may re-enumerate)
+
+say() { echo "roninos-xone: $*" >&2; }
+
+# fetch <pid>: downloads, checks and installs $FW/xone_dongle_<pid>.bin; 2 when offline, 1 on a bad file
+fetch() {
+  line=$(awk -v p="$1" '$1 == p' "$LIST")
+  # shellcheck disable=SC2086
+  set -- $line
+  [ $# -eq 5 ] || { say "no firmware listed for 045e:$pid"; return 1; }
+  pid=$1 url=$2 cabsum=$3 file=$4 binsum=$5
+  t=$(mktemp -d) || return 1
+  n=1
+  until curl -fsSL --max-time 120 -o "$t/fw.cab" "$url"; do
+    if [ "$n" -ge "$TRIES" ]; then
+      say "could not download the firmware for the Xbox Wireless Adapter (045e:$pid) from Microsoft;" \
+        "it is tried again when the PC goes online (or plug the adapter in again)"
+      rm -rf "$t"; return 2
+    fi
+    n=$((n + 1)); sleep "$WAIT"
+  done
+  if ! echo "$cabsum  $t/fw.cab" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    say "Microsoft's file is not the pinned one (sha256 differs), not used: $url"
+    rm -rf "$t"; return 1
+  fi
+  # cabextract warns about the padding at the end of these files; the sha256 below decides
+  cabextract -q -d "$t/x" -F "$file" "$t/fw.cab" >/dev/null 2>&1 || true
+  if [ ! -f "$t/x/$file" ] || ! echo "$binsum  $t/x/$file" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    say "$file in Microsoft's file is not the pinned one (sha256 differs or missing), not used: $url"
+    rm -rf "$t"; return 1
+  fi
+  mkdir -p "$FW" && cp "$t/x/$file" "$FW/.xone_dongle_$pid.bin.new" && chmod 644 "$FW/.xone_dongle_$pid.bin.new" &&
+    mv -f "$FW/.xone_dongle_$pid.bin.new" "$FW/xone_dongle_$pid.bin" || { rm -rf "$t" "$FW/.xone_dongle_$pid.bin.new"; return 1; }
+  rm -rf "$t"
+  say "installed the firmware for the Xbox Wireless Adapter (045e:$pid)"
+}
+
+driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
+
+rc=0
+for d in "$SYS"/bus/usb/devices/*; do
+  [ "$(cat "$d/idVendor" 2>/dev/null)" = 045e ] || continue
+  pid=$(cat "$d/idProduct" 2>/dev/null)
+  awk -v p="$pid" '$1 == p { f = 1 } END { exit !f }' "$LIST" 2>/dev/null || continue
+  taken=""
+  for i in "$d":*; do
+    [ "$(driver_of "$i")" = mt76x2u ] && taken=1
+  done
+  if [ -n "$taken" ]; then
+    # its chip then runs the WiFi firmware, which xone cannot replace without a power cycle
+    say "the Xbox Wireless Adapter (045e:$pid) was taken by the WiFi driver mt76x2u;" \
+      "unplug it and plug it in again"
+    rc=1; continue
+  fi
+  [ -s "$FW/xone_dongle_$pid.bin" ] && continue
+  fetch "$pid"; r=$?
+  [ "$r" -eq 0 ] || { [ "$r" -eq 2 ] || rc=1; continue; }
+  modprobe xone_dongle >/dev/null 2>&1 || true
+  # pairing turns on once the driver loaded the firmware (xone_dongle_fw_load): wait for it
+  n=0; loaded=""
+  while :; do
+    for i in "$d":*; do [ "$(cat "$i/pairing" 2>/dev/null)" = 1 ] && loaded=1; done
+    [ -n "$loaded" ] || [ "$n" -ge "$SETTLE" ] && break
+    n=$((n + 1)); sleep 1
+  done
+  [ -n "$loaded" ] && continue
+  # it gave up before the file was there: hand the adapter to it again
+  for i in "$d":*; do
+    [ -e "$i" ] || continue
+    ifc=$(basename "$i")
+    case $(driver_of "$i") in
+      xone-dongle) echo "$ifc" > "$SYS/bus/usb/drivers/xone-dongle/unbind" 2>/dev/null || true ;;
+      "") ;;
+      *) continue ;;
+    esac
+    echo "$ifc" > "$SYS/bus/usb/drivers/xone-dongle/bind" 2>/dev/null ||
+      say "could not hand $ifc to xone-dongle; unplug the adapter and plug it in again, or restart the PC"
+  done
+done
+exit "$rc"

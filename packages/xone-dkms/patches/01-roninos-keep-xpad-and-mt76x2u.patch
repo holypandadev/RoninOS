@@ -1,0 +1,14 @@
+--- a/debian/rules
++++ b/debian/rules
+@@ -23,9 +23,8 @@
+ 		-exec sed -i 's/#VERSION#/$(VERSION)/g' {} +
+ 	sed 's/#VERSION#/$(VERSION)/g' dkms.conf \
+ 		> debian/xone-dkms/usr/src/xone-$(VERSION)/dkms.conf
+-	install -d debian/xone-dkms/usr/lib/modprobe.d
+-	install -m 644 install/modprobe.conf \
+-		debian/xone-dkms/usr/lib/modprobe.d/xone-blacklist.conf
++	# RoninOS: no blacklist of xpad (Xbox 360 controllers) or mt76x2u (MT7612U WiFi adapters);
++	# roninos-xone loads xone_dongle before mt76x2u instead, so the Xbox adapter gets xone.
+ 
+ override_dh_installdeb:
+ 	sed 's/@VERSION@/$(VERSION)/g' debian/xone-dkms.preinst.in > debian/xone-dkms.preinst

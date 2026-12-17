@@ -56,6 +56,12 @@ signed with Mozilla's key kept in `tools/firefox/mozilla-repo.gpg`, and each pac
 that signed index. The daily check moves it to each new Firefox release, like the apps above, and its
 source code is published next to the packages. Helium, the browser before it, is no longer shipped.
 
+The Xbox Wireless Adapter's firmware is Microsoft's, and Microsoft's terms of use do not let RoninOS copy
+it, so no package or ISO carries it. roninos-xone downloads it on the PC the first time an adapter is
+plugged in, from Microsoft's Windows Update servers, and installs it only if the .cab and the file inside
+match the sha256 pinned in `packages/roninos-xone/files/firmware.list` (the files xone's own
+`install/firmware.sh` pins). Its driver, xone, is Debian's `xone-dkms` rebuilt here (`deb.xone-dkms`).
+
 ## Built here from source
 
 `files.roninos-themes`, `pkg.python3-textual-image`, `pkg.adw-gtk3`, `pkg.game-devices-udev`,

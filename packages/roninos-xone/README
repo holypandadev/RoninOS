@@ -1,0 +1,14 @@
+roninos-xone: the Xbox Wireless Adapter (the USB dongle for Xbox One and Xbox Series controllers,
+045e:02e6, 02fe, 02f9, 091e) works when it is plugged in.
+
+- Driver: xone (xone-dkms, Debian sid's package rebuilt by RoninOS; packages/xone-dkms). DKMS builds it
+  for each kernel and signs it with the PC's own key, as for every DKMS driver on RoninOS.
+- usr/lib/modprobe.d/roninos-xone.conf: xone_dongle loads before mt76x2u, the WiFi driver whose list has
+  two of the adapters too (the adapter's chip is a MediaTek WiFi chip). Nothing is blacklisted, so Xbox
+  360 controllers (xpad) and MT7612U WiFi adapters (mt76x2u) keep working.
+- Firmware: Microsoft's, from Windows Update, under Microsoft's terms of use, which do not let RoninOS
+  copy it. The first time an adapter is plugged in, udev starts roninos-xone-firmware.service, which
+  downloads the .cab for that adapter, checks the .cab and the file inside against the sha256 in
+  /usr/share/roninos-xone/firmware.list, and installs /usr/lib/firmware/xone_dongle_<id>.bin.
+  Without internet it says so in the journal (journalctl -u roninos-xone-firmware), and a NetworkManager
+  dispatcher hook tries again when the PC goes online. Purging the package removes the downloaded files.

@@ -85,6 +85,8 @@ jobs:
         run: tools/build/run.sh env DEBS=out/debs bats tests/watch.bats tests/firefox.bats
       - name: Test the packages RoninOS builds for the desktop
         run: tools/build/run.sh env DEBS=out/debs bats tests/ours.bats
+      - name: Test the Xbox Wireless Adapter driver and its firmware download
+        run: tools/build/run.sh env DEBS=out/debs bats tests/xone.bats
       - name: Test the desktop meta package and apt pinning
         run: tools/build/run.sh env DEBS=out/debs bats tests/meta.bats
       - name: Test RoninHub (store, Flatpak, root helper)
