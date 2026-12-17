@@ -184,6 +184,87 @@ make_dsc() {
   [ "$(sha256sum < "$OUT/path-dummy_1.0_all.deb")" = "$one" ]
 }
 
+# A native package in a temporary directory: name, version, the text it installs, build dependencies
+cache_pkg() {
+  local d="$BATS_TEST_TMPDIR/$1"; rm -rf "$d"; mkdir -p "$d/debian/source"
+  printf '3.0 (native)\n' > "$d/debian/source/format"
+  printf 'Source: %s\nSection: misc\nPriority: optional\nMaintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>\nBuild-Depends: debhelper-compat (= 13)%s\nStandards-Version: 4.7.0\n\nPackage: %s\nArchitecture: all\nDepends: ${misc:Depends}\nDescription: cache test\n cache test\n' "$1" "${4:+, $4}" "$1" > "$d/debian/control"
+  printf '%s (%s) trixie; urgency=medium\n\n  * Test.\n\n -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 01 Dec 2026 12:00:00 +0000\n' "$1" "$2" > "$d/debian/changelog"
+  printf '#!/usr/bin/make -f\n%%:\n\tdh $@\n\noverride_dh_auto_install:\n\tmkdir -p debian/%s/usr/share/%s\n\techo "%s" > debian/%s/usr/share/%s/text\n' "$1" "$1" "$3" "$1" "$1" > "$d/debian/rules"
+  chmod +x "$d/debian/rules"; echo "$d"
+}
+
+@test "with a build cache, the same source and build dependencies give the cached package, the same file" {
+  # 17 Dec: CI and the ISO built every package each run (hyprland alone took 20 minutes)
+  d=$(cache_pkg cache-a 1.0 one)
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output != *"from the cache"* ]]
+  one=$(sha256sum < "$OUT/debs/cache-a_1.0_all.deb")
+  rm "$OUT/debs/cache-a_1.0_all.deb"
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output == *"cache-a from the cache"* ]]
+  [ "$(sha256sum < "$OUT/debs/cache-a_1.0_all.deb")" = "$one" ]
+  [ "${lines[-1]}" = "cache-a_1.0_all.deb" ]
+}
+
+@test "with a build cache, a changed source is built again" {
+  d=$(cache_pkg cache-a 1.0 one)
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$d" --out "$OUT/debs"
+  d=$(cache_pkg cache-a 1.0 two)
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output != *"from the cache"* ]]
+  [ "$(dpkg-deb --fsys-tarfile "$OUT/debs/cache-a_1.0_all.deb" | tar -xO ./usr/share/cache-a/text)" = two ]
+}
+
+@test "with a build cache, a package is built again when a package built here that it builds against changed" {
+  # same version, other contents: the version alone would hide it
+  a=$(cache_pkg cache-a 1.0 one); b=$(cache_pkg cache-b 1.0 bee cache-a)
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$a" --out "$OUT/debs"
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$b" --out "$OUT/debs"
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$b" --out "$OUT/debs"
+  [[ $output == *"cache-b from the cache"* ]]
+  a=$(cache_pkg cache-a 1.0 two)
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$a" --out "$OUT/debs"
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$b" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output != *"from the cache"* ]]
+}
+
+@test "with a build cache, a cached package whose file was changed is never used" {
+  d=$(cache_pkg cache-a 1.0 one)
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$d" --out "$OUT/debs"
+  one=$(sha256sum < "$OUT/debs/cache-a_1.0_all.deb")
+  for f in "$OUT"/cache/*/cache-a_1.0_all.deb; do echo junk >> "$f"; done
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output != *"from the cache"* ]]
+  [ "$(sha256sum < "$OUT/debs/cache-a_1.0_all.deb")" = "$one" ]
+}
+
+@test "with a build cache, a source that makes two packages gets both back from the cache" {
+  d=$(cache_pkg cache-a 1.0 one)
+  printf '\nPackage: cache-a-extra\nArchitecture: all\nDepends: ${misc:Depends}\nDescription: cache test extra\n cache test extra\n' >> "$d/debian/control"
+  RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$d" --out "$OUT/debs"
+  [ -f "$OUT/debs/cache-a-extra_1.0_all.deb" ]
+  rm "$OUT"/debs/*.deb
+  RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output == *"cache-a from the cache"* ]]
+  [ -f "$OUT/debs/cache-a_1.0_all.deb" ]
+  [ -f "$OUT/debs/cache-a-extra_1.0_all.deb" ]
+}
+
+@test "without a build cache nothing is cached" {
+  d=$(cache_pkg cache-a 1.0 one)
+  run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output != *"from the cache"* ]]
+  [ ! -e "$OUT/cache" ]
+}
+
 @test "[deb.*] applies the package directory's patches/ before building" {
   src=$(mktemp -d); echo one > "$src/one.txt"
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)

@@ -50,8 +50,16 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Restore the build cache (packages built before from the same inputs; tools/build-package.sh)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/deb-cache
+          key: debs-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: debs-
       - name: Build all packages
         # a pinned file nobody has any more must not stop the look for the version that replaces it
+        env:
+          RONINOS_DEB_CACHE: out/deb-cache
         run: MIRROR_MISSING_OK=1 tools/build-all.sh >/dev/null
       - name: Look for newer versions
         env:
