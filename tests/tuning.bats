@@ -247,7 +247,8 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   # a laptop that had it (a disk moved from a desktop) loses it
   h=$(mktemp -d); mkdir -p "$h/wp"; ln -s /x "$h/wp/51-roninos-hdmi-awake.conf"; echo 10 > "$h/chassis"
   RONINOS_CHASSIS="$h/chassis" RONINOS_WIREPLUMBER_DIR="$h/wp" "$X/usr/lib/roninos/hdmi-audio-awake"
-  [ ! -e "$h/wp/51-roninos-hdmi-awake.conf" ] && [ ! -L "$h/wp/51-roninos-hdmi-awake.conf" ]
+  [ ! -e "$h/wp/51-roninos-hdmi-awake.conf" ]
+  [ ! -L "$h/wp/51-roninos-hdmi-awake.conf" ]
   grep -q 'Before=.*greetd.service' "$X/usr/lib/systemd/system/roninos-hdmi-audio.service"
   grep -q 'wireplumber.conf.d/51-roninos-hdmi-awake.conf' packages/roninos-tuning/debian/postrm   # removed with the package
 }
