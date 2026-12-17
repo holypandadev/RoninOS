@@ -1,3 +1,11 @@
+roninos-installer (0.1.13) trixie; urgency=medium
+
+  * A swap file to hibernate to: its own subvolume @swap at /swap, made by
+    roninos-tuning's roninos-swapfile. Hibernation works with Secure Boot
+    off; with it on, the kernel (lockdown) and so DMS offer none.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:48:23 -0400
+
 roninos-installer (0.1.11) trixie; urgency=medium
 
   * A try whose undo could not put another RoninOS's boot loader back no

@@ -1,0 +1,63 @@
+#!/bin/sh
+# roninos-tuning: roninos-swapfile FS_UUID
+#
+# The swap file a PC hibernates to. The installer runs it once, inside the new system, with the
+# btrfs subvolume @swap mounted at /swap; FS_UUID is that btrfs file system's UUID. It makes
+# /swap/swapfile as big as the RAM (at most a quarter of the disk; less than half the RAM is too
+# small, and then there is none), lists it in fstab below zram (zram, priority 100, fills first; the
+# file takes what zram cannot, and the hibernation image), and tells the kernel where to resume
+# from: resume=UUID=... resume_offset=... in the boot menu.
+#
+# Without the file the kernel is told not to hibernate (nohibernate): DMS offers Hibernate only when
+# the kernel lists "disk" in /sys/power/state, and it must not offer what would fail. With Secure
+# Boot on, Debian's kernel never lists it (lockdown blocks hibernation), whatever is set here.
+set -eu
+uuid=${1:?usage: roninos-swapfile FS_UUID}
+dir=${RONINOS_SWAP_DIR:-/swap}
+meminfo=${RONINOS_MEMINFO:-/proc/meminfo}
+fstab=${RONINOS_FSTAB:-/etc/fstab}
+cfg=${RONINOS_HIBERNATE_CFG:-/etc/default/grub.d/roninos-hibernate.cfg}
+file=$dir/swapfile
+GiB=1073741824
+
+boot_options() {   # the kernel options update-grub adds, written once and safe to read twice
+    mkdir -p "$(dirname "$cfg")"
+    cat > "$cfg" <<EOF
+# RoninOS: hibernation (written by roninos-swapfile when RoninOS was installed). grub-mkconfig
+# (update-grub) reads it. $2
+case " \$GRUB_CMDLINE_LINUX " in
+    *" $1 "*) ;;
+    *) GRUB_CMDLINE_LINUX="\${GRUB_CMDLINE_LINUX:+\$GRUB_CMDLINE_LINUX }$1" ;;
+esac
+EOF
+}
+made=""
+failed() {
+    [ -z "$made" ] || rm -f "$file"
+    boot_options nohibernate "No swap file could be made: the PC does not offer to hibernate."
+    echo "roninos-swapfile: no swap file; hibernation is off" >&2
+}
+trap 'st=$?; [ "$st" -eq 0 ] || failed; exit "$st"' EXIT
+
+[ -d "$dir" ] || { echo "roninos-swapfile: $dir is not there" >&2; exit 1; }
+[ ! -e "$file" ] || { echo "roninos-swapfile: $file is already there; nothing changed"; exit 0; }
+mem=$(awk '$1 == "MemTotal:" {print $2}' "$meminfo")
+ram=$(((mem * 1024 + GiB - 1) / GiB))                   # the RAM, in whole GiB, rounded up
+set -- $(stat -f -c '%b %S' "$dir")
+quarter=$(($1 * $2 / 4 / GiB))
+size=$ram
+[ "$size" -le "$quarter" ] || size=$quarter
+# Less than half the RAM: the image would often not fit, and systemd would refuse a Hibernate the
+# power menu still showed. A disk that small for this much RAM goes without.
+if [ "$((size * 2))" -lt "$ram" ] || [ "$size" -lt 1 ]; then
+    echo "roninos-swapfile: a quarter of the disk (${quarter} GiB) is too small for ${ram} GiB of RAM" >&2
+    exit 1
+fi
+made=1
+# NOCOW and no compression, as the kernel needs for a swap file on btrfs
+btrfs filesystem mkswapfile --size "${size}g" "$file"
+offset=$(btrfs inspect-internal map-swapfile -r "$file")
+case $offset in '' | *[!0-9]*) echo "roninos-swapfile: no offset for $file: $offset" >&2; exit 1 ;; esac
+boot_options "resume=UUID=$uuid resume_offset=$offset" "Resume from $file (${size} GiB) after hibernating."
+printf '%s none swap defaults,pri=10 0 0\n' "$file" >> "$fstab"
+echo "roninos-swapfile: $file, ${size} GiB, resume offset $offset"

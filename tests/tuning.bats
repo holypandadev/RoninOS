@@ -107,17 +107,18 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 # btrfs stand-in: mkswapfile makes the file; map-swapfile -r prints only the offset, as the real one
 # does (btrfs-progs 6.14, cmds/inspect.c, "-r: print only the value for resume_offset"; same output
 # recorded in the VM round of tests/vm/install-test.py). stat -f stands in for the disk's size.
-swapfile() {   # swapfile MEM_KIB FS_BYTES [btrfs exit status]
+swapfile() {   # swapfile MEM_KIB FS_BYTES [the btrfs command that fails: mkswapfile or map-swapfile]
   W=$(mktemp -d); mkdir -p "$W/bin" "$W/swap" "$W/grub.d"
   printf 'MemTotal:       %s kB\nMemFree:          123456 kB\n' "$1" > "$W/meminfo"
   printf 'UUID=1111-aaaa / btrfs subvol=@ 0 0\n' > "$W/fstab"
   cat > "$W/bin/btrfs" <<EOF
 #!/bin/sh
 echo "\$*" >> "$W/btrfs.log"
-[ "${3:-0}" = 0 ] || { echo "ERROR: cannot make it" >&2; exit ${3:-0}; }
 case "\$1 \$2" in
-  "filesystem mkswapfile") eval "f=\\\${\$#}"; : > "\$f"; chmod 600 "\$f" ;;
-  "inspect-internal map-swapfile") echo 533760 ;;
+  "filesystem mkswapfile") [ "${3:-}" != mkswapfile ] || { echo "ERROR: cannot make it" >&2; exit 1; }
+    eval "f=\\\${\$#}"; : > "\$f"; chmod 600 "\$f" ;;
+  "inspect-internal map-swapfile") [ "${3:-}" != map-swapfile ] || { echo "ERROR: not a swap file" >&2; exit 1; }
+    echo 533760 ;;
 esac
 EOF
   printf '#!/bin/sh\n[ "$1" = -f ] || exec /usr/bin/stat "$@"\necho "%s 4096"\n' $(($2 / 4096)) > "$W/bin/stat"
@@ -140,18 +141,27 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   [ "$(cmdline "quiet" ". '$W/grub.d/roninos-hibernate.cfg'; ")" = "quiet resume=UUID=2222-bbbb resume_offset=533760" ]
 }
 
-@test "hibernation: on a small disk the swap file takes at most a quarter of it" {
-  swapfile $((64 * 1024 * 1024)) $((40 * 1000 ** 3))   # 64 GiB of RAM, the smallest disk RoninOS takes
+@test "hibernation: on a small disk the swap file takes at most a quarter of it, and no less than half the RAM" {
+  swapfile $((16 * 1024 * 1024)) $((40 * 1000 ** 3))   # 16 GiB of RAM, the smallest disk RoninOS takes
   [ "$status" -eq 0 ]
   grep -qx "filesystem mkswapfile --size 9g $W/swap/swapfile" "$W/btrfs.log"   # 40 GB / 4 = 9.3 GiB
+  # 32 GiB of RAM there: 9 GiB would often not hold the image, so no file and no hibernation
+  swapfile $((32 * 1024 * 1024)) $((40 * 1000 ** 3))
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/btrfs.log" ] && [ ! -e "$W/swap/swapfile" ]
+  [ "$(cmdline "quiet")" = "quiet nohibernate" ]
 }
 
 @test "hibernation: without a swap file the kernel offers no hibernation (the power menu shows none)" {
-  swapfile 16318460 $((500 * 1000 ** 3)) 1
-  [ "$status" -ne 0 ]
-  [ ! -e "$W/swap/swapfile" ]
-  ! grep -q swapfile "$W/fstab" || false
-  [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+  for fails in mkswapfile map-swapfile; do     # map-swapfile failing: the file made just before goes
+    swapfile 16318460 $((500 * 1000 ** 3)) $fails
+    [ "$status" -ne 0 ]
+    grep -q "filesystem mkswapfile" "$W/btrfs.log"
+    [ ! -e "$W/swap/swapfile" ]
+    ! grep -q swapfile "$W/fstab" || false
+    [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+  done
+  grep -q "inspect-internal map-swapfile" "$W/btrfs.log"
 }
 
 @test "hibernation: the installer makes the @swap subvolume, mounts it and runs roninos-swapfile" {

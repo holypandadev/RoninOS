@@ -1,3 +1,10 @@
+roninos-snapshots (0.1.7) trixie; urgency=medium
+
+  * Back from hibernation, the start counts as good: GRUB marked it as
+    begun, and the next start no longer shows the failure menu.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:48:23 -0400
+
 roninos-snapshots (0.1.6) trixie; urgency=medium
 
   * Keep this version: a replaced system that could not be deleted, with
