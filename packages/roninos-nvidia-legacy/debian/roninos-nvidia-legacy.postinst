@@ -3,9 +3,11 @@ set -e
 # NVreg_PreserveVideoMemoryAllocations=1 (roninos-nvidia.conf) needs the driver's suspend, resume
 # and hibernate services; Nvidia's 580 package ships them with a preset Debian never applies.
 # (620 uses the kernel's suspend notifiers instead.) The power daemon stays off: no 580 card uses it.
-# First install only: a service its owner turned off later stays off.
-if [ "$1" = configure ] && [ -z "$2" ]; then
+# First install only, or after a removal turned them off (prerm's mark): a service its owner turned
+# off later stays off.
+if [ "$1" = configure ] && { [ -z "$2" ] || [ -e /var/lib/roninos-nvidia-legacy/suspend-units-off ]; }; then
   systemctl enable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service \
     nvidia-suspend-then-hibernate.service >/dev/null
+  rm -f /var/lib/roninos-nvidia-legacy/suspend-units-off
 fi
 #DEBHELPER#

@@ -1,0 +1,8 @@
+[Unit]
+Description=Fetch the Nvidia driver's graphics libraries for Flatpak apps, after boot
+
+[Timer]
+OnBootSec=2min
+
+[Install]
+WantedBy=timers.target

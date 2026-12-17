@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: roninos-tuning
 Architecture: all
-Depends: ${misc:Depends}, systemd-zram-generator, gamemode, util-linux, systemd-oomd, iw
+Depends: ${misc:Depends}, systemd-zram-generator, gamemode, util-linux, earlyoom, iw
 Description: RoninOS performance defaults for desktops and games
  Settings RoninOS takes from CachyOS, Bazzite and Nobara that do not risk
  stability: compressed swap in RAM (zram), a memory-map limit high enough

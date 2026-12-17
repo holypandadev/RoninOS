@@ -3,5 +3,6 @@ set -e
 if [ "$1" = remove ]; then
   systemctl disable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service \
     nvidia-suspend-then-hibernate.service >/dev/null 2>&1 || true
+  mkdir -p /var/lib/roninos-nvidia-legacy && touch /var/lib/roninos-nvidia-legacy/suspend-units-off
 fi
 #DEBHELPER#
