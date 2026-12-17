@@ -1,0 +1,9 @@
+[Unit]
+Description=Set the WiFi country again when the time zone changes
+
+[Path]
+PathChanged=/etc/localtime
+Unit=roninos-wifi-country.service
+
+[Install]
+WantedBy=multi-user.target

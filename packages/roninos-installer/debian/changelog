@@ -17,6 +17,9 @@ roninos-installer (0.1.12) trixie; urgency=medium
   * The last screen no longer says to remove the USB stick before
     restarting (the live system runs from it): take it out once the screen
     goes dark.
+  * Firmware that refuses the boot entry no longer fails the install:
+    RoninOS starts from the default path (on another system's EFI
+    partition only when that path is free; from CachyOS).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:13:07 +0000
 

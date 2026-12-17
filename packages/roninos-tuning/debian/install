@@ -2,3 +2,8 @@ files/70-roninos.conf usr/lib/sysctl.d/
 files/50-roninos.conf usr/lib/systemd/zram-generator.conf.d/
 files/60-roninos-ioschedulers.rules usr/lib/udev/rules.d/
 files/roninos-iosched usr/lib/roninos/
+files/61-roninos-writeback.rules usr/lib/udev/rules.d/
+files/85-roninos-wifi-country.rules usr/lib/udev/rules.d/
+files/70-roninos-motion-sensors.rules usr/lib/udev/rules.d/
+files/wifi-country usr/lib/roninos/
+files/hdmi-audio-awake usr/lib/roninos/

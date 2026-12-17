@@ -121,3 +121,129 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
   grep -q 'remove' packages/roninos-tuning/debian/postrm
   grep -q 'update-grub' packages/roninos-tuning/debian/postrm
 }
+
+# --- from CachyOS and Bazzite (17 Dec), each checked against RoninOS first ---
+
+@test "a program that eats all the memory is closed instead of the whole desktop freezing: systemd-oomd watches the user's programs" {
+  dpkg-deb -f "$deb" Depends | grep -qw systemd-oomd
+  # the user's slices: memory pressure over 80% for a while, or swap nearly full
+  u="$X/usr/lib/roninos/oomd-user-slice.conf"
+  grep -qx '\[Slice\]' "$u"
+  grep -qx 'ManagedOOMSwap=kill' "$u"
+  grep -qx 'ManagedOOMMemoryPressure=kill' "$u"
+  grep -qx 'ManagedOOMMemoryPressureLimit=80%' "$u"
+  # the system's services only when swap is really full: memory pressure alone could stop an update
+  f="$X/usr/lib/systemd/system/system.slice.d/10-roninos-oomd.conf"
+  grep -qx 'ManagedOOMSwap=kill' "$f"
+  ! grep -q 'MemoryPressure' "$f" || false
+  # and never the updates themselves: a half-done upgrade is worse than a slow PC
+  for s in roninhub-offline-update unattended-upgrades apt-daily-upgrade; do
+    grep -qx 'ManagedOOMPreference=omit' "$X/usr/lib/systemd/system/$s.service.d/10-roninos-oomd.conf"
+  done
+  # the user's slices through a generator, not a fixed drop-in: with /proc hiding PID 1 a fixed one
+  # makes every user slice fail to load, the whole session with it (CachyOS 9e6603a)
+  g="$X/usr/lib/systemd/user-generators/roninos-oomd"
+  [ -x "$g" ]
+  out=$(mktemp -d); RONINOS_OOMD_USER_CONF="$u" "$g" "$out"; cmp "$u" "$out/slice.d/10-roninos-oomd.conf"
+  out=$(mktemp -d); RONINOS_OOMD_USER_CONF="$u" RONINOS_PID1_CGROUP=/nonexistent "$g" "$out"; [ ! -e "$out/slice.d" ]
+}
+
+@test "systemd-oomd is on once the package installs" {
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends "$deb" >/dev/null
+  [ -L /etc/systemd/system/multi-user.target.wants/systemd-oomd.service ] || [ -L /etc/systemd/system/sysinit.target.wants/systemd-oomd.service ] || { ls /etc/systemd/system/*.wants/; false; }
+}
+
+@test "a copy to a USB stick or hard disk is really done when it says so: slow disks get a cap on unwritten data" {
+  f="$X/usr/lib/udev/rules.d/61-roninos-writeback.rules"
+  grep -q 'ENV{ID_BUS}=="usb".*ATTR{bdi/strict_limit}="1", ATTR{bdi/max_bytes}="16777216"' "$f"
+  grep -q 'ATTR{queue/rotational}=="1".*ATTR{bdi/max_bytes}="268435456"' "$f"
+  grep -q 'ATTR{removable}=="1".*ATTR{bdi/max_bytes}="268435456"' "$f"
+  # the USB rule last: a USB disk also matches the removable or rotational ones
+  [ "$(grep -v '^#' "$f" | grep -c 'max_bytes')" -eq 4 ]
+  tail -n 2 "$f" | grep -q 'ID_BUS}=="usb"'
+  command -v udevadm >/dev/null || apt-get install -y -qq --no-install-recommends udev >/dev/null
+  udevadm verify "$f"
+}
+
+@test "shutdown waits 10 s, not 90, for a program that will not stop; start-up waits are left alone" {
+  for d in system user; do
+    f="$X/usr/lib/systemd/$d.conf.d/20-roninos-timeouts.conf"
+    grep -qx '\[Manager\]' "$f"; grep -qx 'DefaultTimeoutStopSec=10s' "$f"
+    # CachyOS dropped DefaultTimeoutStartSec: slow devices then failed to start (their issue 235)
+    ! grep -q 'TimeoutStartSec' "$f" || false
+  done
+}
+
+wifi_country() { # <zone> → what the script did
+  z=$(mktemp -d); mkdir -p "$z/zoneinfo/Europe" "$z/bin"
+  printf 'ES\t+4024-00341\tEurope/Madrid\nUS\t+340308-1181434\tAmerica/Los_Angeles\nPR\t+182806-0660622\tAmerica/Puerto_Rico\n' > "$z/zoneinfo/zone.tab"
+  printf 'L America/Los_Angeles US/Pacific\n' > "$z/zoneinfo/tzdata.zi"
+  ln -s "$z/zoneinfo/$1" "$z/localtime"
+  printf '#!/bin/sh\necho "iw $*" >> "%s/calls"\n' "$z" > "$z/bin/iw"; chmod +x "$z/bin/iw"
+  PATH="$z/bin:$PATH" RONINOS_LOCALTIME="$z/localtime" RONINOS_ZONEINFO="$z/zoneinfo" "$X/usr/lib/roninos/wifi-country" >/dev/null 2>&1; echo "rc=$?"
+  cat "$z/calls" 2>/dev/null || true
+}
+
+@test "WiFi uses the channels allowed where the PC is: the country comes from the time zone, and follows it" {
+  dpkg-deb -f "$deb" Depends | grep -qw iw
+  [ "$(wifi_country Europe/Madrid)" = "$(printf 'rc=0\niw reg set ES')" ]
+  [ "$(wifi_country America/Puerto_Rico)" = "$(printf 'rc=0\niw reg set PR')" ]
+  [ "$(wifi_country US/Pacific)" = "$(printf 'rc=0\niw reg set US')" ]      # an old alias
+  [ "$(wifi_country Etc/UTC)" = "rc=0" ]                                    # no country: nothing set
+  [ "$(wifi_country Nowhere/Atlantis)" = "rc=0" ]                           # unknown: nothing set, no failure
+  # when a WiFi card appears and whenever the time zone changes
+  grep -q 'SUBSYSTEM=="ieee80211", ACTION=="add".*SYSTEMD_WANTS}+="roninos-wifi-country.service"' "$X/usr/lib/udev/rules.d/85-roninos-wifi-country.rules"
+  grep -qx 'PathChanged=/etc/localtime' "$X/usr/lib/systemd/system/roninos-wifi-country.path"
+  dpkg-deb -e "$deb" "$X/ctl"; grep -q 'roninos-wifi-country.path' "$X/ctl/postinst"
+}
+
+@test "btrfs gives back unused space on its own, so it never says the disk is full while it is not" {
+  f="$X/usr/lib/tmpfiles.d/roninos-btrfs-reclaim.conf"
+  grep -qx 'w /sys/fs/btrfs/\*/allocation/data/dynamic_reclaim - - - - 1' "$f"
+  grep -qx 'w /sys/fs/btrfs/\*/allocation/data/periodic_reclaim - - - - 1' "$f"
+}
+
+@test "editors, Steam and Electron apps can watch all their files: inotify limits raised" {
+  [ "$(val fs.inotify.max_user_instances)" = 8192 ]
+  [ "$(val fs.inotify.max_user_watches)" = 524288 ]
+}
+
+@test "MediaTek MT7921/MT7922 WiFi (many AMD laptops) does not drop: its link power saving is off" {
+  grep -qx 'options mt7921e disable_aspm=Y' "$X/usr/lib/modprobe.d/roninos-mt7921.conf"
+}
+
+@test "emulators can lock the memory they need (RPCS3) and read a PlayStation controller's motion sensors" {
+  grep -qx 'DefaultLimitMEMLOCK=2147484K' "$X/usr/lib/systemd/system.conf.d/10-roninos-limits.conf"
+  grep -qx '\* hard memlock 2147484' "$X/etc/security/limits.d/roninos-memlock.conf"
+  grep -qx '\* soft memlock 2147484' "$X/etc/security/limits.d/roninos-memlock.conf"
+  f="$X/usr/lib/udev/rules.d/70-roninos-motion-sensors.rules"   # before 73-seat-late, which applies uaccess
+  grep -q 'SUBSYSTEM=="input", KERNEL=="event\*", ATTRS{name}=="\*Motion Sensors", TAG+="uaccess"' "$f"
+  command -v udevadm >/dev/null || apt-get install -y -qq --no-install-recommends udev >/dev/null
+  udevadm verify "$f"
+}
+
+hdmi_awake() { # <chassis type> → whether the setting is on after the helper ran
+  h=$(mktemp -d); echo "$1" > "$h/chassis"
+  RONINOS_CHASSIS="$h/chassis" RONINOS_WIREPLUMBER_DIR="$h/wp" RONINOS_HDMI_CONF="$X/usr/share/roninos/wireplumber/51-roninos-hdmi-awake.conf" \
+    "$X/usr/lib/roninos/hdmi-audio-awake"
+  [ -L "$h/wp/51-roninos-hdmi-awake.conf" ] && echo on || echo off
+}
+
+@test "a TV or receiver on HDMI plays the first second of every sound: HDMI outputs stay awake, on desktops only" {
+  c="$X/usr/share/roninos/wireplumber/51-roninos-hdmi-awake.conf"
+  grep -q 'node.name = "~alsa_output.\*hdmi\*"' "$c"
+  grep -q 'session.suspend-timeout-seconds = 0' "$c"
+  ! grep -q 'alsa_input' "$c" || false
+  [ "$(hdmi_awake 3)" = on ]       # desktop
+  [ "$(hdmi_awake 35)" = on ]      # mini PC
+  # laptops: Nvidia's HDMI audio kept awake keeps the Nvidia GPU awake (CachyOS b1d7790)
+  [ "$(hdmi_awake 10)" = off ]
+  [ "$(hdmi_awake 9)" = off ]
+  [ "$(hdmi_awake 31)" = off ]
+  # a laptop that had it (a disk moved from a desktop) loses it
+  h=$(mktemp -d); mkdir -p "$h/wp"; ln -s /x "$h/wp/51-roninos-hdmi-awake.conf"; echo 10 > "$h/chassis"
+  RONINOS_CHASSIS="$h/chassis" RONINOS_WIREPLUMBER_DIR="$h/wp" "$X/usr/lib/roninos/hdmi-audio-awake"
+  [ ! -e "$h/wp/51-roninos-hdmi-awake.conf" ] && [ ! -L "$h/wp/51-roninos-hdmi-awake.conf" ]
+  grep -q 'Before=.*greetd.service' "$X/usr/lib/systemd/system/roninos-hdmi-audio.service"
+}

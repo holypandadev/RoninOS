@@ -3,6 +3,22 @@ roninos-tuning (0.1.4) trixie; urgency=medium
   * The login screen no longer hangs for a second when docker, podman or
     an AppImage mount many things at once: systemd's mount rate limit
     burst is raised to 200 (from PikaOS).
+  * From CachyOS and Bazzite, each checked against RoninOS first:
+    - systemd-oomd closes one of the user's programs when memory runs out,
+      instead of the desktop freezing; services only when swap is full,
+      updates never.
+    - Slow disks (USB sticks, hard disks, SD cards) get a cap on unwritten
+      data: a copy is done when it says so, ejecting does not hang.
+    - Shutdown waits 10 s, not 90, for a program that does not stop.
+    - The WiFi country follows the time zone (iw), for every channel
+      allowed there.
+    - btrfs gives back unused data space on its own (no false "disk full").
+    - Higher inotify limits; MT7921/MT7922 WiFi without link power saving.
+    - 2 GB of lockable memory (RPCS3); controllers' motion sensors for
+      emulators.
+    - HDMI/DisplayPort audio stays awake on desktops, so a TV does not cut
+      the first second of each sound (not on laptops: it would keep an
+      Nvidia GPU awake).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 11:45:03 -0400
 

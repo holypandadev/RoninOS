@@ -1,0 +1,7 @@
+[Unit]
+Description=Set the WiFi country from the time zone
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/wifi-country
