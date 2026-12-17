@@ -9,6 +9,7 @@ override_dh_auto_install:
 	install -Dm644 files/roninos.desktop $(D)/usr/share/wayland-sessions/roninos.desktop
 	install -Dm644 files/hyprland-session.target $(D)/usr/lib/systemd/user/hyprland-session.target
 	install -Dm644 files/dms/roninos-theme.json $(D)/usr/share/roninos/dms/roninos-theme.json
+	install -Dm644 files/greeter/hyprland.lua $(D)/usr/share/roninos/greeter/hyprland.lua
 	mkdir -p $(D)/usr/share/roninos/session
 	cp -a files/home $(D)/usr/share/roninos/session/
 	install -Dm644 files/past-defaults $(D)/usr/share/roninos/session/past-defaults

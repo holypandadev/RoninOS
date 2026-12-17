@@ -32,7 +32,7 @@ Depends: ${misc:Depends},
  cups, cups-filters, cups-browsed, ipp-usb, printer-driver-gutenprint,
  ufw, unattended-upgrades,
  ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, libfuse2t64, 7zip, unrar-free, fwupd,
- console-setup, kbd, libnss-mdns, switcheroo-control, fprintd, libpam-fprintd,
+ console-setup, kbd, libnss-mdns, avahi-daemon, dnsmasq-base, switcheroo-control, fprintd, libpam-fprintd,
  spice-vdagent, qemu-guest-agent, open-vm-tools
 Description: the RoninOS desktop
  Everything a RoninOS install has: the RoninOS desktop (Hyprland with Dux Modular Shell), the

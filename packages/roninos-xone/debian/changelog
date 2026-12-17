@@ -1,3 +1,10 @@
+roninos-xone (0.1.1) trixie; urgency=medium
+
+  * With Secure Boot on, the journal says the adapter needs Secure Boot
+    off (its DKMS driver cannot load), instead of "plug it in again".
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 18:35:00 -0400
+
 roninos-xone (0.1.0) trixie; urgency=medium
 
   * First version: the Xbox Wireless Adapter works when plugged in.

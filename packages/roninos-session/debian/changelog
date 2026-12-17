@@ -1,3 +1,12 @@
+roninos-session (0.1.14) trixie; urgency=medium
+
+  * The login screen types on the keyboard chosen when installing:
+    /usr/share/roninos/greeter/hyprland.lua (dms-greeter -C) reads
+    /etc/default/keyboard; Hyprland ignored XKB_DEFAULT_LAYOUT and the
+    login screen was always US.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 18:35:00 -0400
+
 roninos-session (0.1.13) trixie; urgency=medium
 
   * The power menu offers Hibernate; DMS shows it only when the kernel can

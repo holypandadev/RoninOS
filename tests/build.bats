@@ -496,7 +496,9 @@ cache_pkg() {
 
 @test "everyday hardware just works: .local names, the second GPU of a laptop, fingerprint readers, newer laptop cameras, VM guests, other disks' file systems" {
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
-  for p in libnss-mdns switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools; do
+  # avahi-daemon: libnss-mdns asks it (it came only by chance, through ipp-usb); dnsmasq-base:
+  # NetworkManager's hotspot and shared connections (both Recommends, dropped: audit 17 Dec)
+  for p in libnss-mdns avahi-daemon dnsmasq-base switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools; do
     grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
   done
   # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111

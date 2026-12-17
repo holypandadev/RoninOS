@@ -887,3 +887,12 @@ EOF2
   grep -q 'made_fallback' <<<"$c"
   grep -q 'fail "Your PC did not accept RoninOS' "$f"
 }
+
+@test "the login screen gets RoninOS's Hyprland config, and the console its keymap, for the keyboard chosen (VM 17 Dec)" {
+  b=packages/roninos-installer/backend/roninos-install
+  grep -q 'command = "dms-greeter --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter"' $b
+  ! grep -q 'XKB_DEFAULT_LAYOUT=$kb' $b || false   # Hyprland never read it
+  # the console's keymap, cached for the initramfs (emergency shell) before it is made again
+  grep -q 'inroot setupcon --force --save-only' $b
+  [ "$(grep -n 'inroot setupcon' $b | cut -d: -f1)" -lt "$(grep -n 'update_initramfs=yes' $b | cut -d: -f1)" ]
+}
