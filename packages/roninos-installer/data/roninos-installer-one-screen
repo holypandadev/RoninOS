@@ -1,0 +1,89 @@
+#!/usr/bin/python3 -I
+"""roninos-installer-one-screen <command...>: run the installer on one screen.
+
+cage spreads one window across every screen (17 Dec, the owner's PC: half the installer on each
+monitor). Inside cage, this keeps the biggest screen on and turns the others off, also those plugged
+in while the installer is open, then runs the command and exits with its status. A laptop's own
+screen is left out while its lid is closed (it may be bigger than the monitor in use). When the
+screens cannot be listed or changed, the installer opens all the same.
+"""
+import glob, json, os, subprocess, sys
+
+INTERNAL = ("eDP", "LVDS", "DSI")
+
+POLL = float(os.environ.get("RONINOS_SCREEN_POLL", "2"))
+
+
+def randr(*args):
+    try:
+        return subprocess.run(["wlr-randr", *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def screens():
+    out = randr("--json")
+    try:
+        found = json.loads(out.stdout) if out and out.returncode == 0 else []
+    except ValueError:
+        return []
+    return [s for s in found if isinstance(s, dict) and isinstance(s.get("name"), str)] if isinstance(found, list) else []
+
+
+def lid_closed():
+    for f in glob.glob(os.environ.get("RONINOS_LID_STATE", "/proc/acpi/button/lid/*/state")):
+        try:
+            if "closed" in open(f).read():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def area(s):
+    modes = [m for m in (s.get("modes") or []) if isinstance(m, dict)]
+    m = next((m for m in modes if m.get("current")), None) or next((m for m in modes if m.get("preferred")), None) \
+        or (modes[0] if modes else {})
+    w, h = m.get("width"), m.get("height")
+    return w * h if isinstance(w, int) and isinstance(h, int) else 0
+
+
+def keep_one(keep):
+    """Turn off every screen but one; returns the one kept (the biggest, unless the kept one is still there)."""
+    all_ = screens()
+    usable = all_
+    if lid_closed():
+        usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
+    if keep not in [s["name"] for s in usable]:
+        keep = max(usable, key=area)["name"] if usable else None   # max keeps the first of equals
+    for s in all_:
+        if s["name"] == keep and not s.get("enabled"):
+            randr("--output", keep, "--on")
+        elif s["name"] != keep and s.get("enabled"):
+            randr("--output", s["name"], "--off")
+    return keep
+
+
+def keep_one_safely(keep):
+    """keep_one, but nothing it meets can stop the installer: on any error the screens stay as they are."""
+    try:
+        return keep_one(keep)
+    except Exception:
+        return keep
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    keep = keep_one_safely(None)
+    app = subprocess.Popen(sys.argv[1:])
+    while app.poll() is None:
+        try:
+            app.wait(timeout=POLL)
+        except subprocess.TimeoutExpired:
+            keep = keep_one_safely(keep)
+    sys.exit(app.returncode)
+
+
+if __name__ == "__main__":
+    main()

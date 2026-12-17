@@ -288,3 +288,11 @@ JS
   grep -q 'UpdatesState.iconName(root.barState)' "$w"
   sed -n '/"id": "updater",/,/}/p' "$q/Common/SettingsTabs.qml" | grep -q '"hidden": true'
 }
+
+@test "DMS's own drawn wallpaper has no DMS mascot: not in its default, not among the shapes to pick (owner 17 Dec)" {
+  # shown when no wallpaper is set; the owner saw the Dux mascot on it in a screenshot
+  q="$x/usr/share/quickshell/dms"
+  ! grep -q 'dankLogo' "$q/DCommon/Common/MaterialWallpaper.js" || false
+  ! grep -q 'dankLogo' "$q/DCommon/Widgets/MaterialShapes.js" || false
+  grep -q 'layer("softBurst", 0.842, 0.45, 1.5, 0, "primaryContainer"), layer("sunny"' "$q/DCommon/Common/MaterialWallpaper.js"
+}

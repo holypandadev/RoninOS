@@ -1,3 +1,11 @@
+dms (2.1.2+roninos11) trixie; urgency=medium
+
+  * DMS's own drawn wallpaper, shown when no wallpaper is set, no longer
+    carries the DMS mascot, and the mascot is not among the shapes its editor
+    offers.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 15:13:07 +0000
+
 dms (2.1.2+roninos10) trixie; urgency=medium
 
   * The bar's updates icon, when checks fail for want of internet: a PC

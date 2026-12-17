@@ -476,6 +476,37 @@ cache_pkg() {
   grep -q 'update-grub' packages/roninos-branding/debian/postinst
 }
 
+@test "the kernel's harmless notices (SGX off in the BIOS) stay off the screen while it starts, live and installed" {
+  # owner 17 Dec: "x86/cpu: SGX disabled or unsupported by BIOS." on a black screen before the installer
+  grep -q -- '--bootappend-live "boot=live components quiet loglevel=3 splash ' live/auto/config
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7" ]
+}
+
+@test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g/live-theme"
+  printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
+  printf 'menuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"
+  printf 'title-text: "Live Boot Menu with GRUB"\n+ progress_bar {\n fg_color = "#ffffff"\n}\n' > "$g/live-theme/theme.txt"
+  (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
+  t="$g/live-theme/theme.txt"
+  ! grep -q 'Live Boot Menu' "$t" || false
+  ! sed -n '/+ progress_bar/,/}/p' "$t" | grep -q '#ffffff' || false     # no white bar
+  grep -qx 'title-text: ""' "$t"
+  grep -qx 'desktop-image: "../splash.png"' "$t"
+  grep -qx 'desktop-color: "#000000"' "$t"
+  grep -qx 'desktop-image-scale-method: "padding"' "$t"
+  # the 800x600 picture is centred, its logo ends 25 px above the middle: the menu starts at the middle
+  sed -n '/+ boot_menu/,/}/p' "$t" | grep -qx ' *left = 50%-120'
+  sed -n '/+ boot_menu/,/}/p' "$t" | grep -qx ' *top = 50%+10'
+  sed -n '/+ progress_bar/,/}/p' "$t" | grep -qx ' *fg_color = "#e3141f"'
+  grep -q '"Start RoninOS"' "$g/grub.cfg"
+}
+
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
   grep -qw showtime <<<"$deps"
