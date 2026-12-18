@@ -116,8 +116,8 @@ dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
 sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
 
 [deb.libinput]
-dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.0-1.dsc"
-sha256 = "ff1a2b17a476e10acef5df7b3fe1c607374fc9bba667aa4204f2dfdbedc970b7"
+dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.1-1.dsc"
+sha256 = "03761a5ceb264b82a37aaf2801522defce99d7afe36d8cdc17b56302354d9816"
 
 [deb.broadcom-sta]
 # Broadcom's wl WiFi driver (non-free, Broadcom's own object file + GPL glue), DKMS; sid's builds for kernel 7.x
