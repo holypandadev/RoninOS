@@ -712,3 +712,62 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null 2>&1)
   upstream_fake "$d"
   [ ! -s "$d/out/upstream-skipped.txt" ]
 }
+
+@test "a new .dsc from sid is checked against Debian's signed index before it is pinned (audit 18 Dec)" {
+  # its sha256 was taken from the downloaded file alone; now: sid's InRelease, signed by Debian's
+  # archive key, gives Sources.xz's sha256, and Sources gives the .dsc's
+  d=$(mktemp -d); export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-gen-key test-archive ed25519 sign never 2>/dev/null
+  gpg --batch --export > "$d/good.gpg"
+  GNUPGHOME="$d/gpg2"; mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-gen-key other ed25519 sign never 2>/dev/null
+  gpg --batch --export > "$d/other.gpg"
+  GNUPGHOME="$d/gpg"
+  dsc='Format: 3.0 (quilt)
+Source: xone-dkms'
+  printf '%s\n' "$dsc" > "$d/x.dsc"
+  dsha=$(sha256sum < "$d/x.dsc" | cut -c1-64)
+  printf 'Package: xone-dkms\nVersion: 0.5-1\nDirectory: pool/main/x/xone-dkms\nChecksums-Sha256:\n %s %s xone-dkms_0.5-1.dsc\n 0000 1 xone-dkms_0.5.orig.tar.gz\n\nPackage: other\nChecksums-Sha256:\n %s 9 other_1-1.dsc\n' \
+    "$dsha" "$(wc -c < "$d/x.dsc")" "$(printf 1%.0s {1..64})" | xz > "$d/Sources.xz"
+  printf 'Suite: unstable\nSHA256:\n %s %s main/source/Sources.xz\n' "$(sha256sum < "$d/Sources.xz" | cut -c1-64)" "$(wc -c < "$d/Sources.xz")" > "$d/Release"
+  gpg --batch --quiet --clearsign -o "$d/InRelease" "$d/Release"
+  run python3 -I - "$PWD/tools/watch" "$d" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import upstream
+d = sys.argv[2]
+B = "https://deb.debian.org/debian"
+files = {f"{B}/dists/sid/InRelease": "InRelease", f"{B}/dists/sid/main/source/Sources.xz": "Sources.xz",
+         f"{B}/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc": "x.dsc"}
+def get(url, accept=None):
+    return open(f"{d}/{files[url]}", "rb").read()
+upstream.get = get
+url = f"{B}/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc"
+def mismatch(why):
+    upstream._debian_sources.clear()
+    try:
+        upstream.sha256(url); print("not caught:", why); sys.exit(1)
+    except upstream.ChecksumMismatch:
+        pass
+upstream.DEBIAN_KEYRING = f"{d}/good.gpg"
+import hashlib
+assert upstream.sha256(url) == hashlib.sha256(open(f"{d}/x.dsc", "rb").read()).hexdigest()
+# signed by another key
+upstream.DEBIAN_KEYRING = f"{d}/other.gpg"; mismatch("another key")
+upstream.DEBIAN_KEYRING = f"{d}/good.gpg"
+# the .dsc changed after Debian listed it
+files[url] = "x2.dsc"; open(f"{d}/x2.dsc", "w").write("Format: 3.0 (quilt)\nSource: evil\n"); mismatch("changed .dsc")
+files[url] = "x.dsc"
+# a .dsc sid does not list
+files[f"{B}/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"] = "x.dsc"
+try:
+    upstream._debian_sources.clear(); upstream.sha256(f"{B}/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"); print("unlisted"); sys.exit(1)
+except upstream.ChecksumMismatch:
+    pass
+# Sources.xz not the one the signed index names
+open(f"{d}/S2.xz", "wb").write(open(f"{d}/Sources.xz", "rb").read() + b"\0")
+files[f"{B}/dists/sid/main/source/Sources.xz"] = "S2.xz"; mismatch("changed Sources.xz")
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+  # the key it trusts is Debian's archive key, kept beside it
+  gpg --show-keys tools/watch/debian-archive-keyring.gpg 2>/dev/null | grep -q 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+}

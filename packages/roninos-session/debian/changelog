@@ -3,6 +3,9 @@ roninos-session (0.1.16) trixie; urgency=medium
   * The desktop and the login screen take the keyboard options too:
     Alt+Shift between English (US) and a keyboard that cannot type Latin
     letters.
+  * greeter-start: with no graphics driver (safe graphics, or none for the
+    card) the login is a text one whose session says how to get the driver,
+    instead of a black screen.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:37:53 -0400
 

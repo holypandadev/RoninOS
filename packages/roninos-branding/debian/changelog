@@ -1,3 +1,11 @@
+roninos-branding (0.6.12) trixie; urgency=medium
+
+  * The boot menu's recovery entries are safe graphics ones (the graphics
+    driver off, to a login that says how to get the driver): Debian's
+    recovery mode went to a root shell that refuses, as root is locked.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 07:34:24 -0400
+
 roninos-branding (0.6.11) trixie; urgency=medium
 
   * The kernel's harmless notices ("SGX disabled or unsupported by BIOS")

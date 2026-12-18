@@ -133,6 +133,10 @@ sized() { # <name> <width> <height> <mm wide> <mm tall>
   echo "[$(sized HDMI-A-1 3840 2160 1210 680),$(sized eDP-1 1920 1080 344 194)]" > "$d/screens"
   run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" "$one" true
   [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  # a laptop whose lid state is not known (no lid file): its own screen is not preferred (review 18 Dec)
+  : > "$d/log"; echo "[$(sized eDP-1 2560 1600 344 194),$(sized DP-1 1920 1080 527 296)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/nolid/*/state" "$one" true
+  [ "$(cat "$d/log")" = "--output eDP-1 --off" ]
   # the TV alone: it is used
   : > "$d/log"; echo "[$(sized HDMI-A-1 3840 2160 1210 680)]" > "$d/screens"
   run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
@@ -162,13 +166,18 @@ echo "cage \$n layout=\${XKB_DEFAULT_LAYOUT-unset} variant=\${XKB_DEFAULT_VARIAN
 [ \$n = 1 ] && printf 'es\nnodeadkeys\n' > "\$RONINOS_INSTALLER_RESTART_DIR/keyboard"
 exit 0
 SH
-  printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset}"\n' > "$bin/session"; chmod +x "$bin"/*
-  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset}"\n' > "$bin/session"
+  printf '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@" >/dev/null\n' > "$bin/sudo"; chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" \
+    RONINOS_KEYBOARD_FILE="$run_dir/kb" sh "$s"
   [ "${lines[0]}" = "cage 1 layout=us variant= dir=$run_dir/roninos-installer" ]
   [ "${lines[1]}" = "cage 2 layout=es variant=nodeadkeys dir=$run_dir/roninos-installer" ]
   # "Try RoninOS first" after choosing a keyboard: the live desktop types on it too (VM 17 Dec)
   [ "${lines[2]}" = "desktop layout=es variant=nodeadkeys" ]
   [ ! -e "$run_dir/roninos-installer/keyboard" ]
+  # ...and the live system keeps it: logging out of the live desktop no longer goes back to US
+  # (greetd's default session reads /etc/default/keyboard; audit 18 Dec)
+  [ "$(cat "$run_dir/kb")" = "$(printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT="nodeadkeys"\nXKBOPTIONS=""\nBACKSPACE="guess"')" ]
 }
 
 @test "the screen kept is turned on before the others go off, so there is never no screen at all (review 17 Dec)" {
@@ -262,27 +271,42 @@ echo "installer \$n TERM=\$TERM text=\${RONINOS_INSTALLER_TEXT-unset} layout=\${
 exit 0
 SH
   printf '#!/bin/sh\necho "keymap $*"\n' > "$bin/ckbcomp"
-  printf '#!/bin/sh\necho "sudo $*: $(cat)"\n' > "$bin/sudo"
+  printf '#!/bin/sh\n[ "$1" = -n ] && shift\ncase "$1" in tee) exec "$@" >/dev/null ;; esac\necho "sudo -n $*: $(cat)"\n' > "$bin/sudo"
   printf '#!/bin/sh\necho "desktop ran"\n' > "$bin/session"
   printf '#!/bin/sh\nexit 0\n' > "$bin/udevadm"; printf '#!/bin/sh\nexit 0\n' > "$bin/sleep"
   chmod +x "$bin"/*
   k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
   # the safe graphics entry asks for it on the kernel line
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
-    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=2 sh "$s"
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_KEYBOARD_FILE="$run_dir/kb" RONINOS_INSTALLER_TEXT_RUNS=2 sh "$s"
   echo "$output"
-  [ "${lines[0]}" = "installer 1 TERM=linux text=1 layout=us" ]
+  # the kernel's messages would print over the installer (review 18 Dec): errors only
+  [ "${lines[0]}" = "sudo -n dmesg -n 1: " ]
+  [ "${lines[1]}" = "installer 1 TERM=linux text=1 layout=us" ]
   # the keyboard chosen: the console types on it too (Russian with English beside it)
-  [ "${lines[1]}" = "sudo -n loadkeys -q: keymap -layout us,ru -variant , -option grp:alt_shift_toggle" ]
-  [ "${lines[2]}" = "installer 2 TERM=linux text=1 layout=us,ru" ]
+  [ "${lines[2]}" = "sudo -n loadkeys -q: keymap -layout us,ru -variant , -option grp:alt_shift_toggle" ]
+  [ "${lines[3]}" = "installer 2 TERM=linux text=1 layout=us,ru" ]
   [[ $output != *"cage ran"* ]]
   [[ $output != *"desktop ran"* ]]
   # no graphics card driver at all (/dev/dri empty), on the normal entry: the same
   rm -f "$bin/n"
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \
-    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=1 sh "$s"
-  [ "${lines[0]}" = "installer 1 TERM=linux text=1 layout=us" ]
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_KEYBOARD_FILE="$run_dir/kb" RONINOS_INSTALLER_TEXT_RUNS=1 \
+    RONINOS_DRI_WAIT=1 sh "$s"
+  [ "${lines[1]}" = "installer 1 TERM=linux text=1 layout=us" ]
   [[ $output != *"cage ran"* ]]
+  # a graphics driver that shows up a moment late (after udev settled): cage, not text (review 18 Dec)
+  rm -f "$bin/n"
+  printf '#!/bin/sh\n[ -e "%s/slept" ] && touch "%s/card0"; touch "%s/slept"\n' "$bin" "$dri" "$bin" > "$bin/sleep"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  [ "${lines[0]}" = "cage ran" ]
+  rm -f "$dri/card0" "$bin/slept"; printf '#!/bin/sh\nexit 0\n' > "$bin/sleep"
+  # an installer that cannot start says so on the screen, instead of a blank screen restarting
+  printf '#!/bin/sh\nexit 1\n' > "$bin/roninos-installer"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=3 sh "$s"
+  [[ $output == *"The installer could not start."* ]]
   # a graphics card: cage, as before
   touch "$dri/card0"; rm -f "$bin/n"
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \

@@ -1,12 +1,11 @@
 #!/usr/bin/python3
 """List the disks RoninOS can be installed on, as JSON (see INTERFACE.md).
 
-Never lists the disk the live system runs from, nor disks smaller than RoninOS needs.
+Never lists the disk the live system runs from; disks smaller than RoninOS needs are listed apart (tooSmall).
 Reading partitions needs root: when run by the live user it re-runs itself with sudo -n.
 
   roninos-install-probe                      disks as JSON
   roninos-install-probe --keyboard L [V]     switch the live desktop's keyboard (test field)
-  roninos-install-probe --timezone-guess     IANA time zone from the network, if online
 """
 import json
 import os
@@ -79,14 +78,13 @@ def run(*cmd, check=True):
     return subprocess.run(cmd, capture_output=True, text=True, check=check)
 
 
-def live_disk():
-    """The disk the live system was booted from (USB stick or DVD), or None."""
-    medium = os.environ.get("RONINOS_LIVE_MEDIUM", "/run/live/medium")
-    src = run("findmnt", "-no", "SOURCE", medium, check=False).stdout.strip()
-    if not src.startswith("/dev/"):
-        return None
-    parent = run("lsblk", "-no", "PKNAME", src, check=False).stdout.strip().splitlines()
-    return "/dev/" + parent[0] if parent and parent[0] else src
+def live_disks():
+    """The disk(s) the live system was started from (stick, ISO file on a disk, Ventoy): never offered."""
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roninos-live-disks")
+    try:
+        return set(run(helper, check=False).stdout.split())
+    except OSError:
+        return set()
 
 
 def free_after(disk, part_end):
@@ -218,12 +216,18 @@ def contents(parts, win):
 def disks():
     tree = json.loads(run("lsblk", "-J", "-b", "-o",
                           "NAME,PATH,TYPE,SIZE,MODEL,ROTA,RM,FSTYPE,PARTTYPE,START").stdout)
-    skip = live_disk()
-    found = []
+    skip = live_disks()
+    found, too_small = [], []
     for d in tree.get("blockdevices", []):
-        if d.get("type") != "disk" or d["path"] == skip or int(d["size"]) < MIN_RONINOS:
+        if d.get("type") != "disk" or d["path"] in skip:
             continue
         if re.match(r"/dev/(zram|loop|sr|ram)", d["path"]):
+            continue
+        if int(d["size"]) < MIN_RONINOS:
+            # said by name, so a PC with only a small disk is not told "no disk found" (audit 18 Dec);
+            # an empty card reader (0 bytes) is no disk
+            if int(d["size"]) > 0:
+                too_small.append({"path": d["path"], "model": (d.get("model") or "Disk").strip(), "size": int(d["size"])})
             continue
         parts = d.get("children") or []
         win = windows_on(d["path"], parts)
@@ -245,7 +249,7 @@ def disks():
             "freeSpace": free,
             "freeUsable": free >= need,
         })
-    return {"minRoninOS": MIN_RONINOS, "disks": found, "nvidia": nvidia_graphics(), "broadcomWl": broadcom_wl(),
+    return {"minRoninOS": MIN_RONINOS, "disks": found, "tooSmall": too_small, "nvidia": nvidia_graphics(), "broadcomWl": broadcom_wl(),
             "secureBoot": secure_boot()}
 
 
@@ -272,24 +276,9 @@ def keyboard(layout, variant=""):
     return r.returncode
 
 
-def timezone_guess():
-    import urllib.request
-    try:
-        with urllib.request.urlopen("https://geoip.ubuntu.com/lookup", timeout=4) as f:
-            m = re.search(r"<TimeZone>([A-Za-z0-9_+/-]+)</TimeZone>", f.read().decode("utf-8", "replace"))
-    except OSError:
-        return 1
-    if not m or not os.path.exists("/usr/share/zoneinfo/" + m.group(1)):
-        return 1
-    print(m.group(1))
-    return 0
-
-
 def main(argv):
     if argv[1:2] == ["--keyboard"] and len(argv) in (3, 4):
         return keyboard(*argv[2:])
-    if argv[1:] == ["--timezone-guess"]:
-        return timezone_guess()
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2

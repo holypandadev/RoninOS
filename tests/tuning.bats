@@ -124,7 +124,7 @@ EOF
   printf '#!/bin/sh\n[ "$1" = -f ] || exec /usr/bin/stat "$@"\necho "%s 4096"\n' $(($2 / 4096)) > "$W/bin/stat"
   chmod 755 "$W/bin/btrfs" "$W/bin/stat"
   run env PATH="$W/bin:$PATH" RONINOS_SWAP_DIR="$W/swap" RONINOS_MEMINFO="$W/meminfo" RONINOS_FSTAB="$W/fstab" \
-    RONINOS_HIBERNATE_CFG="$W/grub.d/roninos-hibernate.cfg" "$X/usr/lib/roninos/roninos-swapfile" 2222-bbbb
+    RONINOS_SECUREBOOT="${SB:-$W/no-secureboot}" RONINOS_HIBERNATE_CFG="$W/grub.d/roninos-hibernate.cfg" "$X/usr/lib/roninos/roninos-swapfile" 2222-bbbb
 }
 cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; ${2:-}echo \$GRUB_CMDLINE_LINUX"; }
 
@@ -151,6 +151,23 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   [ ! -e "$W/btrfs.log" ]
   [ ! -e "$W/swap/swapfile" ]
   [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+}
+
+@test "hibernation: with Secure Boot on (no hibernation there) no swap file takes the disk (audit 18 Dec)" {
+  # Debian's kernel never hibernates under Secure Boot (lockdown): 64 GB of RAM lost 59 GiB of disk
+  SB=$(mktemp); printf '\006\000\000\000\001' > "$SB"    # the SecureBoot EFI variable: attributes, then 1
+  swapfile 16318460 $((500 * 1000 ** 3))
+  echo "$output"; [ "$status" -eq 0 ]
+  [ ! -e "$W/btrfs.log" ]
+  [ ! -e "$W/swap/swapfile" ]
+  ! grep -q swapfile "$W/fstab" || false
+  [ "$(cmdline "quiet")" = "quiet nohibernate" ]
+  # Secure Boot off (0): the file as before
+  printf '\006\000\000\000\000' > "$SB"
+  swapfile 16318460 $((500 * 1000 ** 3))
+  [ "$status" -eq 0 ]
+  grep -qx "filesystem mkswapfile --size 16g $W/swap/swapfile" "$W/btrfs.log"
+  SB=
 }
 
 @test "hibernation: without a swap file the kernel offers no hibernation (the power menu shows none)" {
@@ -222,7 +239,11 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   # an upgrade of a running PC takes the new arguments at once
   dpkg-deb -e "$deb" "$X/ctl2"; grep -q 'try-restart earlyoom.service' "$X/ctl2/postinst"
   # updates are never closed; the desktop itself only last
-  grep -qF -- "--ignore '(^|/)(dpkg|apt|apt-get|unattended-upgr|roninhub.*)\$'" <<<"$args"
+  grep -qF -- "--ignore '(^|/)(dpkg|apt|apt-get|unattended-upgr|roninhub-.*)\$'" <<<"$args"
+  # RoninHub's helpers, never its window: a store that takes the memory is closed like any app (audit 18 Dec)
+  re=$(sed -n "s/.*--ignore '\([^']*\)'.*/\1/p" <<<"$args")
+  for n in roninhub-helper roninhub-offlin roninhub-boot-r dpkg; do [[ $n =~ $re ]] || { echo "not ignored: $n"; false; }; done
+  for n in roninhub firefox; do ! [[ $n =~ $re ]] || { echo "ignored: $n"; false; }; done
   grep -qF -- "--avoid '(^|/)(Hyprland|start-hyprland|dms|dms-greeter|qs|quickshell|Xwayland|greetd|pipewire|wireplumber|dbus-daemon|dbus-broker)\$'" <<<"$args"
   # earlyoom itself takes them
   apt-get update -qq; apt-get install -y -qq --no-install-recommends earlyoom >/dev/null
@@ -230,6 +251,8 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   grep -q 'Will ignore process names' <<<"$out" && grep -q 'Will avoid killing process names' <<<"$out" || { echo "$out"; false; }
   # and roninhub's helper is given time to finish a package install at shutdown
   grep -qx 'TimeoutStopSec=30min' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
+  # SIGTERM to the helper alone, which waits for apt; apt and dpkg are not stopped halfway (audit 18 Dec)
+  grep -qx 'KillMode=mixed' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
 }
 
 @test "earlyoom is on once the package installs" {
@@ -348,6 +371,7 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   dpkg-deb -f "$deb" Depends | grep -qw libnotify-bin
   u="$X/usr/lib/systemd/user/roninos-oom-notice.service"
   grep -qx 'ExecStart=/usr/lib/roninos/oom-notice' "$u"
+  grep -qx 'Restart=always' "$u"   # dbus-monitor ends with the system bus, and the script with it (review 18 Dec)
   [ -L "$X/usr/lib/systemd/user/graphical-session.target.wants/roninos-oom-notice.service" ]
   # the real signal, on a real system bus, sent by another user as earlyoom's sandbox does
   apt-get update -qq; apt-get install -y -qq --no-install-recommends dbus-daemon dbus-bin dbus-system-bus-common >/dev/null
@@ -363,4 +387,37 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   [ ! -s "$W/dbus.pid" ] || kill "$(cat "$W/dbus.pid")" 2>/dev/null || true
   cat "$W/notes"
   [ "$(cat "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed firefox-esr so the PC would not freeze." ]
+}
+
+@test "a firewall is on from the first start: nothing from the network reaches the PC unless it asked for it (audit 18 Dec)" {
+  # cups-browsed and avahi-daemon listen on the network; on a public WiFi that was open to anyone
+  f="$X/usr/lib/roninos/firewall.nft"
+  [ -f "$f" ]
+  grep -q 'policy drop;' "$f"
+  grep -q 'ct state established,related accept' "$f"
+  dpkg-deb -f "$deb" Depends | grep -qw nftables
+  u="$X/usr/lib/systemd/system/roninos-firewall.service"
+  grep -qx 'ExecStart=/usr/sbin/nft -f /usr/lib/roninos/firewall.nft' "$u"
+  # before any network comes up
+  grep -qE '^Before=(.* )?network-pre.target( |$)' "$u"
+  dpkg-deb -e "$deb" "$X/ctl3"; grep -q 'roninos-firewall.service' "$X/ctl3/postinst"
+  # the rules themselves, with real packets: tests/firewall-netns.sh (needs network namespaces,
+  # which this container has not; run on the host and in the VM install test)
+  apt-get update -qq; apt-get install -y -qq --no-install-recommends nftables >/dev/null
+  nft -c -f "$f" 2>/dev/null || [[ $(nft -c -f "$f" 2>&1) == *"Operation not permitted"* ]]
+}
+
+@test "kernel TLS (the tls module) cannot load, not even on demand, while the kernel lacks the fix for CVE-2026-145930 (owner 18 Dec)" {
+  f="$X/usr/lib/modprobe.d/roninos-no-ktls.conf"
+  grep -qx 'install tls /bin/false' "$f"      # blacklist alone does not stop loading on demand
+  grep -qx 'blacklist tls' "$f"
+  # the kernel it is for: once the daily check moves the kernel, this fails, and the change that moves
+  # it removes the block (or, if that kernel still lacks the fix, says so here with its version)
+  for=$(sed -n 's/^# for the kernel: //p' "$f")
+  now=$(sed -n 's|.*/linux-image-amd64_[^ ]* [0-9a-f]\{64\} \(.*\)$|\1|p' mirror/backports.list)
+  [ -n "$now" ]
+  [ "$for" = "$now" ] || { echo "the kernel is now $now: if it has the fix for CVE-2026-145930, remove roninos-no-ktls.conf (packages/roninos-tuning) in this change"; false; }
+  # what modprobe makes of it, the package installed
+  apt-get update -qq; apt-get install -y -qq --no-install-recommends kmod "$deb" >/dev/null
+  modprobe -c 2>/dev/null | grep -qx 'install tls /bin/false'
 }

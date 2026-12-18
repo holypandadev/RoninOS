@@ -6,5 +6,6 @@ PartOf=graphical-session.target
 
 [Service]
 ExecStart=/usr/lib/roninos/oom-notice
-Restart=on-failure
+# dbus-monitor ends when the system bus restarts (an update): the loop ends with it, so always
+Restart=always
 RestartSec=5

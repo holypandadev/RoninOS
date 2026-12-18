@@ -19,7 +19,7 @@ say() { echo "roninos-xone: $*" >&2; }
 
 # fetch <pid>: downloads, checks and installs $FW/xone_dongle_<pid>.bin; 2 when offline, 1 on a bad file
 fetch() {
-  line=$(awk -v p="$1" '$1 == p' "$LIST")
+  line=$(awk -v p="$1" '$1 "" == p ""' "$LIST")
   # shellcheck disable=SC2086
   set -- $line
   [ $# -eq 5 ] || { say "no firmware listed for 045e:$pid"; return 1; }
@@ -59,7 +59,13 @@ driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
 
 # Secure Boot refuses xone, a DKMS module signed with this PC's own key, until that key is enrolled:
 # say how, once, and leave no failed service behind at every start (audit 18 Dec)
-refused() { secure_boot && ! modprobe xone_dongle >/dev/null 2>&1; }
+# Only the kernel's own refusal counts: a module not built yet (DKMS still working) is not that.
+refused() {
+  secure_boot || return 1
+  why=$(modprobe xone_dongle 2>&1 >/dev/null) && return 1
+  case $why in *"Key was rejected"*) return 0 ;; esac
+  return 1
+}
 say_refused() {
   say "the Xbox Wireless Adapter (045e:$1) cannot work while Secure Boot refuses its driver (xone)." \
     "Turn Secure Boot off in the firmware settings, or enrol the key DKMS signs drivers with" \
@@ -70,7 +76,7 @@ rc=0
 for d in "$SYS"/bus/usb/devices/*; do
   [ "$(cat "$d/idVendor" 2>/dev/null)" = 045e ] || continue
   pid=$(cat "$d/idProduct" 2>/dev/null)
-  awk -v p="$pid" '$1 == p { f = 1 } END { exit !f }' "$LIST" 2>/dev/null || continue
+  awk -v p="$pid" '$1 "" == p "" { f = 1 } END { exit !f }' "$LIST" 2>/dev/null || continue
   taken=""
   for i in "$d":*; do
     [ "$(driver_of "$i")" = mt76x2u ] && taken=1

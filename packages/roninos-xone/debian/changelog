@@ -4,6 +4,10 @@ roninos-xone (0.1.2) trixie; urgency=medium
     message says how to enrol the key (mokutil), every adapter model gets
     it, no firmware is downloaded for nothing, and no failed service is left
     at every start.
+  * Installing or upgrading no longer waits for the firmware download, and
+    an adapter id is compared as text (2e06 is not 02e6).
+  * Secure Boot is blamed only when the kernel says it rejected the driver's
+    key, not when the driver is not built yet.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:51:34 -0400
 

@@ -36,6 +36,17 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
     }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
 grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
+# no beep at every start from the stick (live-build's "play"; audit 18 Dec)
+sed -i '/^[[:space:]]*\(insmod play\|play \)/d' "$dir/config.cfg"
+# The stick says it is RoninOS (live-build wrote "Debian GNU/Linux ... Snapshot ... LIVE Binary")
+for osr in chroot/usr/lib/os-release ../chroot/usr/lib/os-release; do
+  [ -f "$osr" ] || continue
+  v=$(sed -n 's/^VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$osr")
+  for di in .disk/info binary/.disk/info; do
+    [ -f "$di" ] && printf 'RoninOS %s amd64' "$v" > "$di"
+  done
+  break
+done
 sed -i 's/set gfxmode=\(800x600\|auto\)$/set gfxmode=2560x1440,1920x1200,1920x1080,1680x1050,1600x900,1440x900,1366x768,1280x800,1280x720,auto/' "$dir/config.cfg"
 # The theme: live-build's (a stock "Live Boot Menu with GRUB" title, the menu at the left edge, a white
 # countdown bar across the screen) looked unfinished (owner 17 Dec). The 800x600 picture is drawn

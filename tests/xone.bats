@@ -256,7 +256,7 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   # xone is a DKMS module, signed with the PC's own key, which Secure Boot does not know
   x=$(unpack roninos-xone)
   fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
-  printf '#!/bin/sh\nexit 1\n' > "$W/bin/modprobe"   # Secure Boot refuses it
+  printf '#!/bin/sh\necho "modprobe: ERROR: could not insert '"'"'xone_dongle'"'"': Key was rejected by service" >&2\nexit 1\n' > "$W/bin/modprobe"   # Secure Boot refuses it
   adapter 02e6 mt76x2u
   v="$W/sb"; printf '\x06\x00\x00\x00\x01' > "$v"
   run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \
@@ -268,5 +268,54 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   printf '\x06\x00\x00\x00\x00' > "$v"
   run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \
     RONINOS_XONE_TRIES=1 RONINOS_XONE_WAIT=0 RONINOS_XONE_SETTLE=0 RONINOS_SECUREBOOT_VAR="$v" sh "$x/usr/lib/roninos/xone-firmware"
+  [[ $output == *"plug it in again"* ]]
+}
+
+@test "an adapter id is compared as text: 2e06 or 20e5 is not the listed 02e6 (audit 18 Dec)" {
+  x=$(unpack roninos-xone); W=$(mktemp -d)
+  fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
+  for other in 2e06 20e5 2e6; do
+    rm -rf "$W/sys"; adapter "$other" xone-dongle 0
+    fetch
+    [ "$status" -eq 0 ]
+    [ ! -e "$W/curl.calls" ] || { echo "$other was taken for 02e6"; false; }
+  done
+}
+
+@test "installing or upgrading roninos-xone never waits for a firmware download (audit 18 Dec)" {
+  # dh's own start would run the service and hold dpkg for up to a minute, offline included;
+  # the postinst starts it with --no-block instead
+  x=$(mktemp -d); dpkg-deb -e "$(ls "$DEBS"/roninos-xone_*.deb)" "$x"
+  ! grep -q 'deb-systemd-invoke' "$x/postinst" || false
+  grep -q 'systemctl start --no-block roninos-xone-firmware.service' "$x/postinst"
+}
+
+@test "the firmware is saved under the very name the driver asks for, for every adapter listed (audit 18 Dec)" {
+  x=$(unpack xone-dkms); s=$(ls -d "$x"/usr/src/xone-*)
+  # the driver asks for xone_dongle_<its usb product id, 4 lowercase hex digits>.bin
+  grep -q 'sprintf(fwname, "xone_dongle_%04x.bin", fw_product);' "$s/transport/dongle.c"
+  y=$(unpack roninos-xone)
+  grep -q 'mv -f "$FW/.xone_dongle_$pid.bin.new" "$FW/xone_dongle_$pid.bin"' "$y/usr/lib/roninos/xone-firmware"
+  n=0
+  while read -r p _; do
+    case $p in ''|'#'*) continue ;; esac
+    [[ $p =~ ^[0-9a-f]{4}$ ]] || { echo "not 4 lowercase hex digits: $p"; false; }
+    [ "$(printf 'xone_dongle_%04x.bin' "0x$p")" = "xone_dongle_$p.bin" ]
+    grep -q "USB_DEVICE(0x045e, 0x$p)" "$s/transport/dongle.c" || { echo "the driver does not take 045e:$p"; false; }
+    n=$((n + 1))
+  done < "$y/usr/share/roninos-xone/firmware.list"
+  [ "$n" -eq 4 ]
+}
+
+@test "a driver that is missing (DKMS not built yet), not refused, is not blamed on Secure Boot (audit 18 Dec)" {
+  x=$(unpack roninos-xone)
+  fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
+  printf '#!/bin/sh\necho "modprobe: FATAL: Module xone_dongle not found in directory /lib/modules/7.3.4" >&2\nexit 1\n' > "$W/bin/modprobe"
+  adapter 02e6 mt76x2u
+  v="$W/sb"; printf '\x06\x00\x00\x00\x01' > "$v"
+  run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \
+    RONINOS_XONE_TRIES=1 RONINOS_XONE_WAIT=0 RONINOS_XONE_SETTLE=0 RONINOS_SECUREBOOT_VAR="$v" sh "$x/usr/lib/roninos/xone-firmware"
+  echo "$output"
+  [[ $output != *"mokutil"* ]]
   [[ $output == *"plug it in again"* ]]
 }

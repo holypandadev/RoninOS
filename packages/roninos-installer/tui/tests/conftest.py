@@ -41,7 +41,6 @@ def fake_env(tmp_path, monkeypatch):
         "FAKE_PROBE_JSON": str(FIXTURES / "probe.json"),
         "FAKE_SAVE_CONFIG": str(saved),
         "FAKE_INSTALL_LOG": str(log),
-        "FAKE_TZ": "Europe/Madrid",
         "FAKE_MODE": "",
     }
     for k, v in env.items():

@@ -1,0 +1,15 @@
+#!/bin/sh
+# greetd's login screen (/etc/greetd/config.toml). With a graphics driver: dms-greeter on Hyprland.
+# Without one (started with "safe graphics", or no driver for the card), Hyprland has no screen and
+# the PC stayed black: a text login instead, whose session says how to get the driver (audit 18 Dec).
+dri=${RONINOS_DRI:-/dev/dri}
+if ! ls "$dri"/card* >/dev/null 2>&1; then
+    # the driver may still be loading (its firmware)
+    udevadm settle -t 15 >/dev/null 2>&1 || true
+    n=0
+    until ls "$dri"/card* >/dev/null 2>&1; do
+        [ "$n" -lt "${RONINOS_DRI_WAIT:-10}" ] || exec "${RONINOS_AGREETY:-/usr/sbin/agreety}" --cmd /usr/lib/roninos/text-session
+        sleep 1; n=$((n + 1))
+    done
+fi
+exec "${RONINOS_DMS_GREETER:-/usr/bin/dms-greeter}" --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter

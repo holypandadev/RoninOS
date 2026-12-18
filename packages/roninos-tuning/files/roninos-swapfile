@@ -10,7 +10,7 @@
 #
 # Without the file the kernel is told not to hibernate (nohibernate): DMS offers Hibernate only when
 # the kernel lists "disk" in /sys/power/state, and it must not offer what would fail. With Secure
-# Boot on, Debian's kernel never lists it (lockdown blocks hibernation), whatever is set here.
+# Boot on, Debian's kernel never lists it (lockdown blocks hibernation): no file is made then.
 set -eu
 uuid=${1:?usage: roninos-swapfile FS_UUID}
 dir=${RONINOS_SWAP_DIR:-/swap}
@@ -41,6 +41,15 @@ trap 'st=$?; [ "$st" -eq 0 ] || failed; exit "$st"' EXIT
 
 [ -d "$dir" ] || { echo "roninos-swapfile: $dir is not there" >&2; exit 1; }
 [ ! -e "$file" ] || { echo "roninos-swapfile: $file is already there; nothing changed"; exit 0; }
+# Secure Boot on: Debian's kernel never hibernates (lockdown), so a file as big as the RAM would only
+# take the disk; zram is the swap (audit 18 Dec). Turning Secure Boot off later does not bring it.
+sb=${RONINOS_SECUREBOOT:-/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c}
+if [ -r "$sb" ] && [ "$(od -An -tu1 -j4 -N1 "$sb" 2>/dev/null | tr -d ' ')" = 1 ]; then
+    trap - EXIT
+    boot_options nohibernate "Secure Boot was on when RoninOS was installed: no hibernation, so no swap file."
+    echo "roninos-swapfile: Secure Boot is on; no swap file, no hibernation"
+    exit 0
+fi
 mem=$(awk '$1 == "MemTotal:" {print $2}' "$meminfo")
 ram=$(((mem * 1024 + GiB - 1) / GiB))                   # the RAM, in whole GiB, rounded up
 set -- $(stat -f -c '%b %S' "$dir")

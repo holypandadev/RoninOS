@@ -1,0 +1,16 @@
+[Unit]
+Description=RoninOS firewall: nothing from the network reaches this PC unless it asked for it
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/lib/roninos/firewall.nft
+ExecReload=/usr/sbin/nft -f /usr/lib/roninos/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet roninos_firewall
+
+[Install]
+WantedBy=sysinit.target

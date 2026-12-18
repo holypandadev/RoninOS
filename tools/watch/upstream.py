@@ -125,6 +125,63 @@ class ChecksumMismatch(Exception):
     """The file does not match the checksum its authors publish for it."""
 
 
+DEBIAN_KEYRING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "debian-archive-keyring.gpg")
+_debian_sources = {}
+
+
+def debian_dsc_sha256(url):
+    """The sha256 Debian's signed index gives for a .dsc of deb.debian.org's pool: sid's InRelease,
+    signed by Debian's archive key (debian-archive-keyring.gpg beside this file, from Debian's
+    debian-archive-keyring), names Sources.xz's sha256, and Sources lists the .dsc's. None for other
+    URLs. A bad signature, a changed Sources.xz or a .dsc sid does not list is a ChecksumMismatch."""
+    m = re.match(r"(https://deb\.debian\.org/debian)/pool/([^/]+)/[^/]+/[^/]+/([^/]+\.dsc)$", url)
+    if not m:
+        return None
+    base, comp, name = m.groups()
+    if comp not in _debian_sources:
+        import lzma
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            signed = os.path.join(d, "InRelease")
+            with open(signed, "wb") as f:
+                f.write(get(f"{base}/dists/sid/InRelease"))
+            os.mkdir(os.path.join(d, "gpg"), 0o700)
+            r = subprocess.run(["gpg", "--homedir", os.path.join(d, "gpg"), "--batch", "--no-default-keyring",
+                                "--keyring", os.path.abspath(DEBIAN_KEYRING), "--status-fd", "1",
+                                "--output", os.path.join(d, "Release"), "--decrypt", signed],
+                               capture_output=True, text=True)
+            status = r.stdout.splitlines()
+            if r.returncode != 0 or not any(s.startswith("[GNUPG:] VALIDSIG ") for s in status) \
+                    or any(s.split()[1:2] in (["BADSIG"], ["ERRSIG"], ["EXPKEYSIG"], ["REVKEYSIG"]) for s in status):
+                raise ChecksumMismatch(f"{base}/dists/sid/InRelease: not signed by Debian's archive key")
+            release = open(os.path.join(d, "Release"), encoding="utf-8", errors="replace").read()
+        want, section = None, False
+        for line in release.splitlines():
+            if not line.startswith(" "):
+                section = line.startswith("SHA256:")
+                continue
+            f = line.split()
+            if section and len(f) == 3 and f[2] == f"{comp}/source/Sources.xz":
+                want = f[0]
+        xz = get(f"{base}/dists/sid/{comp}/source/Sources.xz")
+        if not want or hashlib.sha256(xz).hexdigest() != want:
+            raise ChecksumMismatch(f"{base}/dists/sid/{comp}/source/Sources.xz: not the file sid's signed index names")
+        sums = {}
+        field = ""
+        for line in lzma.decompress(xz).decode("utf-8", errors="replace").splitlines():
+            if line and not line.startswith(" "):
+                field = line.split(":", 1)[0]
+            elif field == "Checksums-Sha256":
+                f = line.split()
+                if len(f) == 3 and f[2].endswith(".dsc"):
+                    sums[f[2]] = f[0]
+        _debian_sources[comp] = sums
+    if name not in _debian_sources[comp]:
+        raise ChecksumMismatch(f"{url}: sid's signed index does not list it")
+    return _debian_sources[comp][name]
+
+
 def published_sha256(url):
     """The sha256 published for a file of a GitHub release. First the one its authors wrote: the file's
     line in a checksums file of the same release (SHA256SUMS, checksums.txt, <file>.sha256). Only when
@@ -159,7 +216,10 @@ def published_sha256(url):
 def sha256(url):
     """The file's sha256; it must match the one published with its release (published_sha256)."""
     got = hashlib.sha256(get(url)).hexdigest()
-    want = published_sha256(url)
+    want = debian_dsc_sha256(url)
+    if want and want != got:
+        raise ChecksumMismatch(f"{url}: sha256 {got}, but Debian's signed index lists {want}")
+    want = want or published_sha256(url)
     if want and want != got:
         raise ChecksumMismatch(f"{url}: sha256 {got}, but its authors publish {want}")
     return got
