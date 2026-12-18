@@ -1,3 +1,13 @@
+dms (2.2.0+roninos1) trixie; urgency=medium
+
+  * DMS 2.2.0 "Teddy Bear" (from Dux Labs' new home, duxlabs-dev/dux-shell):
+    its UI runs in dux-qt-runtime instead of quickshell; danksearch and dgop
+    2.2.0. RoninOS's changes carried over; the icons of DMS's own apps are
+    picked in one function now, and the bar's battery hides on desktops
+    through its new list of batteries.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 18:45:00 -0400
+
 dms (2.1.2+roninos11) trixie; urgency=medium
 
   * DMS's own drawn wallpaper, shown when no wallpaper is set, no longer

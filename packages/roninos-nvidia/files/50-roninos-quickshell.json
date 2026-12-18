@@ -1,5 +1,7 @@
 {
   "rules": [
+    {"pattern": {"feature": "procname", "matches": "dms"}, "profile": "RoninOS: limit the free buffer pool of the shell"},
+    {"pattern": {"feature": "procname", "matches": "dms-greeter"}, "profile": "RoninOS: limit the free buffer pool of the shell"},
     {"pattern": {"feature": "procname", "matches": "qs"}, "profile": "RoninOS: limit the free buffer pool of the shell"},
     {"pattern": {"feature": "procname", "matches": "quickshell"}, "profile": "RoninOS: limit the free buffer pool of the shell"}
   ],

@@ -223,7 +223,7 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   dpkg-deb -e "$deb" "$X/ctl2"; grep -q 'try-restart earlyoom.service' "$X/ctl2/postinst"
   # updates are never closed; the desktop itself only last
   grep -qF -- "--ignore '(^|/)(dpkg|apt|apt-get|unattended-upgr|roninhub.*)\$'" <<<"$args"
-  grep -qF -- "--avoid '(^|/)(Hyprland|start-hyprland|qs|quickshell|Xwayland|greetd|pipewire|wireplumber|dbus-daemon|dbus-broker)\$'" <<<"$args"
+  grep -qF -- "--avoid '(^|/)(Hyprland|start-hyprland|dms|dms-greeter|qs|quickshell|Xwayland|greetd|pipewire|wireplumber|dbus-daemon|dbus-broker)\$'" <<<"$args"
   # earlyoom itself takes them
   apt-get update -qq; apt-get install -y -qq --no-install-recommends earlyoom >/dev/null
   out=$(eval "timeout 2 /usr/bin/earlyoom --dryrun $args" 2>&1 || true)

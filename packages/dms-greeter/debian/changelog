@@ -1,3 +1,10 @@
+dms-greeter (2.2.0+roninos1) trixie; urgency=medium
+
+  * dms-greeter 2.2.0, matching DMS 2.2: its UI runs in dux-qt-runtime
+    instead of quickshell.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 18:45:00 -0400
+
 dms-greeter (2.1.2+roninos1) trixie; urgency=medium
 
   * New package: DMS's greetd login screen 2.1.2, for installed RoninOS systems.

@@ -1,3 +1,10 @@
+roninos-tuning (0.1.6) trixie; urgency=medium
+
+  * earlyoom avoids DMS 2.2's own processes (dms, dms-greeter): the shell
+    and the login screen no longer run in qs.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 19:20:00 -0400
+
 roninos-tuning (0.1.5) trixie; urgency=medium
 
   * roninos-swapfile: the swap file a PC hibernates to, as big as the RAM
