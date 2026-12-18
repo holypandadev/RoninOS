@@ -209,6 +209,29 @@ cache_pkg() {
   [ "${lines[-1]}" = "cache-a_1.0_all.deb" ]
 }
 
+@test "a package built twice that is not the same file both times is refused before it is merged (audit 18 Dec)" {
+  # The build cache hid it: CI and the ISO both took dux-qt-runtime from the cache, so the publish
+  # check (tools/same-debs.sh) passed until one of them built it afresh and nothing was published.
+  # Pull requests build each package that is not in the cache twice and compare the files.
+  d=$(cache_pkg repro-a 1.0 one)
+  printf '\noverride_dh_auto_build:\n\tmkdir -p debian/random\n\thead -c 16 /dev/urandom | od -An -tx1 > debian/random/r\n\noverride_dh_installdocs:\n\tmkdir -p debian/repro-a/usr/share/repro-a\n\tcp debian/random/r debian/repro-a/usr/share/repro-a/r\n' >> "$d/debian/rules"
+  RONINOS_REPRO_CHECK=1 RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ $output == *"repro-a_1.0_all.deb is not the same file when built twice"* ]]
+  [ ! -e "$OUT/debs/repro-a_1.0_all.deb" ]
+  [ -z "$(ls "$OUT/cache" 2>/dev/null)" ]                 # and it is not kept in the cache
+  # a reproducible one passes, is kept, and from the cache it is not built twice
+  d=$(cache_pkg repro-b 1.0 one)
+  RONINOS_REPRO_CHECK=1 RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output == *"repro-b built twice: the same files"* ]]
+  RONINOS_REPRO_CHECK=1 RONINOS_DEB_CACHE="$OUT/cache" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]
+  [[ $output == *"repro-b from the cache"* ]]
+  [[ $output != *"built twice"* ]]
+}
+
 @test "with a build cache, a changed source is built again" {
   d=$(cache_pkg cache-a 1.0 one)
   RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$d" --out "$OUT/debs"
@@ -569,6 +592,34 @@ cache_pkg() {
   sed -n '/+ boot_menu/,/}/p' "$t" | grep -qx ' *top = 50%+10'
   sed -n '/+ progress_bar/,/}/p' "$t" | grep -qx ' *fg_color = "#e3141f"'
   grep -q '"Start RoninOS"' "$g/grub.cfg"
+}
+
+@test "the ISO's safe graphics entry starts the installer on the text console with the graphics driver off, on every CPU core (audit 18 Dec)" {
+  # live-build's fail-safe line had no username= (no desktop started), no nomodeset and nosmp (one core)
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g"
+  printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
+  cat > "$g/grub.cfg" <<'EOF'
+source /boot/grub/config.cfg
+
+# Live boot
+menuentry "Live system (amd64)" --hotkey=l {
+	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}
+	initrd	/live/initrd.img-7.3.4+deb13-amd64
+}
+menuentry "Live system (amd64 fail-safe mode)" {
+	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components memtest noapic noapm nodma nomce nosmp nosplash vga=788
+	initrd	/live/initrd.img-7.3.4+deb13-amd64
+}
+EOF
+  cp "$g/grub.cfg" "$g/loopback.cfg"
+  (cd "$d" && sh "${HOOK:-$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary}")
+  for f in "$g/grub.cfg" "$g/loopback.cfg"; do
+    safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$f" | grep -E '^[[:space:]]*linux[[:space:]]')
+    [ "$safe" = "$(printf '\tlinux\t/live/vmlinuz-7.3.4+deb13-amd64 boot=live components username=ronin hostname=roninos nohibernate findiso=${iso_path} nomodeset roninos.text')" ] || { echo "$f: $safe"; false; }
+    # the normal entry is untouched, and so is the initrd line
+    grep -qF 'boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}' "$f"
+    [ "$(grep -c 'initrd	/live/initrd.img-7.3.4+deb13-amd64' "$f")" -eq 2 ]
+  done
 }
 
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {

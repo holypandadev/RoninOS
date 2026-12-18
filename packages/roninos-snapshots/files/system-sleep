@@ -4,11 +4,24 @@
 # roninos-boot-ok.service, which marks a start as good, ran before the PC hibernated and does not
 # run again. Back in the session, the start was good: say so, or the next start shows the menu of
 # earlier versions as if this one had failed. Suspend to RAM never passes through GRUB.
-[ "$1" = post ] || exit 0
+#
+# Before hibernating, the EFI system partition is let go: it is shared with Windows, which may start
+# and change it while RoninOS sleeps. Kept mounted, the waking kernel would write to it from its old
+# copy of the FAT (grub-editenv below) and could corrupt Windows' boot files (audit 18 Dec). It is
+# mounted again, fresh, the next time something reads it (x-systemd.automount in /etc/fstab).
 case $2 in
     hibernate | suspend-then-hibernate | hybrid-sleep) ;;
     *) exit 0 ;;
 esac
+if [ "$1" = pre ]; then
+    esp=${RONINOS_ESP:-/boot/efi}
+    if mountpoint -q "$esp" 2>/dev/null && [ "$(findmnt -no FSTYPE "$esp" 2>/dev/null | tail -n 1)" != autofs ]; then
+        sync -f "$esp"
+        umount "$esp" || true
+    fi
+    exit 0
+fi
+[ "$1" = post ] || exit 0
 env=${RONINOS_BOOT_ENV:-/boot/efi/EFI/RoninOS/roninos.env}
 [ -f "$env" ] || exit 0
 grub-editenv "$env" set roninos_boot=ok || true

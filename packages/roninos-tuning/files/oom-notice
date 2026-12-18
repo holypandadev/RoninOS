@@ -1,0 +1,27 @@
+#!/bin/sh
+# In the desktop session: when earlyoom closes a program because memory ran out (earlyoom -n), say
+# so instead of letting it vanish (audit 18 Dec). earlyoom sends net.nuetzlich.SystemNotifications
+# .Notify on the system bus, its title then "Low memory! Killing process <pid> <name>"; this is what
+# systembus-notify would show, which Debian does not package.
+dbus-monitor --system "type='signal',interface='net.nuetzlich.SystemNotifications',member='Notify'" 2>/dev/null |
+while IFS= read -r line; do
+    case $line in
+        signal*"interface=net.nuetzlich.SystemNotifications; member=Notify"*) n=0 ;;
+        signal*) n=-1 ;;
+        *'string "'*)
+            [ "${n:--1}" -ge 0 ] || continue
+            n=$((n + 1))
+            [ "$n" = 2 ] || continue
+            v=${line#*string \"}; v=${v%\"}
+            case $v in
+                "Low memory! Killing process "*) name=${v#Low memory! Killing process }; name=${name#* } ;;
+                *) name= ;;
+            esac
+            if [ -n "$name" ]; then
+                notify-send -u critical -a RoninOS "Memory was full" "RoninOS closed $name so the PC would not freeze."
+            else
+                notify-send -u critical -a RoninOS "Memory was full" "RoninOS closed a program so the PC would not freeze."
+            fi
+            ;;
+    esac
+done

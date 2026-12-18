@@ -208,3 +208,13 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   # every build that sets the cache restores it first
   for w in ci iso watch; do grep -q 'actions/cache/restore@' ".github/workflows/$w.yml"; done
 }
+
+# the build cache hid a package that was not the same file each build (audit 18 Dec; tests/build.bats)
+@test "pull requests build the packages twice; main and the ISO do not" {
+  # in CI's "Build all packages" step, beside the build cache
+  run awk '/- name: Build all packages/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
+  echo "$output"
+  [[ $output == *"RONINOS_REPRO_CHECK: \${{ github.event_name == 'pull_request' && '1' || '' }}"* ]]
+  [[ $output == *"RONINOS_DEB_CACHE: out/deb-cache"* ]]
+  ! grep -q RONINOS_REPRO_CHECK .github/workflows/iso.yml || false
+}

@@ -1,3 +1,12 @@
+roninos-snapshots (0.1.8) trixie; urgency=medium
+
+  * Before hibernating, the EFI system partition is let go: Windows may
+    change it while RoninOS sleeps, and the waking kernel wrote to it from
+    its old copy. It is mounted again when used (automount); the start check
+    reads its UUID through the automount.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
+
 roninos-snapshots (0.1.7) trixie; urgency=medium
 
   * Back from hibernation, the start counts as good: GRUB marked it as

@@ -226,10 +226,37 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   ! modprobe -S "$k" -c | grep -qE '^blacklist (xpad|mt76x2u)$' || false
 }
 
+@test "Secure Boot refusing the adapter's driver is said with how to enrol the key, and leaves no failed service at every start (audit 18 Dec)" {
+  x=$(unpack roninos-xone)
+  fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
+  printf '#!/bin/sh\necho "$*" >> %s/modprobe.calls\necho "modprobe: ERROR: Key was rejected by service" >&2\nexit 1\n' "$W" > "$W/bin/modprobe"
+  v="$W/sb"; printf '\x06\x00\x00\x00\x01' > "$v"
+  xf() { run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \
+    RONINOS_XONE_TRIES=1 RONINOS_XONE_WAIT=0 RONINOS_XONE_SETTLE=0 RONINOS_SECUREBOOT_VAR="$v" sh "$x/usr/lib/roninos/xone-firmware"; }
+  # 02e6/02fe: the WiFi driver took it
+  adapter 02e6 mt76x2u
+  xf; echo "$output"
+  [ "$status" -eq 0 ]
+  [[ $output == *"sudo mokutil --import /var/lib/dkms/mok.pub"* ]]
+  [[ $output == *"Enroll MOK"* ]]
+  # 02f9/091e: no driver takes it at all; it said nothing before, and downloaded the firmware for nothing
+  rm -rf "$W/sys"; printf '091e https://catalog.s.download.windowsupdate.com/x/test.cab 0 FW_ACC_00U.bin 0\n' > "$W/list"
+  adapter 091e ""
+  xf; echo "$output"
+  [ "$status" -eq 0 ]
+  [[ $output == *"sudo mokutil --import /var/lib/dkms/mok.pub"* ]]
+  [ ! -e "$W/curl.calls" ]
+  # the key enrolled (the driver loads): the old advice for a taken adapter
+  fake_net 02e6 FW_ACC_00U.bin; printf '#!/bin/sh\nexit 0\n' > "$W/bin/modprobe"; rm -rf "$W/sys"; adapter 02e6 mt76x2u
+  xf
+  [[ $output == *"plug it in again"* ]]
+}
+
 @test "with Secure Boot on the adapter's driver cannot load: the log says so instead of 'plug it in again' (audit 17 Dec)" {
   # xone is a DKMS module, signed with the PC's own key, which Secure Boot does not know
   x=$(unpack roninos-xone)
   fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin/modprobe"   # Secure Boot refuses it
   adapter 02e6 mt76x2u
   v="$W/sb"; printf '\x06\x00\x00\x00\x01' > "$v"
   run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \

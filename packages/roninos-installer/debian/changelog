@@ -1,3 +1,23 @@
+roninos-installer (0.1.15) trixie; urgency=medium
+
+  * A keyboard that cannot type Latin letters (Russian, Greek, Arabic...)
+    gets English (US) beside it, switched with Alt+Shift, as Debian does:
+    the user name can be typed, in the installer and on the installed
+    system.
+  * The EFI system partition is mounted while it is used
+    (x-systemd.automount), so it is not held through hibernation while
+    Windows may change it.
+  * With no graphics (the safe graphics entry, or no driver for the graphics
+    card) the installer runs on the text console instead of leaving a black
+    screen: Debian's kernel has no simpledrm, so cage had no screen. The
+    keyboard chosen is loaded into the console; there is no desktop to try.
+  * With several screens the installer picks the one most likely in front of
+    the person: a laptop's own screen with its lid open, else a monitor
+    before a TV (which may be off or in standby), DisplayPort before HDMI,
+    then the most pixels.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
+
 roninos-installer (0.1.14) trixie; urgency=medium
 
   * A keyboard chosen in the installer, then "Try RoninOS first": the live

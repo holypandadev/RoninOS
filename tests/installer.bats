@@ -23,13 +23,15 @@ needs_debs() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built pack
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 40; false; }
 }
 
+card() { d=$(mktemp -d); touch "$d/card0"; echo "$d"; }   # a /dev/dri with a graphics card in it
+
 @test "the USB stick's first session opens the installer, then the desktop; roninos.desktop skips the installer" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
   bin=$(mktemp -d)
   printf '#!/bin/sh\necho "cage $* first=$RONINOS_INSTALLER_FIRST"\n' > "$bin/cage"
   printf '#!/bin/sh\necho desktop\n' > "$bin/session"
   chmod +x "$bin"/*
-  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" sh "$s"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" RONINOS_DRI="$(card)" sh "$s"
   [ "${lines[0]}" = "cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer first=1" ]
   [ "${lines[1]}" = desktop ]
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.desktop quiet" sh "$s"
@@ -106,6 +108,37 @@ screen() { # <name> <width> <height> <enabled>
   [ ! -s "$d/log" ]                                      # its own screen alone stays on, lid or not
 }
 
+# a screen with its size in millimetres, as the screen itself reports it (EDID)
+sized() { # <name> <width> <height> <mm wide> <mm tall>
+  printf '{"name":"%s","enabled":true,"physical_size":{"width":%s,"height":%s},"modes":[{"width":%s,"height":%s,"refresh":60.0,"preferred":true,"current":true}]}' "$1" "$4" "$5" "$2" "$3"
+}
+
+@test "a TV beside the monitor never takes the installer, even when it has more pixels: it may be off or in standby (audit 18 Dec)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  # a 55" 4K TV on HDMI and a 27" 1440p monitor on DisplayPort
+  echo "[$(sized HDMI-A-1 3840 2160 1210 680),$(sized DP-1 2560 1440 597 336)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  # a TV that does not give its size, on HDMI, beside a monitor on HDMI that does
+  : > "$d/log"; echo "[$(sized HDMI-A-1 3840 2160 0 0),$(sized HDMI-A-2 1920 1080 527 296)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  # both monitors on HDMI and DisplayPort, neither a TV: DisplayPort, then the most pixels
+  : > "$d/log"; echo "[$(sized HDMI-A-1 3840 2160 597 336),$(sized DP-1 1920 1080 527 296)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  # a laptop with its lid open and a TV: the laptop's own screen
+  : > "$d/log"; mkdir -p "$d/lid/LID0"; echo "state:      open" > "$d/lid/LID0/state"
+  echo "[$(sized HDMI-A-1 3840 2160 1210 680),$(sized eDP-1 1920 1080 344 194)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" "$one" true
+  [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ]
+  # the TV alone: it is used
+  : > "$d/log"; echo "[$(sized HDMI-A-1 3840 2160 1210 680)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+  [ ! -s "$d/log" ]
+}
+
 @test "an answer from wlr-randr it cannot read never stops the installer" {
   one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
   d=$(mktemp -d); fake_randr "$d"
@@ -116,6 +149,7 @@ screen() { # <name> <width> <height> <enabled>
     [ "$output" = "app ran" ]
   done
 }
+
 
 @test "a keyboard chosen in the installer reopens cage with that keyboard, so the password is typed on it (owner 17 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
@@ -129,7 +163,7 @@ echo "cage \$n layout=\${XKB_DEFAULT_LAYOUT-unset} variant=\${XKB_DEFAULT_VARIAN
 exit 0
 SH
   printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset}"\n' > "$bin/session"; chmod +x "$bin"/*
-  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" sh "$s"
   [ "${lines[0]}" = "cage 1 layout=us variant= dir=$run_dir/roninos-installer" ]
   [ "${lines[1]}" = "cage 2 layout=es variant=nodeadkeys dir=$run_dir/roninos-installer" ]
   # "Try RoninOS first" after choosing a keyboard: the live desktop types on it too (VM 17 Dec)
@@ -153,7 +187,105 @@ SH
   printf '#!/bin/sh\nexit 0\n' > "$bin/cage"
   printf '#!/bin/sh\necho "dir=${RONINOS_INSTALLER_RESTART_DIR-unset} first=${RONINOS_INSTALLER_FIRST-unset} layout=${XKB_DEFAULT_LAYOUT-unset}"\n' > "$bin/session"
   chmod +x "$bin"/*
-  run env -u XKB_DEFAULT_LAYOUT PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  run env -u XKB_DEFAULT_LAYOUT PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" sh "$s"
   # no keyboard chosen: the desktop reads the system's own (/etc/default/keyboard), as before
   [ "$output" = "dir=unset first=unset layout=unset" ]
+}
+
+@test "a keyboard that cannot type Latin letters gets English (US) beside it, switched with Alt+Shift (audit 18 Dec)" {
+  # the user name needs Latin letters: with Russian alone it could not be typed, nor on the installed
+  # system. The list and the rule are Debian's (keyboard-configuration's config).
+  k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
+  for l in ru ua gr ara il bg by th; do
+    run "$k" $l ''
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf 'us,%s\n,\ngrp:alt_shift_toggle' $l)" ] || { echo "$l: $output"; false; }
+  done
+  run "$k" ru phonetic
+  [ "$output" = "$(printf 'us,ru\n,phonetic\ngrp:alt_shift_toggle')" ]
+  # Serbian: Cyrillic by default, with its own Latin variant beside it (as Debian does)
+  run "$k" rs ''
+  [ "$output" = "$(printf 'rs,rs\nlatin,\ngrp:alt_shift_toggle')" ]
+  run "$k" rs latin
+  [ "$output" = "$(printf 'rs\nlatin\n')" ]
+  # Latin keyboards stay alone, with no options
+  run "$k" es nodeadkeys
+  [ "$output" = "$(printf 'es\nnodeadkeys\n')" ]
+  run "$k" us ''
+  [ "$output" = "$(printf 'us\n\n')" ]
+  # only names, never code
+  run "$k" 'ru;x' ''
+  [ "$status" -ne 0 ]
+}
+
+@test "the installer reopened with a non-Latin keyboard types both: English (US) first, Alt+Shift to switch (audit 18 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d)
+  cat > "$bin/cage" <<SH
+#!/bin/sh
+n=\$(cat "$bin/n" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$bin/n"
+echo "cage \$n layout=\${XKB_DEFAULT_LAYOUT-unset} variant=\${XKB_DEFAULT_VARIANT-unset} options=\${XKB_DEFAULT_OPTIONS-unset}"
+[ \$n = 1 ] && printf 'ru\n\n' > "\$RONINOS_INSTALLER_RESTART_DIR/keyboard"
+exit 0
+SH
+  printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset} options=${XKB_DEFAULT_OPTIONS-unset}"\n' > "$bin/session"; chmod +x "$bin"/*
+  run env -u XKB_DEFAULT_OPTIONS PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" \
+    RONINOS_KEYBOARD_XKB="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb" sh "$s"
+  [ "${lines[0]}" = "cage 1 layout=us variant= options=" ]
+  [ "${lines[1]}" = "cage 2 layout=us,ru variant=, options=grp:alt_shift_toggle" ]
+  [ "${lines[2]}" = "desktop layout=us,ru variant=, options=grp:alt_shift_toggle" ]
+}
+
+@test "the installed system keeps English (US) beside a non-Latin keyboard: /etc/default/keyboard from the same rule (audit 18 Dec)" {
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  # the file is written from the rule's three lines, never from the bare layout
+  grep -q 'roninos-keyboard-xkb' "$b"
+  grep -q '^XKBLAYOUT="$xkb_layout"$' "$b"
+  grep -q '^XKBVARIANT="$xkb_variant"$' "$b"
+  grep -q '^XKBOPTIONS="$xkb_options"$' "$b"
+  grep -q 'install -Dm755 data/roninos-keyboard-xkb $(D)/usr/lib/roninos-installer/roninos-keyboard-xkb' \
+    "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+}
+
+@test "with no graphics (safe graphics, or no driver for the card) the installer runs on the text console, never a black screen (audit 18 Dec)" {
+  # Debian's kernel has no simpledrm: with nomodeset there is no /dev/dri, and cage waited forever
+  # on a black screen. The installer is a terminal program: it runs on the console itself.
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d); dri=$(mktemp -d)
+  printf '#!/bin/sh\necho cage ran\n' > "$bin/cage"
+  cat > "$bin/roninos-installer" <<SH
+#!/bin/sh
+n=\$(cat "$bin/n" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$bin/n"
+echo "installer \$n TERM=\$TERM text=\${RONINOS_INSTALLER_TEXT-unset} layout=\${XKB_DEFAULT_LAYOUT-unset}"
+[ \$n = 1 ] && printf 'ru\n\n' > "\$RONINOS_INSTALLER_RESTART_DIR/keyboard"
+[ \$n = 3 ] && exit 0
+exit 0
+SH
+  printf '#!/bin/sh\necho "keymap $*"\n' > "$bin/ckbcomp"
+  printf '#!/bin/sh\necho "sudo $*: $(cat)"\n' > "$bin/sudo"
+  printf '#!/bin/sh\necho "desktop ran"\n' > "$bin/session"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/udevadm"; printf '#!/bin/sh\nexit 0\n' > "$bin/sleep"
+  chmod +x "$bin"/*
+  k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
+  # the safe graphics entry asks for it on the kernel line
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=2 sh "$s"
+  echo "$output"
+  [ "${lines[0]}" = "installer 1 TERM=linux text=1 layout=us" ]
+  # the keyboard chosen: the console types on it too (Russian with English beside it)
+  [ "${lines[1]}" = "sudo -n loadkeys -q: keymap -layout us,ru -variant , -option grp:alt_shift_toggle" ]
+  [ "${lines[2]}" = "installer 2 TERM=linux text=1 layout=us,ru" ]
+  [[ $output != *"cage ran"* ]]
+  [[ $output != *"desktop ran"* ]]
+  # no graphics card driver at all (/dev/dri empty), on the normal entry: the same
+  rm -f "$bin/n"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=1 sh "$s"
+  [ "${lines[0]}" = "installer 1 TERM=linux text=1 layout=us" ]
+  [[ $output != *"cage ran"* ]]
+  # a graphics card: cage, as before
+  touch "$dri/card0"; rm -f "$bin/n"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  [ "${lines[0]}" = "cage ran" ]
 }

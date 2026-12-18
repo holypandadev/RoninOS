@@ -67,3 +67,12 @@ def test_group_names_are_taken_too(tmp_path):
     from roninos_installer_tui.paths import Paths
     assert Paths().group == "/etc/group"
     assert Paths.from_environment({"RONINOS_GROUP": str(g)}).group == str(g)
+
+
+def test_a_user_name_in_another_alphabet_says_how_to_type_latin_letters():
+    # Russian, Greek, Arabic... keyboards get English (US) beside them (audit 18 Dec)
+    msg = v.username_problem("мария", [])
+    assert msg == "Use Latin letters a-z: Alt+Shift switches the keyboard to English (US)."
+    assert v.username_problem("αλεξ", []) == msg
+    # a Latin letter with an accent is typed on a Latin keyboard: the usual rule
+    assert v.username_problem("maría", []) == "Use lowercase letters, numbers, - and _, and start with a letter."

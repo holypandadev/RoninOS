@@ -1,0 +1,21 @@
+#!/bin/sh
+# roninos-keyboard-xkb LAYOUT [VARIANT]: the XKB layouts, variants and options for the keyboard chosen
+# in the installer, one per line. A keyboard that cannot type Latin letters gets English (US) beside
+# it, first, switched with Alt+Shift: the user name needs Latin letters, and so do many passwords and
+# commands (audit 18 Dec: with Russian alone the user name could not be typed). The list and the rule
+# are Debian's (keyboard-configuration's config script); Serbian gets its own Latin variant, as there.
+set -eu
+layout=${1:-us} variant=${2:-}
+case "$layout$variant" in *[!A-Za-z0-9_\(\)-]*) echo "roninos-keyboard-xkb: bad keyboard name" >&2; exit 2 ;; esac
+case "$layout" in
+  af|am|ara|ben|bd|bg|bt|by|et|ge|gh|gr|guj|guru|il|in|iq|ir|iku|kan|kh|kz|la|lao|lk|kg|ma|mk|mm|mn|mv|mal|np|ori|pk|ru|scc|sy|syr|tel|th|tj|tam|tib|ua|ug|uz)
+    printf 'us,%s\n,%s\ngrp:alt_shift_toggle\n' "$layout" "$variant" ;;
+  rs)
+    case "$variant" in
+      latin*) printf '%s\n%s\n\n' "$layout" "$variant" ;;
+      yz) printf 'rs,rs\nlatinyz,%s\ngrp:alt_shift_toggle\n' "$variant" ;;
+      alternatequotes) printf 'rs,rs\nlatinalternatequotes,%s\ngrp:alt_shift_toggle\n' "$variant" ;;
+      *) printf 'rs,rs\nlatin,%s\ngrp:alt_shift_toggle\n' "$variant" ;;
+    esac ;;
+  *) printf '%s\n%s\n\n' "$layout" "$variant" ;;
+esac

@@ -10,6 +10,30 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
   [ -f "$f" ] || continue
   sed -i -e 's/"Live system (amd64)"/"Start RoninOS"/' \
          -e 's/"Live system (amd64 fail-safe mode)"/"Start RoninOS (safe graphics)"/' "$f"
+  # "Safe graphics" is the entry for a black screen: the normal one, with the graphics card's own
+  # driver off (nomodeset: the firmware's screen is used), every message shown, and the installer on
+  # the text console (roninos.text: Debian's kernel has no simpledrm, so with nomodeset there is no
+  # graphics device for a desktop). live-build's fail-safe line had no username= (nothing started),
+  # no nomodeset, and nosmp, which left one CPU core (audit 18 Dec).
+  awk '
+    /^menuentry "Start RoninOS" / { normal = 1 }
+    normal && /^[[:space:]]*linux[[:space:]]/ && args == "" { args = $0; normal = 0 }
+    { lines[NR] = $0 }
+    END {
+      if (args == "") { for (i = 1; i <= NR; i++) print lines[i]; exit }
+      sub(/^[[:space:]]*linux[[:space:]]+/, "", args)
+      n = split(args, w, /[[:space:]]+/); args = ""
+      for (i = 1; i <= n; i++)
+        if (w[i] != "" && w[i] != "quiet" && w[i] != "splash" && w[i] !~ /^loglevel=/) args = args (args == "" ? "" : " ") w[i]
+      for (i = 1; i <= NR; i++) {
+        l = lines[i]
+        if (l ~ /^menuentry "Start RoninOS \(safe graphics\)"/) safe = 1
+        if (safe && l ~ /^[[:space:]]*linux[[:space:]]/) {
+          match(l, /^[[:space:]]*linux[[:space:]]+/); l = substr(l, 1, RLENGTH) args " nomodeset roninos.text"; safe = 0
+        }
+        print l
+      }
+    }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
 grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
 sed -i 's/set gfxmode=\(800x600\|auto\)$/set gfxmode=2560x1440,1920x1200,1920x1080,1680x1050,1600x900,1440x900,1366x768,1280x800,1280x720,auto/' "$dir/config.cfg"

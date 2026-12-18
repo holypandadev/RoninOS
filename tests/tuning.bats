@@ -337,3 +337,30 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   grep -q 'Before=.*greetd.service' "$X/usr/lib/systemd/system/roninos-hdmi-audio.service"
   grep -q 'wireplumber.conf.d/51-roninos-hdmi-awake.conf' packages/roninos-tuning/debian/postrm   # removed with the package
 }
+
+@test "a program earlyoom closes is told on the desktop, not just gone: its notice reaches the session (audit 18 Dec)" {
+  # -n: earlyoom sends net.nuetzlich.SystemNotifications.Notify on the system bus (what Debian's
+  # unit allows: dbus-send, no access to the session); a user service shows it (systembus-notify is
+  # not in Debian)
+  args=$(sed -n 's|^ExecStart=/usr/bin/earlyoom ||p' "$X/usr/lib/systemd/system/earlyoom.service.d/10-roninos.conf")
+  grep -qE '(^| )-n( |$)' <<<"$args"
+  dpkg-deb -f "$deb" Depends | grep -qw dbus-bin
+  dpkg-deb -f "$deb" Depends | grep -qw libnotify-bin
+  u="$X/usr/lib/systemd/user/roninos-oom-notice.service"
+  grep -qx 'ExecStart=/usr/lib/roninos/oom-notice' "$u"
+  [ -L "$X/usr/lib/systemd/user/graphical-session.target.wants/roninos-oom-notice.service" ]
+  # the real signal, on a real system bus, sent by another user as earlyoom's sandbox does
+  apt-get update -qq; apt-get install -y -qq --no-install-recommends dbus-daemon dbus-bin dbus-system-bus-common >/dev/null
+  W=$(mktemp -d); chmod 755 "$W"; mkdir -p /run/dbus "$W/bin"
+  # its own descriptors closed: bats waits for every process holding its output
+  [ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork --print-pid > "$W/dbus.pid" 2>/dev/null 3>&- 4>&-
+  printf '#!/bin/sh\necho "$*" >> %s/notes\n' "$W" > "$W/bin/notify-send"; chmod 755 "$W/bin" "$W/bin/notify-send"
+  touch "$W/notes"; chmod 666 "$W/notes"
+  su nobody -s /bin/sh -c "PATH=$W/bin:\$PATH timeout 6 $X/usr/lib/roninos/oom-notice" 3>&- 4>&- &
+  sleep 2
+  su nobody -s /bin/sh -c 'dbus-send --system / net.nuetzlich.SystemNotifications.Notify string:earlyoom "string:Low memory! Killing process 1234 firefox-esr"'
+  wait || true
+  [ ! -s "$W/dbus.pid" ] || kill "$(cat "$W/dbus.pid")" 2>/dev/null || true
+  cat "$W/notes"
+  [ "$(cat "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed firefox-esr so the PC would not freeze." ]
+}

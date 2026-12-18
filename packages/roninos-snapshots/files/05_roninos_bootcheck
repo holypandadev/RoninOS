@@ -6,7 +6,8 @@
 env=/boot/efi/EFI/RoninOS/roninos.env
 [ -f "$env" ] || exit 0
 # findmnt does not see /boot/efi inside an installer's chroot; grub-probe (as grub-mkconfig) does
-esp=$(findmnt -no UUID /boot/efi 2>/dev/null)
+# an automount (/etc/fstab) lists autofs first, with no UUID: the first non-empty line is the partition
+esp=$(findmnt -no UUID /boot/efi 2>/dev/null | sed -n '/./{p;q;}')
 [ -n "$esp" ] || esp=$(grub-probe --target=fs_uuid /boot/efi 2>/dev/null)
 [ -n "$esp" ] || exit 0
 cat <<GRUB

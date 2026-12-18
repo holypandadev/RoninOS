@@ -20,6 +20,8 @@ hl.config({
 		-- (an empty kb_layout does not inherit it: Hyprland then builds a US keymap)
 		kb_layout = os.getenv("XKB_DEFAULT_LAYOUT") or "us",
 		kb_variant = os.getenv("XKB_DEFAULT_VARIANT") or "",
+		-- Alt+Shift beside a keyboard that cannot type Latin letters ("us,ru": roninos-keyboard-xkb)
+		kb_options = os.getenv("XKB_DEFAULT_OPTIONS") or "",
 		numlock_by_default = true,
 		follow_mouse = 0,
 		-- dms/input.lua is required later and wins per key

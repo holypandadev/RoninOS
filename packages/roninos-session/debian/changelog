@@ -1,3 +1,11 @@
+roninos-session (0.1.16) trixie; urgency=medium
+
+  * The desktop and the login screen take the keyboard options too:
+    Alt+Shift between English (US) and a keyboard that cannot type Latin
+    letters.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:37:53 -0400
+
 roninos-session (0.1.15) trixie; urgency=medium
 
   * The login screen speaks the language chosen when installing: greeter/

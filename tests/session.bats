@@ -509,3 +509,31 @@ PY
     [ "$output" = "env DMS_RUN_GREETER=1" ]
   done
 }
+
+@test "a non-Latin keyboard keeps English (US) beside it on the desktop and the login screen, Alt+Shift to switch (audit 18 Dec)" {
+  # /etc/default/keyboard as the installer writes it for Russian
+  kbf=$(mktemp); printf 'XKBMODEL="pc105"\nXKBLAYOUT="us,ru"\nXKBVARIANT=","\nXKBOPTIONS="grp:alt_shift_toggle"\n' > "$kbf"
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\necho "layout=$XKB_DEFAULT_LAYOUT variant=$XKB_DEFAULT_VARIANT options=$XKB_DEFAULT_OPTIONS"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/roninos-session-setup"
+  chmod +x "$bin"/*
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  run env -u XKB_DEFAULT_LAYOUT -u XKB_DEFAULT_VARIANT -u XKB_DEFAULT_OPTIONS PATH="$bin:$PATH" RONINOS_KEYBOARD_FILE="$kbf" sh "$bin/session"
+  [ "$output" = "layout=us,ru variant=, options=grp:alt_shift_toggle" ]
+  # Hyprland takes the options too
+  setup_home
+  out=$(XKB_DEFAULT_LAYOUT=us,ru XKB_DEFAULT_VARIANT=, XKB_DEFAULT_OPTIONS=grp:alt_shift_toggle hyprdump)
+  grep -qx 'kb_layout=us,ru' <<<"$out"
+  grep -qx 'kb_options=grp:alt_shift_toggle' <<<"$out"
+  out=$(unset XKB_DEFAULT_OPTIONS; XKB_DEFAULT_LAYOUT=es hyprdump)
+  grep -qx 'kb_options=' <<<"$out"
+  # the login screen
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  command -v lua5.4 >/dev/null || { apt-get update -qq && apt-get install -y -qq lua5.4 >/dev/null; }
+  stub='hl = {env = function(k, v) end,
+              config = function(c) print("kb " .. c.input.kb_layout .. "/" .. c.input.kb_variant .. "/" .. c.input.kb_options) end}'
+  run env RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE="$kbf" lua5.4 -e "$stub" "$g"
+  [ "$status" -eq 0 ]
+  [ "$output" = "kb us,ru/,/grp:alt_shift_toggle" ]
+}

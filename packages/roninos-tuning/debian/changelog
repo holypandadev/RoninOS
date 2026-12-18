@@ -1,3 +1,11 @@
+roninos-tuning (0.1.7) trixie; urgency=medium
+
+  * A program earlyoom closes because memory ran out is told on the desktop
+    (earlyoom -n, shown by the roninos-oom-notice user service) instead of
+    just vanishing.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:53:03 -0400
+
 roninos-tuning (0.1.6) trixie; urgency=medium
 
   * earlyoom avoids DMS 2.2's own processes (dms, dms-greeter): the shell

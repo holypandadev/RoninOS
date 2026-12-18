@@ -14,20 +14,58 @@ export RONINOS_INSTALLER_FIRST=1
 dir=${XDG_RUNTIME_DIR:-/tmp}/roninos-installer
 rm -rf "$dir"; mkdir -p -m 700 "$dir"
 export RONINOS_INSTALLER_RESTART_DIR="$dir"
-layout=us variant= chosen=
-while :; do
-    XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant \
-        cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
-    [ -f "$dir/keyboard" ] || break
+# A keyboard that cannot type Latin letters runs with English (US) beside it (roninos-keyboard-xkb).
+xkb=${RONINOS_KEYBOARD_XKB:-/usr/lib/roninos-installer/roninos-keyboard-xkb}
+layout=us variant= options= chosen=
+next_keyboard() {  # reads the keyboard the installer left; false when there is none
+    [ -f "$dir/keyboard" ] || return 1
     { read -r layout; read -r variant; } < "$dir/keyboard"
     rm -f "$dir/keyboard"
-    [ -n "$layout" ] || break
+    [ -n "$layout" ] || return 1
+    xkbout=$("$xkb" "$layout" "$variant") || xkbout=$(printf 'us\n\n')
+    layout=$(printf '%s\n' "$xkbout" | sed -n 1p)
+    variant=$(printf '%s\n' "$xkbout" | sed -n 2p)
+    options=$(printf '%s\n' "$xkbout" | sed -n 3p)
     chosen=1
+}
+
+# No graphics: the "safe graphics" entry (nomodeset, roninos.text), or no driver for the graphics
+# card. Debian's kernel has no simpledrm, so then there is no /dev/dri at all and cage waited forever
+# on a black screen (audit 18 Dec). The installer is a terminal program: it runs on this console
+# (greetd's VT) itself, with no desktop to try; a keyboard chosen in it is loaded into the console.
+dri=${RONINOS_DRI:-/dev/dri}
+text=
+case " ${RONINOS_CMDLINE:-$(cat /proc/cmdline)} " in *" roninos.text "*) text=1 ;; esac
+if [ -z "$text" ] && ! ls "$dri"/card* >/dev/null 2>&1; then
+    # the graphics driver may still be loading (its firmware): give udev a moment
+    udevadm settle -t 15 >/dev/null 2>&1 || true
+    ls "$dri"/card* >/dev/null 2>&1 || text=1
+fi
+if [ -n "$text" ]; then
+    export RONINOS_INSTALLER_TEXT=1 TERM=linux
+    runs=0
+    while :; do
+        XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options roninos-installer || true
+        runs=$((runs + 1))
+        if next_keyboard; then
+            ckbcomp -layout "$layout" -variant "$variant" -option "$options" 2>/dev/null | sudo -n loadkeys -q || true
+        else
+            # closed: there is no desktop to go to, so it opens again
+            sleep 2
+        fi
+        [ "$runs" -lt "${RONINOS_INSTALLER_TEXT_RUNS:-1000000}" ] || exit 0
+    done
+fi
+
+while :; do
+    XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options \
+        cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
+    next_keyboard || break
 done
 # the desktop is not the installer's: an installer opened there is the desktop's own
 unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST
 # ...but a keyboard chosen there, then "Try RoninOS first": the live desktop types on it too
 if [ -n "$chosen" ]; then
-    export XKB_DEFAULT_LAYOUT="$layout" XKB_DEFAULT_VARIANT="$variant"
+    export XKB_DEFAULT_LAYOUT="$layout" XKB_DEFAULT_VARIANT="$variant" XKB_DEFAULT_OPTIONS="$options"
 fi
 exec "$session"

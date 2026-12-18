@@ -1,5 +1,6 @@
 """The rules the installer checks before it goes on (INTERFACE.md section 3)."""
 import re
+import unicodedata
 
 _USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 _HOST = re.compile(r"[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
@@ -15,6 +16,9 @@ def username_problem(name: str, taken) -> str:
         return "Choose a user name."
     if len(name) > 32:
         return "Use at most 32 characters."
+    if any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in name):
+        # Russian, Greek, Arabic... keyboards get English (US) beside them (roninos-keyboard-xkb)
+        return "Use Latin letters a-z: Alt+Shift switches the keyboard to English (US)."
     if not _USER.fullmatch(name):
         return "Use lowercase letters, numbers, - and _, and start with a letter."
     if name in _RESERVED or name in taken:
