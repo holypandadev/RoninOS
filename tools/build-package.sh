@@ -208,7 +208,31 @@ if [ -n "$key" ] && [ -s "$cache/$key/SHA256SUMS" ] && (cd "$cache/$key" && sha2
   awk '{print $2}' "$cache/$key/SHA256SUMS" | while read -r f; do cp "$cache/$key/$f" "$work/" || die "cannot copy $f from the cache"; done
   touch "$cache/$key/used"
 else
-  DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+  # RONINOS_REPRO_CHECK=1 (CI on pull requests): built twice, in the same folder, and every file must
+  # be the same both times. CI and the ISO build apart and only the same files are published
+  # (tools/same-debs.sh); a package that differs between builds used to pass while both took it from
+  # the build cache, until one built it afresh (audit 18 Dec).
+  [ -n "${RONINOS_REPRO_CHECK:-}" ] && { cp -a "$src" "$work/.again" || die "cannot copy the source of $name"; }
+  build() {
+    DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+  }
+  build
+  if [ -n "${RONINOS_REPRO_CHECK:-}" ]; then
+    mkdir "$work/.first"; mv "$work"/*.deb "$work/.first/"
+    cd "$work"; rm -rf "$src"; mv "$work/.again" "$src"; cd "$src"
+    build
+    same=1
+    for f in "$work/.first"/*.deb; do
+      n=${f##*/}
+      if ! cmp -s "$f" "$work/$n"; then
+        echo "build-package: $n is not the same file when built twice (it is not reproducible: CI's and the ISO's builds would differ, and it could not be published)" >&2
+        command -v diffoscope >/dev/null && diffoscope --text - "$f" "$work/$n" 2>/dev/null | head -n 40 >&2
+        same=
+      fi
+    done
+    [ -n "$same" ] || die "$name differs between two builds"
+    echo "build-package: $name built twice: the same files" >&2
+  fi
   if [ -n "$key" ]; then
     # written beside, then renamed: an entry is whole or absent
     rm -rf "$cache/$key"; mkdir -p "$cache"; tmp=$(mktemp -d "$cache/.new.XXXXXX")

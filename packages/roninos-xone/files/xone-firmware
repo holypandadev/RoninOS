@@ -57,6 +57,15 @@ secure_boot() {
 
 driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
 
+# Secure Boot refuses xone, a DKMS module signed with this PC's own key, until that key is enrolled:
+# say how, once, and leave no failed service behind at every start (audit 18 Dec)
+refused() { secure_boot && ! modprobe xone_dongle >/dev/null 2>&1; }
+say_refused() {
+  say "the Xbox Wireless Adapter (045e:$1) cannot work while Secure Boot refuses its driver (xone)." \
+    "Turn Secure Boot off in the firmware settings, or enrol the key DKMS signs drivers with" \
+    "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)."
+}
+
 rc=0
 for d in "$SYS"/bus/usb/devices/*; do
   [ "$(cat "$d/idVendor" 2>/dev/null)" = 045e ] || continue
@@ -66,16 +75,12 @@ for d in "$SYS"/bus/usb/devices/*; do
   for i in "$d":*; do
     [ "$(driver_of "$i")" = mt76x2u ] && taken=1
   done
+  # refused by Secure Boot: no firmware download, no "plug it in again", no failed service
+  if refused; then say_refused "$pid"; continue; fi
   if [ -n "$taken" ]; then
-    if secure_boot; then
-      # xone is a DKMS module signed with this PC's own key, which Secure Boot does not know
-      say "the Xbox Wireless Adapter (045e:$pid) needs Secure Boot off: its driver (xone) cannot" \
-        "load while Secure Boot is on, so the WiFi driver mt76x2u took it"
-    else
-      # its chip then runs the WiFi firmware, which xone cannot replace without a power cycle
-      say "the Xbox Wireless Adapter (045e:$pid) was taken by the WiFi driver mt76x2u;" \
-        "unplug it and plug it in again"
-    fi
+    # its chip then runs the WiFi firmware, which xone cannot replace without a power cycle
+    say "the Xbox Wireless Adapter (045e:$pid) was taken by the WiFi driver mt76x2u;" \
+      "unplug it and plug it in again"
     rc=1; continue
   fi
   [ -s "$FW/xone_dongle_$pid.bin" ] && continue

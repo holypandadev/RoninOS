@@ -74,6 +74,10 @@ if getent passwd "$user" >/dev/null || getent group "$user" >/dev/null; then
 fi
 [[ $host =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || fail "That computer name can't be used."
 [[ $kb =~ ^[a-z0-9_()-]+$ && $kbv =~ ^[a-zA-Z0-9_()-]*$ ]] || fail "That keyboard can't be used."
+# a keyboard that cannot type Latin letters keeps English (US) beside it, Alt+Shift to switch (audit
+# 18 Dec: with Russian alone the user name, in Latin letters, could not be typed on the installed system)
+xkbout=$("${RONINOS_KEYBOARD_XKB:-/usr/lib/roninos-installer/roninos-keyboard-xkb}" "$kb" "$kbv") || fail "That keyboard can't be used."
+xkb_layout=$(sed -n 1p <<<"$xkbout"); xkb_variant=$(sed -n 2p <<<"$xkbout"); xkb_options=$(sed -n 3p <<<"$xkbout")
 [[ $tz =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$tz" ] || fail "That time zone can't be used."
 grep -qx "$locale UTF-8" /usr/share/i18n/SUPPORTED || fail "That language can't be used."
 
@@ -331,14 +335,15 @@ inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
 # RoninOS: btrfs root, home, snapshots, Flathub apps, logs and the swap file (subvolumes @, @home,
-# @snapshots, @flatpak, @log, @swap), EFI system partition.
+# @snapshots, @flatpak, @log, @swap), EFI system partition: mounted while it is used, so it is not
+# held through hibernation while Windows may change it (audit 18 Dec).
 UUID=$(uuid "$root") /         btrfs subvol=@,$opts     0 0
 UUID=$(uuid "$root") /home     btrfs subvol=@home,$opts 0 0
 UUID=$(uuid "$root") /var/lib/flatpak btrfs subvol=@flatpak,$opts 0 0
 UUID=$(uuid "$root") /var/log  btrfs subvol=@log,$opts  0 0
 UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev 0 0
 UUID=$(uuid "$root") /swap     btrfs subvol=@swap,noatime 0 0
-UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077         0 1
+UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077,noauto,x-systemd.automount,x-systemd.idle-timeout=1min 0 2
 EOF
 
 # While installing, package changes do not remake the initramfs (25 s each time): the installed
@@ -394,9 +399,9 @@ inroot locale-gen
 printf 'LANG=%s\n' "$locale" > "$T/etc/default/locale"
 cat > "$T/etc/default/keyboard" <<EOF
 XKBMODEL="pc105"
-XKBLAYOUT="$kb"
-XKBVARIANT="$kbv"
-XKBOPTIONS=""
+XKBLAYOUT="$xkb_layout"
+XKBVARIANT="$xkb_variant"
+XKBOPTIONS="$xkb_options"
 BACKSPACE="guess"
 EOF
 # the console's keymap for that keyboard, cached for the initramfs made below (emergency shell)

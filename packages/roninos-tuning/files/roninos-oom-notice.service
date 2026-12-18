@@ -1,0 +1,10 @@
+[Unit]
+Description=Say when a program was closed because memory ran out (earlyoom)
+# after the shell (dms.service): its notification service shows it
+After=graphical-session.target dms.service
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/roninos/oom-notice
+Restart=on-failure
+RestartSec=5

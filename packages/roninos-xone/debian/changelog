@@ -1,3 +1,12 @@
+roninos-xone (0.1.2) trixie; urgency=medium
+
+  * With Secure Boot refusing its driver, the Xbox Wireless Adapter's
+    message says how to enrol the key (mokutil), every adapter model gets
+    it, no firmware is downloaded for nothing, and no failed service is left
+    at every start.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:51:34 -0400
+
 roninos-xone (0.1.1) trixie; urgency=medium
 
   * With Secure Boot on, the journal says the adapter needs Secure Boot

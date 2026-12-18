@@ -2,14 +2,18 @@
 """roninos-installer-one-screen <command...>: run the installer on one screen.
 
 cage spreads one window across every screen (17 Dec, the owner's PC: half the installer on each
-monitor). Inside cage, this keeps the biggest screen on and turns the others off, also those plugged
-in while the installer is open, then runs the command and exits with its status. A laptop's own
-screen is left out while its lid is closed (it may be bigger than the monitor in use). When the
-screens cannot be listed or changed, the installer opens all the same.
+monitor). Inside cage, this keeps one screen on and turns the others off, also those plugged in while
+the installer is open, then runs the command and exits with its status. The screen kept is the one
+most likely in front of the person: a laptop's own screen with its lid open; else a monitor before a
+TV (a TV may be off or in standby: audit 18 Dec, the installer went to a TV and the monitor went
+black), and DisplayPort before HDMI, where TVs are; then the most pixels. A laptop's own screen is
+left out while its lid is closed. When the screens cannot be listed or changed, the installer opens
+all the same.
 """
 import glob, json, os, subprocess, sys
 
 INTERNAL = ("eDP", "LVDS", "DSI")
+TV_MM = 500     # taller than this (about a 40" 16:9 screen) is a TV; 0 x 0 (no size given) too
 
 POLL = float(os.environ.get("RONINOS_SCREEN_POLL", "2"))
 
@@ -48,14 +52,29 @@ def area(s):
     return w * h if isinstance(w, int) and isinstance(h, int) else 0
 
 
+def tv_like(s):
+    size = s.get("physical_size")
+    w, h = (size.get("width"), size.get("height")) if isinstance(size, dict) else (None, None)
+    if not isinstance(w, int) or not isinstance(h, int):
+        return False          # an older wlr-randr: nothing known
+    return (w == 0 and h == 0) or h > TV_MM
+
+
+def rank(s, lid_open):
+    name = s["name"]
+    return (lid_open and name.startswith(INTERNAL), not tv_like(s), not name.startswith("HDMI"), area(s))
+
+
 def keep_one(keep):
-    """Turn off every screen but one; returns the one kept (the biggest, unless the kept one is still there)."""
+    """Turn off every screen but one; returns the one kept (the first by rank, unless the kept one is still there)."""
     all_ = screens()
     usable = all_
-    if lid_closed():
+    closed = lid_closed()
+    if closed:
         usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
     if keep not in [s["name"] for s in usable]:
-        keep = max(usable, key=area)["name"] if usable else None   # max keeps the first of equals
+        # max keeps the first of equals
+        keep = max(usable, key=lambda s: rank(s, not closed))["name"] if usable else None
     # the kept one on first: turning the others off first could leave no screen at all
     if any(s["name"] == keep and not s.get("enabled") for s in all_):
         randr("--output", keep, "--on")
