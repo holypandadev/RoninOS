@@ -28,3 +28,15 @@ async def test_opened_from_the_desktop_it_does_not(fake_env, monkeypatch):
     async with app.run_test(size=(120, 36)) as pilot:
         await pilot.pause()
         assert "Try RoninOS first" not in screen_text(app)
+
+
+async def test_in_text_mode_there_is_no_desktop_to_try(fake_env, monkeypatch):
+    # safe graphics, or no graphics driver: the installer runs on the text console, with no
+    # desktop behind it (audit 18 Dec: the safe graphics entry left a black screen)
+    monkeypatch.setenv("RONINOS_INSTALLER_FIRST", "1")
+    monkeypatch.setenv("RONINOS_INSTALLER_TEXT", "1")
+    app = InstallerApp(Paths.from_environment())
+    async with app.run_test(size=(120, 36)) as pilot:
+        await wait_for(pilot, lambda: app.model.step == "language", what="welcome")
+        await pilot.pause()
+        assert "Try RoninOS first" not in screen_text(app)

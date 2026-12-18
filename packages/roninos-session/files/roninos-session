@@ -19,8 +19,11 @@ kbfile=${RONINOS_KEYBOARD_FILE:-/etc/default/keyboard}
 if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r "$kbfile" ]; then
     l=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$kbfile")
     v=$(sed -n 's/^XKBVARIANT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$kbfile")
+    o=$(sed -n 's/^XKBOPTIONS="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$kbfile")
     [ -n "$l" ] && export XKB_DEFAULT_LAYOUT="$l"
     [ -n "$v" ] && export XKB_DEFAULT_VARIANT="$v"
+    # Alt+Shift between English (US) and a keyboard that cannot type Latin letters (roninos-keyboard-xkb)
+    [ -n "$o" ] && export XKB_DEFAULT_OPTIONS="$o"
 fi
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"

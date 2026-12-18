@@ -101,3 +101,17 @@ async def test_the_same_keyboard_as_the_running_one_does_not_reopen_it(restart_d
         await wait_for(pilot, lambda: app.model.step == "timezone", what="the time zone step")
         assert app.return_code is None
     assert not (restart_dir / "keyboard").exists()
+
+
+async def test_a_keyboard_with_us_beside_it_is_read_as_the_one_chosen(monkeypatch):
+    # a keyboard that cannot type Latin letters runs as "us,ru" (audit 18 Dec): the installer must
+    # see Russian, not reopen again and again because "us,ru" is not "ru"
+    monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "us,ru")
+    monkeypatch.setenv("XKB_DEFAULT_VARIANT", ",phonetic")
+    assert Paths.from_environment().keyboard_now == ("ru", "phonetic")
+    monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "rs,rs")
+    monkeypatch.setenv("XKB_DEFAULT_VARIANT", "latin,")
+    assert Paths.from_environment().keyboard_now == ("rs", "")
+    monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "es")
+    monkeypatch.setenv("XKB_DEFAULT_VARIANT", "nodeadkeys")
+    assert Paths.from_environment().keyboard_now == ("es", "nodeadkeys")

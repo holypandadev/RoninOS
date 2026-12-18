@@ -253,10 +253,22 @@ def keyboard(layout, variant=""):
     for value in (layout, variant):
         if not re.fullmatch(r"[A-Za-z0-9_()-]*", value):
             sys.exit("bad keyboard name")
-    lua = 'hl.config({ input = { kb_layout = "%s", kb_variant = "%s" } })' % (layout, variant)
+    # a keyboard that cannot type Latin letters gets English (US) beside it (roninos-keyboard-xkb)
+    xkb = os.environ.get("RONINOS_KEYBOARD_XKB", "/usr/lib/roninos-installer/roninos-keyboard-xkb")
+    try:
+        out = run(xkb, layout, variant, check=False)
+        lines = (out.stdout.split("\n") + ["", "", ""])[:3] if out.returncode == 0 else [layout, variant, ""]
+    except OSError:
+        lines = [layout, variant, ""]
+    layouts, variants, options = lines
+    for value in (layouts, variants, options):
+        if not re.fullmatch(r"[A-Za-z0-9_(),:-]*", value):
+            sys.exit("bad keyboard name")
+    lua = 'hl.config({ input = { kb_layout = "%s", kb_variant = "%s", kb_options = "%s" } })' % (
+        layouts, variants, options)
     r = run("hyprctl", "eval", lua, check=False)
     if r.returncode != 0 or "error" in (r.stdout + r.stderr).lower():
-        r = run("hyprctl", "keyword", "input:kb_layout", layout, check=False)
+        r = run("hyprctl", "keyword", "input:kb_layout", layouts, check=False)
     return r.returncode
 
 

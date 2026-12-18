@@ -42,7 +42,14 @@ os.makedirs(OUT, exist_ok=True)
 UI = os.environ.get("INSTALL_TEST_UI") == "1"     # install through the installer's screens (whole disk only)
 assert not (UI and MODE != "whole"), "INSTALL_TEST_UI=1 needs mode whole"
 DISK = f"{OUT}/disk.qcow2"
-USER, PASSWORD = "tester", "roninpass1"      # test values: lower case letters and digits (typed with QMP keys)
+USER = "tester"
+# The password is typed as keys, and two of them are where the Spanish keyboard differs from the US one
+# (audit 18 Dec: "roninpass1" typed the same on both, so a login on the wrong keyboard still passed):
+# on Spanish the keys give "ronin-passñ1", on US "ronin/pass;1".
+PASSWORD_KEYS = ["r", "o", "n", "i", "n", "slash", "p", "a", "s", "s", "semicolon", "1"]
+PASSWORD = "ronin-pass\u00f11"
+PASSWORD_SH = "printf 'ronin-pass\\303\\2611'"   # the password in a shell command: ASCII only on the serial line
+PASSWORD_PART = "ronin-pass"                     # what a leak would show, in ASCII
 GiB = 1024 ** 3
 failures = []
 LOG = open(f"{OUT}/test.log", "w")
@@ -156,6 +163,10 @@ class Qmp:
 
     def key(self, k):
         self.cmd("send-key", keys=[{"type": "qcode", "data": k}])
+
+    def keys(self, ks):
+        for k in ks:
+            self.key(k); time.sleep(0.08)
 
 
 def qemu(name, code, vars_file, extra):
@@ -290,13 +301,14 @@ if UI:
     check(sh.run("pgrep -f 'roninos-[s]ession' >/dev/null && echo DESK''TOP || echo NO''NE").endswith("NONE"), "the desktop is not started yet")
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
     QCODE = {" ": "spc", "\n": "ret"}
-    # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step.
+    # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step. The password is
+    # typed as keys: the installer runs on the Spanish keyboard chosen, so they give PASSWORD.
     steps = [("spanish spain", "ret"), ("", "ret"), ("madrid", "ret"),
-             (USER, "tab"), ("", "tab"), (PASSWORD, "tab"), (PASSWORD, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
+             (USER, "tab"), ("", "tab"), (PASSWORD_KEYS, "tab"), (PASSWORD_KEYS, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
     names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
     for (text, key), name in zip(steps, names):
-        for ch in text:
-            qmp.key(QCODE.get(ch, ch)); time.sleep(0.12)
+        for ch in text:      # a string: its characters; a list: those keys
+            qmp.key(ch if isinstance(text, list) else QCODE.get(ch, ch)); time.sleep(0.12)
         time.sleep(1)
         if name in ("language", "account", "summary", "disk", "confirm-tab"):
             qmp.shot(f"ui-2-{name}")
@@ -316,7 +328,7 @@ if UI:
             log(f"install took {took:.0f} s (through the screens)")
             log("timings:\n" + sh.run("grep -a '^--- ' /var/log/roninos-install.log"))
             LOG.write(sh.run("tail -n 60 /var/log/roninos-install.log") + "\n")
-            check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
+            check(PASSWORD_PART not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
             check(sh.run("grep -rl PASSWORD= /run/user /tmp 2>/dev/null; echo -").strip() == "-",
                   "the installer's answers (with the password) are deleted")
             # finished means the installer said so; a stopped installer may have failed
@@ -429,7 +441,7 @@ else:
     LOG.write(sh.run(f"journalctl -b --since @{since} --no-pager -o short 2>/dev/null | grep -E 'Reload|Reexecut' | head -n 5", 60) + "\n")
     check(touched.strip() == "0", "the install never reaches the live system's services")
     check("No such file" in sh.run("ls /tmp/answers 2>&1"), "the answers file (with the password) is deleted")
-    check(PASSWORD not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
+    check(PASSWORD_PART not in sh.run("cat /var/log/roninos-install.log"), "the password is not in the install log")
 
 # The firmware's boot entries the install left (next to Windows, the RoninOS entry is the only way in).
 entries = sh.run("efibootmgr -v 2>&1 | cut -c1-160", 30)
@@ -455,7 +467,7 @@ check("dms-greeter" in sh.run("cat /mnt/t/etc/greetd/config.toml") and "initial_
 check(f'"lastSuccessfulUser": "{USER}"' in sh.run("cat /mnt/t/var/cache/dms-greeter/.local/state/memory.json") and
       "roninos-theme.json" in sh.run("grep customThemeFile /mnt/t/var/cache/dms-greeter/settings.json"),
       "the login screen has the RoninOS look and the account already chosen")
-check(PASSWORD not in sh.run(f"grep -r {PASSWORD} /mnt/t/etc /mnt/t/var/log 2>/dev/null | head -n 3; echo end"),
+check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/var/log 2>/dev/null | head -n 3; echo end"),
       "the password is in no file on the installed system (only its hash in /etc/shadow)")
 # Kernel modules are signed with a key of this PC's own (the ISO carries none).
 sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1); modinfo -F sig_key \"$f\" | tr -d ':'")
@@ -572,10 +584,10 @@ check(sh.run("hostname") == f"{USER}-pc", "the computer has the chosen name")
 groups = sh.run(f"id -nG {USER}").split()
 check("sudo" in groups, "the account can run admin tasks (sudo group)")
 check("input" not in groups, "the account is not in the input group (it would let any program read every keyboard)")
-check(sh.run(f"echo {PASSWORD} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
+check(sh.run(f"{PASSWORD_SH} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
       "the chosen password works for admin tasks")
 qmp.shot("11-login-screen")
-qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
+qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
 qmp.shot("12-after-login")
 check(sh.run(f"pgrep -c -u {USER} -x Hyprland || true").strip() not in ("", "0"),
       "the password logs in to the RoninOS desktop")
@@ -702,7 +714,7 @@ if MODE == "whole":
     check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
     qmp.shot("17-earlier-version-login")
-    qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
+    qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active"),
           "the notice asks whether to keep this version")
     qmp.shot("18-keep-this-version")
@@ -748,7 +760,7 @@ if MODE == "whole":
     check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "yes"'),
           "logind says the PC can hibernate")
     time.sleep(25)
-    qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
+    qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     hypr_pid = sh.run(f"pgrep -o -u {USER} -x Hyprland")
     check(hypr_pid.isdigit(), "the desktop is up before hibernating")
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")

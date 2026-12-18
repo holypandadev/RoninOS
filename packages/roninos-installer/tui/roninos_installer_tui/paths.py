@@ -18,6 +18,7 @@ class Paths:
     backend: str = "/usr/lib/roninos-installer/roninos-install"
     no_pkexec: bool = False
     first: bool = False           # opened by the USB stick before the desktop (RONINOS_INSTALLER_FIRST=1)
+    text: bool = False            # on the text console, no desktop behind it (RONINOS_INSTALLER_TEXT=1)
     runtime_dir: str = ""
     # From the USB (cage): where the installer leaves its answers and the keyboard to reopen with,
     # and the keyboard cage runs with now (XKB_DEFAULT_LAYOUT/VARIANT). Empty: not in cage.
@@ -46,13 +47,16 @@ class Paths:
                 setattr(p, attr, env[var])
         p.no_pkexec = env.get("RONINOS_INSTALL_NO_PKEXEC") == "1"
         p.first = env.get("RONINOS_INSTALLER_FIRST") == "1"
+        p.text = env.get("RONINOS_INSTALLER_TEXT") == "1"
         if env.get("RONINOS_REBOOT_COMMAND"):
             p.reboot = shlex.split(env["RONINOS_REBOOT_COMMAND"])
         if env.get("RONINOS_FIRMWARE_SETUP_COMMAND"):
             p.firmware_setup = shlex.split(env["RONINOS_FIRMWARE_SETUP_COMMAND"])
         p.runtime_dir = env.get("XDG_RUNTIME_DIR", "")
         p.restart_dir = env.get("RONINOS_INSTALLER_RESTART_DIR", "")
-        p.keyboard_now = (env.get("XKB_DEFAULT_LAYOUT") or "us", env.get("XKB_DEFAULT_VARIANT", ""))
+        # "us,ru" is Russian with English (US) beside it (roninos-keyboard-xkb): the chosen one is the last
+        p.keyboard_now = ((env.get("XKB_DEFAULT_LAYOUT") or "us").split(",")[-1] or "us",
+                          env.get("XKB_DEFAULT_VARIANT", "").split(",")[-1])
         return p
 
     def install_command(self, config_path: str, euid: int = None) -> List[str]:

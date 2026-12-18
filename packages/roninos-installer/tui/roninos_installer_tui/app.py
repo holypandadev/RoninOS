@@ -204,7 +204,8 @@ class LanguageScreen(ListStepScreen):
     @property
     def extra_buttons(self):
         # opened by the USB stick before the desktop: the person may only want to look around
-        return (("try", "Try RoninOS first"),) if self.app.paths.first else ()
+        # not on the text console (no graphics): there is no desktop to try
+        return (("try", "Try RoninOS first"),) if self.app.paths.first and not self.app.paths.text else ()
 
     @on(Button.Pressed, "#try")
     def _try_pressed(self):

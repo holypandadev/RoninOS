@@ -140,6 +140,16 @@ menu() {
   grep -q -- "--set=roninos_esp ABCD-1234" <<<"$output"
 }
 
+@test "the start check finds the EFI partition through its automount: findmnt lists autofs first (audit 18 Dec)" {
+  # /boot/efi is an automount now: findmnt prints the autofs line (no UUID) above the vfat one
+  mkdir -p /boot/efi/EFI/RoninOS; echo "# GRUB Environment Block" > /boot/efi/EFI/RoninOS/roninos.env
+  mkdir -p "$W/bin"; printf '#!/bin/sh\nprintf "\\nABCD-1234\\n"\n' > "$W/bin/findmnt"; chmod 755 "$W/bin/findmnt"
+  run env PATH="$W/bin:$PATH" /etc/grub.d/05_roninos_bootcheck
+  rm -rf /boot/efi/EFI/RoninOS
+  [ "$status" -eq 0 ]
+  grep -qx 'if search --no-floppy --fs-uuid --set=roninos_esp ABCD-1234; then' <<<"$output"
+}
+
 @test "the boot menu takes the newest kernel of a snapshot and skips snapshots it cannot start" {
   snapshot 3 pre apt "2026-12-10 09:00:00" 6.12.0-1-amd64
   touch "$W/s/3/snapshot/boot/vmlinuz-6.17.0-2-amd64" "$W/s/3/snapshot/boot/initrd.img-6.17.0-2-amd64"
@@ -418,6 +428,33 @@ SH
   # a PC without the mark (not installed by RoninOS) is left alone
   rm "$W/calls"; env PATH="$W/bin:$PATH" RONINOS_BOOT_ENV="$W/none" "$h" post hibernate
   [ ! -e "$W/calls" ]
+}
+
+@test "the EFI partition is let go before hibernating: Windows may change it while RoninOS sleeps (audit 18 Dec)" {
+  # the partition is shared with Windows; kept mounted through hibernation, the waking kernel wrote
+  # to it from its old copy of the FAT (grub-editenv below) and could corrupt Windows' boot files
+  h=/usr/lib/systemd/system-sleep/roninos-snapshots
+  mkdir -p "$W/bin" "$W/esp"
+  for c in sync umount; do printf '#!/bin/sh\necho "%s $*" >> %s/calls\n' "$c" "$W" > "$W/bin/$c"; chmod 755 "$W/bin/$c"; done
+  printf '#!/bin/sh\necho "grub-editenv $*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"; chmod 755 "$W/bin/grub-editenv"
+  printf '#!/bin/sh\nexit 0\n' > "$W/bin/mountpoint"; chmod 755 "$W/bin/mountpoint"
+  for k in hibernate suspend-then-hibernate hybrid-sleep; do
+    rm -f "$W/calls"
+    env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_BOOT_ENV="$W/none" "$h" pre $k
+    [ "$(cat "$W/calls")" = "$(printf 'sync -f %s\numount %s' "$W/esp" "$W/esp")" ] || { echo "$k: $(cat "$W/calls")"; false; }
+  done
+  # suspend to RAM keeps everything: no other system can start meanwhile
+  rm -f "$W/calls"; env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre suspend
+  [ ! -e "$W/calls" ]
+  # not mounted (the automount already let it go): nothing to do
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin/mountpoint"
+  env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre hibernate
+  [ ! -e "$W/calls" ]
+}
+
+@test "the installed system mounts the EFI partition only while it is used (automount), not through hibernation (audit 18 Dec)" {
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -qE '^UUID=\$\(uuid "\$esp"\)  /boot/efi vfat  umask=0077,noauto,x-systemd\.automount,x-systemd\.idle-timeout=1min 0 2$' "$b"
 }
 
 @test "Keep this version never deletes a system kept from last time while something of the person's is still in it" {

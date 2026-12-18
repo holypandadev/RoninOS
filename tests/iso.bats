@@ -113,6 +113,12 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^menuentry "Start RoninOS"' "$BATS_TEST_TMPDIR/grub/grub.cfg"
   [ "$(grep -c 'Live system' "$BATS_TEST_TMPDIR/grub/grub.cfg")" -eq 0 ]
   grep -q '^set timeout=5$' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  # safe graphics: the installer starts on the text console, graphics driver off, every core (audit 18 Dec)
+  safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$BATS_TEST_TMPDIR/grub/grub.cfg" | grep -E '^[[:space:]]*linux[[:space:]]')
+  grep -qw 'username=ronin' <<<"$safe"
+  grep -qw 'nomodeset' <<<"$safe"
+  grep -qw 'roninos.text' <<<"$safe"
+  ! grep -qwE 'nosmp|noapic|quiet|splash' <<<"$safe" || false
 }
 
 @test "the live system has a Hyprland new enough for the Lua configuration (0.57 or later)" {

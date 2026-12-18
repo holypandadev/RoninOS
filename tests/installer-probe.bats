@@ -205,6 +205,16 @@ parted_says() {
   [ "$status" -ne 0 ]
 }
 
+@test "the live desktop gets English (US) beside a non-Latin keyboard too (Try RoninOS first; audit 18 Dec)" {
+  printf '#!/bin/sh\necho "$@" >> "%s/hyprctl.log"\n' "$fake" > "$fake/hyprctl"; chmod +x "$fake/hyprctl"
+  run env RONINOS_KEYBOARD_XKB="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb" "$probe" --keyboard ru ''
+  [ "$status" -eq 0 ]
+  grep -qF 'kb_layout = "us,ru", kb_variant = ",", kb_options = "grp:alt_shift_toggle"' "$fake/hyprctl.log"
+  rm "$fake/hyprctl.log"
+  run env RONINOS_KEYBOARD_XKB="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb" "$probe" --keyboard es nodeadkeys
+  grep -qF 'kb_layout = "es", kb_variant = "nodeadkeys", kb_options = ""' "$fake/hyprctl.log"
+}
+
 fake_pci() {  # fake_pci SYSFS NAME VENDOR CLASS
   mkdir -p "$1/bus/pci/devices/$2"; echo "$3" > "$1/bus/pci/devices/$2/vendor"; echo "$4" > "$1/bus/pci/devices/$2/class"
 }
