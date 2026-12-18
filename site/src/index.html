@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoninOS — Work. Play. No surprises.</title>
+<meta name="description" content="RoninOS is a Linux desktop for people coming from Windows or macOS: a stable Debian base, every update tested before it reaches you, and games that run on the first launch.">
+<meta name="theme-color" content="#0a0a0b">
+{{^has_domain}}<meta name="robots" content="noindex">
+{{/has_domain}}{{#has_domain}}<link rel="canonical" href="{{site_url}}/">
+<meta property="og:url" content="{{site_url}}/">
+<meta property="og:image" content="{{site_url}}/assets/img/og.png">
+<meta name="twitter:image" content="{{site_url}}/assets/img/og.png">
+{{/has_domain}}<meta property="og:type" content="website">
+<meta property="og:site_name" content="RoninOS">
+<meta property="og:title" content="RoninOS — Work. Play. No surprises.">
+<meta property="og:description" content="A Linux desktop for people coming from Windows or macOS. Stable underneath, tested updates, games on the first launch.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="site.webmanifest">
+<link rel="preload" href="assets/fonts/unbounded-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/space-grotesk-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- HUD: corner brackets, top bar, bottom status line -->
+<div class="hud" aria-hidden="true">
+  <span class="hud-c tl"></span><span class="hud-c tr"></span><span class="hud-c bl"></span><span class="hud-c br"></span>
+</div>
+
+<header class="top">
+  <a class="brand" href="#top" aria-label="RoninOS, back to top">
+    <img src="assets/img/logo.svg" alt="" width="28" height="28">
+    <span>RoninOS</span>
+  </a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#desktop">Desktop</a>
+    <a href="#system">System</a>
+    <a href="#updates">Updates</a>
+    <a href="#play">Gaming</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="top-actions">
+    <a class="icon-link" href="{{repo}}" aria-label="RoninOS on GitHub" rel="noopener">
+      <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    </a>
+    <a class="btn btn-sm" href="#download">Download</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- 01 HERO -->
+<section class="hero" id="top" data-label="Start">
+  <div class="hero-bg" aria-hidden="true"></div>
+  <div class="hero-giant" aria-hidden="true"><span>RONIN</span></div>
+  <div class="hero-meta mono" aria-hidden="true">
+    <span>RNN-OS / DEBIAN 13 “TRIXIE” / AMD64</span>
+    <span><i class="blink"></i> BUILD {{build_stamp}}</span>
+  </div>
+  <div class="hero-inner">
+    <div class="mark-wrap">
+<!-- include: partials/mark.svg -->
+      <span class="mark-sweep" aria-hidden="true"></span>
+    </div>
+    <h1 class="hero-title"><span class="line"><span>Work.</span></span> <span class="line"><span>Play.</span></span> <span class="line red"><span>No surprises.</span></span></h1>
+    <p class="hero-sub">RoninOS is a Linux desktop for people coming from Windows or macOS. Stable Debian underneath, every update tested before it reaches you, and games that run on the first launch.</p>
+    <div class="hero-cta">
+      {{#available}}<a class="btn btn-red" href="#download">Download RoninOS {{release_version}}</a>{{/available}}
+      {{^available}}<a class="btn btn-red" href="#download">Download <span class="tag-soon">Coming soon</span></a>{{/available}}
+      <a class="btn btn-ghost" href="{{repo}}" rel="noopener">View on GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+  <a class="scroll-cue mono" href="#manifesto"><span>Scroll</span><i></i></a>
+</section>
+
+<!-- 02 MANIFESTO -->
+<section class="manifesto" id="manifesto" data-label="Why">
+  <div class="sec-head mono"><span>01</span><span>Why RoninOS</span></div>
+  <p class="manifesto-text" data-words>Linux used to mean choosing between stable and new, between working and playing, between a terminal and an update that broke something. RoninOS chooses for you: a stable base, new drivers, tested updates and one app for everything else. You just use your computer.</p>
+</section>
+
+<!-- 03 DESKTOP (pinned showcase) -->
+<section class="showcase" id="desktop" data-label="Desktop">
+  <div class="showcase-pin">
+    <div class="showcase-copy">
+      <div class="sec-head mono"><span>02</span><span>The desktop</span></div>
+      <h2 class="h2">Familiar from the first click.</h2>
+      <ol class="shots-captions">
+        <li class="is-on"><b class="mono">A</b><div><strong>Sign in</strong><span>A clean lock screen in RoninOS red. Your clock, your account, nothing else.</span></div></li>
+        <li><b class="mono">B</b><div><strong>Your desktop</strong><span>A bar, a dock, a launcher and notifications from Dux Modular Shell, with Snap Assist and an Overview of open windows.</span></div></li>
+        <li><b class="mono">C</b><div><strong>RoninHub</strong><span>Install apps and keep the system up to date, all in one place.</span></div></li>
+      </ol>
+    </div>
+    <div class="screen-stage">
+      <figure class="screen">
+        <div class="screen-glass">
+          <img class="shot is-on" src="assets/img/lock.webp" width="1280" height="800" alt="The RoninOS lock screen: a large clock and a password field over a red light-beam wallpaper." loading="lazy">
+          <img class="shot" src="assets/img/desktop.webp" width="1280" height="800" alt="The RoninOS desktop with a top bar, a dock and the RoninHub welcome window." loading="lazy">
+          <img class="shot shot-zoom" src="assets/img/desktop.webp" width="1280" height="800" alt="" loading="lazy" aria-hidden="true">
+        </div>
+        <figcaption class="mono screen-cap"><span>CAPTURE · ISO {{build_stamp}}</span><span class="screen-step">A / 03</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 04 SYSTEM SPEC -->
+<section class="spec" id="system" data-label="System">
+  <div class="sec-head mono"><span>03</span><span>System spec</span></div>
+  <h2 class="h2 wide">Chosen, tuned and set up <span class="red">before you arrive.</span></h2>
+  <div class="spec-list" role="list">
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">01</span><h3>Stable base</h3>
+      <p>Debian 13 “trixie” underneath, with a newer kernel, Mesa and firmware from Debian backports.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">02</span><h3>Desktop</h3>
+      <p>Hyprland with Dux Modular Shell: bar, dock, launcher and notifications, plus Snap Assist and an Overview of open windows.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">03</span><h3>RoninHub</h3>
+      <p>One app for software from Flathub, drivers, updates, the desktop’s look and its settings.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">04</span><h3>Graphics drivers</h3>
+      <p>AMD and Intel work out of the box. RoninHub installs the right Nvidia driver for your card: the newest open driver, or the 580 branch for older cards.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">05</span><h3>Ready to use</h3>
+      <p>Codecs, gaming support and developer tools (Rust, Python, Node.js, Go) are set up, so apps work on the first launch.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">06</span><h3>Earlier versions</h3>
+      <p>Before every update the system saves a copy of itself. If something goes wrong, start the version from before, right from the boot menu. Your files are never touched.</p>
+      <span class="state ok mono">Ready</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">07</span><h3>Updates on restart</h3>
+      <p>System updates install when you restart, so a power cut can never leave the system half-updated.</p>
+      <span class="state wip mono">In progress</span>
+    </article>
+    <article class="spec-row" role="listitem">
+      <span class="spec-n mono">08</span><h3>No terminal needed</h3>
+      <p>Everyday tasks, from installing apps to changing settings, without typing a single command.</p>
+      <span class="state wip mono">In progress</span>
+    </article>
+  </div>
+</section>
+
+<!-- 05 UPDATES PIPELINE -->
+<section class="updates" id="updates" data-label="Updates">
+  <div class="sec-head mono"><span>04</span><span>Tested updates</span></div>
+  <h2 class="h2 wide">Every update is tested <span class="red">before it reaches you.</span></h2>
+  <p class="lead">Each day a check builds RoninOS with every new kernel, Mesa, firmware and Nvidia driver, installs it, boots it in a virtual machine and runs the tests. Only what passes is published.</p>
+  <ol class="pipe" aria-label="How an update reaches your PC">
+    <li><span class="mono">01</span><strong>New upstream release</strong><em>Kernel, Mesa, firmware, Nvidia</em></li>
+    <li><span class="mono">02</span><strong>Daily build</strong><em>Every RoninOS package</em></li>
+    <li><span class="mono">03</span><strong>Automated tests</strong><em>Desktop, store, drivers, installer</em></li>
+    <li><span class="mono">04</span><strong>Boot test</strong><em>A real install in a virtual machine</em></li>
+    <li><span class="mono">05</span><strong>Your PC</strong><em>Only if everything passed</em></li>
+  </ol>
+  <div class="rollback">
+    <figure class="rollback-shot">
+      <img src="assets/img/earlier-version.webp" width="1280" height="800" alt="The RoninOS desktop with a notice at the top: You started an earlier version of RoninOS." loading="lazy">
+      <figcaption class="mono">CAPTURE · AN EARLIER VERSION, STARTED FROM THE BOOT MENU</figcaption>
+    </figure>
+    <div class="rollback-copy">
+      <h3 class="h3">And if something still goes wrong?</h3>
+      <p>The boot menu lists the last updates as earlier versions of RoninOS, and shows itself when the last start did not reach the login screen. Pick one, and RoninOS offers to keep it as your normal system again.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 06 MARQUEE -->
+<div class="marquee" aria-hidden="true">
+  <div class="marquee-track"><span>Work · Play · No surprises · </span><span>Work · Play · No surprises · </span><span>Work · Play · No surprises · </span><span>Work · Play · No surprises · </span></div>
+</div>
+
+<!-- 07 PLAY -->
+<section class="play" id="play" data-label="Gaming">
+  <div class="play-side" aria-hidden="true"><span>PLAY</span></div>
+  <div class="play-main">
+    <div class="sec-head mono"><span>05</span><span>Gaming</span></div>
+    <h2 class="h2">Your games, <span class="red">on the first launch.</span></h2>
+    <p class="lead">Wine, MangoHud, 32-bit graphics and controller support come set up. Steam, Heroic and Lutris are one click away in RoninHub. Xbox Wireless Adapters work too.</p>
+    <ul class="chips mono" aria-label="Included for gaming">
+      <li>Wine</li><li>MangoHud</li><li>32-bit graphics</li><li>Controllers</li><li>Xbox Wireless Adapter</li><li>Nvidia · AMD · Intel</li>
+    </ul>
+  </div>
+  <div class="play-art" aria-hidden="true"><div class="play-img"></div></div>
+</section>
+
+<!-- 08 DOWNLOAD -->
+<section class="download" id="download" data-label="Download">
+  <div class="sec-head mono"><span>06</span><span>Download</span></div>
+  {{#available}}
+  <h2 class="h2 wide">Install RoninOS.</h2>
+  <div class="dl-card">
+    <div class="dl-main">
+      <div class="dl-top mono"><span>x86-64 PCs</span><span>v{{release_version}} · {{release_date}}</span></div>
+      <h3 class="dl-title">RoninOS {{release_version}}</h3>
+      <p>Write the ISO to a USB stick, start your PC from it and answer a few questions. It can go on the whole disk or next to Windows.</p>
+      <div class="dl-actions">
+        <a class="btn btn-red" href="{{iso_url}}" rel="noopener">Download ISO <span class="mono dim">{{release_size}}</span></a>
+        {{#has_signature}}<a class="btn btn-ghost" href="{{signature_url}}" rel="noopener">Signature</a>{{/has_signature}}
+      </div>
+      <div class="sha">
+        <span class="mono">SHA-256</span>
+        <code id="sha">{{sha256}}</code>
+        <button class="copy mono" type="button" data-copy="#sha">Copy</button>
+      </div>
+    </div>
+  </div>
+  {{/available}}
+  {{^available}}
+  <h2 class="h2 wide">The first ISO is <span class="red">almost here.</span></h2>
+  <div class="dl-card is-soon">
+    <div class="dl-main">
+      <div class="dl-top mono"><span>x86-64 PCs</span><span><i class="blink"></i> In testing</span></div>
+      <h3 class="dl-title">Coming soon</h3>
+      <p>The first installable release is being tested. Watch the repository on GitHub to hear the moment it is out.</p>
+      <div class="dl-actions">
+        <a class="btn btn-red" href="{{repo}}/releases" rel="noopener">Watch releases on GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </div>
+  {{/available}}
+  <div class="steps">
+    <div class="step"><span class="mono">01</span><h3>Download</h3><p>Get the ISO file{{#available}} and check its SHA-256{{/available}}.</p></div>
+    <div class="step"><span class="mono">02</span><h3>Write a USB stick</h3><p>Use a tool like Fedora Media Writer or balenaEtcher.</p></div>
+    <div class="step"><span class="mono">03</span><h3>Install</h3><p>Choose language, keyboard, time zone and your account, then the disk. RoninOS restarts when it is done.</p></div>
+  </div>
+  <dl class="reqs mono">
+    <div><dt>PC</dt><dd>64-bit (x86-64) with UEFI</dd></div>
+    <div><dt>Disk</dt><dd>40 GB or more</dd></div>
+    <div><dt>Graphics</dt><dd>AMD, Intel or Nvidia</dd></div>
+    <div><dt>Next to Windows</dt><dd>Yes, the installer offers it</dd></div>
+  </dl>
+</section>
+
+<!-- 09 FAQ -->
+<section class="faq" id="faq" data-label="FAQ">
+  <div class="sec-head mono"><span>07</span><span>Questions</span></div>
+  <h2 class="h2">Good questions.</h2>
+  <div class="faq-list">
+    <details>
+      <summary><span>Is RoninOS free?</span><i aria-hidden="true"></i></summary>
+      <p>Yes. RoninOS is free to download and use, and its code is open under the GPL-3.0 license. Software it packages keeps its own license.</p>
+    </details>
+    <details>
+      <summary><span>Is it ready for daily use?</span><i aria-hidden="true"></i></summary>
+      <p>Not yet. RoninOS is under active development and the first installable release is being tested. Features marked “In progress” above are still being built.</p>
+    </details>
+    <details>
+      <summary><span>Who is it for?</span><i aria-hidden="true"></i></summary>
+      <p>People coming from Windows or macOS who want a computer for work and for games that keeps working after every update, without learning the terminal.</p>
+    </details>
+    <details>
+      <summary><span>Where do apps come from?</span><i aria-hidden="true"></i></summary>
+      <p>From Flathub, through RoninHub. Search, click install, done. RoninHub also handles drivers and system updates.</p>
+    </details>
+    <details>
+      <summary><span>I have an Nvidia card. Will it work?</span><i aria-hidden="true"></i></summary>
+      <p>Yes. RoninHub installs the right driver for your card: the newest open driver, or the 580 branch for older cards. AMD and Intel graphics work out of the box.</p>
+    </details>
+    <details>
+      <summary><span>Can I keep Windows?</span><i aria-hidden="true"></i></summary>
+      <p>Yes. When the installer finds Windows it offers to put RoninOS next to it, and you choose how much space each one gets.</p>
+    </details>
+    <details>
+      <summary><span>What if an update breaks something?</span><i aria-hidden="true"></i></summary>
+      <p>Updates are tested before they are published. If something still goes wrong on your PC, start an earlier version of RoninOS from the boot menu and keep it.</p>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-grid">
+    <div>
+      <p class="foot-tag">Work. Play. <span class="red">No surprises.</span></p>
+      <p class="dim">A <a href="https://holypanda.dev" rel="noopener">holypanda.dev</a> project.</p>
+    </div>
+    <nav class="foot-links mono" aria-label="Links">
+      <a href="{{repo}}" rel="noopener">GitHub ↗</a>
+      <a href="{{repo}}/releases" rel="noopener">Releases ↗</a>
+      <a href="{{repo}}/blob/main/LICENSE" rel="noopener">License · GPL-3.0 ↗</a>
+      <a href="{{repo}}/blob/main/SECURITY.md" rel="noopener">Security ↗</a>
+    </nav>
+  </div>
+  <p class="legal dim">© {{year}} holypanda.dev. Linux® is the registered trademark of Linus Torvalds. Debian is a registered trademark of Software in the Public Interest, Inc. RoninOS is not affiliated with the Debian project.</p>
+  <div class="foot-word" aria-hidden="true"><img src="assets/img/textlogo.svg" alt="" width="6542" height="1080" loading="lazy"></div>
+</footer>
+
+<div class="status mono" aria-hidden="true">
+  <span class="st-brand">RONINOS</span>
+  <span class="st-sec"><b class="st-n">00</b> <span class="st-label">Start</span></span>
+  <span class="st-ticks"><i class="st-fill"></i></span>
+  <span class="st-iso">ISO <b>{{iso_status}}</b></span>
+  <span class="st-clock">--:--:--</span>
+</div>
+
+</body>
+</html>

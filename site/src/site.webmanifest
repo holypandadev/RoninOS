@@ -1,0 +1,8 @@
+{
+  "name": "RoninOS",
+  "short_name": "RoninOS",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "theme_color": "#0a0a0b",
+  "background_color": "#0a0a0b",
+  "display": "standalone"
+}
