@@ -1,3 +1,10 @@
+roninos-session (0.1.15) trixie; urgency=medium
+
+  * The login screen speaks the language chosen when installing: greeter/
+    hyprland.lua sets LANG from /etc/default/locale (greetd gives it none).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 01:10:37 -0400
+
 roninos-session (0.1.14) trixie; urgency=medium
 
   * The login screen types on the keyboard chosen when installing:

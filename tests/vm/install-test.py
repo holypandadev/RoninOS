@@ -557,7 +557,10 @@ check(re.search(rf"^Boot{other}\*? +RoninOS\b", after, re.M) is not None and
 sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
 check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
 time.sleep(25)
-check("dms-greeter" in sh.run("ps -eo args | grep -v grep | grep -m1 dms-greeter || true"), "the login screen runs")
+# the process itself: earlyoom's command line names dms-greeter too and matched a looser grep (18 Dec)
+check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")
+check("LANG=es_ES.UTF-8" in sh.run("tr '\\0' '\\n' < /proc/$(pgrep -o -f '^/usr/bin/dms-greeter ')/environ | grep '^LANG='"),
+      "the login screen speaks the chosen language")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))

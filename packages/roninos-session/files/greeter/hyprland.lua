@@ -11,6 +11,16 @@ if f then
 	end
 	f:close()
 end
+-- It speaks the language chosen when installing: greetd's PAM does not read /etc/default/locale, so
+-- the greeter got no LANG and showed English on a Spanish install (VM 18 Dec).
+local lf = io.open(os.getenv("RONINOS_LOCALE_FILE") or "/etc/default/locale", "r")
+if lf then
+	for line in lf:lines() do
+		local v = line:match('^%s*LANG%s*=%s*"?([^"]*)"?%s*$')
+		if v and v ~= "" then hl.env("LANG", v) end
+	end
+	lf:close()
+end
 -- what dms-greeter's own config sets, which this file replaces
 hl.env("DMS_RUN_GREETER", "1")
 hl.config({
