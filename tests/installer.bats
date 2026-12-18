@@ -78,6 +78,12 @@ screen() { # <name> <width> <height> <enabled>
   [ "$output" = "app ran" ]
 }
 
+@test "the installer's package brings hwclock, which sets the PC's clock to local time next to Windows (CI 18 Dec)" {
+  # trixie moved hwclock to util-linux-extra; the live system had none, and the clock stayed in UTC
+  [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
+  dpkg-deb -f "$DEBS"/roninos-installer_*_all.deb Depends | tr ',' '\n' | grep -qx ' *util-linux-extra'
+}
+
 @test "the installer's package brings wlr-randr and installs the one-screen helper" {
   grep -q 'wlr-randr' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/control"
   grep -q 'data/roninos-installer-one-screen $(D)/usr/lib/roninos-installer/roninos-installer-one-screen' \

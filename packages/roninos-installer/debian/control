@@ -10,6 +10,7 @@ Package: roninos-installer
 Architecture: all
 Depends: ${misc:Depends},
          python3,
+         util-linux-extra,
          python3-textual,
          python3-rich,
          python3-pil,

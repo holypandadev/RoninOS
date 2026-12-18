@@ -460,6 +460,18 @@ check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
+if MODE == "alongside":
+    # next to Windows the PC's clock itself keeps local time, as Windows reads it (CI 18 Dec: hwclock
+    # was missing and the clock stayed in UTC, said only in the log)
+    rtc = sh.run("cat /sys/class/rtc/rtc0/since_epoch; date +%s; TZ=Europe/Madrid date +%z")
+    log("RTC since epoch, now, offset: " + rtc.replace("\n", " "))
+    try:
+        r, now, off = rtc.split()
+        offset = (1 if off[0] == "+" else -1) * (int(off[1:3]) * 3600 + int(off[3:5]) * 60)
+        rtc_local = abs(int(r) - (int(now) + offset)) < 120
+    except ValueError:
+        rtc_local = False
+    check(rtc_local, "with Windows, the PC's clock is set to local time")
 check('XKBLAYOUT="es"' in sh.run("cat /mnt/t/etc/default/keyboard"), "the keyboard is set")
 check("LANG=es_ES.UTF-8" in sh.run("cat /mnt/t/etc/default/locale"), "the language is set")
 check("/usr/lib/roninos/greeter-start" in sh.run("cat /mnt/t/etc/greetd/config.toml") and "initial_session" not in sh.run("cat /mnt/t/etc/greetd/config.toml"),
