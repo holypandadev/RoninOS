@@ -8,10 +8,14 @@ DEB_VERSION_UPSTREAM := $(shell dpkg-parsechangelog -S Version | sed 's/-[^-]*$$
 %:
 	dh $@ --buildsystem=cmake+ninja
 
+# NO_PCH: precompiled headers give non-deterministic DWARF (GCC bug 124811; Debian's quickshell sets it
+# too), so two builds of the same source got different build IDs and the batch was not published
+# (publish run on 88e964a, 18 Dec: the tested library and the published one differed).
 override_dh_auto_configure:
 	dh_auto_configure -- \
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
 		-DDISTRIBUTOR="RoninOS (libdux-qt-runtime0)" \
+		-DNO_PCH=ON \
 		-DGIT_REVISION="v$(DEB_VERSION_UPSTREAM)"
 
 # Every built .deb goes into the ISO (live/select-debs.sh), so no -dbgsym (64 MB) and no -dev
