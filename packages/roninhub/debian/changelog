@@ -1,7 +1,9 @@
 roninhub (0.1.22) trixie; urgency=medium
 
-  * At shutdown (SIGTERM) the helper stops once the apt work running is
-    done, so an install or update is not cut off halfway.
+  * At shutdown (SIGTERM) the helper stops once an install or removal running is
+    done, so it is not cut off halfway; a download only (an update staged
+    for the restart, a refresh) is cut off at once, and the next try
+    downloads again.
   * Once shutting down, the helper starts no new job.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 07:56:23 -0400

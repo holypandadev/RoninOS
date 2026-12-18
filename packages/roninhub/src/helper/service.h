@@ -113,6 +113,7 @@ private:
     Catalog m_catalog;
     QHash<QString, HelperJob> m_jobs;
     QString m_current;
+    bool m_currentDownloadOnly = false;   // the current job only downloads (startJob)
     quint64 m_next = 1;
     QString m_upgradesStamp;
     QList<UpgradeInfo> m_upgrades;

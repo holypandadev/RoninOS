@@ -454,10 +454,27 @@ SH
   [ ! -e "$W/calls" ]
   # in use: it stays mounted, and the journal says why (review 18 Dec)
   printf '#!/bin/sh\nprintf "autofs\\nvfat\\n"\n' > "$W/bin/findmnt"
-  printf '#!/bin/sh\necho "umount: target is busy." >&2\nexit 32\n' > "$W/bin/umount"
-  run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre hibernate
+  printf '#!/bin/sh\necho "umount $*" >> %s/umounts\necho "umount: target is busy." >&2\nexit 32\n' "$W" > "$W/bin/umount"
+  printf '#!/bin/sh\nexit 0\n' > "$W/bin/sleep"; chmod 755 "$W/bin/sleep"
+  run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_RUN="$W/run" "$h" pre hibernate
   [ "$status" -eq 0 ]
   [[ $output == *"is in use and stays mounted"* ]]
+  # it waits a little for whatever uses it first (Fable 18 Dec: one try only)
+  [ "$(wc -l < "$W/umounts")" -eq 5 ]
+  # and on waking, it is not written from the old copy: let go first, or the boot mark waits
+  rm -f "$W/calls"; touch "$W/env"
+  run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_RUN="$W/run" RONINOS_BOOT_ENV="$W/env" "$h" post hibernate
+  [ "$status" -eq 0 ]
+  ! grep -q grub-editenv "$W/calls" 2>/dev/null || false
+  [[ $output == *"not written"* ]]
+  # still busy on the next wake: the same. Free on waking: let go, read afresh, then written
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin/umount"; chmod 755 "$W/bin/umount"
+  run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_RUN="$W/run" "$h" pre hibernate
+  printf '#!/bin/sh\necho "umount $*" >> %s/calls\n' "$W" > "$W/bin/umount"
+  rm -f "$W/calls"
+  env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_RUN="$W/run" RONINOS_BOOT_ENV="$W/env" "$h" post hibernate
+  [ "$(cat "$W/calls")" = "$(printf 'umount %s\ngrub-editenv %s set roninos_boot=ok' "$W/esp" "$W/env")" ]
+  [ ! -e "$W/run/roninos-esp-kept" ]
   # not mounted (the automount already let it go): nothing to do
   rm -f "$W/calls"
   printf '#!/bin/sh\nexit 1\n' > "$W/bin/mountpoint"

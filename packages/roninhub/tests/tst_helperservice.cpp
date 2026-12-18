@@ -15,6 +15,7 @@
 
 #include "aptsources.h"
 #include <QSignalSpy>
+#include <QElapsedTimer>
 
 #include "polkitsubject.h"
 #include "service.h"
@@ -512,6 +513,37 @@ private slots:
         QVERIFY(text(state.path() + "/staged-options").split('\n').contains("Dir::State::Lists=" + state.path() + "/staged-lists"));
         QVERIFY(QFile::exists(state.path() + "/staged-lists/deb.roninos.org_dists_trixie_InRelease"));
         QVERIFY2(text(state.path() + "/apt.log").contains("--no-remove"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // At shutdown only installs are waited for: a download (an update staged for the restart) is
+    // cut off at once, and the next try downloads again (Fable 18 Dec)
+    void a_shutdown_does_not_wait_for_a_download()
+    {
+        const QString apt = fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::Append));
+        script.write("case \"$*\" in *\"-y -d \"*) sleep 15;; esac\n");
+        script.close();
+        QFile::remove(state.path() + "/staged");   // the one an earlier test staged
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_VERIFY(text(state.path() + "/apt.log").contains("-y -d"));
+        int stopped = 0;
+        QElapsedTimer t;
+        t.start();
+        service->stopWhenIdle([&] { ++stopped; });
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 3000);
+        QVERIFY2(t.elapsed() < 3000, "it waited for the download");
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);   // the download was cut, not left running
+        QVERIFY(!finished.first().at(1).toBool());
+        QVERIFY(!QFile::exists(state.path() + "/staged"));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }

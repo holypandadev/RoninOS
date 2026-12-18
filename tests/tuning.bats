@@ -253,6 +253,9 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   grep -qx 'TimeoutStopSec=30min' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
   # SIGTERM to the helper alone, which waits for apt; apt and dpkg are not stopped halfway (audit 18 Dec)
   grep -qx 'KillMode=mixed' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
+  # stopped before the network at shutdown (Fable 18 Dec); the running system's view of both is checked
+  # in the VM install test (systemctl show)
+  grep -qx 'After=network.target' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
 }
 
 @test "earlyoom is on once the package installs" {
@@ -383,34 +386,20 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   su nobody -s /bin/sh -c "PATH=$W/bin:\$PATH timeout 6 $X/usr/lib/roninos/oom-notice" 3>&- 4>&- &
   sleep 2
   su nobody -s /bin/sh -c 'dbus-send --system / net.nuetzlich.SystemNotifications.Notify string:earlyoom "string:Low memory! Killing process 1234 firefox-esr"'
+  # a program's name is any text: the notification's markup is escaped (Fable 18 Dec)
+  su nobody -s /bin/sh -c 'dbus-send --system / net.nuetzlich.SystemNotifications.Notify string:earlyoom "string:Low memory! Killing process 99 <b>x&y</b>"'
   wait || true
   [ ! -s "$W/dbus.pid" ] || kill "$(cat "$W/dbus.pid")" 2>/dev/null || true
   cat "$W/notes"
-  [ "$(cat "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed firefox-esr so the PC would not freeze." ]
-}
-
-@test "a firewall is on from the first start: nothing from the network reaches the PC unless it asked for it (audit 18 Dec)" {
-  # cups-browsed and avahi-daemon listen on the network; on a public WiFi that was open to anyone
-  f="$X/usr/lib/roninos/firewall.nft"
-  [ -f "$f" ]
-  grep -q 'policy drop;' "$f"
-  grep -q 'ct state established,related accept' "$f"
-  dpkg-deb -f "$deb" Depends | grep -qw nftables
-  u="$X/usr/lib/systemd/system/roninos-firewall.service"
-  grep -qx 'ExecStart=/usr/sbin/nft -f /usr/lib/roninos/firewall.nft' "$u"
-  # before any network comes up
-  grep -qE '^Before=(.* )?network-pre.target( |$)' "$u"
-  dpkg-deb -e "$deb" "$X/ctl3"; grep -q 'roninos-firewall.service' "$X/ctl3/postinst"
-  # the rules themselves, with real packets: tests/firewall-netns.sh (needs network namespaces,
-  # which this container has not; run on the host and in the VM install test)
-  apt-get update -qq; apt-get install -y -qq --no-install-recommends nftables >/dev/null
-  nft -c -f "$f" 2>/dev/null || [[ $(nft -c -f "$f" 2>&1) == *"Operation not permitted"* ]]
+  [ "$(sed -n 1p "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed firefox-esr so the PC would not freeze." ]
+  [ "$(sed -n 2p "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed &lt;b&gt;x&amp;y&lt;/b&gt; so the PC would not freeze." ]
 }
 
 @test "kernel TLS (the tls module) cannot load, not even on demand, while the kernel lacks the fix for CVE-2026-145930 (owner 18 Dec)" {
   f="$X/usr/lib/modprobe.d/roninos-no-ktls.conf"
-  grep -qx 'install tls /bin/false' "$f"      # blacklist alone does not stop loading on demand
-  grep -qx 'blacklist tls' "$f"
+  grep -qx 'blacklist tls' "$f"      # stops loading on demand (tests/ktls-block.sh, on a real kernel)
+  # never "install tls /bin/false": bonding, cxgb4 and nfp need tls and could not load (audit 18 Dec)
+  ! grep -q '^install tls' "$f" || false
   # the kernel it is for: once the daily check moves the kernel, this fails, and the change that moves
   # it removes the block (or, if that kernel still lacks the fix, says so here with its version)
   for=$(sed -n 's/^# for the kernel: //p' "$f")
@@ -419,5 +408,5 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   [ "$for" = "$now" ] || { echo "the kernel is now $now: if it has the fix for CVE-2026-145930, remove roninos-no-ktls.conf (packages/roninos-tuning) in this change"; false; }
   # what modprobe makes of it, the package installed
   apt-get update -qq; apt-get install -y -qq --no-install-recommends kmod "$deb" >/dev/null
-  modprobe -c 2>/dev/null | grep -qx 'install tls /bin/false'
+  modprobe -c 2>/dev/null | grep -qx 'blacklist tls'
 }

@@ -209,19 +209,42 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   for w in ci iso watch; do grep -q 'actions/cache/restore@' ".github/workflows/$w.yml"; done
 }
 
+ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitHub runs it
+  awk -v n="- name: $1" '
+    index($0, n) { s = 1; next }
+    s && /^ *- name:/ { exit }
+    s && /^ *run: \|$/ { r = 1; next }
+    r && /^          / { print substr($0, 11); next }
+    r && /^ *$/ { print ""; next }
+    r { exit }' .github/workflows/ci.yml
+}
+
 # the build cache hid a package that was not the same file each build (audit 18 Dec; tests/build.bats)
 @test "pull requests build the packages twice; main and the ISO do not" {
-  # in CI's "Build all packages" step, beside the build cache
-  run awk '/- name: Build all packages/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
-  echo "$output"
-  [[ $output == *"RONINOS_REPRO_CHECK: \${{ steps.changed.outputs.list }}"* ]]
-  # the list: only on pull requests, from their base; all when it cannot be read (review 18 Dec)
+  # the step that makes the list, run as GitHub runs it (bash -eo pipefail), in a repository with a
+  # base and a pull request that changes package a
+  script=$(ci_step_run "The packages this pull request changes")
+  [ -n "$script" ]
+  r=$(mktemp -d); mkdir -p "$r/tools" "$r/packages/a"; cp tools/changed-packages.sh "$r/tools/"
+  echo 1 > "$r/packages/a/f"; printf '[pkg.zed]\nversion = "1"\n' > "$r/versions.toml"
+  git -C "$r" init -q; git -C "$r" add -A; git -C "$r" -c user.name=t -c user.email=t@t commit -qm base
+  base=$(git -C "$r" rev-parse HEAD); echo 2 > "$r/packages/a/f"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qam pr
+  run_step() { (cd "$r" && rm -f out && BASE=$1 GITHUB_OUTPUT=out bash --noprofile --norc -eo pipefail -c "$script" >/dev/null 2>&1; cat out); }
+  [ "$(run_step "$base")" = "list=a" ]
+  # a base that cannot be fetched or read: all, never none (review 18 Dec)
+  [ "$(run_step 0000000000000000000000000000000000000000)" = "list=all" ]
+  # the list tool failing outright: all as well
+  printf '#!/bin/sh\nexit 3\n' > "$r/tools/changed-packages.sh"
+  [ "$(run_step "$base")" = "list=all" ]
+  # What follows is the workflow's wiring, which only GitHub runs: read from ci.yml.
+  # only on pull requests, from their base, and the build reads the list
   run awk '/- name: The packages this pull request changes/ { s = 1 } s && /- name: Build all packages/ { exit } s' .github/workflows/ci.yml
-  echo "$output"
   [[ $output == *"if: github.event_name == 'pull_request'"* ]]
   [[ $output == *"id: changed"* ]]
   [[ $output == *'BASE: ${{ github.event.pull_request.base.sha }}'* ]]
-  [[ $output == *'tools/changed-packages.sh "$BASE") || l=all'* ]]
+  run awk '/- name: Build all packages/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
+  [[ $output == *"RONINOS_REPRO_CHECK: \${{ steps.changed.outputs.list }}"* ]]
   # a build that hangs does not hold the runner for six hours
   run awk '/^  packages:/ { s = 1; next } s && /^  [a-z]/ { exit } s' .github/workflows/ci.yml
   [[ $output == *"timeout-minutes: "* ]]
@@ -231,7 +254,14 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
 
 @test "CI runs the firewall's rules against real packets (audit 18 Dec)" {
   run awk '/- name: The firewall against real packets/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
-  [[ $output == *"sudo tests/firewall-netns.sh packages/roninos-tuning/files/firewall.nft"* ]]
+  [[ $output == *"sudo tests/firewall-netns.sh packages/roninos-desktop/files/firewall-setup"* ]]
+  # the step run with a sudo that only notes what it was asked: apt's lists are read before installing
+  # (a runner image's lists can be days old, and the install then fails with 404)
+  f=$(mktemp -d); printf '#!/bin/sh\necho "$*" >> %s/sudo.log\n' "$f" > "$f/sudo"; chmod +x "$f/sudo"
+  PATH="$f:$PATH" bash --noprofile --norc -eo pipefail -c "$(ci_step_run "The firewall against real packets")"
+  cat "$f/sudo.log"
+  [ "$(sed -n 1p "$f/sudo.log")" = "apt-get update -qq" ]
+  [[ $(sed -n 2p "$f/sudo.log") == "apt-get install "* ]]
 }
 
 @test "CI runs the kernel TLS block against a real kernel (CVE-2026-145930)" {

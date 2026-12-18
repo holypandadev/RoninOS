@@ -350,9 +350,16 @@ void HubService::stopWhenIdle(std::function<void()> quit)
 
 void HubService::checkStop()
 {
-    // a password still being typed is not waited for: nothing has started yet
-    if (!m_stop || m_apt.isRunning() || !m_current.isEmpty() || repairing())
+    // a password still being typed is not waited for: nothing has started yet. Only installs are
+    // waited for: a download (a job of apt-get -d or update alone) is cut off, as the next try
+    // downloads again (Fable 18 Dec)
+    if (!m_stop || repairing())
         return;
+    const bool downloading = m_currentDownloadOnly && m_apt.isRunning() && m_apt.mode() == AptMode::DownloadOnly;
+    if ((m_apt.isRunning() || !m_current.isEmpty()) && !downloading)
+        return;
+    if (downloading)
+        m_apt.cancel();
     m_stopCheck.stop();
     auto stop = std::move(m_stop);
     m_stop = nullptr;
@@ -524,6 +531,7 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
     const QString id = jobId(helperInstance(), m_next++);
     m_jobs.insert(id, newJob());
     m_current = id;
+    m_currentDownloadOnly = mode == AptMode::DownloadOnly;
     m_idle.stop();
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
     connect(&m_apt, &AptRunner::finished, this, [this, id, failure, after, always, verdict, failureFor](bool ok, const QString &output) {
@@ -541,6 +549,7 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         const QString why = !ok && failureFor ? failureFor(output) : QString();
         j.message = ok ? QString() : (why.isEmpty() ? failure : why);
         m_current.clear();
+        m_currentDownloadOnly = false;
         sendFinished(id);
         touch();
     });

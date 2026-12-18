@@ -39,6 +39,25 @@ roninos-installer (0.1.15) trixie; urgency=medium
     preselected with ms_MY), Arabic (Egypt), N'Ko, Braille, Swahili
     (Tanzania) and Cyrillic, Arabic, kana and other variants of Latin
     layouts were missing from Debian's list.
+  * A language written in Latin letters (Malay, Swahili, Somali, Belarusian
+    or Serbian in Latin...) never preselects a keyboard that cannot type
+    them; each language's default is checked against xkb-data.
+  * On the text console, a language whose letters the console cannot draw is
+    listed by its English name, and the console font covers Latin, Greek and
+    Cyrillic (Uni2-VGA16).
+  * Closing the installer after a failed install (Back on that screen) no
+    longer counts as a failure to start: it is not told that the installer
+    could not start.
+  * On a laptop's own screen (lid open) with another screen plugged in, until
+    a key or the mouse is used the installer tries each screen in turn every
+    30 seconds: a broken panel no longer hides it. TVs that give their shape
+    instead of their size (160 x 90 mm) count as TVs.
+  * With Windows on the PC, the PC's clock itself is set to local time at
+    the end of the install, the live session's time sync stopped first, so
+    both systems start with the right time.
+  * A USB stick or disk is never the one said to be too small; with no disk
+    found, the message says a disk inside the PC may need AHCI mode (Intel
+    RST or VMD).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
 

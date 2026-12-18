@@ -163,43 +163,115 @@ teardown_file() {
 
 # --- the source code of the copyleft programs RoninOS ships as finished binaries (audit 2026-12-12)
 
+list_sources() { # what publish-sources.sh would publish: <entry> <kind> <file> <url> <sha256>, tab-separated
+  # (a local target and a fetch that fails: an older script without --list publishes nothing anywhere)
+  SOURCES_PUBLISH="local:$BATS_TEST_TMPDIR/never" SOURCES_FETCH=false tools/publish-sources.sh --list "$@"
+}
+
 @test "every program shipped as an upstream binary under a copyleft licence lists its source code" {
   # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Firefox MPL-2.0 (with LGPL parts), PeaZip LGPL-3;
   # and the copyleft programs built here from an upstream tarball (audit 18 Dec: dux-qt-runtime's
   # LGPL-3 source was not kept): dux-qt-runtime and textual-image LGPL-3, adw-gtk3 LGPL-2.1,
-  # Darkly GPL-2+, Decibels GPL-3
-  run python3 - <<'PY'
-import tomllib
-d = tomllib.load(open("versions.toml", "rb"))
-need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirrorset", "firefox"), ("mirror", "peazip"),
-        ("pkg", "dux-qt-runtime"), ("pkg", "python3-textual-image"), ("pkg", "adw-gtk3"), ("pkg", "darkly"),
-        ("pkg", "decibels")}
-bad = [f"{k}.{n}" for k, n in sorted(need) if not d.get(k, {}).get(n, {}).get("source")]
-print("no source:", bad) if bad else None
-raise SystemExit(1 if bad else 0)
+  # Darkly GPL-2+, Decibels GPL-3; the sid rebuilds with copyleft code (audit 18 Dec, second round):
+  # Quickshell LGPL-3, v4l2loopback GPL-2+, xone GPL-2+, Hyprland (an LGPL-2.1+ protocol), libinput
+  # (a GPL-2 header); the Bibata cursors in roninos-themes, GPL-3, shipped as rendered files.
+  # Each with the sha256 its download must have: what publish-sources.sh would publish, read from it
+  run list_sources
+  echo "$output"; [ "$status" -eq 0 ]
+  run python3 - "$output" <<'PY'
+import re, sys
+need = {"pkg.fnm", "files.matugen", "files.zed", "mirrorset.firefox", "mirror.peazip", "pkg.dux-qt-runtime",
+        "pkg.python3-textual-image", "pkg.adw-gtk3", "pkg.darkly", "pkg.decibels", "deb.quickshell",
+        "deb.v4l2loopback", "deb.xone-dkms", "deb.hyprland", "deb.libinput", "files.roninos-themes"}
+rows = [l.split("\t") for l in sys.argv[1].splitlines() if l]
+assert all(len(r) == 5 and re.fullmatch(r"[0-9a-f]{64}", r[4]) for r in rows), rows
+have = {r[0] for r in rows}
+print("no source:", sorted(need - have)) if need - have else None
+# a sid rebuild publishes its whole Debian source package: the .dsc and the files it lists
+assert all(r[1] == "dsc" and r[2].endswith(".dsc") for r in rows if r[0].startswith("deb.")), rows
+assert any(r[0] == "files.roninos-themes" and "Bibata_Cursor" in r[3] for r in rows)
+raise SystemExit(1 if need - have else 0)
 PY
   echo "$output"; [ "$status" -eq 0 ]
+  # the names publish-sources.sh gives them: GitHub's for a tag archive, {v1} for GNOME's folders
+  run list_sources
+  v=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["fnm"]["version"])')
+  [[ $output == *$'\tfnm-v'"$v"$'.tar.gz\thttps://github.com/Schniz/fnm/archive/refs/tags/v'"$v"$'.tar.gz\t'* ]]
+  g=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["decibels"]["version"])')
+  [[ $output == *$'\tdecibels-'"$g"$'.tar.xz\thttps://download.gnome.org/sources/decibels/'"${g%%.*}/decibels-$g"$'.tar.xz\t'* ]]
+  f=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirrorset"]["firefox"]["version"])')
+  [[ $output == *$'\tfirefox-'"$f"$'.source.tar.xz\thttps://archive.mozilla.org/pub/firefox/releases/'"$f/source/firefox-$f"$'.source.tar.xz\t'* ]]
 }
 
-@test "publish-sources.sh puts each pinned version's source next to the packages, once" {
-  d=$(mktemp -d)
-  # fake download: the file holds the URL it came from
-  printf '#!/bin/sh\necho "$1" >> %s/fetched\necho "$1" > "$2"\n' "$d" > "$d/fetch"; chmod +x "$d/fetch"
-  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
+sources_fixture() { # $d: versions.toml with a templated source and a sid rebuild's, a fake site, a fake download
+  d=$(mktemp -d); mkdir -p "$d/web"
+  # the fake download: a file of $d/web by its name, else the URL itself; logs each URL
+  printf '#!/bin/sh\necho "$1" >> %s/fetched\nf=%s/web/${1##*/}\nif [ -f "$f" ]; then cp "$f" "$2"; else echo "$1" > "$2"; fi\n' "$d" "$d" > "$d/fetch"
+  chmod +x "$d/fetch"
+  sum() { printf '%s\n' "$1" | sha256sum | cut -c1-64; }
+  P=https://deb.debian.org/debian/pool/main/q/q
+  printf 'Format: 3.0 (quilt)\nSource: q\nChecksums-Sha256:\n %s 40 q_1.0.orig.tar.gz\n %s 40 q_1.0-1.debian.tar.xz\n' \
+    "$(sum "$P/q_1.0.orig.tar.gz")" "$(sum "$P/q_1.0-1.debian.tar.xz")" > "$d/web/q_1.0-1.dsc"
+  cat > "$d/versions.toml" <<EOF
+[pkg.a]
+version = "1.2.3.4"
+source = ["https://example.org/a/{v1}/a-{v}.tar.gz", "https://github.com/o/a/archive/refs/tags/v{v3}.tar.gz"]
+source_sha256 = { "https://example.org/a/1/a-1.2.3.4.tar.gz" = "$(sum https://example.org/a/1/a-1.2.3.4.tar.gz)", "https://github.com/o/a/archive/refs/tags/v1.2.3.tar.gz" = "$(sum https://github.com/o/a/archive/refs/tags/v1.2.3.tar.gz)" }
+
+[deb.q]
+dsc = "$P/q_1.0-1.dsc"
+sha256 = "$(sha256sum < "$d/web/q_1.0-1.dsc" | cut -c1-64)"
+source = "dsc"
+
+[deb.p]
+dsc = "https://deb.debian.org/debian/pool/main/p/p/p_1-1.dsc"
+sha256 = "$(printf 0%.0s {1..64})"
+EOF
+}
+
+publish_fixture() { VERSIONS_FILE="$d/versions.toml" SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" tools/publish-sources.sh; }
+
+@test "publish-sources.sh puts each pinned version's source next to the packages, once; a sid rebuild's whole source package" {
+  sources_fixture
+  run publish_fixture
   echo "$output"; [ "$status" -eq 0 ]
-  v=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["fnm"]["version"])')
-  grep -qx "https://github.com/Schniz/fnm/archive/refs/tags/v$v.tar.gz" "$d/site/fnm-v$v.tar.gz"
-  f=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirrorset"]["firefox"]["version"])')
-  grep -qx "https://archive.mozilla.org/pub/firefox/releases/$f/source/firefox-$f.source.tar.xz" "$d/site/firefox-$f.source.tar.xz"
-  # {v1}: the version's first part (GNOME's folders)
-  g=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["decibels"]["version"])')
-  grep -qx "https://download.gnome.org/sources/decibels/${g%%.*}/decibels-$g.tar.xz" "$d/site/decibels-$g.tar.xz"
-  q=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["dux-qt-runtime"]["version"])')
-  grep -qx "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v$q.tar.gz" "$d/site/dux-qt-runtime-v$q.tar.gz"
+  [ "$(ls "$d/site" | sort | tr '\n' ' ')" = "a-1.2.3.4.tar.gz a-v1.2.3.tar.gz q_1.0-1.debian.tar.xz q_1.0-1.dsc q_1.0.orig.tar.gz " ]
+  grep -qx https://example.org/a/1/a-1.2.3.4.tar.gz "$d/site/a-1.2.3.4.tar.gz"
+  grep -qx https://github.com/o/a/archive/refs/tags/v1.2.3.tar.gz "$d/site/a-v1.2.3.tar.gz"
+  grep -qx "$P/q_1.0.orig.tar.gz" "$d/site/q_1.0.orig.tar.gz"
+  cmp "$d/web/q_1.0-1.dsc" "$d/site/q_1.0-1.dsc"
+  ! grep -q '/p_' "$d/fetched" || false                # a sid rebuild without source = "dsc" is not published
   n=$(wc -l < "$d/fetched")
-  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
+  run publish_fixture
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$d/fetched")" = "$n" ]              # already there: nothing fetched again
+}
+
+@test "publish-sources.sh publishes no source that is not its pinned sha256 (audit 18 Dec)" {
+  # a source with another sha256 than its pin
+  sources_fixture
+  sed -i "s|\(\"https://example.org/a/1/a-1.2.3.4.tar.gz\" = \"\)[0-9a-f]*|\1$(printf 1%.0s {1..64})|" "$d/versions.toml"
+  run publish_fixture
+  echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"a-1.2.3.4.tar.gz"*"sha256"* ]]
+  [ ! -e "$d/site/a-1.2.3.4.tar.gz" ]
+  # a source whose pinned version has no sha256 (a version moved without one)
+  sources_fixture
+  sed -i 's/^version = "1.2.3.4"/version = "1.2.3.5"/' "$d/versions.toml"
+  run publish_fixture
+  echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"no pinned sha256"*"a-1.2.3.5.tar.gz"* ]]
+  [ ! -e "$d/site/a-1.2.3.5.tar.gz" ]
+  # a .dsc that is not the pinned one
+  sources_fixture
+  echo ' 0000 1 evil.tar.gz' >> "$d/web/q_1.0-1.dsc"
+  run publish_fixture
+  echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"q_1.0-1.dsc"*"sha256"* ]]
+  [ ! -e "$d/site/q_1.0-1.dsc" ]; [ ! -e "$d/site/evil.tar.gz" ]
+  # a file of the source package that is not the one its .dsc lists
+  sources_fixture
+  echo changed > "$d/web/q_1.0.orig.tar.gz"
+  run publish_fixture
+  echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"q_1.0.orig.tar.gz"*"sha256"* ]]
+  [ ! -e "$d/site/q_1.0.orig.tar.gz" ]; [ ! -e "$d/site/q_1.0-1.dsc" ]
 }
 
 @test "publish-upstream.sh keeps a copy of every pinned upstream file, named by its sha256, once" {
@@ -240,9 +312,27 @@ PY
 }
 
 @test "the source URLs of the pinned versions exist upstream" {
-  d=$(mktemp -d)
-  printf '#!/usr/bin/python3\nimport sys,urllib.request\nurllib.request.urlopen(urllib.request.Request(sys.argv[1],method="HEAD",headers={"User-Agent":"roninos-build"}),timeout=60)\nopen(sys.argv[2],"w").write(sys.argv[1])\n' > "$d/head"; chmod +x "$d/head"
-  SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/head" run tools/publish-sources.sh
+  # (network) every file publish-sources.sh would publish answers; a sid rebuild's .dsc is read for its files
+  run list_sources
+  echo "$output"; [ "$status" -eq 0 ]
+  run python3 -I - "$output" <<'PY'
+import re, sys, urllib.request
+def ask(url, method="HEAD"):
+    with urllib.request.urlopen(urllib.request.Request(url, method=method, headers={"User-Agent": "roninos-build"}), timeout=60) as r:
+        return r.read()
+bad = []
+for entry, kind, file, url, sha in (l.split("\t") for l in sys.argv[1].splitlines() if l):
+    try:
+        if kind == "dsc":
+            dsc = ask(url, "GET").decode()
+            for name in re.findall(r"^ [0-9a-f]{64} [0-9]+ (\S+)$", dsc.split("Checksums-Sha256:", 1)[1], re.M):
+                ask(url.rsplit("/", 1)[0] + "/" + name)
+        else:
+            ask(url)
+    except Exception as e:
+        bad.append(f"{entry}: {url}: {e}")
+print("\n".join(bad)); raise SystemExit(1 if bad else 0)
+PY
   echo "$output"; [ "$status" -eq 0 ]
 }
 

@@ -253,6 +253,23 @@ async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatc
                        what="probe again")
 
 
+async def test_closing_after_a_failure_is_not_an_installer_that_could_not_start(fake_env, monkeypatch):
+    # the text console's session counts exits other than 0 and CLOSED_AFTER_FAILURE as an installer
+    # that could not start: "Close" three times said so, and waited 30 s (Fable 18 Dec)
+    from roninos_installer_tui.app import CLOSED_AFTER_FAILURE
+    assert CLOSED_AFTER_FAILURE not in (0, 1)
+    monkeypatch.setenv("FAKE_MODE", "fail")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "failed", what="failed step")
+        await pilot.pause()
+        await pilot.click("#back")                          # "Close"
+        await wait_for(pilot, lambda: app.return_code is not None, what="the installer to close")
+    assert app.return_value == CLOSED_AFTER_FAILURE      # what main() returns as the exit status
+
+
 @pytest.mark.parametrize("mode,message", [
     ("cancel", "The installer didn't get permission to make changes, so nothing was changed."),
     ("crash", "The installation stopped unexpectedly."),
@@ -472,3 +489,21 @@ async def test_progress_news_while_the_next_screen_is_still_opening(fake_env):
             app.sync_screen()         # must not fail
             await pilot.pause()
         assert app.is_running
+
+
+async def test_the_first_key_or_click_tells_the_screen_helper_someone_is_here(fake_env, monkeypatch, tmp_path):
+    # until then roninos-installer-one-screen tries each screen in turn (Fable 18 Dec)
+    flag = tmp_path / "input"
+    monkeypatch.setenv("RONINOS_INSTALLER_INPUT", str(flag))
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        assert not flag.exists()
+        await pilot.press("down")
+        await wait_for(pilot, lambda: flag.exists(), what="the file the first key makes")
+    flag.unlink()
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: flag.exists(), what="the file the first click makes")

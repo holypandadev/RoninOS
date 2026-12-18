@@ -9,7 +9,7 @@ from typing import Optional
 
 from rich.table import Table
 from rich.text import Text
-from textual import on, work
+from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
@@ -480,7 +480,8 @@ class DiskScreen(StepScreen):
                         f"{pr.gb(-(-m.probe_result.min_ronin // pr.GB) * pr.GB)}. Connect a bigger disk, then look again.")
             else:
                 head = m.probe_error or "No disk found"
-                more = "Connect the disk you want to use, then look again."
+                more = ("Connect the disk you want to use, then look again. A disk inside the PC that is not "
+                        "found may need its storage mode set to AHCI in the firmware settings (Intel RST or VMD).")
             widgets = [Static(Text(head, style=f"bold {WHITE}"), classes="nodisk-title"),
                        Static(Text(more, style=GREY))]
             if not probing:
@@ -640,6 +641,11 @@ class InstallingScreen(StepScreen):
         self.query_one("#eta", Static).update(Text(self.app.eta.text(m.percent, time.monotonic()), style=GREY))
 
 
+# "Close" after a failed install: not an installer that could not start, which the text console's
+# session counts (roninos-installer-session: three of those say so and wait, Fable 18 Dec)
+CLOSED_AFTER_FAILURE = 3
+
+
 class FailedScreen(StepScreen):
     title_text = "The installation didn't finish"
     back_label = "Close"
@@ -660,7 +666,7 @@ class FailedScreen(StepScreen):
         pass
 
     def action_back(self):
-        self.app.exit(1)
+        self.app.exit(CLOSED_AFTER_FAILURE)
 
     def action_next(self):
         self.app.try_again()
@@ -729,6 +735,18 @@ class InstallerApp(App):
         self.eta = Eta()
         self.rebooting = False
         self._installing = False
+        # made at the first key or mouse use: someone is at this screen, so the one-screen helper stops
+        # trying the others (roninos-installer-one-screen, Fable 18 Dec)
+        self._input_flag = os.environ.get("RONINOS_INSTALLER_INPUT", "")
+
+    async def on_event(self, event):
+        if self._input_flag and isinstance(event, (events.Key, events.MouseDown)):
+            try:
+                open(self._input_flag, "a").close()
+                self._input_flag = ""
+            except OSError:
+                pass
+        await super().on_event(event)
 
     def on_mount(self):
         self.theme = "textual-dark"

@@ -61,7 +61,10 @@ fake_tree() {
   chmod +x "$t"/tools/*/*.sh
   printf '# gate\nhttp://x/libfoo_1.0_amd64.deb 11 1.0\n' > "$t/mirror/backports.list"
   printf '# Firefox 161.0~build2 from https://m, index of 2026-12-01T00:00:00Z (x)\nhttps://m/firefox_161.0~build2_amd64.deb 44 161.0~build2\n' > "$t/mirror/firefox.list"
-  printf '[mirrorset.backports]\nlist = "mirror/backports.list"\n\n[mirrorset.firefox]\nversion = "161.0"\nlist = "mirror/firefox.list"\n\n[pkg.other]\nversion = "161.0"\n' > "$t/versions.toml"
+  printf '[mirrorset.backports]\nlist = "mirror/backports.list"\n\n[mirrorset.firefox]\nversion = "161.0"\nlist = "mirror/firefox.list"\nsource = ["https://archive.mozilla.org/pub/firefox/releases/{v}/source/firefox-{v}.source.tar.xz"]\nsource_sha256 = { "https://archive.mozilla.org/pub/firefox/releases/161.0/source/firefox-161.0.source.tar.xz" = "%s" }\n\n[pkg.other]\nversion = "161.0"\n' "$(printf 'a%.0s' $(seq 64))" > "$t/versions.toml"
+  # Mozilla's SHA256SUMS of 162.0.1 (the source's line among the others)
+  mkdir -p "$t/moz/162.0.1"; export MOZILLA_RELEASES="file://$t/moz"
+  printf '%s  linux-x86_64/en-US/firefox-162.0.1.tar.xz\n%s  source/firefox-162.0.1.source.tar.xz\n' "$(printf 'c%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))" > "$t/moz/162.0.1/SHA256SUMS"
   echo "https://x/nvidia-driver_620.70.10-1_amd64.deb 00 620.70.10-1" > "$t/packages/roninos-nvidia/mirror.list"
   echo "https://x/nvidia-driver_580.196.11-1_amd64.deb 00 580.196.11-1" > "$t/packages/roninos-nvidia-legacy/mirror.list"
   for p in roninos-nvidia:620.70.10 roninos-nvidia-legacy:580.196.11 roninos-branding:0.6.8; do
@@ -86,13 +89,30 @@ fake_tree() {
   grep -qx 'https://m/firefox-l10n-fr_162.0.1~build1_all.deb 33 162.0.1~build1' "$t/mirror/firefox.list"
   ! grep -q 161.0 "$t/mirror/firefox.list" || false
   grep -qx -- '- Firefox: 161.0 → 162.0.1' "$t/out/watch.md"
-  # only the Firefox entry's version moves
+  # only the Firefox entry's version moves, and its source's sha256 with it, from Mozilla's SHA256SUMS
+  # (tools/publish-sources.sh publishes no source without its pinned sha256)
   [ "$(git -C "$t" diff -U0 versions.toml | grep '^[-+]v')" = "$(printf -- '-version = "161.0"\n+version = "162.0.1"')" ]
+  grep -qx "source_sha256 = { \"https://archive.mozilla.org/pub/firefox/releases/162.0.1/source/firefox-162.0.1.source.tar.xz\" = \"$(printf 'b%.0s' $(seq 64))\" }" "$t/versions.toml"
+  [ "$(grep -c '^source_sha256' "$t/versions.toml")" -eq 1 ]
   [ "$(git -C "$t" diff --name-only | sort | tr '\n' ' ')" = "mirror/firefox.list versions.toml " ]
   # the same release again: nothing moves
   git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm moved
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
   [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]; git -C "$t" diff --quiet -- mirror versions.toml
+}
+
+@test "Firefox does not move while its source's sha256 cannot be read: the source code could not be published" {
+  fake_tree
+  rm "$t/moz/162.0.1/SHA256SUMS"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  echo "$output"; [ "$status" -eq 0 ]; [ ! -s "$t/out/watch-parts" ]
+  [[ "$output" == *"Firefox: the sha256 of its source code could not be read"* ]]
+  grep -q 161.0 "$t/mirror/firefox.list"
+  git -C "$t" diff --quiet -- mirror versions.toml
+  # a SHA256SUMS without the source's line, or with something that is no sha256: the same
+  printf 'zz  source/firefox-162.0.1.source.tar.xz\n' > "$t/moz/162.0.1/SHA256SUMS"
+  run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
+  [ ! -s "$t/out/watch-parts" ]; git -C "$t" diff --quiet -- mirror versions.toml
 }
 
 @test "Mozilla's repository out of reach skips Firefox; an index it did not sign holds Firefox back, said in an issue" {
@@ -713,61 +733,203 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null 2>&1)
   [ ! -s "$d/out/upstream-skipped.txt" ]
 }
 
+signed_index() { # sets $d: test archive keys, a sid index for xone-dkms_0.5-1.dsc and $d/fx.py to sign it
+  # keys made in 2019 (gpg's faked time): good and good2 are Debian's (in good.gpg), exp too but it
+  # expired in 2020, other is not Debian's
+  d=$(mktemp -d); export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"
+  for k in good:never good2:never exp:1y other:never; do
+    gpg --batch --quiet --passphrase '' --faked-system-time 20190101T000000 --quick-gen-key "${k%%:*}" ed25519 sign "${k#*:}" 2>/dev/null
+  done
+  gpg --batch --export good good2 exp > "$d/good.gpg"
+  gpg --batch --export other > "$d/other.gpg"
+  printf 'Format: 3.0 (quilt)\nSource: xone-dkms\n' > "$d/x.dsc"
+  printf 'Package: xone-dkms\nVersion: 0.5-1\nDirectory: pool/main/x/xone-dkms\nChecksums-Sha256:\n %s %s xone-dkms_0.5-1.dsc\n 0000 1 xone-dkms_0.5.orig.tar.gz\n\nPackage: other\nChecksums-Sha256:\n %s 9 other_1-1.dsc\n' \
+    "$(sha256sum < "$d/x.dsc" | cut -c1-64)" "$(wc -c < "$d/x.dsc")" "$(printf 1%.0s {1..64})" | xz > "$d/Sources.xz"
+  cat > "$d/fx.py" <<'PY'
+import base64, datetime, email.utils, hashlib, os, subprocess, sys
+D = os.path.dirname(os.path.abspath(__file__))
+import upstream
+B = "https://deb.debian.org/debian"
+URL = f"{B}/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc"
+files = {f"{B}/dists/sid/InRelease": "InRelease", f"{B}/dists/sid/main/source/Sources.xz": "Sources.xz", URL: "x.dsc"}
+upstream.get = lambda url, accept=None: open(f"{D}/{files[url]}", "rb").read()
+upstream.DEBIAN_KEYRING = f"{D}/good.gpg"
+DSC = hashlib.sha256(open(f"{D}/x.dsc", "rb").read()).hexdigest()
+
+def release(suite="unstable", codename="sid", days=7, extra=""):
+    xz = open(f"{D}/Sources.xz", "rb").read()
+    until = "" if days is None else "Valid-Until: " + email.utils.format_datetime(
+        datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)).replace("-0000", "UTC") + "\n"
+    head = (f"Suite: {suite}\n" if suite else "") + (f"Codename: {codename}\n" if codename else "")
+    return f"Origin: Debian\n{head}{until}{extra}SHA256:\n {hashlib.sha256(xz).hexdigest()} {len(xz)} main/source/Sources.xz\n"
+
+def clearsign(text, *keys):
+    args = ["gpg", "--batch", "--quiet", "--yes", "--faked-system-time", "20190601T000000", "--clearsign"]
+    for k in keys:
+        args += ["-u", k]
+    return subprocess.run(args, input=text.encode(), capture_output=True, check=True).stdout.decode()
+
+def sign(text, *keys):
+    open(f"{D}/InRelease", "w").write(clearsign(text, *keys))
+
+def armor_packets(signed):
+    body = signed.split("-----BEGIN PGP SIGNATURE-----\n", 1)[1].split("-----END PGP SIGNATURE-----", 1)[0]
+    lines = body.split("\n\n", 1)[1].split("\n") if "\n\n" in body else body.split("\n")
+    return base64.b64decode("".join(l for l in lines if l and not l.startswith("=")))
+
+def sign_one_bad(text, good, bad):
+    """text signed by <good>, plus a signature by <bad> made over other text: gpg says BADSIG for it."""
+    a, b = clearsign(text, good), clearsign(text + "tampered\n", bad)
+    raw = armor_packets(a) + armor_packets(b)
+    crc = 0xB704CE
+    for c in raw:
+        crc ^= c << 16
+        for _ in range(8):
+            crc <<= 1
+            if crc & 0x1000000:
+                crc ^= 0x1864CFB
+    b64 = base64.b64encode(raw).decode()
+    arm = "\n".join(b64[i:i + 64] for i in range(0, len(b64), 64))
+    crc = base64.b64encode((crc & 0xFFFFFF).to_bytes(3, "big")).decode()
+    head = a.split("-----BEGIN PGP SIGNATURE-----", 1)[0]
+    open(f"{D}/InRelease", "w").write(f"{head}-----BEGIN PGP SIGNATURE-----\n\n{arm}\n={crc}\n-----END PGP SIGNATURE-----\n")
+
+def check(ok, why, url=URL):
+    upstream._debian_sources.clear()
+    try:
+        got = upstream.sha256(url)
+    except upstream.ChecksumMismatch as e:
+        if ok:
+            print(f"refused, but should pass: {why} ({e})"); sys.exit(1)
+        return
+    if not ok:
+        print(f"not caught: {why}"); sys.exit(1)
+    assert got == DSC, got
+PY
+}
+
 @test "a new .dsc from sid is checked against Debian's signed index before it is pinned (audit 18 Dec)" {
   # its sha256 was taken from the downloaded file alone; now: sid's InRelease, signed by Debian's
   # archive key, gives Sources.xz's sha256, and Sources gives the .dsc's
-  d=$(mktemp -d); export GNUPGHOME="$d/gpg"; mkdir -m 700 "$GNUPGHOME"
-  gpg --batch --quiet --passphrase '' --quick-gen-key test-archive ed25519 sign never 2>/dev/null
-  gpg --batch --export > "$d/good.gpg"
-  GNUPGHOME="$d/gpg2"; mkdir -m 700 "$GNUPGHOME"
-  gpg --batch --quiet --passphrase '' --quick-gen-key other ed25519 sign never 2>/dev/null
-  gpg --batch --export > "$d/other.gpg"
-  GNUPGHOME="$d/gpg"
-  dsc='Format: 3.0 (quilt)
-Source: xone-dkms'
-  printf '%s\n' "$dsc" > "$d/x.dsc"
-  dsha=$(sha256sum < "$d/x.dsc" | cut -c1-64)
-  printf 'Package: xone-dkms\nVersion: 0.5-1\nDirectory: pool/main/x/xone-dkms\nChecksums-Sha256:\n %s %s xone-dkms_0.5-1.dsc\n 0000 1 xone-dkms_0.5.orig.tar.gz\n\nPackage: other\nChecksums-Sha256:\n %s 9 other_1-1.dsc\n' \
-    "$dsha" "$(wc -c < "$d/x.dsc")" "$(printf 1%.0s {1..64})" | xz > "$d/Sources.xz"
-  printf 'Suite: unstable\nSHA256:\n %s %s main/source/Sources.xz\n' "$(sha256sum < "$d/Sources.xz" | cut -c1-64)" "$(wc -c < "$d/Sources.xz")" > "$d/Release"
-  gpg --batch --quiet --clearsign -o "$d/InRelease" "$d/Release"
+  signed_index
   run python3 -I - "$PWD/tools/watch" "$d" <<'PY'
-import sys; sys.path.insert(0, sys.argv[1]); import upstream
-d = sys.argv[2]
-B = "https://deb.debian.org/debian"
-files = {f"{B}/dists/sid/InRelease": "InRelease", f"{B}/dists/sid/main/source/Sources.xz": "Sources.xz",
-         f"{B}/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc": "x.dsc"}
-def get(url, accept=None):
-    return open(f"{d}/{files[url]}", "rb").read()
-upstream.get = get
-url = f"{B}/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc"
-def mismatch(why):
-    upstream._debian_sources.clear()
-    try:
-        upstream.sha256(url); print("not caught:", why); sys.exit(1)
-    except upstream.ChecksumMismatch:
-        pass
-upstream.DEBIAN_KEYRING = f"{d}/good.gpg"
-import hashlib
-assert upstream.sha256(url) == hashlib.sha256(open(f"{d}/x.dsc", "rb").read()).hexdigest()
+import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; from fx import *
+sign(release(), "good"); check(True, "signed by Debian's key")
 # signed by another key
-upstream.DEBIAN_KEYRING = f"{d}/other.gpg"; mismatch("another key")
-upstream.DEBIAN_KEYRING = f"{d}/good.gpg"
+upstream.DEBIAN_KEYRING = f"{D}/other.gpg"; check(False, "another key")
+upstream.DEBIAN_KEYRING = f"{D}/good.gpg"
 # the .dsc changed after Debian listed it
-files[url] = "x2.dsc"; open(f"{d}/x2.dsc", "w").write("Format: 3.0 (quilt)\nSource: evil\n"); mismatch("changed .dsc")
-files[url] = "x.dsc"
+files[URL] = "x2.dsc"; open(f"{D}/x2.dsc", "w").write("Format: 3.0 (quilt)\nSource: evil\n"); check(False, "changed .dsc")
+files[URL] = "x.dsc"
 # a .dsc sid does not list
-files[f"{B}/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"] = "x.dsc"
-try:
-    upstream._debian_sources.clear(); upstream.sha256(f"{B}/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"); print("unlisted"); sys.exit(1)
-except upstream.ChecksumMismatch:
-    pass
+u6 = f"{B}/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"; files[u6] = "x.dsc"; check(False, "unlisted", u6)
 # Sources.xz not the one the signed index names
-open(f"{d}/S2.xz", "wb").write(open(f"{d}/Sources.xz", "rb").read() + b"\0")
-files[f"{B}/dists/sid/main/source/Sources.xz"] = "S2.xz"; mismatch("changed Sources.xz")
+open(f"{D}/S2.xz", "wb").write(open(f"{D}/Sources.xz", "rb").read() + b"\0")
+files[f"{B}/dists/sid/main/source/Sources.xz"] = "S2.xz"; check(False, "changed Sources.xz")
 print("ok")
 PY
   echo "$output"; [ "$status" -eq 0 ]
   # the key it trusts is Debian's archive key, kept beside it
   gpg --show-keys tools/watch/debian-archive-keyring.gpg 2>/dev/null | grep -q 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+}
+
+@test "sid's signed index counts only as sid's and only until its Valid-Until (audit 18 Dec)" {
+  # a signed index of another suite, or an old one replayed after Debian replaced it, was taken
+  signed_index
+  run python3 -I - "$PWD/tools/watch" "$d" <<'PY'
+import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; from fx import *
+for why, text in [("another suite", release(suite="testing", codename="forky")),
+                  ("sid's codename on another suite", release(suite="stable")),
+                  ("another codename", release(codename="forky")),
+                  ("no suite", release(suite=None)), ("no codename", release(codename=None)),
+                  ("expired a day ago", release(days=-1)), ("no Valid-Until", release(days=None))]:
+    sign(text, "good"); check(False, why)
+sign(release(days=1), "good"); check(True, "valid one more day")
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "one good signature by Debian's archive key is enough: an expired or unknown key beside it stops nothing, a bad one does" {
+  # audit 18 Dec: every signature had to check out, so a new Debian key, or one in the keyring
+  # expiring (bullseye's, 15 Jan 2029), would have stopped every move of the sid rebuilds
+  signed_index
+  run python3 -I - "$PWD/tools/watch" "$d" <<'PY'
+import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; from fx import *
+sign(release(), "good", "other"); check(True, "a second signature by a key not in the keyring")
+sign(release(), "good", "exp"); check(True, "a second signature by an expired key of the keyring")
+sign(release(), "exp"); check(False, "only an expired key's signature")
+sign(release(), "other"); check(False, "only an unknown key's signature")
+sign(release(), "exp", "other"); check(False, "an expired and an unknown key")
+sign_one_bad(release(), "good", "good2"); check(False, "a bad signature by a key of the keyring beside a good one")
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "a Debian source whose URL cannot be checked against sid's signed index is never pinned on its own hash" {
+  # audit 18 Dec: only https://deb.debian.org/debian/pool/... was checked; any other form of a
+  # .dsc URL moved the pin to whatever was downloaded
+  run python3 -I - "$PWD/tools/watch" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import upstream
+upstream.get = lambda url, accept=None: b"anything"
+upstream.published_sha256 = lambda url: None
+for url in ["http://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc",
+            "https://ftp.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc",
+            "https://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc?x=1",
+            "https://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc",
+            "https://mirror.example.org/debian/pool/main/x/xone-dkms/xone-dkms_0.6-1.dsc"]:
+    try:
+        upstream.sha256(url); print("pinned on its own hash:", url); sys.exit(1)
+    except upstream.ChecksumMismatch:
+        pass
+    # and a [deb.*] entry at such a URL is not moved
+    text = f'[deb.xone-dkms]\ndsc = "{url}"\nsha256 = "{"0" * 64}"\n'
+    try:
+        upstream.move_deb_entry(text, "deb.xone-dkms", url, "0.7-1"); print("moved:", url); sys.exit(1)
+    except upstream.ChecksumMismatch:
+        pass
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+  # through the daily check: held back and reported, versions.toml as it was
+  d=$(mktemp -d); local src=$PWD
+  printf '[deb.xone-dkms]\ndsc = "http://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.5-1.dsc"\nsha256 = "%s"\n' "$(printf 0%.0s {1..64})" > "$d/versions.toml"
+  cp "$d/versions.toml" "$d/before"
+  (cd "$d" && WATCH_ONLY=xone-dkms python3 -I -c "
+import sys; sys.path.insert(0, '$src/tools/watch'); import upstream
+upstream.sid_version = lambda source: '0.6-1'
+upstream.get = lambda *a, **k: b'anything'
+sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" 2>/dev/null)
+  cmp "$d/versions.toml" "$d/before"
+  grep -q 'xone-dkms: 0.6-1 NOT moved' "$d/out/upstream-report.md"
+}
+
+@test "a version the daily check moves takes its source's sha256 with it, so its source can be published (audit 18 Dec)" {
+  # tools/publish-sources.sh publishes only a source pinned by sha256: a move without the new pin
+  # would leave the new version's source unpublished
+  d=$(mktemp -d); upstream_fake "$d"
+  grep -q 'fnm/archive/refs/tags/v999.0.0.tar.gz" = "ffff' "$d/versions.toml"
+  ! grep -q 'fnm/archive/refs/tags/v1\.' "$d/versions.toml" || false
+  VERSIONS_FILE="$d/versions.toml" SOURCES_PUBLISH="local:$d/never" SOURCES_FETCH=false run tools/publish-sources.sh --list
+  echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *$'\tfnm-v999.0.0.tar.gz\t'* && $output == *$'\tDarkly-v999.0.0.tar.gz\t'* ]]
+  # each sha256 is the one of the new version's own file, also where the build takes the same URL
+  run python3 -I - "$PWD/tools/watch" <<'PY'
+import sys, tomllib; sys.path.insert(0, sys.argv[1]); import upstream
+upstream.sha256 = lambda url: ("a" if url.endswith(".tar.gz") else "b") * 63 + str(len(url) % 10)
+text = """[pkg.darkly]
+version = "0.5.49"
+url = "https://github.com/B/Darkly/archive/refs/tags/v0.5.49.tar.gz"
+sha256 = "%s"
+source = ["https://github.com/B/Darkly/archive/refs/tags/v{v}.tar.gz", "https://x.org/{v1}/d-{v}.src.zip"]
+source_sha256 = { "https://github.com/B/Darkly/archive/refs/tags/v0.5.49.tar.gz" = "%s", "https://x.org/0/d-0.5.49.src.zip" = "%s" }
+""" % ("1" * 64, "1" * 64, "2" * 64)
+e = tomllib.loads(upstream.move_url_entry(text, "pkg.darkly", "0.5.49", "1.0.0"))["pkg"]["darkly"]
+want = {u: upstream.sha256(u) for u in ("https://github.com/B/Darkly/archive/refs/tags/v1.0.0.tar.gz", "https://x.org/1/d-1.0.0.src.zip")}
+assert e["source_sha256"] == want, e["source_sha256"]
+assert e["sha256"] == upstream.sha256(e["url"]) and e["version"] == "1.0.0", e
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
 }

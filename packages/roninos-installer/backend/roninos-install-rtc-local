@@ -1,0 +1,61 @@
+#!/usr/bin/python3 -I
+"""roninos-install-rtc-local TIMEZONE: put the PC's clock (RTC) on local time, as Windows keeps it.
+
+The installed system reads the clock as local time next to Windows (/etc/adjtime LOCAL), but the live
+session kept it in UTC: while its clock is synchronised the kernel writes UTC to it every 11 minutes,
+so both systems would start hours off until synchronised (Fable 18 Dec). So: stop the live session's
+synchronisation, mark the kernel's clock unsynchronised (or it writes UTC again before the restart),
+then write local time with hwclock. Each step that fails is said, never fatal: the install is done.
+"""
+import ctypes, os, subprocess, sys
+
+ADJ_STATUS, STA_UNSYNC = 0x0010, 0x0040
+
+
+class Timex(ctypes.Structure):
+    _fields_ = [("modes", ctypes.c_uint), ("offset", ctypes.c_long), ("freq", ctypes.c_long),
+                ("maxerror", ctypes.c_long), ("esterror", ctypes.c_long), ("status", ctypes.c_int),
+                ("constant", ctypes.c_long), ("precision", ctypes.c_long), ("tolerance", ctypes.c_long),
+                ("time_sec", ctypes.c_long), ("time_usec", ctypes.c_long), ("tick", ctypes.c_long),
+                ("ppsfreq", ctypes.c_long), ("jitter", ctypes.c_long), ("shift", ctypes.c_int),
+                ("stabil", ctypes.c_long), ("jitcnt", ctypes.c_long), ("calcnt", ctypes.c_long),
+                ("errcnt", ctypes.c_long), ("stbcnt", ctypes.c_long), ("tai", ctypes.c_int),
+                ("pad", ctypes.c_int * 11)]
+
+
+def run(*cmd):
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            print(f"roninos-install-rtc-local: {' '.join(cmd)}: {r.stderr.strip()}", file=sys.stderr)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"roninos-install-rtc-local: {cmd[0]}: {e}", file=sys.stderr)
+        return False
+
+
+def unsync():
+    if os.environ.get("RONINOS_ADJTIMEX") == "skip":      # the tests
+        print("kernel clock marked unsynchronised")
+        return True
+    libc = ctypes.CDLL(None, use_errno=True)
+    t = Timex()
+    if libc.adjtimex(ctypes.byref(t)) < 0:
+        return False
+    t.modes, t.status = ADJ_STATUS, t.status | STA_UNSYNC
+    return libc.adjtimex(ctypes.byref(t)) >= 0
+
+
+def main():
+    tz = sys.argv[1] if len(sys.argv) > 1 else ""
+    if not tz or not os.path.isfile(os.path.join("/usr/share/zoneinfo", tz)):
+        sys.exit("usage: roninos-install-rtc-local TIMEZONE")
+    run("timedatectl", "set-ntp", "false")
+    if not unsync():
+        print("roninos-install-rtc-local: the kernel's clock could not be marked unsynchronised", file=sys.stderr)
+    ok = run("env", f"TZ={tz}", "hwclock", "--systohc", "--localtime")
+    print("the PC's clock is on local time" if ok else "the PC's clock stays as it was")
+
+
+if __name__ == "__main__":
+    main()

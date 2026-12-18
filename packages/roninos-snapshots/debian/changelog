@@ -6,6 +6,9 @@ roninos-snapshots (0.1.8) trixie; urgency=medium
     reads its UUID through the automount.
   * Before hibernating, the EFI partition is let go only when its automount
     is below it, and a partition in use is said in the journal.
+  * An EFI partition in use before hibernating is waited for a few seconds;
+    kept mounted through hibernation, it is let go and read afresh on waking
+    before anything is written to it, and left unwritten while still in use.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
 

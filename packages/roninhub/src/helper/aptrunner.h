@@ -12,6 +12,9 @@ public:
     explicit AptRunner(QObject *parent = nullptr);
     void start(const QStringList &args, AptMode mode);
     bool isRunning() const;
+    AptMode mode() const { return m_mode; }
+    // ends the apt-get running (SIGTERM): for a download only, which leaves nothing half-installed
+    void cancel();
 
     // Synchronous helpers for quick read-only queries (simulations).
     static QString simulate(const QStringList &args, int *exitCode = nullptr);
