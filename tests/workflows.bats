@@ -233,3 +233,7 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   run awk '/- name: The firewall against real packets/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
   [[ $output == *"sudo tests/firewall-netns.sh packages/roninos-tuning/files/firewall.nft"* ]]
 }
+
+@test "CI runs the kernel TLS block against a real kernel (CVE-2026-145930)" {
+  grep -q 'run: sudo tests/ktls-block.sh packages/roninos-tuning/files/no-ktls.conf' .github/workflows/ci.yml
+}
