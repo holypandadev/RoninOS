@@ -477,14 +477,35 @@ PY
               config = function(c) print("kb " .. c.input.kb_layout .. "/" .. c.input.kb_variant
                                          .. " logo " .. tostring(c.misc.disable_hyprland_logo)) end}'
   printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT="nodeadkeys"\nXKBOPTIONS=""\n' > "$home/kb"
-  run env RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
+  run env RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'env DMS_RUN_GREETER=1\nkb es/nodeadkeys logo true')" ]
   # unquoted values, as setupcon writes them too
   printf 'XKBLAYOUT=de\nXKBVARIANT=\n' > "$home/kb"
-  run env RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
+  run env RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE="$home/kb" lua5.4 -e "$stub" "$g"
   [ "${lines[1]}" = "kb de/ logo true" ]
   # no keyboard file: US, as before
-  run env RONINOS_KEYBOARD_FILE="$home/none" lua5.4 -e "$stub" "$g"
+  run env RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE="$home/none" lua5.4 -e "$stub" "$g"
   [ "${lines[1]}" = "kb us/ logo true" ]
+}
+
+@test "the login screen speaks the language chosen when installing (greetd gives it no LANG: VM 18 Dec)" {
+  # it said "Password..." on a Spanish install while the lock screen said "Contrasena..."
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  command -v lua5.4 >/dev/null || { apt-get update -qq && apt-get install -y -qq lua5.4 >/dev/null; }
+  stub='hl = {env = function(k, v) print("env " .. k .. "=" .. v) end, config = function(c) end}'
+  printf '# set by the installer\nLANG=es_ES.UTF-8\n' > "$home/loc"
+  run env RONINOS_LOCALE_FILE="$home/loc" RONINOS_KEYBOARD_FILE=/nonexistent lua5.4 -e "$stub" "$g"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'env LANG=es_ES.UTF-8\nenv DMS_RUN_GREETER=1')" ]
+  # quoted, as update-locale writes it
+  printf 'LANG="de_DE.UTF-8"\n' > "$home/loc"
+  run env RONINOS_LOCALE_FILE="$home/loc" RONINOS_KEYBOARD_FILE=/nonexistent lua5.4 -e "$stub" "$g"
+  [ "${lines[0]}" = "env LANG=de_DE.UTF-8" ]
+  # no locale file, or no LANG in it: nothing set (English)
+  printf 'LC_TIME=es_ES.UTF-8\n' > "$home/loc"
+  for f in "$home/loc" "$home/none"; do
+    run env RONINOS_LOCALE_FILE="$f" RONINOS_KEYBOARD_FILE=/nonexistent lua5.4 -e "$stub" "$g"
+    [ "$output" = "env DMS_RUN_GREETER=1" ]
+  done
 }
