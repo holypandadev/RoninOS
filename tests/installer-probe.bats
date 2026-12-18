@@ -1081,12 +1081,16 @@ EOF2
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   bin=$(mktemp -d)
   printf '#!/bin/sh\necho "timedatectl $*" >> %s/calls\n' "$bin" > "$bin/timedatectl"
+  printf '#!/bin/sh\necho "systemctl $*" >> %s/calls\n' "$bin" > "$bin/systemctl"
   printf '#!/bin/sh\necho "hwclock $* TZ=$TZ" >> %s/calls\n' "$bin" > "$bin/hwclock"
   chmod +x "$bin"/*
   run env PATH="$bin:$PATH" RONINOS_ADJTIMEX=skip "$h" Europe/Madrid
   echo "$output"; cat "$bin/calls"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 1p "$bin/calls")" = "timedatectl set-ntp false" ]
+  # the sync stopped without timedatectl, which makes the live system's systemd reload (CI 18 Dec:
+  # the alongside install test caught it); stopping a unit reloads nothing
+  [ "$(sed -n 1p "$bin/calls")" = "systemctl stop systemd-timesyncd.service" ]
+  ! grep -q timedatectl "$bin/calls" || false
   [ "$(sed -n 2p "$bin/calls")" = "hwclock --systohc --localtime TZ=Europe/Madrid" ]
   [[ $output == *"kernel clock marked unsynchronised"*"the PC's clock is on local time"* ]]
   # hwclock failing (a VM without a clock): said, and the install is not failed by it

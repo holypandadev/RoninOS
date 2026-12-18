@@ -4,8 +4,10 @@
 The installed system reads the clock as local time next to Windows (/etc/adjtime LOCAL), but the live
 session kept it in UTC: while its clock is synchronised the kernel writes UTC to it every 11 minutes,
 so both systems would start hours off until synchronised (Fable 18 Dec). So: stop the live session's
-synchronisation, mark the kernel's clock unsynchronised (or it writes UTC again before the restart),
-then write local time with hwclock. Each step that fails is said, never fatal: the install is done.
+time sync (systemd-timesyncd: stopped, not "timedatectl set-ntp false", which makes systemd reload
+itself under the installer; CI 18 Dec), mark the kernel's clock unsynchronised (or it writes UTC
+again before the restart), then write local time with hwclock (util-linux-extra). Each step that
+fails is said, never fatal: the install is done.
 """
 import ctypes, os, subprocess, sys
 
@@ -50,7 +52,7 @@ def main():
     tz = sys.argv[1] if len(sys.argv) > 1 else ""
     if not tz or not os.path.isfile(os.path.join("/usr/share/zoneinfo", tz)):
         sys.exit("usage: roninos-install-rtc-local TIMEZONE")
-    run("timedatectl", "set-ntp", "false")
+    run("systemctl", "stop", "systemd-timesyncd.service")
     if not unsync():
         print("roninos-install-rtc-local: the kernel's clock could not be marked unsynchronised", file=sys.stderr)
     ok = run("env", f"TZ={tz}", "hwclock", "--systohc", "--localtime")

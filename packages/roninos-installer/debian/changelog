@@ -53,8 +53,9 @@ roninos-installer (0.1.15) trixie; urgency=medium
     30 seconds: a broken panel no longer hides it. TVs that give their shape
     instead of their size (160 x 90 mm) count as TVs.
   * With Windows on the PC, the PC's clock itself is set to local time at
-    the end of the install, the live session's time sync stopped first, so
-    both systems start with the right time.
+    the end of the install (hwclock, from util-linux-extra), the live
+    session's time sync stopped first, so both systems start with the right
+    time.
   * A USB stick or disk is never the one said to be too small; with no disk
     found, the message says a disk inside the PC may need AHCI mode (Intel
     RST or VMD).
