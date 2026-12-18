@@ -164,11 +164,16 @@ teardown_file() {
 # --- the source code of the copyleft programs RoninOS ships as finished binaries (audit 2026-12-12)
 
 @test "every program shipped as an upstream binary under a copyleft licence lists its source code" {
-  # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Firefox MPL-2.0 (with LGPL parts), PeaZip LGPL-3
+  # fnm GPL-3, matugen GPL-2, Zed GPL-3/AGPL-3, Firefox MPL-2.0 (with LGPL parts), PeaZip LGPL-3;
+  # and the copyleft programs built here from an upstream tarball (audit 18 Dec: dux-qt-runtime's
+  # LGPL-3 source was not kept): dux-qt-runtime and textual-image LGPL-3, adw-gtk3 LGPL-2.1,
+  # Darkly GPL-2+, Decibels GPL-3
   run python3 - <<'PY'
 import tomllib
 d = tomllib.load(open("versions.toml", "rb"))
-need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirrorset", "firefox"), ("mirror", "peazip")}
+need = {("pkg", "fnm"), ("files", "matugen"), ("files", "zed"), ("mirrorset", "firefox"), ("mirror", "peazip"),
+        ("pkg", "dux-qt-runtime"), ("pkg", "python3-textual-image"), ("pkg", "adw-gtk3"), ("pkg", "darkly"),
+        ("pkg", "decibels")}
 bad = [f"{k}.{n}" for k, n in sorted(need) if not d.get(k, {}).get(n, {}).get("source")]
 print("no source:", bad) if bad else None
 raise SystemExit(1 if bad else 0)
@@ -186,6 +191,11 @@ PY
   grep -qx "https://github.com/Schniz/fnm/archive/refs/tags/v$v.tar.gz" "$d/site/fnm-v$v.tar.gz"
   f=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["mirrorset"]["firefox"]["version"])')
   grep -qx "https://archive.mozilla.org/pub/firefox/releases/$f/source/firefox-$f.source.tar.xz" "$d/site/firefox-$f.source.tar.xz"
+  # {v1}: the version's first part (GNOME's folders)
+  g=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["decibels"]["version"])')
+  grep -qx "https://download.gnome.org/sources/decibels/${g%%.*}/decibels-$g.tar.xz" "$d/site/decibels-$g.tar.xz"
+  q=$(python3 -c 'import tomllib;print(tomllib.load(open("versions.toml","rb"))["pkg"]["dux-qt-runtime"]["version"])')
+  grep -qx "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v$q.tar.gz" "$d/site/dux-qt-runtime-v$q.tar.gz"
   n=$(wc -l < "$d/fetched")
   SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" run tools/publish-sources.sh
   [ "$status" -eq 0 ]

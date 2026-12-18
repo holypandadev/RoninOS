@@ -327,6 +327,8 @@ HubService::HubService(QObject *parent) : QObject(parent)
             m_idle.start();   // still busy: look again in a minute
     });
     m_idle.start();
+    m_stopCheck.setInterval(500);
+    connect(&m_stopCheck, &QTimer::timeout, this, &HubService::checkStop);
     connect(&m_apt, &AptRunner::progress, this, [this](int percent, const QString &phase) {
         if (!m_current.isEmpty()) {
             emit Progress(m_current, percent, phase);
@@ -336,6 +338,26 @@ HubService::HubService(QObject *parent) : QObject(parent)
 }
 
 void HubService::touch() { m_idle.start(); }
+
+void HubService::stopWhenIdle(std::function<void()> quit)
+{
+    m_stop = std::move(quit);
+    m_idle.stop();
+    checkStop();
+    if (m_stop)
+        m_stopCheck.start();
+}
+
+void HubService::checkStop()
+{
+    // a password still being typed is not waited for: nothing has started yet
+    if (!m_stop || m_apt.isRunning() || !m_current.isEmpty() || repairing())
+        return;
+    m_stopCheck.stop();
+    auto stop = std::move(m_stop);
+    m_stop = nullptr;
+    stop();
+}
 
 bool HubService::reject(const QString &error, const QString &message)
 {
@@ -354,6 +376,9 @@ bool HubService::reject(const QString &error, const QString &message)
 // never the helper. Without `interactive`, polkit answers at once and never shows a prompt.
 QString HubService::authorize(const QString &action, bool interactive, const std::function<QString()> &next)
 {
+    // shutting down (stopWhenIdle): nothing new starts, or it would push the stop back
+    if (m_stop)
+        return reject(QStringLiteral("ShuttingDown"), QStringLiteral("The PC is shutting down.")), QString();
     if (repairing() && action != QLatin1String("org.roninos.hub.settings"))
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is finishing an install that was cut off. Try again in a minute.")), QString();
     QVariant now;

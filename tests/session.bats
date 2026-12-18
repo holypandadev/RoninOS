@@ -537,3 +537,40 @@ PY
   [ "$status" -eq 0 ]
   [ "$output" = "kb us,ru/,/grp:alt_shift_toggle" ]
 }
+
+@test "NumLock is on at the login screen as on the desktop: a PIN-like password on the number pad types (audit 18 Dec)" {
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  command -v lua5.4 >/dev/null || { apt-get update -qq && apt-get install -y -qq lua5.4 >/dev/null; }
+  stub='hl = {env = function() end, config = function(c) if c.input then print("numlock " .. tostring(c.input.numlock_by_default)) end end}'
+  run env RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE=/nonexistent lua5.4 -e "$stub" "$g"
+  [ "$status" -eq 0 ]
+  [ "$output" = "numlock true" ]
+}
+
+@test "with no graphics driver (safe graphics, or none for the card) the login is a text one that says how to fix it, not a black screen (audit 18 Dec)" {
+  s="$x/usr/lib/roninos/greeter-start"
+  [ -x "$s" ]
+  bin=$(mktemp -d); dri=$(mktemp -d)
+  printf '#!/bin/sh\necho "dms-greeter $*"\n' > "$bin/dms-greeter"
+  printf '#!/bin/sh\necho "agreety $*"\n' > "$bin/agreety"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/udevadm"; printf '#!/bin/sh\nexit 0\n' > "$bin/sleep"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_DRI="$dri" RONINOS_AGREETY="$bin/agreety" RONINOS_DMS_GREETER="$bin/dms-greeter" "$s"
+  [ "$output" = "agreety --cmd /usr/lib/roninos/text-session" ]
+  touch "$dri/card0"
+  run env PATH="$bin:$PATH" RONINOS_DRI="$dri" RONINOS_AGREETY="$bin/agreety" RONINOS_DMS_GREETER="$bin/dms-greeter" "$s"
+  [ "$output" = "dms-greeter --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter" ]
+  # the text session says what happened and how to get the driver, then gives a shell
+  t="$x/usr/lib/roninos/text-session"
+  run env SHELL=/bin/true sh "$t" </dev/null
+  [[ $output == *"The desktop could not start"* ]]
+  [[ $output == *"sudo apt install roninos-nvidia"* ]]
+  [[ $output == *"nmtui"* ]]
+}
+
+@test "the installed boot menu's recovery entries are safe graphics ones, which start to a login (audit 18 Dec)" {
+  # Debian's recovery mode went to a root shell that refuses (root is locked): a dead end
+  c="$BATS_TEST_DIRNAME/../packages/roninos-branding/files/grub/roninos.cfg"
+  run sh -c ". '$c'; echo \"\$GRUB_CMDLINE_LINUX_RECOVERY|\$GRUB_RECOVERY_TITLE\""
+  [ "$output" = "nomodeset|safe graphics" ]
+}

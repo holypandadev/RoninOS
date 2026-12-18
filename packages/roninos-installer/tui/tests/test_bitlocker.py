@@ -30,11 +30,20 @@ async def test_a_bitlocker_disk_says_why_windows_cannot_stay_and_what_to_do(fake
     m.apply_probe(bitlocker_probe(fake_env["tmp"]).read_text())
     m.choose_disk(0)
     assert "BitLocker" in m.bitlocker_note and "turn off" in m.bitlocker_note
-    m.mode = "free"                     # RoninOS goes in free space: nothing is said about making room
-    assert m.bitlocker_note == ""
-    m.mode = "whole"
+    # the same in every mode, so it is there from the first view (audit 18 Dec: drawn once, it was
+    # empty in "free", the first mode, and never came back on "Use a whole disk")
+    for mode in ("free", "whole", "alongside"):
+        m.mode = mode
+        assert "turn off" in m.bitlocker_note and "recovery key" in m.bitlocker_note
+    # another disk chosen, BitLocker still on this PC: Windows may ask for its recovery key after
+    # RoninOS is installed (its boot changes), so it is said wherever RoninOS goes (audit 18 Dec)
     m.choose_disk(1)
-    assert m.bitlocker_note == ""
+    assert "recovery key" in m.bitlocker_note and "turn off" not in m.bitlocker_note
+    # no BitLocker anywhere: nothing
+    m2 = st.Model(Paths.from_environment())
+    m2.apply_probe((FIXTURES / "probe.json").read_text())
+    m2.choose_disk(0)
+    assert m2.bitlocker_note == ""
 
     app = InstallerApp(Paths.from_environment(), start_jobs=False)
     async with app.run_test(size=(120, 40)) as pilot:

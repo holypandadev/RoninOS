@@ -462,7 +462,7 @@ check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is s
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 check('XKBLAYOUT="es"' in sh.run("cat /mnt/t/etc/default/keyboard"), "the keyboard is set")
 check("LANG=es_ES.UTF-8" in sh.run("cat /mnt/t/etc/default/locale"), "the language is set")
-check("dms-greeter" in sh.run("cat /mnt/t/etc/greetd/config.toml") and "initial_session" not in sh.run("cat /mnt/t/etc/greetd/config.toml"),
+check("/usr/lib/roninos/greeter-start" in sh.run("cat /mnt/t/etc/greetd/config.toml") and "initial_session" not in sh.run("cat /mnt/t/etc/greetd/config.toml"),
       "a login screen with a password, no automatic login")
 check(f'"lastSuccessfulUser": "{USER}"' in sh.run("cat /mnt/t/var/cache/dms-greeter/.local/state/memory.json") and
       "roninos-theme.json" in sh.run("grep customThemeFile /mnt/t/var/cache/dms-greeter/settings.json"),
@@ -573,11 +573,26 @@ time.sleep(25)
 check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")
 check("LANG=es_ES.UTF-8" in sh.run("tr '\\0' '\\n' < /proc/$(pgrep -o -f '^/usr/bin/dms-greeter ')/environ | grep '^LANG='"),
       "the login screen speaks the chosen language")
+# the firewall is up before the network (audit 18 Dec); its rules are tested with real packets in
+# tests/firewall-netns.sh
+check("policy drop" in sh.run("nft list chain inet roninos_firewall input 2>&1"), "the firewall is on")
+# kernel TLS stays off until the kernel has the fix for CVE-2026-145930: a program asking for it
+# (TCP_ULP "tls", which loads the module on demand) gets nothing loaded
+sh.run("python3 -c \"import socket; socket.socket().setsockopt(6, 31, b'tls')\" 2>/dev/null; true")
+check(sh.run("grep -c '^tls ' /proc/modules || true").strip() == "0", "kernel TLS cannot load (CVE-2026-145930)")
+check(sh.run("systemctl is-active roninos-firewall.service") == "active", "the firewall's service ran")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))
 LOG.write(sh.run("systemctl --failed --no-legend --plain 2>&1; journalctl -b -p err --no-pager 2>&1 | tail -n 30") + "\n")
 check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "no service failed during start-up")
+# Debian's security fixes reach the installed PC: the source automatic updates take them from (audit
+# 18 Dec: no test looked at it)
+srcs = sh.run("cat /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null")
+check(re.search(r"^deb https?://security\.debian\.org/\S* ?trixie-security main", srcs, re.M) is not None or
+      re.search(r"^URIs: https?://security\.debian\.org/[\s\S]*?^Suites: .*trixie-security", srcs, re.M) is not None,
+      "the installed system's sources include trixie-security")
+log("apt-cache policy:\n" + sh.run("apt-cache policy 2>&1 | grep -E 'trixie|RoninOS' | head -n 20", 60))
 # What the person chose works in the running system, not only in its files.
 check(sh.run("timedatectl show -p Timezone --value") == "Europe/Madrid", "the clock uses the chosen time zone")
 check(sh.run("hostname") == f"{USER}-pc", "the computer has the chosen name")

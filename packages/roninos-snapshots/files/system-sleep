@@ -15,9 +15,12 @@ case $2 in
 esac
 if [ "$1" = pre ]; then
     esp=${RONINOS_ESP:-/boot/efi}
-    if mountpoint -q "$esp" 2>/dev/null && [ "$(findmnt -no FSTYPE "$esp" 2>/dev/null | tail -n 1)" != autofs ]; then
+    # only when the automount is below it, so it comes back when read again
+    types=$(findmnt -no FSTYPE "$esp" 2>/dev/null)
+    if mountpoint -q "$esp" 2>/dev/null && printf '%s\n' "$types" | grep -qx autofs &&
+        [ "$(printf '%s\n' "$types" | tail -n 1)" != autofs ]; then
         sync -f "$esp"
-        umount "$esp" || true
+        umount "$esp" 2>/dev/null || echo "roninos-snapshots: $esp is in use and stays mounted while the PC hibernates" >&2
     fi
     exit 0
 fi

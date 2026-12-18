@@ -119,6 +119,10 @@ teardown() { rm -rf "${W:-}"; }
   grep -qw 'nomodeset' <<<"$safe"
   grep -qw 'roninos.text' <<<"$safe"
   ! grep -qwE 'nosmp|noapic|quiet|splash' <<<"$safe" || false
+  # no beep at every start, and the stick says it is RoninOS (audit 18 Dec)
+  ! grep -qE '^[[:space:]]*(insmod play|play )' "$BATS_TEST_TMPDIR/grub/config.cfg" || false
+  xorriso -osirrox on -indev "$ISO" -extract /.disk/info "$BATS_TEST_TMPDIR/info" >/dev/null 2>&1
+  grep -q '^RoninOS ' "$BATS_TEST_TMPDIR/info"
 }
 
 @test "the live system has a Hyprland new enough for the Lua configuration (0.57 or later)" {
@@ -285,4 +289,15 @@ teardown() { rm -rf "${W:-}"; }
   for p in network-manager wpasupplicant wireless-regdb systemd-timesyncd alsa-ucm-conf alsa-topology-conf console-setup kbd avahi-daemon dnsmasq-base; do
     grep -qE "^$p(:[a-z0-9]+)?[[:space:]]" "$W/packages" || { echo "missing $p"; false; }
   done
+}
+
+@test "the system gets Debian's security fixes: trixie-security, trixie-updates and RoninOS's repository are in its sources (audit 18 Dec)" {
+  # automatic updates take only Debian's security fixes (tests/meta.bats): without the source they
+  # would run and find nothing, with every other test green
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/root" "$W/fs.squashfs" etc/apt/sources.list etc/apt/sources.list.d >/dev/null
+  s=$(cat "$W/root/etc/apt/sources.list" "$W/root"/etc/apt/sources.list.d/* 2>/dev/null)
+  grep -qE '^deb https?://security\.debian\.org/(debian-security/?)? trixie-security main' <<<"$s"
+  grep -qE '^deb https?://deb\.debian\.org/debian/? trixie-updates main' <<<"$s"
+  grep -qx 'URIs: https://github.com/holypandadev/RoninOS/releases/latest/download/' <<<"$s"
 }

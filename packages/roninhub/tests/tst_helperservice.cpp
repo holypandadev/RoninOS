@@ -422,6 +422,49 @@ private slots:
         qunsetenv("RONINHUB_APT_GET");
     }
 
+    // At shutdown systemd sends SIGTERM to the helper alone (KillMode=mixed): it stops only once the
+    // apt work running is done, so a shutdown never cuts dpkg off halfway (audit 18 Dec: it died at
+    // once, and the 30 minutes it was given went unused).
+    void a_shutdown_waits_for_the_apt_work_running()
+    {
+        const QString apt = state.path() + "/apt-get-slow2";
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\ncase \"$*\" in -s*) exit 0;; esac\nsleep 2\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        fakeModules(true);
+        // nothing running: it stops at once
+        int stopped = 0;
+        service->stopWhenIdle([&] { ++stopped; });
+        QCOMPARE(stopped, 1);
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("InstallDriver");
+        call << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        stopped = 0;
+        service->stopWhenIdle([&] { ++stopped; });
+        QTest::qWait(500);
+        QCOMPARE(stopped, 0);                       // apt is still working
+        // nothing new starts once the PC is shutting down: it would push the stop back
+        QDBusMessage more = callHelper("InstallDriver");
+        more << QStringLiteral("nvidia");
+        QDBusPendingCallWatcher refusedCall(QDBusConnection::sessionBus().asyncCall(more, 5000));
+        QTRY_VERIFY(refusedCall.isFinished());
+        QVERIFY(refusedCall.isError());
+        QVERIFY2(refusedCall.error().name().endsWith(QLatin1String("ShuttingDown")), qPrintable(refusedCall.error().name()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 3000);   // and then it stops, once
+        QTest::qWait(1500);
+        QCOMPARE(stopped, 1);
+        qunsetenv("RONINHUB_APT_GET");
+    }
+
     // A fake apt-get: simulations print `sim`, --print-uris prints one file, every call is logged.
     QString fakeApt(const QString &sim, const QString &uris = QStringLiteral("'http://x/bash_5.3_amd64.deb' bash_5.3_amd64.deb 1234 SHA256:0"))
     {

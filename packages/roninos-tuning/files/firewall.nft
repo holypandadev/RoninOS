@@ -1,0 +1,31 @@
+#!/usr/sbin/nft -f
+# RoninOS's firewall (roninos-firewall.service): nothing from the network reaches this PC unless it
+# asked for it, so services that listen on the network (printing: cups-browsed; avahi) are not open to
+# everyone on a public WiFi (audit 18 Dec). Answers to the PC's own connections come back; the few
+# things a desktop needs from its local network stay open. Only incoming traffic: containers' and
+# VMs' forwarded traffic is not touched. Its own table, so docker's or another firewall's stay apart.
+table inet roninos_firewall
+delete table inet roninos_firewall
+table inet roninos_firewall {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iif lo accept
+        # containers and VMs on this PC reach it (docker and its compose networks, podman, libvirt,
+        # Waydroid, Incus/LXD), and the person's own devices over Tailscale
+        iifname { "docker0", "br-*", "podman*", "virbr*", "waydroid*", "incusbr*", "lxdbr*", "tailscale0" } accept
+        # ping, path MTU, and IPv6's neighbour discovery and address setup
+        meta l4proto { icmp, ipv6-icmp } accept
+        # addresses from the router (DHCP, DHCPv6)
+        udp dport 68 accept
+        ip6 saddr fe80::/10 udp dport 546 accept
+        # mDNS: printers, speakers and other devices found on the network
+        udp dport 5353 accept
+        # Steam: games and Remote Play on the local network, and game transfers between PCs
+        udp dport 27031-27036 accept
+        tcp dport { 27036, 27037, 27040 } accept
+        # more open ports, one rule per line (e.g. "tcp dport 53317 accept" for LocalSend)
+        include "/etc/roninos/firewall.d/*.nft"
+    }
+}

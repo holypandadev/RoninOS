@@ -157,6 +157,8 @@ def read_keyboards(evdev_lst: str) -> List[Keyboard]:
         if not desc:
             continue
         if section == "layout":
+            if name == "custom":    # "A user-defined custom Layout": empty until someone writes it
+                continue
             out.append(Keyboard(name, "", desc))
         else:
             layout, sep, rest = desc.partition(": ")

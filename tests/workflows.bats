@@ -214,7 +214,22 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   # in CI's "Build all packages" step, beside the build cache
   run awk '/- name: Build all packages/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
   echo "$output"
-  [[ $output == *"RONINOS_REPRO_CHECK: \${{ github.event_name == 'pull_request' && '1' || '' }}"* ]]
+  [[ $output == *"RONINOS_REPRO_CHECK: \${{ steps.changed.outputs.list }}"* ]]
+  # the list: only on pull requests, from their base; all when it cannot be read (review 18 Dec)
+  run awk '/- name: The packages this pull request changes/ { s = 1 } s && /- name: Build all packages/ { exit } s' .github/workflows/ci.yml
+  echo "$output"
+  [[ $output == *"if: github.event_name == 'pull_request'"* ]]
+  [[ $output == *"id: changed"* ]]
+  [[ $output == *'BASE: ${{ github.event.pull_request.base.sha }}'* ]]
+  [[ $output == *'tools/changed-packages.sh "$BASE") || l=all'* ]]
+  # a build that hangs does not hold the runner for six hours
+  run awk '/^  packages:/ { s = 1; next } s && /^  [a-z]/ { exit } s' .github/workflows/ci.yml
+  [[ $output == *"timeout-minutes: "* ]]
   [[ $output == *"RONINOS_DEB_CACHE: out/deb-cache"* ]]
   ! grep -q RONINOS_REPRO_CHECK .github/workflows/iso.yml || false
+}
+
+@test "CI runs the firewall's rules against real packets (audit 18 Dec)" {
+  run awk '/- name: The firewall against real packets/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
+  [[ $output == *"sudo tests/firewall-netns.sh packages/roninos-tuning/files/firewall.nft"* ]]
 }

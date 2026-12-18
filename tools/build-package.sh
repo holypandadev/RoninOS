@@ -212,12 +212,19 @@ else
   # be the same both times. CI and the ISO build apart and only the same files are published
   # (tools/same-debs.sh); a package that differs between builds used to pass while both took it from
   # the build cache, until one built it afresh (audit 18 Dec).
-  [ -n "${RONINOS_REPRO_CHECK:-}" ] && { cp -a "$src" "$work/.again" || die "cannot copy the source of $name"; }
+  # The value names the packages to check (tools/changed-packages.sh: those a pull request changes),
+  # or is "all" (or 1).
+  repro=""
+  case " ${RONINOS_REPRO_CHECK:-} " in
+    "  ") ;;
+    *" all "* | " 1 " | *" $name "*) repro=1 ;;
+  esac
+  [ -n "$repro" ] && { cp -a "$src" "$work/.again" || die "cannot copy the source of $name"; }
   build() {
     DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
   }
   build
-  if [ -n "${RONINOS_REPRO_CHECK:-}" ]; then
+  if [ -n "$repro" ]; then
     mkdir "$work/.first"; mv "$work"/*.deb "$work/.first/"
     cd "$work"; rm -rf "$src"; mv "$work/.again" "$src"; cd "$src"
     build
@@ -226,7 +233,8 @@ else
       n=${f##*/}
       if ! cmp -s "$f" "$work/$n"; then
         echo "build-package: $n is not the same file when built twice (it is not reproducible: CI's and the ISO's builds would differ, and it could not be published)" >&2
-        command -v diffoscope >/dev/null && diffoscope --text - "$f" "$work/$n" 2>/dev/null | head -n 40 >&2
+        # diffoscope exits 1 when the files differ: that must not end the script before it says so
+        if command -v diffoscope >/dev/null; then diffoscope --text - "$f" "$work/$n" 2>/dev/null | head -n 40 >&2 || true; fi
         same=
       fi
     done

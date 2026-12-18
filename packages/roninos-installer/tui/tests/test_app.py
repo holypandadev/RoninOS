@@ -38,10 +38,14 @@ async def walk_to_summary(app, pilot, seen):
     assert "Your keyboard" in seen[-1] and app.model.dot == 2
     await pilot.press("enter")
     await wait_for(pilot, lambda: m.step == "timezone", what="time zone step")
-    await wait_for(pilot, lambda: m.timezone == "Atlantic/Canary", what="time zone guess")
+    # chosen from the language, never looked up online: geoip sent the person's address to a
+    # third party without saying so (audit 18 Dec)
+    assert m.timezone == "Europe/Madrid"
     await pilot.pause()
     seen.append(screen_text(app))
-    assert "Canary" in seen[-1] and "Detected automatically" in seen[-1]
+    assert "Madrid" in seen[-1] and "Detected automatically" not in seen[-1]
+    calls = open(os.environ["FAKE_CALLS"]).read()   # the disk probe ran: the file is there
+    assert "probe" in calls and "--timezone-guess" not in calls
     await pilot.press("enter")
     await wait_for(pilot, lambda: m.step == "account", what="account step")
     await type_text(pilot, "maria")
@@ -63,7 +67,7 @@ async def walk_to_summary(app, pilot, seen):
     seen.append(screen_text(app))
     text = seen[-1]
     assert "Does everything look right?" in text
-    for value in ("Español (España)", "Spanish", "Canary", "maria", "maria-pc", "••••"):
+    for value in ("Español (España)", "Spanish", "Madrid", "maria", "maria-pc", "••••"):
         assert value in text, value
 
 
@@ -95,7 +99,6 @@ def assert_password_hidden(env, seen):
 
 
 async def test_walk_whole_disk(fake_env, monkeypatch):
-    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
     seen = []
     app = make_app()
     async with app.run_test(size=SIZE) as pilot:
@@ -117,7 +120,7 @@ async def test_walk_whole_disk(fake_env, monkeypatch):
         cfg = await finish_install(app, pilot, seen, fake_env)
     assert cfg == {"DISK": "/dev/sda", "MODE": "whole", "USERNAME": "maria", "PASSWORD": PASSWORD,
                    "HOSTNAME": "maria-pc", "LOCALE": "es_ES.UTF-8", "KEYBOARD_LAYOUT": "es",
-                   "KEYBOARD_VARIANT": "", "TIMEZONE": "Atlantic/Canary"}
+                   "KEYBOARD_VARIANT": "", "TIMEZONE": "Europe/Madrid"}
     calls = fake_env["calls"].read_text()
     assert "probe --keyboard es" in calls
     assert "backend --config " in calls
@@ -125,7 +128,6 @@ async def test_walk_whole_disk(fake_env, monkeypatch):
 
 
 async def test_walk_alongside_with_split(fake_env, monkeypatch):
-    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
     seen = []
     app = make_app()
     m = app.model
@@ -175,7 +177,6 @@ async def test_walk_alongside_with_split(fake_env, monkeypatch):
 
 async def test_walk_free_space_next_to_another_linux(fake_env, monkeypatch):
     monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe-free.json"))
-    monkeypatch.setenv("FAKE_TZ", "Atlantic/Canary")
     seen = []
     app = make_app()
     m = app.model

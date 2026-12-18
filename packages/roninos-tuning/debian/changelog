@@ -3,6 +3,23 @@ roninos-tuning (0.1.7) trixie; urgency=medium
   * A program earlyoom closes because memory ran out is told on the desktop
     (earlyoom -n, shown by the roninos-oom-notice user service) instead of
     just vanishing.
+  * No swap file for hibernation when Secure Boot is on: Debian's kernel
+    never hibernates there, and the file took as much disk as the RAM.
+  * RoninHub's helper is the only process stopped at shutdown
+    (KillMode=mixed): it waits for its apt work, which is no longer cut off
+    halfway.
+  * earlyoom spares RoninHub's helpers, no longer its window.
+  * The memory notice restarts when the system bus does.
+  * A firewall is on from the first start (nftables, roninos-firewall.service):
+    nothing from the network reaches the PC unless it asked for it, so
+    printing's and avahi's services are not open on a public WiFi. mDNS
+    (printers found on the network), DHCP and Steam's local network ports
+    stay open; containers and VMs on the PC (docker, podman, libvirt,
+    Waydroid, Incus) and Tailscale reach it; more ports open from
+    /etc/roninos/firewall.d.
+  * Kernel TLS (the tls module) cannot load, not even on demand (install tls
+    /bin/false), until trixie-backports has a kernel with the fix for
+    CVE-2026-145930.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:53:03 -0400
 

@@ -63,3 +63,11 @@ def test_language_name_falls_back_to_the_language_file(tmp_path):
     (tmp_path / "eo").write_text('LC_ADDRESS\nlang_name "Esperanto"\nEND LC_ADDRESS\n')
     (tmp_path / "eo_US").write_text('LC_IDENTIFICATION\nlanguage "Esperanto"\nEND LC_IDENTIFICATION\n')
     assert r.language_name("eo_US.UTF-8", str(tmp_path))[0] == "Esperanto"
+
+
+def test_the_user_defined_custom_layout_is_not_offered():
+    # audit 18 Dec: "A user-defined custom Layout" has no keys until someone writes it; chosen, the
+    # installer could reopen with no working keyboard
+    kbs = r.read_keyboards(str(APP_FIXTURES / "evdev.lst"))
+    assert "custom" not in {k.layout for k in kbs}
+    assert "English (US)" in {k.name for k in kbs}

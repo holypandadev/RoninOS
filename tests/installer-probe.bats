@@ -32,7 +32,7 @@ setup() {
 EOF
   cat > "$fake/lsblk" <<'EOF'
 #!/bin/sh
-case "$*" in *-J*) cat "$(dirname "$0")/lsblk.json" ;; *PKNAME*/dev/sda1*) echo sda ;; *) exit 1 ;; esac
+case "$*" in *-J*) cat "$(dirname "$0")/lsblk.json" ;; *PKNAME*/dev/sda1*) echo sda ;; "-s -lnpo NAME,TYPE /dev/sda1") printf '/dev/sda1 part\n/dev/sda disk\n' ;; *) exit 1 ;; esac
 EOF
   printf '#!/bin/sh\n[ "$3" = /run/live/medium ] && echo /dev/sda1\n' > "$fake/findmnt"
   printf '#!/bin/sh\ncase "$*" in *bootmgfw*) [ "$3" = /dev/nvme0n1p1 ] ;; *) exit 1 ;; esac\n' > "$fake/mdir"
@@ -886,23 +886,171 @@ EOF2
 }
 
 @test "firmware that refuses the boot entry does not fail the install: RoninOS starts from the default path (CachyOS issue 98)" {
+  # run for each case (audit 18 Dec: this path was only checked with grep)
+  h="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-boot-path"
+  esp=$(mktemp -d)
+  # a whole disk, or an EFI partition RoninOS made itself: its default path, entry or not
+  [ "$("$h" whole "" 1 "$esp")" = removable ]
+  [ "$("$h" whole "" "" "$esp")" = removable ]
+  [ "$("$h" alongside 1 "" "$esp")" = removable ]
+  # another system's EFI partition, the entry taken: nothing more
+  [ "$("$h" alongside "" 1 "$esp")" = none ]
+  # ...the entry refused: the default path, when nobody else uses it
+  [ "$("$h" alongside "" "" "$esp")" = fallback ]
+  [ "$("$h" free "" "" "$esp")" = fallback ]
+  # ...and when another system uses it: no way to start RoninOS, the install stops
+  mkdir -p "$esp/EFI/BOOT"
+  [ "$("$h" alongside "" "" "$esp")" = refuse ]
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-  # the entry's failure is caught, never the ERR trap's
+  # the entry's failure is caught, never the ERR trap's; the install acts on the helper's answer
   grep -q '"$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped || entry_ok=""' "$f"
-  # an EFI partition shared with another system: the default path only when nobody else uses it,
-  # and taken away again if the install fails later
-  grep -q '\[ ! -e "$T/boot/efi/EFI/BOOT" \]' "$f"
-  grep -q 'made_fallback=1' "$f"
+  grep -q 'boot_path=$("$(dirname "$0")/roninos-install-boot-path" "$mode" "$new_esp" "$entry_ok" "$T/boot/efi")' "$f"
+  # an answer it does not know (the helper missing): the install stops, never a PC that cannot start
+  c=$(sed -n '/^case $boot_path in/,/^esac/p' "$f")
+  grep -q '^  \*) fail ' <<<"$c"
+  grep -q 'roninos-install-boot-path' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+  # the default path taken on a shared EFI partition goes again if the install fails later
   c=$(sed -n '/^cleanup() {/,/^}/p' "$f")
   grep -q 'made_fallback' <<<"$c"
-  grep -q 'fail "Your PC did not accept RoninOS' "$f"
+}
+
+@test "the install refused by the firmware says truly what was changed: Windows stays smaller (audit 18 Dec)" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  # "Nothing was changed." was said after Windows had been made smaller
+  m=$(sed -n '/^refused_entry() {/,/^}/p' "$f")
+  grep -q 'Windows keeps all its files but stays smaller' <<<"$m"
+  grep -q 'Nothing was changed' <<<"$m"
+  grep -q 'shrunk=1' "$f"
 }
 
 @test "the login screen gets RoninOS's Hyprland config, and the console its keymap, for the keyboard chosen (VM 17 Dec)" {
   b=packages/roninos-installer/backend/roninos-install
-  grep -q 'command = "dms-greeter --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter"' $b
+  grep -q 'command = "/usr/lib/roninos/greeter-start"' $b
   ! grep -q 'XKB_DEFAULT_LAYOUT=$kb' $b || false   # Hyprland never read it
-  # the console's keymap, cached for the initramfs (emergency shell) before it is made again
+  # the console's keymap, saved before the initramfs is ever made again (its next update takes it)
   grep -q 'inroot setupcon --force --save-only' $b
   [ "$(grep -n 'inroot setupcon' $b | cut -d: -f1)" -lt "$(grep -n 'update_initramfs=yes' $b | cut -d: -f1)" ]
+}
+
+# The disk(s) the live system runs from, however it was started (audit 18 Dec: booted as a file,
+# from Ventoy or GRUB's loopback, the stick itself was offered and "whole disk" wiped it).
+live_fakes() { # <medium source> [<partition holding the ISO file>] ; a loop0 backed by that file, a Ventoy map on sdc1
+  L=$(mktemp -d); mkdir -p "$L/sys/block/loop0/loop"; echo /run/live/findiso/boot/roninos.iso > "$L/sys/block/loop0/loop/backing_file"
+  cat > "$fake/findmnt" <<SH
+#!/bin/sh
+case "\$*" in
+  "-no SOURCE /run/live/medium") echo "$1" ;;
+  "-no SOURCE /run/live/findiso") [ "$1" = /dev/loop0 ] && echo ${2:-/dev/sdb1} ;;
+  "-no SOURCE -T /run/live/findiso/boot/roninos.iso") echo ${2:-/dev/sdb1} ;;
+  *) exit 1 ;;
+esac
+SH
+  cat > "$fake/lsblk" <<'SH'
+#!/bin/sh
+case "$*" in
+  *-J*) cat "$(dirname "$0")/lsblk.json" ;;
+  "-s -lnpo NAME,TYPE /dev/sda1") printf '/dev/sda1 part\n/dev/sda disk\n' ;;
+  "-s -lnpo NAME,TYPE /dev/sdb1") printf '/dev/sdb1 part\n/dev/sdb disk\n' ;;
+  "-s -lnpo NAME,TYPE /dev/mapper/ventoy") printf '/dev/mapper/ventoy dm\n/dev/sdc1 part\n/dev/sdc disk\n' ;;
+  "-s -lnpo NAME,TYPE /dev/loop0") printf '/dev/loop0 loop\n' ;;
+  "-s -lnpo NAME,TYPE /dev/sr0") printf '/dev/sr0 rom\n' ;;
+  *PKNAME*/dev/sda1*) echo sda ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "$fake/findmnt" "$fake/lsblk"
+}
+
+@test "the live system's own disk is found however it was started: a stick, an ISO file (Ventoy, GRUB loopback), a DVD (audit 18 Dec)" {
+  h="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-live-disks"
+  live_fakes /dev/sda1;          run env RONINOS_SYSFS="$L/sys" "$h"; [ "$output" = /dev/sda ]
+  live_fakes /dev/loop0;         run env RONINOS_SYSFS="$L/sys" "$h"; [ "$output" = /dev/sdb ]
+  live_fakes /dev/mapper/ventoy; run env RONINOS_SYSFS="$L/sys" "$h"; [ "$output" = /dev/sdc ]
+  live_fakes /dev/sr0;           run env RONINOS_SYSFS="$L/sys" "$h"; [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "a stick the ISO was started from as a file is not offered to install on (Ventoy; audit 18 Dec)" {
+  # sda holds the ISO file here (findiso), the medium is a loop device
+  cat > "$fake/lsblk.json.ventoy" <<'EOF2'
+{"blockdevices":[
+ {"name":"sda","path":"/dev/sda","type":"disk","size":68719476736,"model":"Ventoy stick","rota":false,"rm":true,
+  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":68719476736,"fstype":"exfat","start":2048}]},
+ {"name":"vdb","path":"/dev/vdb","type":"disk","size":107374182400,"model":null,"rota":true,"rm":false},
+ {"name":"loop0","path":"/dev/loop0","type":"loop","size":3000000000}]}
+EOF2
+  mv "$fake/lsblk.json.ventoy" "$fake/lsblk.json"
+  live_fakes /dev/loop0 /dev/sda1
+  run env RONINOS_SYSFS="$L/sys" "$probe"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '[.disks[].path] | join(" ")' <<<"$output")" = "/dev/vdb" ]
+}
+
+@test "the install itself refuses the live system's disks with the same helper (audit 18 Dec)" {
+  # (a real /dev/sdb cannot be faked here: the helper is tested above, this checks the install uses it)
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q '"$(dirname "$0")/roninos-live-disks"' "$b"
+  ! grep -q 'PKNAME "$live_src"' "$b" || false
+}
+
+@test "a disk too small for RoninOS is listed as such, so the installer can say why it is not offered (audit 18 Dec)" {
+  run "$probe"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.tooSmall' <<<"$output")" = "[{\"path\":\"/dev/vdc\",\"model\":\"Small\",\"size\":$((20*G))}]" ]
+}
+
+@test "the install's own size check says the size the installer shows (40 GiB is 43 GB)" {
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  ! grep -q 'it needs 40 GB' "$b" || false
+  m=$(sed -n 's/^MIN_RONINOS=\$((\(.*\) \* GiB))$/\1/p' "$b")
+  [ "$m" = 40 ]
+  grep -q 'it needs at least $(( (MIN_RONINOS + 999999999) / 1000000000 )) GB' "$b"
+  [ $(( (m * 1024 ** 3 + 999999999) / 1000000000 )) = 43 ]
+}
+
+@test "with Windows on this PC the clock is kept in local time, as Windows keeps it, its EFI partition on any disk (audit 18 Dec)" {
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  c=$(sed -n '/^windows_on_pc() {/,/^fi$/p' "$b")
+  [ -n "$c" ]
+  bin=$(mktemp -d); T=$(mktemp -d); mkdir -p "$T/etc" "$T/boot/efi"
+  # two disks: RoninOS's EFI partition (sda1) and Windows' own on the other disk (nvme0n1p1)
+  printf '#!/bin/sh\nprintf "/dev/sda1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b\\n/dev/sda2 0fc63daf-8483-4772-8e79-3d69d8477de4\\n/dev/nvme0n1p1 C12A7328-F81F-11D2-BA4B-00A0C93EC93B\\n"\n' > "$bin/lsblk"
+  printf '#!/bin/sh\necho "$*" >> %s/mdir.calls\n[ "$3" = "${WIN:-}" ]\n' "$bin" > "$bin/mdir"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" T="$T" WIN=/dev/nvme0n1p1 bash -c "$c"
+  [ "$(cat "$T/etc/adjtime")" = "$(printf '0.0 0 0.0\n0\nLOCAL')" ]
+  # no Windows anywhere: UTC (no adjtime written), and only EFI partitions were looked at
+  rm -f "$T/etc/adjtime" "$bin/mdir.calls"
+  run env PATH="$bin:$PATH" T="$T" WIN=none bash -c "$c"
+  [ ! -e "$T/etc/adjtime" ]
+  [ "$(wc -l < "$bin/mdir.calls")" -eq 2 ]
+  ! grep -q sda2 "$bin/mdir.calls" || false
+  # Windows on the EFI partition RoninOS uses, already mounted
+  mkdir -p "$T/boot/efi/EFI/Microsoft/Boot"; touch "$T/boot/efi/EFI/Microsoft/Boot/bootmgfw.efi"
+  run env PATH="$bin:$PATH" T="$T" WIN=none bash -c "$c"
+  grep -qx LOCAL "$T/etc/adjtime"
+  # after the EFI partition is mounted in the new system
+  [ "$(grep -n 'mount "$esp" "$T/boot/efi"' "$b" | cut -d: -f1)" -lt "$(grep -n '^windows_on_pc() {' "$b" | cut -d: -f1)" ]
+}
+
+@test "the WiFi joined on the USB stick is kept on the installed system, for every user (audit 18 Dec)" {
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  c=$(sed -n '/^nmc=/,/^done/p' "$b")
+  # run that part alone, against a fake live connection made by the live user
+  live=$(mktemp -d); T=$(mktemp -d)
+  printf '[connection]\nid=Home\ntype=wifi\npermissions=user:ronin;\n\n[wifi-security]\npsk=secret\n' > "$live/Home.nmconnection"
+  RONINOS_NM_CONNECTIONS="$live" T="$T" bash -c "$c"
+  f="$T/etc/NetworkManager/system-connections/Home.nmconnection"
+  [ "$(stat -c %a "$f")" = 600 ]
+  ! grep -q '^permissions=' "$f" || false
+  grep -q '^psk=secret$' "$f"
+  # none on the stick: nothing made
+  T2=$(mktemp -d); RONINOS_NM_CONNECTIONS="$(mktemp -d)" T="$T2" bash -c "$c"
+  [ ! -e "$T2/etc/NetworkManager" ]
+}
+
+@test "the installer asks nobody on the internet where the PC is: the time zone comes from the language (audit 18 Dec)" {
+  # it asked geoip.ubuntu.com, which sent the person's address to Canonical without saying so
+  d="$BATS_TEST_DIRNAME/../packages/roninos-installer"
+  ! grep -rqiE 'geoip|urllib|urlopen|timezone-guess' "$d/backend" "$d/tui/roninos_installer_tui" "$d/data" || false
 }

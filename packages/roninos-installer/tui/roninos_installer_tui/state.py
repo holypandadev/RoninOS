@@ -40,7 +40,6 @@ class Model:
         self.keyboard_chosen = False
         self.timezone = "Etc/UTC"
         self.timezone_chosen = False
-        self.timezone_detected = False
         self._preselect()
 
         self.username = ""
@@ -93,7 +92,7 @@ class Model:
     def _preselect(self):
         if not self.keyboard_chosen:
             self.layout, self.variant = regional.default_keyboard(self.locale, self.keyboards)
-        if not self.timezone_chosen and not self.timezone_detected:
+        if not self.timezone_chosen:
             self.timezone = regional.default_timezone(self.locale, self.zones_in_file_order)
 
     def choose_language(self, locale):
@@ -114,13 +113,6 @@ class Model:
         if self.zone(zid) and zid != self.timezone:
             self.timezone = zid
             self.timezone_chosen = True
-            self.timezone_detected = False
-
-    def apply_timezone_guess(self, zid: str):
-        if self.timezone_chosen or not self.zone(zid):
-            return
-        self.timezone = zid
-        self.timezone_detected = True
 
     def zone_label(self) -> str:
         z = self.zone(self.timezone)
@@ -187,13 +179,19 @@ class Model:
 
     @property
     def bitlocker_note(self) -> str:
-        """Why Windows cannot stay on the chosen disk, when BitLocker locks it; empty otherwise."""
+        """What BitLocker on this PC means for the install; empty when there is none. The same in every
+        mode, so it shows from the first view (audit 18 Dec)."""
         d = self.disk
-        if not d or d.windows or "BitLocker" not in d.contents or self.mode == "free":
+        if not d or not any("BitLocker" in x.contents for x in self.disks):
             return ""
-        return ("This disk has a drive locked with BitLocker (Windows' encryption), so RoninOS can't make room "
-                "next to it. To keep it: start Windows, turn off BitLocker (or Device encryption), wait until it "
-                "has finished decrypting (pausing it is not enough), then start this installer again.")
+        key = ("Before installing, save your BitLocker recovery key (aka.ms/myrecoverykey): Windows may ask "
+               "for it the first time it starts after RoninOS is installed.")
+        if "BitLocker" in d.contents and not d.windows:
+            return ("This disk has a drive locked with BitLocker (Windows' encryption), so RoninOS can't make room "
+                    "next to it. To keep it beside RoninOS: start Windows, turn off BitLocker (or Device "
+                    "encryption), wait until it has finished decrypting (pausing it is not enough), then start "
+                    "this installer again. " + key)
+        return "This PC uses BitLocker (Windows' encryption). " + key
 
     @property
     def windows(self) -> Optional[pr.WindowsInfo]:
