@@ -438,6 +438,8 @@ SH
   for c in sync umount; do printf '#!/bin/sh\necho "%s $*" >> %s/calls\n' "$c" "$W" > "$W/bin/$c"; chmod 755 "$W/bin/$c"; done
   printf '#!/bin/sh\necho "grub-editenv $*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"; chmod 755 "$W/bin/grub-editenv"
   printf '#!/bin/sh\nexit 0\n' > "$W/bin/mountpoint"; chmod 755 "$W/bin/mountpoint"
+  # the automount below, the partition on top (what findmnt shows for an automounted ESP in use)
+  printf '#!/bin/sh\nprintf "autofs\\nvfat\\n"\n' > "$W/bin/findmnt"; chmod 755 "$W/bin/findmnt"
   for k in hibernate suspend-then-hibernate hybrid-sleep; do
     rm -f "$W/calls"
     env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_BOOT_ENV="$W/none" "$h" pre $k
@@ -446,7 +448,18 @@ SH
   # suspend to RAM keeps everything: no other system can start meanwhile
   rm -f "$W/calls"; env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre suspend
   [ ! -e "$W/calls" ]
+  # mounted with no automount below (fstab changed by hand): nothing would mount it again, so it stays
+  printf '#!/bin/sh\necho vfat\n' > "$W/bin/findmnt"
+  env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre hibernate
+  [ ! -e "$W/calls" ]
+  # in use: it stays mounted, and the journal says why (review 18 Dec)
+  printf '#!/bin/sh\nprintf "autofs\\nvfat\\n"\n' > "$W/bin/findmnt"
+  printf '#!/bin/sh\necho "umount: target is busy." >&2\nexit 32\n' > "$W/bin/umount"
+  run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre hibernate
+  [ "$status" -eq 0 ]
+  [[ $output == *"is in use and stays mounted"* ]]
   # not mounted (the automount already let it go): nothing to do
+  rm -f "$W/calls"
   printf '#!/bin/sh\nexit 1\n' > "$W/bin/mountpoint"
   env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" "$h" pre hibernate
   [ ! -e "$W/calls" ]

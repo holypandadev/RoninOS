@@ -271,15 +271,7 @@ class TimezoneScreen(ListStepScreen):
         now, offset = self.model.local_time()
         t = Text.assemble(("Local time  ", GREY), (now, f"bold {WHITE}"), (f"  {offset}", GREY),
                           ("  ·  ", GREY_DIM), (self.model.zone_label(), WHITE))
-        if self.model.timezone_detected:
-            t.append("  ·  ", style=GREY_DIM)
-            t.append("✓ Detected automatically", style=GREEN)
         clock.first().update(t)
-
-    def refresh_choice(self):
-        """The time zone guess arrived: show it chosen in the list."""
-        if self.is_mounted:
-            self._fill(self.query_one("#search", Input).value)
 
 
 class AccountScreen(StepScreen):
@@ -481,6 +473,11 @@ class DiskScreen(StepScreen):
             probing = m.probing
             if probing:
                 head, more = "Looking for disks…", "This takes a moment."
+            elif m.probe_result.too_small and not m.probe_error:
+                d = m.probe_result.too_small[0]
+                head = "Your disk is too small for RoninOS"
+                more = (f"{d.model or 'The disk'} has {pr.human_size(d.size)}; RoninOS needs at least "
+                        f"{pr.gb(-(-m.probe_result.min_ronin // pr.GB) * pr.GB)}. Connect a bigger disk, then look again.")
             else:
                 head = m.probe_error or "No disk found"
                 more = "Connect the disk you want to use, then look again."
@@ -738,7 +735,6 @@ class InstallerApp(App):
         self.go(self.resume() or st.LANGUAGE)
         if self.start_jobs:
             self.probe_disks()
-            self.guess_timezone()
 
     # ---- moving between screens ----
     def go(self, step: str):
@@ -804,30 +800,13 @@ class InstallerApp(App):
         if self.model.step == st.DISK:
             self.sync_screen()
 
-    @work(group="tz")
-    async def guess_timezone(self):
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                self.paths.probe, "--timezone-guess", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL)
-            out, _ = await asyncio.wait_for(proc.communicate(), 20)
-        except (OSError, asyncio.TimeoutError):
-            return
-        if proc.returncode != 0:
-            return
-        before = self.model.timezone
-        self.model.apply_timezone_guess(out.decode("utf-8", "replace").strip())
-        if self.model.timezone != before and self.model.step == st.TIMEZONE:
-            self.screen.refresh_choice()
-            self.sync_screen()
-
     # ---- the keyboard on the USB stick ----
     # cage cannot change the keyboard while it runs: going on from the keyboard step with another
     # keyboard, the installer leaves its answers and the keyboard in restart_dir and closes;
     # roninos-installer-session opens cage again with that keyboard and the installer goes on from
     # the next step. Never the password: typed on the old keyboard, it is typed again.
     RESUMED = {"locale": str, "layout": str, "variant": str, "keyboard_chosen": bool, "secure_boot_seen": bool,
-               "timezone": str, "timezone_chosen": bool, "timezone_detected": bool,
+               "timezone": str, "timezone_chosen": bool,
                "username": str, "hostname": str, "hostname_edited": bool}
     RESUME_STEPS = (st.TIMEZONE, st.ACCOUNT, st.SUMMARY)
 

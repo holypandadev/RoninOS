@@ -12,6 +12,17 @@ RoninOS is a Linux distribution for people coming from Windows or macOS who want
 - **Tested updates:** a daily check builds and tests RoninOS with each new kernel, Mesa, firmware or Nvidia driver before anyone receives it. System updates will install on restart, so a power cut cannot leave the system half-updated (work in progress).
 - **No terminal needed** for everyday tasks (work in progress).
 
+## What a PC needs
+
+- A 64-bit (x86-64) PC that starts in **UEFI** mode, as nearly every PC made since 2012 does. The USB stick does not start in the old BIOS ("Legacy" or "CSM") mode: if the PC's settings have it, turn UEFI on.
+- **43 GB** of disk: a whole disk, or free room next to Windows (the installer can make it by shrinking Windows).
+- Secure Boot can stay on. Nvidia's driver and Broadcom's WiFi driver need it off; the installer says so on PCs that have them.
+
+## Known limits
+
+- No input method for Chinese, Japanese or Korean yet: those keyboards type Latin letters, so installing works, but writing in those languages does not. It will come from RoninHub.
+- No screen reader yet.
+
 ## Repository layout
 
 | Path | What it is |

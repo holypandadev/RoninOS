@@ -22,9 +22,12 @@ override_dh_auto_install:
 	install -Dm644 files/timeouts.conf debian/roninos-tuning/usr/lib/systemd/user.conf.d/20-roninos-timeouts.conf
 	install -Dm644 files/btrfs-reclaim.conf debian/roninos-tuning/usr/lib/tmpfiles.d/roninos-btrfs-reclaim.conf
 	install -Dm644 files/mt7921.conf debian/roninos-tuning/usr/lib/modprobe.d/roninos-mt7921.conf
+	install -Dm644 files/no-ktls.conf debian/roninos-tuning/usr/lib/modprobe.d/roninos-no-ktls.conf
 	install -Dm644 files/memlock.conf debian/roninos-tuning/etc/security/limits.d/roninos-memlock.conf
+	install -Dm644 files/firewall.nft debian/roninos-tuning/usr/lib/roninos/firewall.nft
 	install -Dm644 files/wireplumber/51-roninos-hdmi-awake.conf debian/roninos-tuning/usr/share/roninos/wireplumber/51-roninos-hdmi-awake.conf
 
 override_dh_installsystemd:
 	dh_installsystemd --name=roninos-wifi-country --no-start
 	dh_installsystemd --name=roninos-hdmi-audio --no-start
+	dh_installsystemd --name=roninos-firewall

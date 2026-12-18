@@ -15,6 +15,25 @@ roninos-installer (0.1.15) trixie; urgency=medium
     the person: a laptop's own screen with its lid open, else a monitor
     before a TV (which may be off or in standby), DisplayPort before HDMI,
     then the most pixels.
+  * A PC whose only disk is too small is told so, with the disk's size and
+    the 43 GB RoninOS needs, instead of "No disk found"; the install's own
+    check says the same number.
+  * When the firmware refuses RoninOS's boot entry next to Windows, the
+    message no longer says "Nothing was changed" after Windows was made
+    smaller.
+  * Where GRUB also goes (the default path or not) is decided by roninos-
+    install-boot-path, tested for each case.
+  * The user-defined "custom" keyboard layout, empty until someone writes
+    it, is not offered.
+  * The installed login screen starts through roninos-session's greeter-
+    start, so a PC with no working graphics driver gets a text login instead
+    of a black screen.
+  * With Windows on the PC (its boot loader on any disk's EFI partition), the
+    clock is kept in local time, as Windows keeps it.
+  * The WiFi joined on the USB stick is kept on the installed system.
+  * The time zone is no longer looked up online (geoip.ubuntu.com got the
+    person's address without saying so): it is preselected from the
+    language, as before, and can be changed.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
 

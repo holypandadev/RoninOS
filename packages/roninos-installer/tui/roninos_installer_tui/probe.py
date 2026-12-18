@@ -44,6 +44,7 @@ class ProbeResult:
     error: str = ""
     min_ronin: int = 0
     disks: List[DiskInfo] = field(default_factory=list)
+    too_small: List[DiskInfo] = field(default_factory=list)   # disks not offered: smaller than min_ronin
     nvidia: bool = False          # an Nvidia graphics card
     broadcom_wl: bool = False     # a Broadcom WiFi card that needs the wl driver
     secure_boot: bool = False     # Secure Boot is on
@@ -66,6 +67,10 @@ def parse_probe(text) -> ProbeResult:
     r = ProbeResult(ok=True, min_ronin=_bytes(root.get("minRoninOS")),
                     nvidia=root.get("nvidia") is True, broadcom_wl=root.get("broadcomWl") is True,
                     secure_boot=root.get("secureBoot") is True)
+    for o in root.get("tooSmall") or []:
+        if isinstance(o, dict) and o.get("path"):
+            r.too_small.append(DiskInfo(path=str(o["path"]), model=str(o.get("model") or "").strip(),
+                                        size=_bytes(o.get("size")), ssd=False, used=0))
     for o in root["disks"]:
         if not isinstance(o, dict) or not o.get("path"):
             continue

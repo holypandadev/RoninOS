@@ -115,6 +115,11 @@ check() {
   [ "$(cat /proc/sys/net/ipv4/tcp_congestion_control)" = bbr ] || fail tuning "TCP congestion control is $(cat /proc/sys/net/ipv4/tcp_congestion_control)"
   grep -q '^/dev/zram0 ' /proc/swaps || fail tuning "no zram swap ($(tr '\n' ' ' < /proc/swaps))"
   [ -e /dev/ntsync ] || fail tuning "the ntsync module is not loaded"
+  # kernel TLS stays off until the kernel has the fix for CVE-2026-145930: a program asking for it
+  # (TCP_ULP "tls") makes the kernel load the module on demand; nothing may load
+  python3 -c "import socket; socket.socket().setsockopt(6, 31, b'tls')" 2>/dev/null || true
+  sleep 1
+  ! grep -q '^tls ' /proc/modules || fail tuning "the tls module loaded (CVE-2026-145930)"
   # boot-test.sh attaches a blank SSD and a blank hard disk (sd*; the live ISO itself is sr0).
   ssd=0 hdd=0
   # Evidence for scheduler failures: every disk's state, and udev's and the kernel's lines about it.

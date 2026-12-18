@@ -1,0 +1,40 @@
+#!/bin/bash
+# roninos-live-disks: the whole disk(s) the live system runs from, one per line, so the installer never
+# offers or touches them. However it was started:
+#   - written to a USB stick or DVD: the disk under /run/live/medium's partition;
+#   - booted as an ISO file (Ventoy, GRUB loopback, findiso=): the medium is a loop device over a file;
+#     the disk is the one holding that file (also the disk mounted at /run/live/findiso);
+#   - Ventoy's device-mapper mode: the medium is a dm device over a partition of the stick.
+# Audit 18 Dec: started from an ISO file, the stick itself was offered, and "whole disk" wiped it.
+# Prints nothing when it cannot tell (a DVD, no live medium).
+set -u
+SYS=${RONINOS_SYSFS:-/sys}
+MEDIUM=${RONINOS_LIVE_MEDIUM:-/run/live/medium}
+FINDISO=${RONINOS_FINDISO:-/run/live/findiso}
+
+source_of() { findmnt -no SOURCE "$@" 2>/dev/null | head -n 1 | sed 's/\[.*//'; }
+
+# disks_of <device> [<depth>]: the whole disks under a device
+disks_of() {
+  local dev=$1 depth=${2:-0} f src
+  [ "$depth" -lt 4 ] || return 0
+  case $dev in
+    /dev/loop*)
+      f=$(cat "$SYS/block/${dev#/dev/}/loop/backing_file" 2>/dev/null) || return 0
+      src=$(source_of -T "$f")
+      [ -n "$src" ] && [ "$src" != "$dev" ] && disks_of "$src" $((depth + 1))
+      ;;
+    /dev/*)
+      lsblk -s -lnpo NAME,TYPE "$dev" 2>/dev/null | awk '$2 == "disk" { print $1 }'
+      ;;
+  esac
+  return 0
+}
+
+{
+  for m in "$MEDIUM" "$FINDISO"; do
+    src=$(source_of "$m")
+    [ -n "$src" ] && disks_of "$src"
+  done
+} | sort -u
+exit 0

@@ -6,7 +6,7 @@
 #
 #   tools/publish-sources.sh
 #
-# In a source URL, {v} is the entry's version and {v3} its first three parts.
+# In a source URL, {v} is the entry's version, {v3} its first three parts and {v1} its first.
 # SOURCES_PUBLISH: github (default, the release "sources" in $APT_GITHUB_REPO) or local:<dir> (tests).
 # SOURCES_FETCH: the download command, <url> <file> (default tools/fetch-pinned).
 set -euo pipefail
@@ -25,7 +25,7 @@ for kind, entries in data.items():
     for name, e in entries.items():
         for tmpl in e.get("source", []) if isinstance(e, dict) else []:
             v = e["version"]
-            url = tmpl.replace("{v3}", ".".join(v.split(".")[:3])).replace("{v}", v)
+            url = tmpl.replace("{v3}", ".".join(v.split(".")[:3])).replace("{v1}", v.split(".")[0]).replace("{v}", v)
             m = re.match(r"https://github\.com/[^/]+/([^/]+)/archive/refs/tags/(.+)$", url)
             # a GitHub tag archive is named the way GitHub names its download: <repo>-<tag>
             file = f"{m.group(1)}-{m.group(2)}" if m else url.rsplit("/", 1)[1]

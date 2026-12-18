@@ -84,13 +84,11 @@ grep -qx "$locale UTF-8" /usr/share/i18n/SUPPORTED || fail "That language can't 
 # ---- the disk: a whole disk, not the one the live system runs from ---------------------------
 [[ $disk =~ ^/dev/[a-z0-9]+$ ]] && [ -b "$disk" ] || fail "The chosen disk was not found."
 [ "$(lsblk -dno TYPE "$disk")" = disk ] || fail "The chosen device is not a whole disk."
-live_src=$(findmnt -no SOURCE "$LIVE_MEDIUM" 2>/dev/null || true)
-if [ -n "$live_src" ]; then
-  live_disk=/dev/$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -n 1)
-  [ "$live_disk" = /dev/ ] && live_disk=$live_src
+# the stick (or the disk holding the ISO file, from Ventoy or GRUB loopback: audit 18 Dec)
+while read -r live_disk; do
   [ "$disk" != "$live_disk" ] || fail "That is the USB stick RoninOS is running from."
-fi
-[ "$(lsblk -bdno SIZE "$disk")" -ge "$MIN_RONINOS" ] || fail "The disk is too small for RoninOS (it needs 40 GB)."
+done < <(RONINOS_LIVE_MEDIUM="$LIVE_MEDIUM" "$(dirname "$0")/roninos-live-disks")
+[ "$(lsblk -bdno SIZE "$disk")" -ge "$MIN_RONINOS" ] || fail "The disk is too small for RoninOS (it needs at least $(( (MIN_RONINOS + 999999999) / 1000000000 )) GB)."
 [ -f "$SQUASHFS" ] || fail "The RoninOS system to copy was not found on the USB stick."
 part() { lsblk -lnpo NAME,TYPE "$disk" | awk -v n="$1" '$2 == "part" {i++; if (i == n) print $1}'; }   # n-th partition
 partnum() { cat "/sys/class/block/$(basename "$1")/partition"; }
@@ -102,7 +100,14 @@ swapoff -a 2>/dev/null || true
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" new_esp="" installed="" boot_undo=() made_fallback=""
+new_part="" new_esp="" installed="" boot_undo=() made_fallback="" shrunk=""
+# The firmware refused RoninOS's boot entry and the default path is another system's: said truly,
+# since Windows may already have been made smaller (audit 18 Dec: "Nothing was changed" was said)
+refused_entry() {
+  local what="Nothing was changed."
+  [ -z "$shrunk" ] || what="RoninOS was not installed; Windows keeps all its files but stays smaller, and the next try uses that room."
+  fail "Your PC did not accept RoninOS's boot entry (its firmware's list may be full). $what Remove old boot entries in the firmware settings and try again, or install on a whole disk."
+}
 cleanup() {
   # the default path RoninOS took on another system's EFI partition (no boot entry): not left behind
   if [ -z "$installed" ] && [ -n "$made_fallback" ]; then
@@ -252,6 +257,7 @@ case $mode in
       progress 4 "Making room next to Windows"
       ntfsresize --no-action --force --no-progress-bar -s "$want" "$win"
       ntfsresize --force --no-progress-bar -s "$want" "$win" </dev/null
+      shrunk=1
       # Shrink the partition to match: same start, type, partition GUID, name and attributes.
       typeguid=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition GUID code: \([0-9A-F-]*\).*/\1/p')
       uniq=$(sgdisk -i "$n" "$disk" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
@@ -404,20 +410,44 @@ XKBVARIANT="$xkb_variant"
 XKBOPTIONS="$xkb_options"
 BACKSPACE="guess"
 EOF
-# the console's keymap for that keyboard, cached for the initramfs made below (emergency shell)
+# the console's keymap for that keyboard (the text consoles, and the text login without graphics)
 inroot setupcon --force --save-only >/dev/null 2>&1 || true
 ln -sf "/usr/share/zoneinfo/$tz" "$T/etc/localtime"
 echo "$tz" > "$T/etc/timezone"
+# The WiFi joined on the USB stick works on the installed system too, so RoninHub can get drivers and
+# updates on the first start (audit 18 Dec). Saved for every user: the live user's name is gone.
+nmc=${RONINOS_NM_CONNECTIONS:-/etc/NetworkManager/system-connections}
+for f in "$nmc"/*.nmconnection; do
+  [ -f "$f" ] || continue
+  mkdir -p "$T/etc/NetworkManager/system-connections"
+  sed '/^permissions=/d' "$f" > "$T/etc/NetworkManager/system-connections/${f##*/}"
+  chmod 600 "$T/etc/NetworkManager/system-connections/${f##*/}"
+done
+# Windows on this PC (its boot loader on any EFI partition, on any disk) keeps the clock in local
+# time; RoninOS does the same, or each would show the other's time hours off after a restart (audit
+# 18 Dec)
+windows_on_pc() {
+  [ -e "$T/boot/efi/EFI/Microsoft/Boot/bootmgfw.efi" ] && return 0
+  local p
+  for p in $(lsblk -lnpo PATH,PARTTYPE 2>/dev/null | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" {print $1}'); do
+    mdir -b -i "$p" ::/EFI/Microsoft/Boot/bootmgfw.efi >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+if windows_on_pc; then
+  printf '0.0 0 0.0\n0\nLOCAL\n' > "$T/etc/adjtime"
+fi
 
 # Login screen with a password (the live system logged straight in), typing in the chosen keyboard
 # (its Hyprland reads /etc/default/keyboard: roninos-session's greeter/hyprland.lua).
 cat > "$T/etc/greetd/config.toml" <<EOF
-# RoninOS: the login screen (dms-greeter on Hyprland); the session is the RoninOS desktop.
+# RoninOS: the login screen (dms-greeter on Hyprland; a text login when no graphics driver works:
+# roninos-session's greeter-start); the session is the RoninOS desktop.
 [terminal]
 vt = 7
 
 [default_session]
-command = "dms-greeter --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter"
+command = "/usr/lib/roninos/greeter-start"
 user = "greeter"
 EOF
 
@@ -461,18 +491,18 @@ mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wip
 [ -n "$entry_ok" ] || echo "--- the firmware did not take RoninOS's boot entry: RoninOS starts from the default path"
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
-if [ "$mode" = whole ] || [ -n "$new_esp" ]; then
-  inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
-elif [ -z "$entry_ok" ]; then
-  # another system's EFI partition: its default path only when nobody uses it (taken away again if
-  # the install fails later); otherwise there is no way to start RoninOS, and nothing is kept
-  if [ ! -e "$T/boot/efi/EFI/BOOT" ]; then
+# Another system's EFI partition: its default path only when nobody uses it (taken away again if the
+# install fails later); otherwise there is no way to start RoninOS, and nothing is kept.
+boot_path=$("$(dirname "$0")/roninos-install-boot-path" "$mode" "$new_esp" "$entry_ok" "$T/boot/efi")
+case $boot_path in
+  removable) inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
+  fallback)
     made_fallback=1
-    inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram
-  else
-    fail "Your PC did not accept RoninOS's boot entry (its firmware's list may be full). Nothing was changed. Remove old boot entries in the firmware settings and try again, or install on a whole disk."
-  fi
-fi
+    inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
+  refuse) refused_entry ;;
+  none) ;;
+  *) fail "RoninOS could not decide where its boot loader goes ($boot_path)." ;;
+esac
 # A snapshot of the system before every update; earlier versions in the boot menu.
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 

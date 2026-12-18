@@ -31,6 +31,8 @@ fetch = [
 version = "0.4.85"
 url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz"
 sha256 = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v{v}.tar.gz"]
 
 [files.dms-greeter]
 # DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; matches dms 2.2.0.
@@ -44,10 +46,14 @@ fetch = [
 version = "0.14.4"
 url = "https://github.com/lnqs/textual-image/archive/refs/tags/v0.14.4.tar.gz"
 sha256 = "9bb4a08867e67828e54938a9f79232921cc1d89241f4144c334bf519998130cd"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/lnqs/textual-image/archive/refs/tags/v{v}.tar.gz"]
 [pkg.adw-gtk3]
 version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"
 sha256 = "a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/lassekongo83/adw-gtk3/archive/refs/tags/v{v}.tar.gz"]
 
 [pkg.game-devices-udev]
 version = "1.1"
@@ -58,11 +64,15 @@ sha256 = "56527bb4f6f33563c8879f0ba140a9baacf282bf6481b22737b04998dbe7f7af"
 version = "0.5.49"
 url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.49.tar.gz"
 sha256 = "14e4072d72fe946f4ad095a1a02411a6b0518b03ff065db17cf044553aa3fb03"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://github.com/Bali10050/Darkly/archive/refs/tags/v{v}.tar.gz"]
 
 [pkg.decibels]
 version = "48.0"
 url = "https://download.gnome.org/sources/decibels/48/decibels-48.0.tar.xz"
 sha256 = "229b11a9263147bcb8c3e21ff0d4af659fb26262f8aece547adcf8c65e031f74"
+# source code of this version, published next to the packages (tools/publish-sources.sh)
+source = ["https://download.gnome.org/sources/decibels/{v1}/decibels-{v}.tar.xz"]
 
 [mirror.peazip]
 version = "11.5.0"

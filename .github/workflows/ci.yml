@@ -40,10 +40,17 @@ jobs:
         run: tools/build/run.sh bats tests/build.bats tests/apt-repo.bats tests/tuning.bats
       - name: Installer disk probe tests
         run: tools/dev/run.sh bats tests/installer-probe.bats tests/third-party.bats tests/workflows.bats tests/lint.bats
+      - name: The firewall against real packets
+        # network namespaces, which the test containers cannot make (tests/firewall-netns.sh)
+        run: |
+          sudo apt-get install -y -qq nftables >/dev/null
+          sudo tests/firewall-netns.sh packages/roninos-tuning/files/firewall.nft
 
   packages:
     runs-on: ubuntu-latest
     needs: [leaks, tool-tests]
+    # about 40 minutes; a change to the build tools builds every package twice
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,12 +62,22 @@ jobs:
           path: out/deb-cache
           key: debs-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: debs-
+      - name: The packages this pull request changes
+        if: github.event_name == 'pull_request'
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE" || true
+          l=$(tools/changed-packages.sh "$BASE") || l=all
+          echo "built twice: ${l:-none}"
+          echo "list=$l" >> "$GITHUB_OUTPUT"
       - name: Build all packages
         env:
           RONINOS_DEB_CACHE: out/deb-cache
-          # a pull request builds each package not in the cache twice, and the two must be the same
-          # files (tools/build-package.sh; the cache hid one that was not, audit 18 Dec)
-          RONINOS_REPRO_CHECK: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          # a pull request builds each package it changes twice (when not in the cache), and the two
+          # must be the same files (tools/build-package.sh; the cache hid one that was not, audit 18 Dec)
+          RONINOS_REPRO_CHECK: ${{ steps.changed.outputs.list }}
         run: mkdir -p out && touch out/build-start && tools/build-all.sh
       - name: Keep in the build cache only what this build used
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

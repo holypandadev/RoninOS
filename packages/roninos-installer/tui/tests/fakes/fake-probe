@@ -3,9 +3,5 @@
 echo "probe $*" >> "${FAKE_CALLS:-/dev/null}"
 case "$1" in
     --keyboard) exit 0 ;;
-    --timezone-guess)
-        [ -n "$FAKE_TZ" ] || exit 1
-        echo "$FAKE_TZ"
-        exit 0 ;;
 esac
 cat "$FAKE_PROBE_JSON"

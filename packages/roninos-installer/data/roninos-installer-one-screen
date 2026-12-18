@@ -34,14 +34,19 @@ def screens():
     return [s for s in found if isinstance(s, dict) and isinstance(s.get("name"), str)] if isinstance(found, list) else []
 
 
-def lid_closed():
+def lid(state):
+    """True when a lid's state file says <state> ("open" or "closed")."""
     for f in glob.glob(os.environ.get("RONINOS_LID_STATE", "/proc/acpi/button/lid/*/state")):
         try:
-            if "closed" in open(f).read():
+            if state in open(f).read():
                 return True
         except OSError:
             pass
     return False
+
+
+def lid_closed():
+    return lid("closed")
 
 
 def area(s):
@@ -62,7 +67,10 @@ def tv_like(s):
 
 def rank(s, lid_open):
     name = s["name"]
-    return (lid_open and name.startswith(INTERNAL), not tv_like(s), not name.startswith("HDMI"), area(s))
+    internal = name.startswith(INTERNAL)
+    # the laptop's own screen: first with its lid known open, else after every other screen (its
+    # lid may be closed on a dock that reports no lid state)
+    return (lid_open and internal, lid_open or not internal, not tv_like(s), not name.startswith("HDMI"), area(s))
 
 
 def keep_one(keep):
@@ -74,7 +82,10 @@ def keep_one(keep):
         usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
     if keep not in [s["name"] for s in usable]:
         # max keeps the first of equals
-        keep = max(usable, key=lambda s: rank(s, not closed))["name"] if usable else None
+        # the laptop's own screen first only when its lid is known to be open: a docked laptop
+        # without a lid file must not get it on a dark panel (review 18 Dec)
+        is_open = lid("open")
+        keep = max(usable, key=lambda s: rank(s, is_open))["name"] if usable else None
     # the kept one on first: turning the others off first could leave no screen at all
     if any(s["name"] == keep and not s.get("enabled") for s in all_):
         randr("--output", keep, "--on")

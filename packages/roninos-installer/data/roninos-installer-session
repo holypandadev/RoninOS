@@ -27,6 +27,10 @@ next_keyboard() {  # reads the keyboard the installer left; false when there is 
     variant=$(printf '%s\n' "$xkbout" | sed -n 2p)
     options=$(printf '%s\n' "$xkbout" | sed -n 3p)
     chosen=1
+    # the live system keeps it: logging out of the live desktop (greetd's default session reads
+    # /etc/default/keyboard) no longer goes back to English (US) (audit 18 Dec)
+    printf 'XKBMODEL="pc105"\nXKBLAYOUT="%s"\nXKBVARIANT="%s"\nXKBOPTIONS="%s"\nBACKSPACE="guess"\n' \
+        "$layout" "$variant" "$options" | sudo -n tee "${RONINOS_KEYBOARD_FILE:-/etc/default/keyboard}" >/dev/null 2>&1 || true
 }
 
 # No graphics: the "safe graphics" entry (nomodeset, roninos.text), or no driver for the graphics
@@ -37,16 +41,32 @@ dri=${RONINOS_DRI:-/dev/dri}
 text=
 case " ${RONINOS_CMDLINE:-$(cat /proc/cmdline)} " in *" roninos.text "*) text=1 ;; esac
 if [ -z "$text" ] && ! ls "$dri"/card* >/dev/null 2>&1; then
-    # the graphics driver may still be loading (its firmware): give udev a moment
+    # the graphics driver may still be loading (its firmware): give udev a moment, then wait a little
+    # more, since a driver can probe after udev's queue is empty (review 18 Dec)
     udevadm settle -t 15 >/dev/null 2>&1 || true
-    ls "$dri"/card* >/dev/null 2>&1 || text=1
+    waited=0
+    until ls "$dri"/card* >/dev/null 2>&1; do
+        [ "$waited" -lt "${RONINOS_DRI_WAIT:-10}" ] || { text=1; break; }
+        sleep 1; waited=$((waited + 1))
+    done
 fi
 if [ -n "$text" ]; then
     export RONINOS_INSTALLER_TEXT=1 TERM=linux
-    runs=0
+    # the kernel's messages go to this console and would print over the installer (review 18 Dec)
+    sudo -n dmesg -n 1 </dev/null 2>/dev/null || true
+    runs=0 failed=0
     while :; do
-        XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options roninos-installer || true
+        if XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options roninos-installer; then
+            failed=0
+        else
+            failed=$((failed + 1))
+        fi
         runs=$((runs + 1))
+        if [ "$failed" -ge 3 ]; then
+            printf '\nThe installer could not start. Restart the PC and try again; if it happens again,\n'
+            printf 'please report it at https://github.com/holypandadev/RoninOS/issues\n'
+            sleep 30
+        fi
         if next_keyboard; then
             ckbcomp -layout "$layout" -variant "$variant" -option "$options" 2>/dev/null | sudo -n loadkeys -q || true
         else

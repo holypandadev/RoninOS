@@ -1,0 +1,17 @@
+#!/bin/sh
+# roninos-install-boot-path <mode> <new_esp> <entry_ok> <efi dir>: where RoninOS's GRUB must also go,
+# after its boot entry was made (entry_ok non-empty) or refused by the firmware (CachyOS issue 98).
+#   removable  the default path (EFI/BOOT): a whole disk, or an EFI partition RoninOS made, is ours
+#   none       another system's EFI partition, the entry taken: nothing more
+#   fallback   ...the entry refused and nobody uses the default path: take it (undone if the install fails)
+#   refuse     ...the entry refused and another system uses the default path: no way to start RoninOS
+mode=$1 new_esp=$2 entry_ok=$3 esp=$4
+if [ "$mode" = whole ] || [ -n "$new_esp" ]; then
+  echo removable
+elif [ -n "$entry_ok" ]; then
+  echo none
+elif [ ! -e "$esp/EFI/BOOT" ]; then
+  echo fallback
+else
+  echo refuse
+fi

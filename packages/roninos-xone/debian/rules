@@ -1,3 +1,8 @@
 #!/usr/bin/make -f
 %:
 	dh $@
+
+# the postinst starts the service with --no-block: dh's own start would hold dpkg until the
+# firmware download ends (up to a minute, offline included; audit 18 Dec)
+override_dh_installsystemd:
+	dh_installsystemd --no-start

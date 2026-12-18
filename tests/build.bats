@@ -232,6 +232,39 @@ cache_pkg() {
   [[ $output != *"built twice"* ]]
 }
 
+@test "a pull request builds twice only the packages it changes, named in RONINOS_REPRO_CHECK (review 18 Dec)" {
+  # every package twice made each pull request's build twice as long
+  d=$(cache_pkg repro-c 1.0 one)
+  RONINOS_REPRO_CHECK="other repro-cc" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]; [[ $output != *"built twice"* ]]
+  RONINOS_REPRO_CHECK="other repro-c" run tools/build-package.sh "$d" --out "$OUT/debs"
+  [ "$status" -eq 0 ]; [[ $output == *"repro-c built twice: the same files"* ]]
+  RONINOS_REPRO_CHECK=all run tools/build-package.sh "$d" --out "$OUT/debs"
+  [[ $output == *"repro-c built twice"* ]]
+}
+
+@test "the packages a pull request changes: its folders, its versions.toml entries; the build tools change all (review 18 Dec)" {
+  r=$(mktemp -d); cp -a tools "$r/"; mkdir -p "$r/packages/a/debian" "$r/packages/b/debian"
+  printf '[pkg.zed]\nversion = "1"\n\n[deb.xone-dkms]\ndsc = "x_1.dsc"\n' > "$r/versions.toml"
+  echo 1 > "$r/packages/a/debian/rules"; echo 1 > "$r/packages/b/debian/rules"
+  git -C "$r" init -q; git -C "$r" -c user.name=t -c user.email=t@t add -A; git -C "$r" -c user.name=t -c user.email=t@t commit -qm base
+  base=$(git -C "$r" rev-parse HEAD)
+  [ -z "$("$r/tools/changed-packages.sh" "$base")" ]
+  echo 2 > "$r/packages/b/debian/rules"; sed -i 's/x_1/x_2/' "$r/versions.toml"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qam change
+  [ "$("$r/tools/changed-packages.sh" "$base")" = "b xone-dkms" ]
+  echo '# changed' >> "$r/tools/build-package.sh"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qam tools
+  [ "$("$r/tools/changed-packages.sh" "$base")" = all ]
+  # the build image changed: every package is built anew, so every one twice
+  base=$(git -C "$r" rev-parse HEAD); echo changed >> "$r/tools/base-image"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qam image
+  [ "$("$r/tools/changed-packages.sh" "$base")" = all ]
+  # a base it cannot read: all, never none
+  run "$r/tools/changed-packages.sh" 0000000000000000000000000000000000000000
+  [ "$output" = all ]
+}
+
 @test "with a build cache, a changed source is built again" {
   d=$(cache_pkg cache-a 1.0 one)
   RONINOS_DEB_CACHE="$OUT/cache" tools/build-package.sh "$d" --out "$OUT/debs"
@@ -620,6 +653,20 @@ EOF
     grep -qF 'boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}' "$f"
     [ "$(grep -c 'initrd	/live/initrd.img-7.3.4+deb13-amd64' "$f")" -eq 2 ]
   done
+}
+
+@test "the ISO says it is RoninOS, and its boot menu makes no beep (audit 18 Dec)" {
+  # live-build left "Debian GNU/Linux 0.1 \"Trixie\" - Snapshot amd64 LIVE Binary" in /.disk/info,
+  # and GRUB's "play" beeped at every start from the stick
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g" "$d/binary/.disk"
+  printf 'set default=0\nset gfxmode=auto\ninsmod play\nplay 960 440 1 0 4 440 1\n' > "$g/config.cfg"
+  printf 'menuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"
+  echo 'Debian GNU/Linux 0.1 "Trixie" - Snapshot amd64 LIVE Binary 20261218' > "$d/binary/.disk/info"
+  mkdir -p "$d/chroot/usr/lib"; cp packages/roninos-branding/files/os-release "$d/chroot/usr/lib/os-release"
+  (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
+  ! grep -q 'play' "$g/config.cfg" || false
+  v=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' packages/roninos-branding/files/os-release)
+  [ "$(cat "$d/binary/.disk/info")" = "RoninOS $v amd64" ]
 }
 
 @test "roninos-desktop installs GNOME's video player, image viewer, audio player and document viewer, and opens files with them" {

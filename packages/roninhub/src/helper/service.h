@@ -54,6 +54,8 @@ public:
     // Puts the helper on `bus` as the system has it: its calls, and no signal for everyone (each
     // job's Progress and Finished go only to whoever asked for it).
     bool exportOn(QDBusConnection &bus);
+    // At shutdown (SIGTERM): `quit` runs once no apt work is running, so dpkg is never cut off halfway.
+    void stopWhenIdle(std::function<void()> quit);
 
 public slots:
     QString InstallDeb(const QString &name);
@@ -102,6 +104,9 @@ private:
     void loadCatalog();
     QString appName(const QString &package) const;
     void touch();
+    void checkStop();
+    std::function<void()> m_stop;   // set by stopWhenIdle: run once apt is done
+    QTimer m_stopCheck;
 
     AptRunner m_apt;
     QProcess *m_repair = nullptr;
