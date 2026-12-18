@@ -1,3 +1,10 @@
+roninos-nvidia-legacy (580.196.11+4) trixie; urgency=medium
+
+  * The shell's video memory profile also covers DMS 2.2's processes (dms,
+    dms-greeter), which no longer run in qs.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 19:20:00 -0400
+
 roninos-nvidia-legacy (580.196.11+3) trixie; urgency=medium
 
   * GTX 900 and 10 cards wake from suspend: the driver's suspend, resume

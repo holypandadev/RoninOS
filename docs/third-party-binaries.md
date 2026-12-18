@@ -65,4 +65,6 @@ match the sha256 pinned in `packages/roninos-xone/files/firmware.list` (the file
 ## Built here from source
 
 `files.roninos-themes`, `pkg.python3-textual-image`, `pkg.adw-gtk3`, `pkg.game-devices-udev`,
-`pkg.darkly`, `pkg.decibels`, and the Debian packages rebuilt from newer Debian sources (`deb.*`).
+`pkg.darkly`, `pkg.decibels`, `pkg.dux-qt-runtime` (the Qt runtime `dms` and `dms-greeter` load; it
+uses private Qt APIs, so it is rebuilt here against Debian's Qt rather than taken prebuilt), and the
+Debian packages rebuilt from newer Debian sources (`deb.*`).

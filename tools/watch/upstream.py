@@ -20,7 +20,7 @@ import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
         'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
-REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "files.matugen",
+REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "pkg.dux-qt-runtime", "files.matugen",
           "pkg.decibels"}
 # Versions from <from> on build only on a Debian library newer than stable's: listed to try only once
 # trixie or trixie-backports has <source> at <minimum> or newer, so the issue does not ask for what no

@@ -15,23 +15,29 @@ fetch = [
 ]
 
 [files.dms]
-version = "2.1.2"
+version = "2.2.0"
 fetch = [
-  { url = "https://github.com/AvengeMedia/DankMaterialShell/archive/refs/tags/v2.1.2.tar.gz", sha256 = "4990fcd6c359b63b8ce32d97c8b09e3dddb0f71096abec6f1a535445b0039a7f", dest = "fetched/src/" },
-  { url = "https://github.com/AvengeMedia/DankMaterialShell/releases/download/v2.1.2/dms-qml.tar.gz", sha256 = "562fbd74cd60eda0bbfb8b41fddcaa8bf314ea34f49f6df21672ba98ed763f08", dest = "fetched/qml/" },
-  { url = "https://github.com/AvengeMedia/DankMaterialShell/releases/download/v2.1.2/dms-distropkg-amd64.gz", sha256 = "5d0da60b5aa575fd8407fde83df08c0f4fa29507bbc8c9d5f887053882a30d1c", dest = "fetched/dms.gz" },
-  { url = "https://github.com/AvengeMedia/danksearch/releases/download/v2.1.1/dsearch-linux-amd64.gz", sha256 = "fe4f510808a565660d0de73f4a66dffc3293178ee728ed0a0d37cc611d41c77f", dest = "fetched/dsearch.gz" },
-  { url = "https://github.com/AvengeMedia/dgop/releases/download/v2.1.1/dgop-linux-amd64.gz", sha256 = "e71a573bc7df42c0fbb0e8975383226f3772638e17437cca936a9786df57e1d8", dest = "fetched/dgop.gz" },
-  { url = "https://raw.githubusercontent.com/AvengeMedia/danksearch/v2.1.1/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/archive/refs/tags/v2.2.0.tar.gz", sha256 = "892327301e87e935cf538546098bc05e19ac6f2df2f1f8762998d911acc3dbae", dest = "fetched/src/" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.0/dms-qml.tar.gz", sha256 = "48ee82d2274fd3735aa1b9b08ec2d36f0639aeed79bacd4cef96d1efde0a93c2", dest = "fetched/qml/" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.0/dms-distropkg-amd64.gz", sha256 = "2d08e16d3c365fd8f136e17f525d8bdc874262c36243ddf3a27342e9c5b054a0", dest = "fetched/dms.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-search/releases/download/v2.2.0/dsearch-linux-amd64.gz", sha256 = "254511dce18c625b31b4c2ba9ead740231f45fab457c7a3be7bc81192bb176b0", dest = "fetched/dsearch.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-gop/releases/download/v2.2.0/dgop-linux-amd64.gz", sha256 = "8037434cab968441a37dd2633bb557a669ea852501830d9998d2ef58168cc6a6", dest = "fetched/dgop.gz" },
+  { url = "https://raw.githubusercontent.com/duxlabs-dev/dux-search/v2.2.0/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
 ]
 
+[pkg.dux-qt-runtime]
+# The UI runtime of DMS 2.2 and its login screen (Dux Labs, LGPL-3.0): quickshell as a library,
+# the version DMS 2.2.0's source carries (its dux-qt-runtime submodule). Built against our Qt.
+version = "0.4.85"
+url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz"
+sha256 = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b"
 
 [files.dms-greeter]
-# DMS's greetd login screen (Dux Labs, MIT): one binary with its Quickshell UI inside; matches dms 2.1.2.
-version = "2.1.2"
+# DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; matches dms 2.2.0.
+version = "2.2.0"
 fetch = [
-  { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-amd64.tar.gz", sha256 = "27aa7dd5f9b6c84d4a21fc96be1ffafad56137ad0e7c6da3130bb88771cbd318", dest = "fetched/bin.tar.gz" },
-  { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.1.2.tar.gz", sha256 = "29bf015285a63d41df32995d5e4661c3fbb46796a3954dd8427bcf1e1675d5f4", dest = "fetched/src/" },
+  { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.2.0/dms-greeter-linux-amd64.tar.gz", sha256 = "69ce6a00610a0c49435be97deaccc4c2377339545791584e8beae57b21c6f431", dest = "fetched/bin.tar.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.2.0.tar.gz", sha256 = "903afe1e3f849436af68161067101e8505a2ffc9b317b98ddb346a40ddf71d47", dest = "fetched/src/" },
 ]
 [pkg.python3-textual-image]
 # Pictures in terminal apps (lnqs, LGPL-3.0): the text installer's logo.

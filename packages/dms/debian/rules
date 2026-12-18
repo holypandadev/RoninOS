@@ -16,26 +16,17 @@ override_dh_auto_install:
 	# The release's QML tree: the source archive lacks DCommon (a submodule).
 	cp -rL fetched/qml/. $(Q)/
 	rm -rf $(Q)/core $(Q)/distro $(Q)/tests
-	# RoninOS: Settings uses Hatter's settings icon, not the DMS logo. The dock draws built-in
-	# entries only from an SVG file, so the entry names Hatter's file.
-	sed -i '/"dms_settings": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|settings",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg",%' $(Q)/Services/AppSearchService.qml
-	grep -A3 '"dms_settings": {' $(Q)/Services/AppSearchService.qml | grep -q 'icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg"'
-	# DMS's other apps get Hatter's matching icons too (owner 2026-12-10).
-	sed -i '/"dms_notepad": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/accessories-text-editor.svg",%' $(Q)/Services/AppSearchService.qml
-	sed -n '/"dms_notepad": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/accessories-text-editor.svg'
-	sed -i '/"dms_sysmon": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/utilities-system-monitor.svg",%' $(Q)/Services/AppSearchService.qml
-	sed -n '/"dms_sysmon": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/utilities-system-monitor.svg'
-	sed -i '/"dms_colorpicker": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/color-picker.svg",%' $(Q)/Services/AppSearchService.qml
-	sed -n '/"dms_colorpicker": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/color-picker.svg'
-	sed -i '/"dms_qr_generator": {/,/}/s%icon: "svg+corner:" + dmsLogoPath + "|[a-z_]*",%icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/qr-creator.svg",%' $(Q)/Services/AppSearchService.qml
-	sed -n '/"dms_qr_generator": {/,/}/p' $(Q)/Services/AppSearchService.qml | grep -q 'scalable/qr-creator.svg'
+	# RoninOS: DMS's own apps (Settings, Notepad, System Monitor, Color Picker, QR) show Hatter's
+	# matching icons, not the DMS logo set (owner 2026-12-10). 2.2 picks them in one function; the
+	# bar's running apps load the file as an image, so it is a file: URL (a bare path drew a letter).
+	perl -0pi -e 's/(\n    function _builtInIcon\(name\) \{\n)        return IconThemeService\.drawsShellEntries \? .*?;\n/$$1        const hatter = {settings: "preferences-system", notepad: "accessories-text-editor", sysmon: "utilities-system-monitor", colorpicker: "color-picker", qr: "qr-creator"};\n        return "svg:file:\/\/\/usr\/share\/icons\/Hatter-kde\/apps\/scalable\/" + (hatter[name] || "preferences-system") + ".svg";\n/' $(Q)/Services/AppSearchService.qml
+	grep -q 'const hatter = {settings: "preferences-system", notepad: "accessories-text-editor", sysmon: "utilities-system-monitor", colorpicker: "color-picker", qr: "qr-creator"};' $(Q)/Services/AppSearchService.qml
+	grep -q 'return "svg:file:///usr/share/icons/Hatter-kde/apps/scalable/" + (hatter\[name\] || "preferences-system") + ".svg";' $(Q)/Services/AppSearchService.qml
+	! grep -q 'drawsShellEntries ? "dev.duxlabs.shell."' $(Q)/Services/AppSearchService.qml
+	for n in settings notepad sysmon colorpicker qr; do grep -q "icon: _builtInIcon(\"$$n\")," $(Q)/Services/AppSearchService.qml || exit 1; done
 	# ...and keep their own colours in the bar and dock (DMS tinted its windows' icons with the accent red).
 	sed -i -E 's/^( *)layer\.enabled: .*isDmsAppId.*$$/\1layer.enabled: false/' $(Q)/Modules/DBar/Widgets/RunningApps.qml $(Q)/Modules/DBar/Widgets/FocusedApp.qml $(Q)/Modules/Dock/DockAppButton.qml
 	! grep -q 'layer.enabled: .*isDmsAppId' $(Q)/Modules/DBar/Widgets/RunningApps.qml $(Q)/Modules/DBar/Widgets/FocusedApp.qml $(Q)/Modules/Dock/DockAppButton.qml
-	# ...and the dock doesn't paint their launchers with the text colour when no colour is picked
-	# (made for DMS's one-colour logo: Hatter's icons came out a black tile in light mode).
-	perl -0pi -e 's/(\n( *)return coreIconColorOverride;\n)( *)return Theme\.surfaceText;(\n *\})/$$1$$3return "transparent";$$4/' $(Q)/Modules/Dock/DockAppButton.qml
-	sed -n '/readonly property color effectiveCoreIconColor: {/,/^    }/p' $(Q)/Modules/Dock/DockAppButton.qml | tail -n 2 | head -n 1 | grep -qx ' *return "transparent";'
 	# ...nor the workspace switcher's app icons, where DMS's windows came out grey and one colour.
 	perl -0pi -e 's/(\n( *)visible: modelData\.isQuickshell\n)( *)layer\.enabled: true\n/$$1$$3layer.enabled: false\n/g' $(Q)/Modules/DBar/Widgets/WorkspaceSwitcher.qml
 	grep -Pzo 'visible: modelData\.isQuickshell\n *layer\.enabled: false' $(Q)/Modules/DBar/Widgets/WorkspaceSwitcher.qml | tr '\0' '\n' | grep -c 'layer.enabled: false' | grep -qx 2
@@ -71,8 +62,9 @@ override_dh_auto_install:
 	sed -i '/^                    "id": "updater",$$/a\                    "hidden": true,' $(Q)/Common/SettingsTabs.qml
 	sed -n '/"id": "updater",/,/}/p' $(Q)/Common/SettingsTabs.qml | grep -q '"hidden": true'
 	# The bar's battery shows only on a computer with a battery (laptops, tablets), not on desktops.
-	sed -i 's/^    visible: true$$/    visible: BatteryService.batteryAvailable/' $(Q)/Modules/DBar/Widgets/Battery.qml
-	grep -q '^    visible: BatteryService.batteryAvailable$$' $(Q)/Modules/DBar/Widgets/Battery.qml
+	# (2.2 also lists other devices' batteries there, a controller's or a mouse's: those stay.)
+	sed -i 's/^    readonly property var renderEntries: entries.filter(item => item.kind === "system" || item.entry.icon || item.entry.percent)$$/    readonly property var renderEntries: entries.filter(item => item.kind === "system" ? BatteryService.batteryAvailable : (item.entry.icon || item.entry.percent))/' $(Q)/Modules/DBar/Widgets/Battery.qml
+	grep -q 'entries.filter(item => item.kind === "system" ? BatteryService.batteryAvailable : (item.entry.icon || item.entry.percent))$$' $(Q)/Modules/DBar/Widgets/Battery.qml
 	# Katana follows dark/light mode: switching the mode swaps it for its matching version; any
 	# other wallpaper stays as the user picked it.
 	sed -i 's|^    function setLightMode(lightMode, skipWallpaperSync) {$$|    function roninosKatanaFor(path, light) {\n        const katana = "/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana";\n        if (path !== katana + ".png" \&\& path !== katana + "-Light.png")\n            return path;\n        return katana + (light ? "-Light" : "") + ".png";\n    }\n\n&|' $(Q)/Common/SessionData.qml

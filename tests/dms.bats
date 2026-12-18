@@ -7,10 +7,10 @@ setup() {
   for p in dms danksearch dgop; do dpkg-deb -x "$DEBS"/${p}_*_amd64.deb "$x"; done
 }
 
-@test "dms runs on trixie and is 2.1.2" {
+@test "dms runs on trixie and is 2.2.0" {
   chmod 755 "$x"   # dms refuses to run as root: run it as nobody
   run setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp "$x/usr/bin/dms" version
-  [[ "$output" == *"2.1.2"* ]]
+  [[ "$output" == *"2.2.0"* ]]
 }
 
 @test "the shell QML is installed without upstream's Go sources, packaging or tests" {
@@ -29,10 +29,11 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "dms depends on the quickshell that RoninOS ships and on its helpers" {
+@test "dms depends on the UI runtime that RoninOS ships and on its helpers" {
   d=$(dpkg-deb -f "$DEBS"/dms_*_amd64.deb Depends)
-  # 0.3.2: older Quickshell collapses Hyprland 0.57's workspace addresses to workspace 0 (dms doctor)
-  [[ "$d" == *"quickshell (>= 0.3.2)"* ]]
+  # DMS 2.2 runs its UI in dux-qt-runtime (quickshell as a library, dlopened by dms), not in qs
+  [[ "$d" == *"libdux-qt-runtime0 (>= 0.4.85)"* ]]
+  [[ "$d" != *quickshell* ]]
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
   [[ "$d" == *qt6-wayland* ]]
@@ -40,10 +41,11 @@ setup() {
 
 @test "Settings shows the icon theme's settings icon (Hatter), not the DMS logo" {
   s="$x/usr/share/quickshell/dms/Services/AppSearchService.qml"
-  block=$(sed -n '/"dms_settings": {/,/}/p' "$s")
-  # the dock draws built-in entries only from an SVG file (a plain icon name left it empty)
-  [[ "$block" == *'icon: "svg:/usr/share/icons/Hatter-kde/apps/scalable/preferences-system.svg"'* ]]
-  [[ "$block" != *dmsLogoPath* ]]
+  # DMS 2.2 picks its apps' icons in _builtInIcon(); the dock draws them only from an SVG file
+  grep -q 'icon: _builtInIcon("settings"),' "$s"
+  grep -A3 'function _builtInIcon(name) {' "$s" | grep -q 'settings: "preferences-system"'
+  grep -A3 'function _builtInIcon(name) {' "$s" | grep -q 'return "svg:file:///usr/share/icons/Hatter-kde/apps/scalable/" + (hatter\[name\]'
+  ! grep -q 'dev.duxlabs.shell." + name' "$s" || false
 }
 
 @test "DMS offers minimize on Hyprland (RoninOS floats windows and hides minimized ones)" {
@@ -70,13 +72,14 @@ setup() {
 
 @test "DMS's other apps use Hatter's matching icons, not the DMS logo" {
   s="$x/usr/share/quickshell/dms/Services/AppSearchService.qml"
-  for pair in dms_notepad:accessories-text-editor dms_sysmon:utilities-system-monitor \
-              dms_colorpicker:color-picker dms_qr_generator:qr-creator; do
-    id=${pair%%:*} icon=${pair#*:}
-    block=$(sed -n "/\"$id\": {/,/}/p" "$s")
-    [[ "$block" == *"icon: \"svg:/usr/share/icons/Hatter-kde/apps/scalable/$icon.svg\""* ]] || { echo "$id: $block"; false; }
+  f=$(grep -A3 'function _builtInIcon(name) {' "$s")
+  for pair in dms_notepad:notepad:accessories-text-editor dms_sysmon:sysmon:utilities-system-monitor \
+              dms_colorpicker:colorpicker:color-picker dms_qr_generator:qr:qr-creator; do
+    IFS=: read -r id key icon <<< "$pair"
+    sed -n "/\"$id\": {/,/}/p" "$s" | grep -q "icon: _builtInIcon(\"$key\")," || { echo "$id"; false; }
+    [[ "$f" == *"$key: \"$icon\""* ]] || { echo "$key"; false; }
+    [ -n "$icon" ]
   done
-  ! grep -q 'icon: "svg+corner:" + dmsLogoPath' "$s" || false
   grep -qx 'Icon=accessories-text-editor' "$x/usr/share/applications/dev.duxlabs.shell.notepad.desktop"
 }
 
@@ -86,24 +89,14 @@ setup() {
 }
 
 @test "the dock shows DMS's own apps in their own colours, not painted with the text colour" {
-  # 2026-12-16: the dock painted the icons of DMS's own apps (Settings, Notepad...) all over with
-  # the theme's text colour, made for DMS's one-colour logo. Hatter's full-colour icons came out a
-  # black tile in light mode and a flat pale grey one in dark. A colour the person picks still applies.
+  # 2026-12-16: the dock painted the icons of DMS's own apps (Settings, Notepad...) with the theme's
+  # text colour. DMS 2.2 draws them through AppIconRenderer with no colour unless one is given.
   b="$x/usr/share/quickshell/dms/Modules/Dock/DockAppButton.qml"
-  block=$(sed -n '/readonly property color effectiveCoreIconColor: {/,/^    }/p' "$b")
-  echo "$block"
-  # no colour picked: nothing painted over the icon
-  [ "$(grep -c 'return' <<< "$block")" -eq 4 ]
-  [ "$(tail -n 2 <<< "$block" | head -n 1 | tr -d ' ')" = 'return"transparent";' ]
-  ! grep -q 'return Theme.surfaceText;$' <<< "$(tail -n 2 <<< "$block")" || false
-  # a picked colour, "primary" and "surface" still paint it
-  grep -q 'return Theme.primary;' <<< "$block"
-  grep -q 'return Theme.surfaceText;' <<< "$block"
-  grep -q 'return coreIconColorOverride;' <<< "$block"
-  # the icon goes to the renderer with that colour, and without a colour no effect layer is drawn
-  grep -q 'colorOverride: effectiveCoreIconColor' "$b"
+  block=$(sed -n '/^            Loader {$/,/^            }$/p' "$b" | sed -n '/id: coreIcon/,/^            }$/p')
+  [[ "$block" == *"sourceComponent: AppIconRenderer {"* ]]
+  [[ "$block" != *colorOverride* ]]
+  grep -q 'property color colorOverride: "transparent"' "$x/usr/share/quickshell/dms/DCommon/Widgets/AppIconRenderer.qml"
   grep -q 'readonly property bool hasColorOverride: colorOverride.a > 0' "$x/usr/share/quickshell/dms/DCommon/Widgets/DSVGIcon.qml"
-  grep -q 'layer.enabled: root.hasColorEffect' "$x/usr/share/quickshell/dms/DCommon/Widgets/DSVGIcon.qml"
 }
 
 @test "the workspace switcher shows DMS's own windows in their own colours, not grey and painted" {
@@ -152,7 +145,8 @@ setup() {
 }
 
 @test "the bar's battery shows only on a computer with a battery, not on a desktop" {
-  grep -q '^    visible: BatteryService.batteryAvailable$' "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/Battery.qml"
+  # (DMS 2.2 also lists other devices' batteries there, a controller's or a mouse's: those stay)
+  grep -q 'readonly property var renderEntries: entries.filter(item => item.kind === "system" ? BatteryService.batteryAvailable : (item.entry.icon || item.entry.percent))$' "$x/usr/share/quickshell/dms/Modules/DBar/Widgets/Battery.qml"
 }
 
 @test "switching dark/light mode swaps Katana for its matching version and leaves any other wallpaper alone" {
