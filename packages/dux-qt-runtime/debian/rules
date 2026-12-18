@@ -14,5 +14,17 @@ override_dh_auto_configure:
 		-DDISTRIBUTOR="RoninOS (libdux-qt-runtime0)" \
 		-DGIT_REVISION="v$(DEB_VERSION_UPSTREAM)"
 
+# Every built .deb goes into the ISO (live/select-debs.sh), so no -dbgsym (64 MB) and no -dev
+# package: nothing in RoninOS builds against the library. Its headers are left out on purpose.
+# one binary package: debhelper would install straight into it; the .install file reads debian/tmp
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/tmp
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+override_dh_missing:
+	dh_missing --list-missing
+
 # upstream builds no test target (its tests are a separate, off-by-default option)
 override_dh_auto_test:

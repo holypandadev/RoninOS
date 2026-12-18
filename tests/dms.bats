@@ -37,6 +37,18 @@ setup() {
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
   [[ "$d" == *qt6-wayland* ]]
+  # quickshell used to bring these: Qt's SVG image plugin (the Hatter icons are SVG files) and hicolor
+  [[ "$d" == *qt6-svg-plugins* ]]; [[ "$d" == *hicolor-icon-theme* ]]
+}
+
+@test "dux-qt-runtime ships only its library: no debug symbols or headers end up on every PC" {
+  # live/select-debs.sh puts every built .deb into the ISO, and live-build installs them all
+  ls "$DEBS"/libdux-qt-runtime0_*_amd64.deb >/dev/null
+  ! ls "$DEBS" | grep -E '^libdux-qt-runtime(0-dbgsym|-dev)_' || false
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/libdux-qt-runtime0_*_amd64.deb "$x"
+  ls "$x"/usr/lib/x86_64-linux-gnu/libdux-qt-runtime.so.0* >/dev/null
+  # built on Debian's Qt private API: pinned to that exact Qt
+  dpkg-deb -f "$DEBS"/libdux-qt-runtime0_*_amd64.deb Depends | grep -q 'qt6-declarative-private-abi (= '
 }
 
 @test "Settings shows the icon theme's settings icon (Hatter), not the DMS logo" {

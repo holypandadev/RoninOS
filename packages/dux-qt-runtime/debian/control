@@ -53,17 +53,3 @@ Description: Quickshell QML runtime as a shared library
  Upstream: https://github.com/duxlabs-dev/dux-qt-runtime (LGPL-3.0), built
  by RoninOS from the tarball pinned in versions.toml. DMS 2.2 and its login
  screen run their UI in it (it replaces quickshell).
-
-Package: libdux-qt-runtime-dev
-Section: libdevel
-Architecture: amd64
-Multi-Arch: same
-Depends: ${misc:Depends},
-         libdux-qt-runtime0 (= ${binary:Version}),
-         pkgconf
-Provides: libdux-qt-base-dev (= ${binary:Version})
-Breaks: libdux-qt-base-dev (<< ${binary:Version})
-Replaces: libdux-qt-base-dev (<< ${binary:Version})
-Description: Quickshell QML runtime as a shared library - development files
- Header and pkg-config file for linking against libdux-qt-runtime. Go
- consumers use `#cgo pkg-config: dux-qt-runtime`.
