@@ -918,9 +918,17 @@ EOF2
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   # "Nothing was changed." was said after Windows had been made smaller
   m=$(sed -n '/^refused_entry() {/,/^}/p' "$f")
-  grep -q 'Windows keeps all its files but stays smaller' <<<"$m"
-  grep -q 'Nothing was changed' <<<"$m"
-  grep -q 'shrunk=1' "$f"
+  [ -n "$m" ]
+  # the function itself, with fail() saying what it was given
+  run bash -c "fail() { echo \"\$1\"; }; $m"$'\n'"shrunk=; refused_entry"
+  [[ $output == *"Nothing was changed."* ]]
+  [[ $output != *"stays smaller"* ]]
+  run bash -c "fail() { echo \"\$1\"; }; $m"$'\n'"shrunk=1; refused_entry"
+  [[ $output == *"Windows keeps all its files but stays smaller"* ]]
+  [[ $output != *"Nothing was changed"* ]]
+  # shrunk is marked right after Windows is made smaller, and nowhere else
+  [ "$(grep -c '^ *shrunk=1$' "$f")" = 1 ]
+  [ "$(grep -n '^ *shrunk=1$' "$f" | cut -d: -f1)" = "$(( $(grep -n 'ntfsresize --force --no-progress-bar -s "$want" "$win"' "$f" | cut -d: -f1) + 1 ))" ]
 }
 
 @test "the login screen gets RoninOS's Hyprland config, and the console its keymap, for the keyboard chosen (VM 17 Dec)" {

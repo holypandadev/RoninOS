@@ -115,11 +115,6 @@ check() {
   [ "$(cat /proc/sys/net/ipv4/tcp_congestion_control)" = bbr ] || fail tuning "TCP congestion control is $(cat /proc/sys/net/ipv4/tcp_congestion_control)"
   grep -q '^/dev/zram0 ' /proc/swaps || fail tuning "no zram swap ($(tr '\n' ' ' < /proc/swaps))"
   [ -e /dev/ntsync ] || fail tuning "the ntsync module is not loaded"
-  # kernel TLS stays off until the kernel has the fix for CVE-2026-145930: a program asking for it
-  # (TCP_ULP "tls") makes the kernel load the module on demand; nothing may load
-  python3 -c "import socket; socket.socket().setsockopt(6, 31, b'tls')" 2>/dev/null || true
-  sleep 1
-  ! grep -q '^tls ' /proc/modules || fail tuning "the tls module loaded (CVE-2026-145930)"
   # boot-test.sh attaches a blank SSD and a blank hard disk (sd*; the live ISO itself is sr0).
   ssd=0 hdd=0
   # Evidence for scheduler failures: every disk's state, and udev's and the kernel's lines about it.
@@ -217,6 +212,8 @@ check() {
   touch /run/roninos-selftest/measure
   for i in $(seq 1 200); do [ -s /run/roninos-selftest/idle.json ] && break; sleep 1; done
   [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
+  # kernel TLS stays off until the kernel has the fix for CVE-2026-145930 (asked as root, in measure)
+  [ "$(cat /run/roninos-selftest/ktls 2>/dev/null)" = blocked ] || fail tuning "the tls module loaded or was not asked for: $(cat /run/roninos-selftest/ktls 2>/dev/null) (CVE-2026-145930)"
   # Hyprland logs "Vendor: <GL vendor>" and then "Renderer: <GL renderer>" when its OpenGL
   # renderer starts. Other lines carry "Renderer: " too (EGL notes), so take the one after Vendor.
   hlog="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
@@ -227,6 +224,11 @@ check() {
 }
 
 measure() {
+  # Kernel TLS asked for as root: the kernel loads a module on demand only for a caller that may
+  # (CAP_NET_ADMIN), so a user asking proves nothing. "loaded" without the block in no-ktls.conf.
+  python3 -c "import socket; socket.socket().setsockopt(6, 31, b'tls')" 2>/dev/null || true
+  sleep 1
+  if grep -q '^tls ' /proc/modules; then echo loaded; else echo blocked; fi > /run/roninos-selftest/ktls
   # Where the boot time goes (owner: slow boot). Root sees every unit.
   say "RONINOS-BOOT: $(systemd-analyze time 2>&1 | head -n1)"
   systemd-analyze blame --no-pager 2>/dev/null | head -n 15 | while read -r l; do say "RONINOS-BOOT: blame $l"; done
