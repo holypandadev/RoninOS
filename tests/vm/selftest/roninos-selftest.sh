@@ -59,11 +59,12 @@ UNIT
   esac
 }
 
-# The shell's own process: qs/quickshell, not the "qs ... ipc call" helpers the session also runs.
+# The shell's own process: DMS 2.2 draws in "dms qs -p ..." (not in the "dms ipc call" helpers the
+# session also runs, nor in RoninOS Snap's own "qs -p /usr/share/roninos/snap").
 shell_pids() {
   local p
-  for p in $(pgrep -x qs; pgrep -x quickshell); do
-    tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -qw ipc || echo "$p"
+  for p in $(pgrep -x dms); do
+    tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q '^/usr/bin/dms qs ' && echo "$p"
   done
 }
 pids() { if [ "$1" = shell ]; then shell_pids; else pgrep -x Hyprland; fi; }

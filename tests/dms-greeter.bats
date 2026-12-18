@@ -26,5 +26,8 @@ setup() {
   # 2.2 runs its UI in dux-qt-runtime, which RoninOS builds (no quickshell)
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'libdux-qt-runtime0 (>= 0.4.85)'
   ! dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q quickshell || false
+  # quickshell used to bring Qt's SVG image plugin and hicolor
+  dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'qt6-svg-plugins'
+  dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'hicolor-icon-theme'
   grep -q 'MIT License' "$x/usr/share/doc/dms-greeter/LICENSE"
 }
