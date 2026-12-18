@@ -7,10 +7,14 @@
 set -eu
 layout=${1:-us} variant=${2:-}
 case "$layout$variant" in *[!A-Za-z0-9_\(\)-]*) echo "roninos-keyboard-xkb: bad keyboard name" >&2; exit 2 ;; esac
-case "$layout" in
-  af|am|ara|ben|bd|bg|bt|by|et|ge|gh|gr|guj|guru|il|in|iq|ir|iku|kan|kh|kz|la|lao|lk|kg|ma|mk|mm|mn|mv|mal|np|ori|pk|ru|scc|sy|syr|tel|th|tj|tam|tib|ua|ug|uz)
+# Debian's list, and what it missed: the layouts and the variants of Latin layouts that type fewer
+# than 20 of a-z (tests/installer.bats checks every one xkb-data has)
+case "$layout($variant)" in
+  af\(*|am\(*|ara\(*|ben\(*|bd\(*|bg\(*|bt\(*|by\(*|et\(*|ge\(*|gh\(*|gr\(*|guj\(*|guru\(*|il\(*|in\(*|iq\(*|ir\(*|iku\(*|kan\(*|kh\(*|kz\(*|la\(*|lao\(*|lk\(*|kg\(*|ma\(*|mk\(*|mm\(*|mn\(*|mv\(*|mal\(*|np\(*|ori\(*|pk\(*|ru\(*|scc\(*|sy\(*|syr\(*|tel\(*|th\(*|tj\(*|tam\(*|tib\(*|ua\(*|ug\(*|uz\(* | \
+  brai\(*|eg\(*|gn\(*|my\(*|tz\(* | \
+  "al(veqilharxhi)"|"az(cyrillic)"|"dz(ber)"|"dz(ar)"|cn\(mon_*|"cn(tib)"|"cn(tib_asciinum)"|"cn(ug)"|"cz(ucw)"|"cz(rus)"|"us(chr)"|"us(rus)"|ph\(*-bay\)|"fr(geo)"|"ca(ike)"|"de(ru)"|"id(melayu-phonetic)"|"id(melayu-phoneticx)"|"id(pegon-phonetic)"|"id(javanese)"|"ie(ogam)"|"it(geo)"|"jp(kana)"|"jp(mac)"|"lv(modern-cyr)"|me\(cyrillic*|"pl(ru_phonetic_dvorak)"|"br(rus)"|"se(swl)"|"se(rus)")
     printf 'us,%s\n,%s\ngrp:alt_shift_toggle\n' "$layout" "$variant" ;;
-  rs)
+  rs\(*)
     case "$variant" in
       latin*) printf '%s\n%s\n\n' "$layout" "$variant" ;;
       yz) printf 'rs,rs\nlatinyz,%s\ngrp:alt_shift_toggle\n' "$variant" ;;

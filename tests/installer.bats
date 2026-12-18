@@ -227,6 +227,39 @@ SH
   [ "$status" -ne 0 ]
 }
 
+@test "every keyboard XKB knows that cannot type Latin letters gets English (US) beside it: the list is checked against xkb-data itself (audit 18 Dec)" {
+  # Debian's list missed Malay (Jawi, preselected with ms_MY), Arabic (Egypt), N'Ko and others: each
+  # layout and variant is compiled, and one typing fewer than 20 of a-z on its first two levels must
+  # get "us" first
+  k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
+  command -v xkbcli >/dev/null || { apt-get update -qq; apt-get install -y -qq --no-install-recommends libxkbcommon-tools xkb-data >/dev/null; }
+  lst=/usr/share/X11/xkb/rules/evdev.lst
+  count() {  # count LAYOUT VARIANT: how many of a-z the keyboard types on levels 1-2
+    xkbcli compile-keymap --layout "$1" --variant "$2" 2>/dev/null | python3 -c '
+import re, sys
+got = set()
+for m in re.finditer(r"key\s+<\w+>\s*\{([^}]*)\}", sys.stdin.read()):
+    g = re.search(r"symbols\[\w+\]\s*=\s*\[([^\]]*)\]", m.group(1)) or re.search(r"\[\s*([^\]]*)\]", m.group(1))
+    for s in ([x.strip() for x in g.group(1).split(",")][:2] if g else []):
+        if len(s) == 1 and s.isascii() and s.isalpha(): got.add(s.lower())
+print(len(got))'
+  }
+  # the count itself: US types all 26, Russian none
+  [ "$(count us '')" = 26 ]; [ "$(count ru '')" = 0 ]
+  bad=""
+  { awk '/^! layout/{f=1;next} /^!/{f=0} f{print $1, ""}' $lst
+    awk '/^! variant/{f=1;next} /^!/{f=0} f{sub(":","",$2); print $2, $1}' $lst; } |
+  while read -r l v; do
+    [ "$l" = custom ] && continue     # never offered (regional.py)
+    n=$(count "$l" "$v")
+    [ "${n:-0}" -ge 20 ] && continue
+    first=$("$k" "$l" "$v" | head -n 1)
+    case "$first" in us,*|rs,rs) ;; *) echo "$l($v) types $n Latin letters and gets: $first" ;; esac
+  done > "$BATS_TEST_TMPDIR/bad"
+  cat "$BATS_TEST_TMPDIR/bad"
+  [ ! -s "$BATS_TEST_TMPDIR/bad" ]
+}
+
 @test "the installer reopened with a non-Latin keyboard types both: English (US) first, Alt+Shift to switch (audit 18 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
   bin=$(mktemp -d); run_dir=$(mktemp -d)

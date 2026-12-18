@@ -10,13 +10,14 @@ roninos-tuning (0.1.7) trixie; urgency=medium
     halfway.
   * earlyoom spares RoninHub's helpers, no longer its window.
   * The memory notice restarts when the system bus does.
-  * A firewall is on from the first start (nftables, roninos-firewall.service):
-    nothing from the network reaches the PC unless it asked for it, so
-    printing's and avahi's services are not open on a public WiFi. mDNS
-    (printers found on the network), DHCP and Steam's local network ports
-    stay open; containers and VMs on the PC (docker, podman, libvirt,
-    Waydroid, Incus) and Tailscale reach it; more ports open from
-    /etc/roninos/firewall.d.
+  * A firewall is on from the first start (nftables, roninos-firewall.service),
+    as Fedora Workstation's and Bazzite's: the system's own ports (below
+    1025: printing, cups-browsed, ssh) are closed to the network, so they
+    are not open on a public WiFi; the ports above 1024 stay open, so games
+    hosting on the local network (Steam, Minecraft, Terraria, Factorio) and
+    apps waiting for other devices work. mDNS and DHCP stay open; containers
+    and VMs on the PC (docker, podman, libvirt, Waydroid, Incus) and
+    Tailscale reach it; more ports open from /etc/roninos/firewall.d.
   * Kernel TLS (the tls module) cannot load, not even on demand (install tls
     /bin/false), until trixie-backports has a kernel with the fix for
     CVE-2026-145930.

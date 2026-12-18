@@ -34,6 +34,11 @@ roninos-installer (0.1.15) trixie; urgency=medium
   * The time zone is no longer looked up online (geoip.ubuntu.com got the
     person's address without saying so): it is preselected from the
     language, as before, and can be changed.
+  * Every keyboard xkb-data has that types fewer than 20 Latin letters gets
+    English (US) beside it, checked against xkb-data itself: Malay (Jawi,
+    preselected with ms_MY), Arabic (Egypt), N'Ko, Braille, Swahili
+    (Tanzania) and Cyrillic, Arabic, kana and other variants of Latin
+    layouts were missing from Debian's list.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:45:17 -0400
 

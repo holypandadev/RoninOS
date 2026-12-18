@@ -11,7 +11,7 @@ if [ "$(id -u)" = 0 ]; then own=-n; else own=-rn; fi
 [ "${INNER:-}" = 1 ] || exec unshare "$own" env INNER=1 "$0" "$rules"
 W=$(mktemp -d)
 # the rules as shipped, their folder of extra ports here: one port opened there
-mkdir "$W/fw.d"; echo 'tcp dport 8443 accept' > "$W/fw.d/test.nft"
+mkdir "$W/fw.d"; echo 'tcp dport 445 accept' > "$W/fw.d/test.nft"
 sed "s|/etc/roninos/firewall.d/|$W/fw.d/|" "$rules" > "$W/rules.nft"
 grep -q "$W/fw.d/" "$W/rules.nft"
 nft -f "$W/rules.nft"
@@ -68,12 +68,19 @@ check() {    # check <tcp|udp> <port> <reached|blocked> <what> [address]
 }
 check tcp 631 blocked "printing (CUPS)"
 check udp 631 blocked "cups-browsed"
-check tcp 8080 blocked "a program listening on every network"
 check tcp 22 blocked "ssh"
+check tcp 1024 blocked "the system's own ports (below 1025)"
+check udp 137 blocked "the system's own ports (below 1025)"
+# the ports above 1024 are open, as Fedora Workstation and Bazzite: games hosting on the local
+# network (Minecraft's "Open to LAN" on a random port, Terraria, Factorio) and their discovery
+check tcp 1025 reached "the first port above the system's"
+check tcp 40123 reached "Minecraft's Open to LAN (a random port)"
+check udp 34197 reached "Factorio"
+check udp 65535 reached "the last port"
 check udp 5353 reached "mDNS: printers and other devices found on the network"
 check udp 27036 reached "Steam: games on the local network"
 check tcp 27036 reached "Steam Remote Play"
-check tcp 8443 reached "a port opened in /etc/roninos/firewall.d"
+check tcp 445 reached "a port opened in /etc/roninos/firewall.d"
 check tcp 8080 reached "a container on a docker compose network" 10.9.1.1
 # what this PC asked for comes back: an answer to its own connection
 inb python3 -I -c '
