@@ -531,10 +531,11 @@ cache_pkg() {
   ! grep -q 'nvidia-powerd' "$f" || false
 }
 
-@test "the shell and the login screen keep less video memory on Nvidia: quickshell gets the driver's Wayland compositor profile" {
+@test "the shell and the login screen keep less video memory on Nvidia: their processes get the driver's Wayland compositor profile" {
+  # DMS 2.2 draws in its own processes (dms, dms-greeter; dux-qt-runtime inside), RoninOS Snap in qs
   for p in roninos-nvidia roninos-nvidia-legacy; do
     f=packages/$p/files/50-roninos-quickshell.json
-    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 0}' "$f"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n={r["pattern"]["matches"] for r in d["rules"]}; assert {"dms","dms-greeter","qs","quickshell"} <= n, n; assert d["profiles"][0]["settings"][0] == {"key": "GLVidHeapReuseRatio", "value": 0}' "$f"
     cat packages/$p/debian/*install | grep -q "50-roninos-quickshell.json etc/nvidia/nvidia-application-profiles-rc.d/"
   done
 }

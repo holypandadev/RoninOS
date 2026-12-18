@@ -1,0 +1,1 @@
+libcpptrace and wayland-protocols >= 1.41 for trixie come from trixie-backports (or RoninOS's own build).

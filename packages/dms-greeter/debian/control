@@ -10,7 +10,7 @@ Package: dms-greeter
 Architecture: amd64
 Depends: ${misc:Depends},
          greetd,
-         quickshell (>= 0.3.2),
+         libdux-qt-runtime0 (>= 0.4.85),
          hyprland,
          qml6-module-qtcore,
          qml6-module-qtqml,

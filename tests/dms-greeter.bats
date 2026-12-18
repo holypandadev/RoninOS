@@ -6,10 +6,10 @@ setup() {
   x=$(mktemp -d); dpkg-deb -x "$DEBS"/dms-greeter_*_amd64.deb "$x"
 }
 
-@test "the login screen runs on trixie, is 2.1.2 and starts on Hyprland" {
+@test "the login screen runs on trixie, is 2.2.0 and starts on Hyprland" {
   run "$x/usr/bin/dms-greeter" version
   [ "$status" -eq 0 ]
-  [[ $output == *2.1.2* ]]
+  [[ $output == *2.2.0* ]]
   "$x/usr/bin/dms-greeter" --help | grep -q -- '--command'
 }
 
@@ -23,5 +23,8 @@ setup() {
 @test "the login screen needs greetd and Hyprland, and carries its MIT licence" {
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'greetd'
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'hyprland'
+  # 2.2 runs its UI in dux-qt-runtime, which RoninOS builds (no quickshell)
+  dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'libdux-qt-runtime0 (>= 0.4.85)'
+  ! dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q quickshell || false
   grep -q 'MIT License' "$x/usr/share/doc/dms-greeter/LICENSE"
 }
