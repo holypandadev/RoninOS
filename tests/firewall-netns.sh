@@ -5,7 +5,10 @@
 #   tests/firewall-netns.sh <firewall.nft>
 set -euo pipefail
 rules=$(readlink -f "${1:?firewall.nft}")
-[ "${INNER:-}" = 1 ] || exec unshare -rn env INNER=1 "$0" "$rules"
+# as root (CI's sudo) a new network namespace is enough: a new user namespace's root could not read
+# the checkout, under a home only its owner may enter
+if [ "$(id -u)" = 0 ]; then own=-n; else own=-rn; fi
+[ "${INNER:-}" = 1 ] || exec unshare "$own" env INNER=1 "$0" "$rules"
 W=$(mktemp -d)
 # the rules as shipped, their folder of extra ports here: one port opened there
 mkdir "$W/fw.d"; echo 'tcp dport 8443 accept' > "$W/fw.d/test.nft"
