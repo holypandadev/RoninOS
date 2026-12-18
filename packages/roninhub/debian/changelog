@@ -1,3 +1,11 @@
+roninhub (0.1.21) trixie; urgency=medium
+
+  * The boot repair and RoninHub never remove the login screen
+    (dms-greeter) or libdux-qt-runtime0, which DMS 2.2 and its login
+    screen both load.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 17 Dec 2026 20:40:00 -0400
+
 roninhub (0.1.20) trixie; urgency=medium
 
   * A source counts as RoninOS's only when its lists are signed with

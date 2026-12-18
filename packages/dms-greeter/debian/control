@@ -18,7 +18,8 @@ Depends: ${misc:Depends},
          qml6-module-qtquick-controls,
          qml6-module-qtquick-effects,
          qml6-module-qtquick-layouts,
-         qml6-module-qtquick-window
+         qml6-module-qtquick-window,
+         qt6-svg-plugins, hicolor-icon-theme
 Description: Login screen of Dux Modular Shell, for greetd
  The RoninOS login screen: it looks like the DMS lock screen and runs on
  Hyprland under greetd. Upstream: https://github.com/duxlabs-dev/dux-greeter

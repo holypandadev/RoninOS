@@ -7,6 +7,8 @@ roninos-branding
 roninos-archive-keyring
 roninhub
 dms
+dms-greeter
+libdux-qt-runtime0
 greetd
 hyprland
 quickshell

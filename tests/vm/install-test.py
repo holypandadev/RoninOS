@@ -574,8 +574,10 @@ check(sh.run(f"echo {PASSWORD} | runuser -u {USER} -- sudo -S -k true 2>/dev/nul
 qmp.shot("11-login-screen")
 qmp.type(PASSWORD); qmp.key("ret"); time.sleep(30)
 qmp.shot("12-after-login")
-check(sh.run(f"pgrep -c -u {USER} -f -i 'hyprland|quickshell' || true").strip() not in ("", "0"),
+check(sh.run(f"pgrep -c -u {USER} -x Hyprland || true").strip() not in ("", "0"),
       "the password logs in to the RoninOS desktop")
+check(sh.run(f"pgrep -c -u {USER} -f '^/usr/bin/dms qs ' || true").strip() not in ("", "0"),
+      "the desktop shell (DMS) runs after logging in from the login screen")
 hypr = f"u=$(id -u {USER}); sig=$(ls /run/user/$u/hypr | head -n 1); runuser -u {USER} -- env XDG_RUNTIME_DIR=/run/user/$u HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl"
 check("Spanish" in sh.run(hypr + " devices | grep -m1 'active keymap'"), "the desktop types with the chosen keyboard")
 env = sh.run(f"tr '\\0' '\\n' < /proc/$(pgrep -o -u {USER} -x Hyprland)/environ | grep -E '^(LANG|LC_ALL|LANGUAGE)='")

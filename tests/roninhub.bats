@@ -496,6 +496,14 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_teardown
 }
 
+# DMS 2.2: the shell and the login screen both load libdux-qt-runtime0; losing it, or the login
+# screen itself, to the repair leaves the PC without a desktop to log in to
+@test "the shell, the login screen and the runtime they load are on the protected list" {
+  for p in dms dms-greeter libdux-qt-runtime0 greetd hyprland; do
+    grep -qx "$p" packages/roninhub/data/protected-packages || { echo "missing: $p"; false; }
+  done
+}
+
 # independent audit of main 2026-12-16: a source counted as RoninOS's when its Release said
 # "Origin: RoninOS", which anyone can write: a third party's source could put apps in the store's
 # catalogue, have InstallDeb take them as RoninOS apps and replace the icons. Only a source signed
