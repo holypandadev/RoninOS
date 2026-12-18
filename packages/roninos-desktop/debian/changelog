@@ -1,3 +1,13 @@
+roninos-desktop (0.7.17) trixie; urgency=medium
+
+  * The firewall (ufw) keeps the system's own ports (below 1025: printing,
+    cups-browsed, ssh, file sharing) closed and the ports above 1024 open,
+    as Fedora Workstation's and Bazzite's, so games hosting on the local
+    network and apps waiting for other devices work; a hotspot shared from
+    the PC gets DHCP and DNS (firewall-setup).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 10:30:18 -0400
+
 roninos-desktop (0.7.16) trixie; urgency=medium
 
   * avahi-daemon, which .local names need (it came only by chance), and

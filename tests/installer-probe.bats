@@ -995,9 +995,23 @@ EOF2
 }
 
 @test "the install itself refuses the live system's disks with the same helper (audit 18 Dec)" {
-  # (a real /dev/sdb cannot be faked here: the helper is tested above, this checks the install uses it)
+  # the install's own check runs (Fable 18 Dec: this was a grep), with the helper beside it as in the
+  # package; a whole install needs a real block device, which this container has none of
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-  grep -q '"$(dirname "$0")/roninos-live-disks"' "$b"
+  check=$(sed -n '/^while read -r live_disk; do$/,/roninos-live-disks")$/p' "$b")
+  [ "$(wc -l <<<"$check")" -eq 3 ]
+  d=$(mktemp -d); cp "$b" "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-live-disks" "$d/"
+  refuses() {  # DISK -> what the install's check says
+    env RONINOS_SYSFS="$L/sys" disk="$1" LIVE_MEDIUM=/run/live/medium bash -c 'set -Eeuo pipefail
+fail() { echo "FAILED $*"; exit 1; }; set -- x; cd /; exec 4<&0; '"$(sed 's|"$(dirname "$0")/|"'"$d"'/|' <<<"$check")"'
+echo accepted'
+  }
+  live_fakes /dev/loop0          # the ISO file on sdb (Ventoy, GRUB loopback)
+  [ "$(refuses /dev/sdb)" = "FAILED That is the USB stick RoninOS is running from." ]
+  [ "$(refuses /dev/vdb)" = accepted ]
+  live_fakes /dev/sda1           # a plain stick
+  [ "$(refuses /dev/sda)" = "FAILED That is the USB stick RoninOS is running from." ]
+  [ "$(refuses /dev/sdb)" = accepted ]
   ! grep -q 'PKNAME "$live_src"' "$b" || false
 }
 
@@ -1005,6 +1019,27 @@ EOF2
   run "$probe"
   [ "$status" -eq 0 ]
   [ "$(jq -c '.tooSmall' <<<"$output")" = "[{\"path\":\"/dev/vdc\",\"model\":\"Small\",\"size\":$((20*G))}]" ]
+}
+
+@test "a USB stick is never the disk blamed for being too small: the PC's own disk may just be unseen (Fable 18 Dec)" {
+  # the internal NVMe hidden (Intel RST/VMD), an 8 GB stick and a small USB disk that says it is not
+  # removable: "Your disk is too small" pointed at the stick
+  cat > "$fake/lsblk.json" <<'EOF2'
+{"blockdevices":[
+ {"name":"sdb","path":"/dev/sdb","type":"disk","size":8000000000,"model":"Stick","rota":false,"rm":true,"tran":"usb"},
+ {"name":"sdc","path":"/dev/sdc","type":"disk","size":16000000000,"model":"USB SSD","rota":false,"rm":false,"tran":"usb"},
+ {"name":"mmcblk0","path":"/dev/mmcblk0","type":"disk","size":32000000000,"model":"eMMC","rota":false,"rm":false,"tran":null}]}
+EOF2
+  run "$probe"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # the PC's own small disk is still said by name
+  [ "$(jq -r '[.tooSmall[].path] | join(" ")' <<<"$output")" = "/dev/mmcblk0" ]
+  # with no disk of its own but a stick: none blamed, and "No disk found" says what to check
+  jq '.blockdevices |= map(select(.name != "mmcblk0"))' "$fake/lsblk.json" > "$fake/l2" && mv "$fake/l2" "$fake/lsblk.json"
+  run "$probe"
+  [ "$(jq -c '.tooSmall' <<<"$output")" = "[]" ]
+  grep -q 'AHCI' "$BATS_TEST_DIRNAME/../packages/roninos-installer/tui/roninos_installer_tui/app.py"
 }
 
 @test "the install's own size check says the size the installer shows (40 GiB is 43 GB)" {
@@ -1039,6 +1074,34 @@ EOF2
   grep -qx LOCAL "$T/etc/adjtime"
   # after the EFI partition is mounted in the new system
   [ "$(grep -n 'mount "$esp" "$T/boot/efi"' "$b" | cut -d: -f1)" -lt "$(grep -n '^windows_on_pc() {' "$b" | cut -d: -f1)" ]
+}
+
+@test "with Windows on the PC, the PC's clock itself is put on local time at the end, the live session's sync stopped first (Fable 18 Dec)" {
+  h="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-rtc-local"
+  b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\necho "timedatectl $*" >> %s/calls\n' "$bin" > "$bin/timedatectl"
+  printf '#!/bin/sh\necho "hwclock $* TZ=$TZ" >> %s/calls\n' "$bin" > "$bin/hwclock"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_ADJTIMEX=skip "$h" Europe/Madrid
+  echo "$output"; cat "$bin/calls"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$bin/calls")" = "timedatectl set-ntp false" ]
+  [ "$(sed -n 2p "$bin/calls")" = "hwclock --systohc --localtime TZ=Europe/Madrid" ]
+  [[ $output == *"kernel clock marked unsynchronised"*"the PC's clock is on local time"* ]]
+  # hwclock failing (a VM without a clock): said, and the install is not failed by it
+  printf '#!/bin/sh\nexit 1\n' > "$bin/hwclock"
+  run env PATH="$bin:$PATH" RONINOS_ADJTIMEX=skip "$h" Europe/Madrid
+  [ "$status" -eq 0 ]
+  [[ $output == *"stays as it was"* ]]
+  # a time zone that is not one: refused
+  run env PATH="$bin:$PATH" RONINOS_ADJTIMEX=skip "$h" 'Nowhere/../../etc/passwd'
+  [ "$status" -ne 0 ]
+  # the install calls it only with Windows on the PC, after the boot loader, before it is done
+  grep -q '^  local_rtc=1$' "$b"
+  [ "$(grep -n 'inroot update-grub$' "$b" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n 'roninos-install-rtc-local" "$tz"' "$b" | cut -d: -f1)" ]
+  [ "$(grep -n 'roninos-install-rtc-local" "$tz"' "$b" | cut -d: -f1)" -lt "$(grep -n '^installed=1$' "$b" | cut -d: -f1)" ]
+  grep -q 'install -Dm755 backend/roninos-install-rtc-local' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }
 
 @test "the WiFi joined on the USB stick is kept on the installed system, for every user (audit 18 Dec)" {

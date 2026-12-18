@@ -63,7 +63,8 @@ driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
 refused() {
   secure_boot || return 1
   why=$(modprobe xone_dongle 2>&1 >/dev/null) && return 1
-  case $why in *"Key was rejected"*) return 0 ;; esac
+  # EKEYREJECTED (a key Secure Boot does not know) or ENOKEY (no signature, lockdown)
+  case $why in *"Key was rejected"*|*"Required key not available"*) return 0 ;; esac
   return 1
 }
 say_refused() {

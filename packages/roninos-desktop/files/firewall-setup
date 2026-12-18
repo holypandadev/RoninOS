@@ -1,0 +1,16 @@
+#!/bin/sh
+# RoninOS's firewall rules (ufw), as Fedora Workstation's and Bazzite's: nothing comes in below port
+# 1025 (the system's own services: printing, cups-browsed, ssh, file sharing), so they are not open
+# to everyone on a public WiFi; the ports above 1024 are open, so games hosting on the local network
+# (Steam, Minecraft's "Open to LAN", Terraria, Factorio) and apps waiting for other devices work
+# (owner 18 Dec). Answers to the PC's own connections, DHCP, mDNS and ping are ufw's own defaults.
+# Run by roninos-desktop's postinst once, before ufw is turned on; tests/firewall-netns.sh runs it
+# against real packets. Works with ufw off (it only writes its rule files).
+set -e
+ufw --force default deny incoming >/dev/null
+ufw --force default allow outgoing >/dev/null
+ufw allow 1025:65535/tcp comment 'RoninOS: ports above 1024 (local network games and apps)' >/dev/null
+ufw allow 1025:65535/udp comment 'RoninOS: ports above 1024 (local network games and apps)' >/dev/null
+# a hotspot shared from this PC (NetworkManager's dnsmasq): DHCP and DNS for the devices on it
+ufw allow 67/udp comment 'RoninOS: DHCP for a hotspot shared from this PC' >/dev/null
+ufw allow 53 comment 'RoninOS: DNS for a hotspot shared from this PC' >/dev/null

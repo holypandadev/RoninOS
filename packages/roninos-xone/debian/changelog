@@ -8,6 +8,8 @@ roninos-xone (0.1.2) trixie; urgency=medium
     an adapter id is compared as text (2e06 is not 02e6).
   * Secure Boot is blamed only when the kernel says it rejected the driver's
     key, not when the driver is not built yet.
+  * The Secure Boot advice also follows the kernel's other refusal of an
+    unsigned driver (Required key not available).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 06:51:34 -0400
 

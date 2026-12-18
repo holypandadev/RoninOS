@@ -100,7 +100,7 @@ swapoff -a 2>/dev/null || true
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" new_esp="" installed="" boot_undo=() made_fallback="" shrunk=""
+new_part="" new_esp="" installed="" boot_undo=() made_fallback="" shrunk="" local_rtc=""
 # The firmware refused RoninOS's boot entry and the default path is another system's: said truly,
 # since Windows may already have been made smaller (audit 18 Dec: "Nothing was changed" was said)
 refused_entry() {
@@ -436,6 +436,7 @@ windows_on_pc() {
 }
 if windows_on_pc; then
   printf '0.0 0 0.0\n0\nLOCAL\n' > "$T/etc/adjtime"
+  local_rtc=1
 fi
 
 # Login screen with a password (the live system logged straight in), typing in the chosen keyboard
@@ -525,6 +526,11 @@ rm -rf "$T/usr/share/roninos-installer"
 mark update-grub
 inroot update-grub
 sync
+# the PC's clock itself on local time too, last, so the live session does not write UTC to it again
+# before the restart (roninos-install-rtc-local)
+if [ -n "${local_rtc:-}" ]; then
+  "$(dirname "$0")/roninos-install-rtc-local" "$tz" || true
+fi
 
 installed=1
 progress 100 "Done"

@@ -14,6 +14,9 @@ export RONINOS_INSTALLER_FIRST=1
 dir=${XDG_RUNTIME_DIR:-/tmp}/roninos-installer
 rm -rf "$dir"; mkdir -p -m 700 "$dir"
 export RONINOS_INSTALLER_RESTART_DIR="$dir"
+# created by the installer at the first key or mouse use: until then the one-screen helper tries each
+# screen in turn (Fable 18 Dec)
+export RONINOS_INSTALLER_INPUT="$XDG_RUNTIME_DIR/roninos-installer-input"
 # A keyboard that cannot type Latin letters runs with English (US) beside it (roninos-keyboard-xkb).
 xkb=${RONINOS_KEYBOARD_XKB:-/usr/lib/roninos-installer/roninos-keyboard-xkb}
 layout=us variant= options= chosen=
@@ -54,13 +57,16 @@ if [ -n "$text" ]; then
     export RONINOS_INSTALLER_TEXT=1 TERM=linux
     # the kernel's messages go to this console and would print over the installer (review 18 Dec)
     sudo -n dmesg -n 1 </dev/null 2>/dev/null || true
+    # a font with Greek and Cyrillic letters (the kernel's has neither); names in other scripts are
+    # given in English (regional.py, Fable 18 Dec)
+    sudo -n setfont Uni2-VGA16 </dev/null 2>/dev/null || true
     runs=0 failed=0
     while :; do
-        if XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options roninos-installer; then
-            failed=0
-        else
-            failed=$((failed + 1))
-        fi
+        # 0: closed or done; 3: "Close" after a failed install (app.py CLOSED_AFTER_FAILURE). Any other
+        # exit is an installer that could not start
+        rc=0
+        XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options roninos-installer || rc=$?
+        case $rc in 0|3) failed=0 ;; *) failed=$((failed + 1)) ;; esac
         runs=$((runs + 1))
         if [ "$failed" -ge 3 ]; then
             printf '\nThe installer could not start. Restart the PC and try again; if it happens again,\n'
@@ -83,7 +89,7 @@ while :; do
     next_keyboard || break
 done
 # the desktop is not the installer's: an installer opened there is the desktop's own
-unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST
+unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST RONINOS_INSTALLER_INPUT
 # ...but a keyboard chosen there, then "Try RoninOS first": the live desktop types on it too
 if [ -n "$chosen" ]; then
     export XKB_DEFAULT_LAYOUT="$layout" XKB_DEFAULT_VARIANT="$variant" XKB_DEFAULT_OPTIONS="$options"

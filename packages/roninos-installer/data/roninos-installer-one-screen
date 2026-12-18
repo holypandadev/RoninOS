@@ -8,14 +8,20 @@ most likely in front of the person: a laptop's own screen with its lid open; els
 TV (a TV may be off or in standby: audit 18 Dec, the installer went to a TV and the monitor went
 black), and DisplayPort before HDMI, where TVs are; then the most pixels. A laptop's own screen is
 left out while its lid is closed. When the screens cannot be listed or changed, the installer opens
-all the same.
+all the same. When the laptop's own screen was chosen (its lid open) and nobody is at it (no key or
+mouse used yet: RONINOS_INSTALLER_INPUT, which the installer creates, does not exist), it tries the
+next screen every RONINOS_SCREEN_ROTATE seconds, all of them in turn: a broken panel must not hide the
+installer (Fable 18 Dec). A monitor chosen stays: someone reading the first screen keeps it.
 """
-import glob, json, os, subprocess, sys
+import glob, json, os, subprocess, sys, time
 
 INTERNAL = ("eDP", "LVDS", "DSI")
 TV_MM = 500     # taller than this (about a 40" 16:9 screen) is a TV; 0 x 0 (no size given) too
 
 POLL = float(os.environ.get("RONINOS_SCREEN_POLL", "2"))
+ROTATE = float(os.environ.get("RONINOS_SCREEN_ROTATE", "30"))
+# some TVs give their shape instead of their size (EDID: 16:9 as 160 x 90 mm)
+SHAPES = {(16, 9), (160, 90), (16, 10), (160, 100), (4, 3), (40, 30)}
 
 
 def randr(*args):
@@ -62,7 +68,7 @@ def tv_like(s):
     w, h = (size.get("width"), size.get("height")) if isinstance(size, dict) else (None, None)
     if not isinstance(w, int) or not isinstance(h, int):
         return False          # an older wlr-randr: nothing known
-    return (w == 0 and h == 0) or h > TV_MM
+    return (w == 0 and h == 0) or h > TV_MM or (w, h) in SHAPES
 
 
 def rank(s, lid_open):
@@ -73,19 +79,32 @@ def rank(s, lid_open):
     return (lid_open and internal, lid_open or not internal, not tv_like(s), not name.startswith("HDMI"), area(s))
 
 
+def ranked(all_):
+    """The screens the installer may use, best first. A laptop's own screen is left out with its lid
+    closed; it comes first only with its lid known to be open: a docked laptop without a lid file must
+    not get it on a dark panel (review 18 Dec)."""
+    usable = all_
+    if lid_closed():
+        usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
+    is_open = lid("open")
+    # sorted is stable: the first of equals stays first
+    return sorted(usable, key=lambda s: rank(s, is_open), reverse=True)
+
+
+def next_screen(keep):
+    """The screen after the one kept, in rank order, back to the first after the last."""
+    names = [s["name"] for s in ranked(screens())]
+    if len(names) < 2:
+        return keep
+    return names[(names.index(keep) + 1) % len(names)] if keep in names else names[0]
+
+
 def keep_one(keep):
     """Turn off every screen but one; returns the one kept (the first by rank, unless the kept one is still there)."""
     all_ = screens()
-    usable = all_
-    closed = lid_closed()
-    if closed:
-        usable = [s for s in all_ if not s["name"].startswith(INTERNAL)] or all_
+    usable = ranked(all_)
     if keep not in [s["name"] for s in usable]:
-        # max keeps the first of equals
-        # the laptop's own screen first only when its lid is known to be open: a docked laptop
-        # without a lid file must not get it on a dark panel (review 18 Dec)
-        is_open = lid("open")
-        keep = max(usable, key=lambda s: rank(s, is_open))["name"] if usable else None
+        keep = usable[0]["name"] if usable else None
     # the kept one on first: turning the others off first could leave no screen at all
     if any(s["name"] == keep and not s.get("enabled") for s in all_):
         randr("--output", keep, "--on")
@@ -107,11 +126,19 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     keep = keep_one_safely(None)
+    touched = os.environ.get("RONINOS_INSTALLER_INPUT", "") if (keep or "").startswith(INTERNAL) else ""
+    since = time.monotonic()
     app = subprocess.Popen(sys.argv[1:])
     while app.poll() is None:
         try:
             app.wait(timeout=POLL)
         except subprocess.TimeoutExpired:
+            if touched and not os.path.exists(touched) and time.monotonic() - since >= ROTATE:
+                try:
+                    keep = next_screen(keep)
+                except Exception:
+                    pass
+                since = time.monotonic()
             keep = keep_one_safely(keep)
     sys.exit(app.returncode)
 

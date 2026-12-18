@@ -260,6 +260,25 @@ cache_pkg() {
   base=$(git -C "$r" rev-parse HEAD); echo changed >> "$r/tools/base-image"
   git -C "$r" -c user.name=t -c user.email=t@t commit -qam image
   [ "$("$r/tools/changed-packages.sh" "$base")" = all ]
+  # audit 18 Dec: a file moved from one package to another changes both, not only the destination
+  base=$(git -C "$r" rev-parse HEAD); mkdir -p "$r/packages/c/debian"
+  git -C "$r" mv packages/a/debian/rules packages/c/debian/rules
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qm move
+  [ "$("$r/tools/changed-packages.sh" "$base")" = "a c" ]
+  # a path with non-ASCII characters (git quotes it by default) still names its package
+  base=$(git -C "$r" rev-parse HEAD); mkdir -p "$r/packages/b/files"; echo x > "$r/packages/b/files/café ü.txt"
+  git -C "$r" add -A; git -C "$r" -c user.name=t -c user.email=t@t commit -qm accents
+  [ "$("$r/tools/changed-packages.sh" "$base")" = b ]
+  # an entry removed from versions.toml counts as changed
+  base=$(git -C "$r" rev-parse HEAD); printf '[deb.xone-dkms]\ndsc = "x_2.dsc"\n' > "$r/versions.toml"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -qam removed
+  [ "$("$r/tools/changed-packages.sh" "$base")" = zed ]
+  # the build container and the image it pulls are build tools too
+  for f in tools/build/run.sh tools/pull-base; do
+    base=$(git -C "$r" rev-parse HEAD); echo '# changed' >> "$r/$f"
+    git -C "$r" -c user.name=t -c user.email=t@t commit -qam "$f"
+    [ "$("$r/tools/changed-packages.sh" "$base")" = all ] || { echo "$f does not change all"; false; }
+  done
   # a base it cannot read: all, never none
   run "$r/tools/changed-packages.sh" 0000000000000000000000000000000000000000
   [ "$output" = all ]

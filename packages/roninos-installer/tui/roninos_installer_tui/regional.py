@@ -90,8 +90,15 @@ def _locale_fields(locales_dir: str, name: str, depth: int = 0) -> dict:
     return out
 
 
-def language_name(locale: str, locales_dir: str):
-    """("Español (España)", "Spanish Spain ...") or the locale itself when nothing is known."""
+def console_draws(text: str) -> bool:
+    """True when the text console's font (Uni2: Latin, Greek, Cyrillic) can draw every letter."""
+    import unicodedata
+    return all(not c.isalpha() or unicodedata.name(c, "").startswith(("LATIN", "GREEK", "CYRILLIC")) for c in text)
+
+
+def language_name(locale: str, locales_dir: str, console: bool = False):
+    """("Español (España)", "Spanish Spain ...") or the locale itself when nothing is known. On the
+    text console (console=True), a name its font cannot draw is given in English: "Japanese (Japan)"."""
     lang, territory, modifier = split_locale(locale)
     if not lang:
         return locale, locale
@@ -113,10 +120,15 @@ def language_name(locale: str, locales_dir: str):
     if extra:
         name += " (" + ", ".join(extra) + ")"
     search = " ".join(x for x in (name, f.get("language", ""), f.get("territory", ""), locale) if x)
+    if console and not console_draws(name) and f.get("language"):
+        english = f["language"] + (f" ({f['territory']})" if f.get("territory") else "")
+        if modifier and modifier not in ("latin", "cyrillic"):
+            english = english[:-1] + f", {modifier})" if english.endswith(")") else f"{english} ({modifier})"
+        name = english
     return name, search
 
 
-def read_languages(supported_path: str, locales_dir: str) -> List[Language]:
+def read_languages(supported_path: str, locales_dir: str, console: bool = False) -> List[Language]:
     out, seen = [], set()
     try:
         with open(supported_path, encoding="utf-8", errors="replace") as f:
@@ -131,7 +143,7 @@ def read_languages(supported_path: str, locales_dir: str) -> List[Language]:
         if len(parts) < 2 or parts[1] != "UTF-8" or parts[0] in seen:
             continue
         seen.add(parts[0])
-        name, search = language_name(parts[0], locales_dir)
+        name, search = language_name(parts[0], locales_dir, console)
         out.append(Language(parts[0], name, search))
     out.sort(key=lambda l: l.name.casefold())
     return out
@@ -211,6 +223,12 @@ def read_zones(zone_tab: str, iso3166_tab: str = "") -> List[Zone]:
 
 _EXACT_KB = {"fr_CA": ("ca", ""), "fr_CH": ("ch", "fr"), "de_CH": ("ch", ""), "en_GB": ("gb", ""),
              "en_IE": ("ie", ""), "es_ES": ("es", ""), "pt_BR": ("br", ""), "pt_PT": ("pt", "")}
+# languages written in Latin letters whose country's own keyboard types another script (Fable 18 Dec:
+# Malay preselected Jawi); tests/installer.bats checks every language against xkb-data
+_EXACT_KB.update({"be_BY@latin": ("by", "latin"), "sr_RS@latin": ("rs", "latin"), "crh_UA": ("ua", "crh"),
+                  "rif_MA": ("ma", "rif"), "sq_MK": ("al", ""), "tt_RU@iqtelif": ("us", ""),
+                  "ms_MY": ("us", ""), "sw_TZ": ("us", ""), "mjw_IN": ("us", ""), "om_ET": ("us", ""),
+                  "aa_ET": ("us", ""), "sid_ET": ("us", ""), "so_ET": ("us", "")})
 _LANG_KB = {"en": "us", "es": "latam", "ar": "ara"}
 _MAIN_ZONE = {
     "US": "America/New_York", "BR": "America/Sao_Paulo", "RU": "Europe/Moscow", "CA": "America/Toronto",
@@ -223,8 +241,8 @@ _MAIN_ZONE = {
 
 def default_keyboard(locale: str, keyboards: List[Keyboard]) -> Tuple[str, str]:
     have = {(k.layout, k.variant) for k in keyboards}
-    lang, territory, _ = split_locale(locale)
-    exact = _EXACT_KB.get(f"{lang}_{territory}")
+    lang, territory, modifier = split_locale(locale)
+    exact = (_EXACT_KB.get(f"{lang}_{territory}@{modifier}") if modifier else None) or _EXACT_KB.get(f"{lang}_{territory}")
     if exact and exact in have:
         return exact
     by_lang = _LANG_KB.get(lang)

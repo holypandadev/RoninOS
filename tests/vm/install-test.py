@@ -474,6 +474,12 @@ sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1);
 serial = sh.run("chroot /mnt/t openssl x509 -inform DER -in /var/lib/dkms/mok.pub -noout -serial 2>&1 | sed 's/^serial=//'")
 check(bool(sig) and sig.upper() == serial.upper(), "kernel modules are signed with this PC's own key")
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
+# the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
+# never Debian's root shell, which refuses with root locked (Fable 18 Dec: only the settings were tested)
+safe = re.findall(r"menuentry '[^']*\(safe graphics\)'.*?\n\s*linux\s+([^\n]*)", grubcfg, re.S)
+log("safe graphics entries: " + " | ".join(safe))
+check(bool(safe) and all(" nomodeset" in l and not re.search(r"(^|\s)(single|recovery)(\s|$)", l) for l in safe)
+      and "(recovery mode)" not in grubcfg, "the boot menu's recovery entries start with safe graphics to a login")
 sh.run("umount /mnt/t/home /mnt/t")
 efi = sh.run("mkdir -p /mnt/e; mount -o ro LABEL=EFI /mnt/e 2>/dev/null || mount -o ro /dev/vda1 /mnt/e; find /mnt/e -iname '*.efi' | sort; umount /mnt/e")
 check("/EFI/RoninOS/shimx64.efi" in efi and "/EFI/RoninOS/grubx64.efi" in efi, "the boot loader is Debian's signed shim + GRUB")
@@ -573,14 +579,26 @@ time.sleep(25)
 check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")
 check("LANG=es_ES.UTF-8" in sh.run("tr '\\0' '\\n' < /proc/$(pgrep -o -f '^/usr/bin/dms-greeter ')/environ | grep '^LANG='"),
       "the login screen speaks the chosen language")
-# the firewall is up before the network (audit 18 Dec); its rules are tested with real packets in
-# tests/firewall-netns.sh
-check("policy drop" in sh.run("nft list chain inet roninos_firewall input 2>&1"), "the firewall is on")
+# one firewall, ufw, with RoninOS's rules (the ports above 1024 open, as Fedora's; tested with real
+# packets in tests/firewall-netns.sh): no other one beside it (audit 18 Dec: two were on, and ufw
+# kept dropping what the other opened)
+ufw = sh.run("ufw status verbose")
+check("Status: active" in ufw and "1025:65535/tcp" in ufw and "1025:65535/udp" in ufw,
+      "the firewall (ufw) opens the ports above 1024")
+tables = sh.run("nft list tables 2>&1")
+log("nft tables: " + tables.replace("\n", " | "))
+check(set(t for t in tables.split("\n") if t) <= {"table ip filter", "table ip6 filter"}, "ufw is the only firewall (no other nft table)")
+check(all(sh.run(f"systemctl is-enabled {u} 2>/dev/null || true") in ("", "disabled", "masked", "not-found")
+          for u in ("nftables.service", "firewalld.service")), "no other firewall service is on")
+# RoninHub's helper as systemd runs it: SIGTERM to the helper alone, stopped before the network goes
+helper = sh.run("systemctl show roninhub-helper.service -p KillMode -p TimeoutStopUSec -p After")
+log("roninhub-helper: " + helper.replace("\n", " | "))
+check("KillMode=mixed" in helper and "TimeoutStopUSec=30min" in helper and "network.target" in helper,
+      "RoninHub's helper finishes an install at shutdown, before the network goes")
 # kernel TLS stays off until the kernel has the fix for CVE-2026-145930: a program asking for it
 # (TCP_ULP "tls", which loads the module on demand) gets nothing loaded
 sh.run("python3 -c \"import socket; socket.socket().setsockopt(6, 31, b'tls')\" 2>/dev/null; true")
 check(sh.run("grep -c '^tls ' /proc/modules || true").strip() == "0", "kernel TLS cannot load (CVE-2026-145930)")
-check(sh.run("systemctl is-active roninos-firewall.service") == "active", "the firewall's service ran")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))

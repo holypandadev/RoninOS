@@ -195,6 +195,14 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf
   grep -qx 'DEFAULT_INPUT_POLICY="DROP"' /etc/default/ufw
   grep -qx 'DEFAULT_OUTPUT_POLICY="ACCEPT"' /etc/default/ufw
+  # as Fedora Workstation's: the ports above 1024 open, nothing below but a shared hotspot's DHCP and
+  # DNS (the rules with real packets: tests/firewall-netns.sh, in CI)
+  [ -x /usr/lib/roninos/firewall-setup ]
+  grep -qx -- '-A ufw-user-input -p tcp -m multiport --dports 1025:65535 -j ACCEPT' /etc/ufw/user.rules
+  grep -qx -- '-A ufw-user-input -p udp -m multiport --dports 1025:65535 -j ACCEPT' /etc/ufw/user.rules
+  grep -qx -- '-A ufw6-user-input -p tcp -m multiport --dports 1025:65535 -j ACCEPT' /etc/ufw/user6.rules
+  grep -qx -- '-A ufw-user-input -p udp --dport 67 -j ACCEPT' /etc/ufw/user.rules
+  ! grep -qE -- '--dports? ([0-9,:]*,)?(22|631|445|139)([ ,:]|$)' /etc/ufw/user.rules /etc/ufw/user6.rules || false
 }
 
 @test "a PC updating to the firewall gets it on once; one its owner turns off later stays off" {

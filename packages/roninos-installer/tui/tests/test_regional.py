@@ -71,3 +71,33 @@ def test_the_user_defined_custom_layout_is_not_offered():
     kbs = r.read_keyboards(str(APP_FIXTURES / "evdev.lst"))
     assert "custom" not in {k.layout for k in kbs}
     assert "English (US)" in {k.name for k in kbs}
+
+
+def _locale(d, name, lang_name, country_name, language, territory):
+    (d / name).write_text(f'LC_IDENTIFICATION\nlanguage "{language}"\nterritory "{territory}"\nEND LC_IDENTIFICATION\n'
+                          f'LC_ADDRESS\nlang_name "{lang_name}"\ncountry_name "{country_name}"\nEND LC_ADDRESS\n',
+                          encoding="utf-8")
+
+
+def test_on_the_text_console_names_it_cannot_draw_are_in_english(tmp_path):
+    # the console's font has Latin, Greek and Cyrillic letters only: "日本語" or "العربية" were
+    # drawn as boxes (Fable 18 Dec); search still finds the native name
+    loc = tmp_path / "locales"
+    loc.mkdir()
+    _locale(loc, "ja_JP", "日本語", "日本", "Japanese", "Japan")
+    _locale(loc, "ar_EG", "العربية", "مصر", "Arabic", "Egypt")
+    _locale(loc, "ru_RU", "русский", "Россия", "Russian", "Russia")
+    _locale(loc, "el_GR", "ελληνικά", "Ελλάδα", "Greek", "Greece")
+    _locale(loc, "es_ES", "español", "España", "Spanish", "Spain")
+    sup = tmp_path / "SUPPORTED"
+    sup.write_text("ja_JP.UTF-8 UTF-8\nar_EG.UTF-8 UTF-8\nru_RU.UTF-8 UTF-8\nel_GR.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\n")
+    by = {l.locale: l for l in r.read_languages(str(sup), str(loc), console=True)}
+    assert by["ja_JP.UTF-8"].name == "Japanese (Japan)"
+    assert by["ar_EG.UTF-8"].name == "Arabic (Egypt)"
+    assert by["ru_RU.UTF-8"].name == "Русский (Россия)"         # the console font has Cyrillic
+    assert by["el_GR.UTF-8"].name == "Ελληνικά (Ελλάδα)"         # and Greek
+    assert by["es_ES.UTF-8"].name == "Español (España)"
+    assert "日本語" in by["ja_JP.UTF-8"].search
+    # on the desktop, every name is its own
+    by = {l.locale: l for l in r.read_languages(str(sup), str(loc))}
+    assert by["ja_JP.UTF-8"].name == "日本語 (日本)"

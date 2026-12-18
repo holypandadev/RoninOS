@@ -13,18 +13,39 @@ case $2 in
     hibernate | suspend-then-hibernate | hybrid-sleep) ;;
     *) exit 0 ;;
 esac
+esp=${RONINOS_ESP:-/boot/efi}
+kept=${RONINOS_RUN:-/run}/roninos-esp-kept
 if [ "$1" = pre ]; then
-    esp=${RONINOS_ESP:-/boot/efi}
+    rm -f "$kept"
     # only when the automount is below it, so it comes back when read again
     types=$(findmnt -no FSTYPE "$esp" 2>/dev/null)
     if mountpoint -q "$esp" 2>/dev/null && printf '%s\n' "$types" | grep -qx autofs &&
         [ "$(printf '%s\n' "$types" | tail -n 1)" != autofs ]; then
         sync -f "$esp"
-        umount "$esp" 2>/dev/null || echo "roninos-snapshots: $esp is in use and stays mounted while the PC hibernates" >&2
+        # in use: wait a little for it (an update writing the boot loader), then say so
+        tries=0
+        until umount "$esp" 2>/dev/null; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 5 ]; then
+                echo "roninos-snapshots: $esp is in use and stays mounted while the PC hibernates" >&2
+                mkdir -p "$(dirname "$kept")" && : > "$kept"
+                break
+            fi
+            sleep 1
+        done
     fi
     exit 0
 fi
 [ "$1" = post ] || exit 0
+# kept mounted through hibernation: its copy of the FAT may be stale (Windows may have started), so
+# it is let go and read afresh before anything is written to it; still in use, nothing is written
+if [ -e "$kept" ]; then
+    rm -f "$kept"
+    if ! umount "$esp" 2>/dev/null; then
+        echo "roninos-snapshots: $esp stayed mounted while the PC hibernated; the start is not written as good" >&2
+        exit 0
+    fi
+fi
 env=${RONINOS_BOOT_ENV:-/boot/efi/EFI/RoninOS/roninos.env}
 [ -f "$env" ] || exit 0
 grub-editenv "$env" set roninos_boot=ok || true

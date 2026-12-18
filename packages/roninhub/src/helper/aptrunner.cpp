@@ -18,6 +18,11 @@ QString aptGet() { return qEnvironmentVariable("RONINHUB_APT_GET", QStringLitera
 AptRunner::AptRunner(QObject *parent) : QObject(parent) {}
 
 bool AptRunner::isRunning() const { return m_proc && m_proc->state() != QProcess::NotRunning; }
+void AptRunner::cancel()
+{
+    if (isRunning())
+        m_proc->terminate();
+}
 
 void AptRunner::start(const QStringList &args, AptMode mode)
 {

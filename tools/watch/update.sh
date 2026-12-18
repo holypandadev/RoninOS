@@ -78,12 +78,22 @@ if wanted firefox; then
   else
     # checked and trusted: the check may close an open "Firefox held back"
     : > out/firefox-trusted
+    v=${want%%~*}
+    # the source code published for it (tools/publish-sources.sh) follows the upstream version, with
+    # its sha256 from Mozilla's SHA256SUMS: publish-sources.sh publishes no source without one, and
+    # the 800 MB source is not downloaded here
+    src="https://archive.mozilla.org/pub/firefox/releases/$v/source/firefox-$v.source.tar.xz"
     if [ -n "$want" ] && [ "$want" != "$have" ]; then
-      cp "$new" mirror/firefox.list
-      # the source code published for it (tools/publish-sources.sh) follows the upstream version
-      sed -i "/^\[mirrorset\.firefox\]\$/,/^\[/ s/^version = .*/version = \"${want%%~*}\"/" versions.toml
-      echo "- Firefox: ${have%%~*} → ${want%%~*}" >> out/watch.md
-      echo firefox >> out/watch-parts
+      sum=$(curl -fsSL --retry 2 --max-time 60 "${MOZILLA_RELEASES:-https://archive.mozilla.org/pub/firefox/releases}/$v/SHA256SUMS" 2>/dev/null |
+            awk -v f="source/firefox-$v.source.tar.xz" '$2 == f {print $1}' || true)
+      if ! [[ $sum =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Firefox: the sha256 of its source code could not be read from Mozilla's SHA256SUMS; it stays at ${have%%~*} this time."
+      else
+        cp "$new" mirror/firefox.list
+        sed -i "/^\[mirrorset\.firefox\]\$/,/^\[/ { s/^version = .*/version = \"$v\"/; s|^source_sha256 = .*|source_sha256 = { \"$src\" = \"$sum\" }| }" versions.toml
+        echo "- Firefox: ${have%%~*} → $v" >> out/watch.md
+        echo firefox >> out/watch-parts
+      fi
     fi
   fi
   rm -f "$new" "$err"

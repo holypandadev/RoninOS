@@ -143,6 +143,48 @@ sized() { # <name> <width> <height> <mm wide> <mm tall>
   [ ! -s "$d/log" ]
 }
 
+@test "a TV that gives its shape instead of its size (160 x 90 mm) is still a TV (Fable 18 Dec)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  for shape in "160 90" "16 9" "160 100" "16 10"; do
+    : > "$d/log"; echo "[$(sized HDMI-A-1 3840 2160 $shape),$(sized HDMI-A-2 1920 1080 527 296)]" > "$d/screens"
+    run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" true
+    [ "$(cat "$d/log")" = "--output HDMI-A-1 --off" ] || { echo "$shape: $(cat "$d/log")"; false; }
+  done
+}
+
+@test "a laptop's own screen chosen and nobody at it: after a while the installer tries the next one, until a key or the mouse is used (Fable 18 Dec)" {
+  # a laptop with its lid open whose panel is broken, a monitor beside it: the panel is chosen first
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"; mkdir -p "$d/lid/LID0"; echo "state:      open" > "$d/lid/LID0/state"
+  echo "[$(sized eDP-1 1920 1080 344 194),$(sized DP-1 2560 1440 597 336)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" \
+    RONINOS_SCREEN_POLL=0.1 RONINOS_SCREEN_ROTATE=0.5 RONINOS_INSTALLER_INPUT="$d/input" "$one" sleep 1.3
+  cat "$d/log"
+  [ "$(sed -n 1p "$d/log")" = "--output DP-1 --off" ]
+  # then the monitor, then the panel again: every screen in turn
+  grep -qx -- "--output eDP-1 --off" "$d/log"
+  [ "$(grep -c -- '--output DP-1 --off' "$d/log")" -ge 2 ]
+  # a key pressed (the installer touches the file): it stays where it is
+  : > "$d/log"; touch "$d/input"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_LID_STATE="$d/lid/*/state" \
+    RONINOS_SCREEN_POLL=0.1 RONINOS_SCREEN_ROTATE=0.5 RONINOS_INSTALLER_INPUT="$d/input" "$one" sleep 1.3
+  [ "$(sort -u "$d/log")" = "--output DP-1 --off" ]
+  # a monitor chosen over a TV (no laptop panel): it stays, someone reading the first screen keeps it
+  : > "$d/log"; rm -f "$d/input"; echo "[$(sized HDMI-A-1 3840 2160 1210 680),$(sized DP-1 2560 1440 597 336)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_SCREEN_POLL=0.1 RONINOS_SCREEN_ROTATE=0.5 \
+    RONINOS_INSTALLER_INPUT="$d/input" "$one" sleep 1.3
+  [ "$(sort -u "$d/log")" = "--output HDMI-A-1 --off" ]
+  # one screen: nothing to try
+  : > "$d/log"; rm -f "$d/input"; echo "[$(sized DP-1 2560 1440 597 336)]" > "$d/screens"
+  run env PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" RONINOS_SCREEN_POLL=0.1 RONINOS_SCREEN_ROTATE=0.5 \
+    RONINOS_INSTALLER_INPUT="$d/input" "$one" sleep 1
+  [ ! -s "$d/log" ]
+  # the session tells the installer and the helper where
+  grep -q 'export RONINOS_INSTALLER_INPUT="$XDG_RUNTIME_DIR/roninos-installer-input"' \
+    "$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+}
+
 @test "an answer from wlr-randr it cannot read never stops the installer" {
   one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
   d=$(mktemp -d); fake_randr "$d"
@@ -260,6 +302,47 @@ print(len(got))'
   [ ! -s "$BATS_TEST_TMPDIR/bad" ]
 }
 
+@test "a language written in Latin letters never preselects a keyboard that cannot type them (Fable 18 Dec: Malay got Jawi)" {
+  command -v xkbcli >/dev/null || { apt-get update -qq; apt-get install -y -qq --no-install-recommends libxkbcommon-tools xkb-data >/dev/null; }
+  [ -s /usr/share/i18n/SUPPORTED ] || { apt-get update -qq; apt-get install -y -qq --no-install-recommends locales >/dev/null; }
+  run python3 - "$BATS_TEST_DIRNAME/../packages/roninos-installer/tui" <<'PY'
+import subprocess, sys, unicodedata
+sys.path.insert(0, sys.argv[1])
+from roninos_installer_tui import regional as r
+keyboards = r.read_keyboards("/usr/share/X11/xkb/rules/evdev.lst")
+langs = r.read_languages("/usr/share/i18n/SUPPORTED", "/usr/share/i18n/locales")
+def latin_name(name):
+    letters = [c for c in name if c.isalpha()]
+    return bool(letters) and all("LATIN" in unicodedata.name(c, "") for c in letters)
+cache = {}
+def latin_keys(layout, variant):
+    if (layout, variant) not in cache:
+        km = subprocess.run(["xkbcli", "compile-keymap", "--layout", layout, "--variant", variant],
+                            capture_output=True, text=True).stdout
+        import re
+        got = set()
+        for m in re.finditer(r"key\s+<\w+>\s*\{([^}]*)\}", km):
+            g = re.search(r"symbols\[\w+\]\s*=\s*\[([^\]]*)\]", m.group(1)) or re.search(r"\[\s*([^\]]*)\]", m.group(1))
+            for x in ([y.strip() for y in g.group(1).split(",")][:2] if g else []):
+                if len(x) == 1 and x.isascii() and x.isalpha():
+                    got.add(x.lower())
+        cache[(layout, variant)] = len(got)
+    return cache[(layout, variant)]
+assert len(langs) > 100, len(langs)
+bad = []
+for l in langs:
+    if not latin_name(l.name) or l.name == l.locale:      # no name of its own (ps_AF): nothing known
+        continue
+    kb = r.default_keyboard(l.locale, keyboards)
+    if latin_keys(*kb) < 20:
+        bad.append(f"{l.locale} ({l.name}): {kb}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "the installer reopened with a non-Latin keyboard types both: English (US) first, Alt+Shift to switch (audit 18 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
   bin=$(mktemp -d); run_dir=$(mktemp -d)
@@ -280,11 +363,20 @@ SH
 
 @test "the installed system keeps English (US) beside a non-Latin keyboard: /etc/default/keyboard from the same rule (audit 18 Dec)" {
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-  # the file is written from the rule's three lines, never from the bare layout
-  grep -q 'roninos-keyboard-xkb' "$b"
-  grep -q '^XKBLAYOUT="$xkb_layout"$' "$b"
-  grep -q '^XKBVARIANT="$xkb_variant"$' "$b"
-  grep -q '^XKBOPTIONS="$xkb_options"$' "$b"
+  k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
+  # the install's own lines run (Fable 18 Dec: this was a grep): the keyboard rule, then the file
+  rule=$(sed -n '/^xkbout=\$(/,/^xkb_layout=/p' "$b")
+  write=$(sed -n '/^cat > "\$T\/etc\/default\/keyboard" <<EOF$/,/^EOF$/p' "$b")
+  [ "$(wc -l <<<"$rule")" -eq 2 ]
+  [ "$(wc -l <<<"$write")" -eq 7 ]
+  written() {  # LAYOUT VARIANT -> the /etc/default/keyboard the install writes
+    T=$(mktemp -d); mkdir -p "$T/etc/default"
+    kb=$1 kbv=$2 RONINOS_KEYBOARD_XKB="$k" T="$T" bash -c "fail() { echo FAIL; exit 1; }; $rule
+$write"
+    cat "$T/etc/default/keyboard"
+  }
+  [ "$(written ru "")" = "$(printf 'XKBMODEL="pc105"\nXKBLAYOUT="us,ru"\nXKBVARIANT=","\nXKBOPTIONS="grp:alt_shift_toggle"\nBACKSPACE="guess"')" ]
+  [ "$(written es nodeadkeys)" = "$(printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT="nodeadkeys"\nXKBOPTIONS=""\nBACKSPACE="guess"')" ]
   grep -q 'install -Dm755 data/roninos-keyboard-xkb $(D)/usr/lib/roninos-installer/roninos-keyboard-xkb' \
     "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }
@@ -315,10 +407,12 @@ SH
   echo "$output"
   # the kernel's messages would print over the installer (review 18 Dec): errors only
   [ "${lines[0]}" = "sudo -n dmesg -n 1: " ]
-  [ "${lines[1]}" = "installer 1 TERM=linux text=1 layout=us" ]
+  # a font with Greek and Cyrillic letters (Fable 18 Dec: "Русский" was not drawn)
+  [ "${lines[1]}" = "sudo -n setfont Uni2-VGA16: " ]
+  [ "${lines[2]}" = "installer 1 TERM=linux text=1 layout=us" ]
   # the keyboard chosen: the console types on it too (Russian with English beside it)
-  [ "${lines[2]}" = "sudo -n loadkeys -q: keymap -layout us,ru -variant , -option grp:alt_shift_toggle" ]
-  [ "${lines[3]}" = "installer 2 TERM=linux text=1 layout=us,ru" ]
+  [ "${lines[3]}" = "sudo -n loadkeys -q: keymap -layout us,ru -variant , -option grp:alt_shift_toggle" ]
+  [ "${lines[4]}" = "installer 2 TERM=linux text=1 layout=us,ru" ]
   [[ $output != *"cage ran"* ]]
   [[ $output != *"desktop ran"* ]]
   # no graphics card driver at all (/dev/dri empty), on the normal entry: the same
@@ -326,7 +420,7 @@ SH
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \
     RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_KEYBOARD_FILE="$run_dir/kb" RONINOS_INSTALLER_TEXT_RUNS=1 \
     RONINOS_DRI_WAIT=1 sh "$s"
-  [ "${lines[1]}" = "installer 1 TERM=linux text=1 layout=us" ]
+  [ "${lines[2]}" = "installer 1 TERM=linux text=1 layout=us" ]
   [[ $output != *"cage ran"* ]]
   # a graphics driver that shows up a moment late (after udev settled): cage, not text (review 18 Dec)
   rm -f "$bin/n"
@@ -340,6 +434,11 @@ SH
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
     RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=3 sh "$s"
   [[ $output == *"The installer could not start."* ]]
+  # "Close" after a failed install, three times: not an installer that could not start (Fable 18 Dec)
+  printf '#!/bin/sh\nexit 3\n' > "$bin/roninos-installer"
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
+    RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=4 sh "$s"
+  [[ $output != *"could not start"* ]]
   # a graphics card: cage, as before
   touch "$dri/card0"; rm -f "$bin/n"
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$dri" \

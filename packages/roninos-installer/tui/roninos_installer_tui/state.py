@@ -23,7 +23,7 @@ class Model:
     def __init__(self, paths: Paths):
         self.paths = paths
         self.step = LANGUAGE
-        self.languages = regional.read_languages(paths.supported, paths.locales)
+        self.languages = regional.read_languages(paths.supported, paths.locales, console=paths.text)
         self.keyboards = regional.read_keyboards(paths.xkb_rules)
         zones = regional.read_zones(paths.zone_tab, paths.iso3166_tab)
         self.zones_in_file_order = zones

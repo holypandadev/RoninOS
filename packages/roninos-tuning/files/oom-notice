@@ -17,6 +17,8 @@ while IFS= read -r line; do
                 "Low memory! Killing process "*) name=${v#Low memory! Killing process }; name=${name#* } ;;
                 *) name= ;;
             esac
+            # the body is markup: a name with < or & would be read as such
+            name=$(printf '%s' "$name" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
             if [ -n "$name" ]; then
                 notify-send -u critical -a RoninOS "Memory was full" "RoninOS closed $name so the PC would not freeze."
             else

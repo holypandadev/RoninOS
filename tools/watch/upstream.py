@@ -129,33 +129,108 @@ DEBIAN_KEYRING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "debia
 _debian_sources = {}
 
 
+DEBIAN_POOL_DSC = re.compile(r"(https://deb\.debian\.org/debian)/pool/([^/]+)/[^/]+/[^/]+/([^/?#]+\.dsc)$")
+
+
+def debian_hosted(url):
+    """A .dsc, or any file of Debian's own sites: their pins must come from sid's signed index."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return url.endswith(".dsc") or host == "debian.org" or host.endswith(".debian.org")
+
+
+def verify_debian_signature(signed, out, workdir, where):
+    """Writes the signed part of <signed> to <out> when at least one signature on it is a good one by a
+    key of debian-archive-keyring.gpg, and none by a key of that keyring is bad. A signature by a key
+    the keyring lacks (a new Debian key), or by one of its keys that expired (bullseye's, 15 Jan 2029),
+    beside a good one is no reason to refuse. Otherwise a ChecksumMismatch."""
+    import subprocess
+    keyring = os.path.abspath(DEBIAN_KEYRING)
+    home = os.path.join(workdir, "gpg")
+    os.mkdir(home, 0o700)
+    gpg = ["gpg", "--homedir", home, "--batch", "--no-default-keyring", "--keyring", keyring]
+    keys = subprocess.run(gpg + ["--with-colons", "--show-keys", keyring], capture_output=True, text=True).stdout
+    keyids, fprs = set(), set()
+    for line in keys.splitlines():
+        f = line.split(":")
+        if f[0] in ("pub", "sub") and len(f) > 4:
+            keyids.add(f[4].upper())
+        elif f[0] == "fpr" and len(f) > 9:
+            fprs.add(f[9].upper())
+    r = subprocess.run(gpg + ["--status-fd", "1", "--output", out, "--decrypt", signed], capture_output=True, text=True)
+    sigs = []                                  # the status lines of each signature
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if f[:1] != ["[GNUPG:]"] or len(f) < 2:
+            continue
+        if f[1] == "NEWSIG" or not sigs:
+            sigs.append([])
+        sigs[-1].append(f[1:])
+
+    def ours(keyid):                           # a long key ID or a fingerprint of the keyring's keys
+        keyid = keyid.upper()
+        return keyid in keyids or keyid in fprs or any(p.endswith(keyid) for p in fprs)
+    good = bad = False
+    for sig in sigs:
+        kinds = {s[0]: s[1:] for s in sig}
+        if "GOODSIG" in kinds and "VALIDSIG" in kinds and kinds["VALIDSIG"] \
+                and ours(kinds["VALIDSIG"][-1]) and ours(kinds["VALIDSIG"][0]):
+            good = True
+        for k in ("BADSIG", "ERRSIG", "REVKEYSIG"):
+            if k in kinds and kinds[k] and ours(kinds[k][0]):
+                bad = True
+    if not good or bad or not os.path.exists(out):
+        raise ChecksumMismatch(f"{where}: not signed by Debian's archive key")
+
+
+def release_fields(release):
+    """The fields of a Release file's head (Suite, Codename, Valid-Until, ...)."""
+    fields = {}
+    for line in release.splitlines():
+        if line and not line[0].isspace() and ":" in line:
+            k, v = line.split(":", 1)
+            fields[k.strip()] = v.strip()
+    return fields
+
+
+def check_sid_release(release, where):
+    """sid's index and a current one: Suite unstable, Codename sid, Valid-Until still ahead. An index
+    of another suite, or an old one served again after Debian replaced it, is a ChecksumMismatch."""
+    import datetime
+    import email.utils
+    f = release_fields(release)
+    if f.get("Suite") != "unstable" or f.get("Codename") != "sid":
+        raise ChecksumMismatch(f"{where}: not sid's index (Suite {f.get('Suite')}, Codename {f.get('Codename')})")
+    try:
+        until = email.utils.parsedate_to_datetime(f["Valid-Until"])
+    except (KeyError, TypeError, ValueError) as err:
+        raise ChecksumMismatch(f"{where}: no Valid-Until it can read") from err
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=datetime.timezone.utc)
+    if until <= datetime.datetime.now(datetime.timezone.utc):
+        raise ChecksumMismatch(f"{where}: valid only until {f['Valid-Until']}")
+
+
 def debian_dsc_sha256(url):
     """The sha256 Debian's signed index gives for a .dsc of deb.debian.org's pool: sid's InRelease,
     signed by Debian's archive key (debian-archive-keyring.gpg beside this file, from Debian's
     debian-archive-keyring), names Sources.xz's sha256, and Sources lists the .dsc's. None for other
-    URLs. A bad signature, a changed Sources.xz or a .dsc sid does not list is a ChecksumMismatch."""
-    m = re.match(r"(https://deb\.debian\.org/debian)/pool/([^/]+)/[^/]+/[^/]+/([^/]+\.dsc)$", url)
+    URLs. A bad signature, an index that is not sid's or no longer valid, a changed Sources.xz or a
+    .dsc sid does not list is a ChecksumMismatch."""
+    m = DEBIAN_POOL_DSC.match(url)
     if not m:
         return None
     base, comp, name = m.groups()
     if comp not in _debian_sources:
         import lzma
-        import subprocess
         import tempfile
+        where = f"{base}/dists/sid/InRelease"
         with tempfile.TemporaryDirectory() as d:
             signed = os.path.join(d, "InRelease")
             with open(signed, "wb") as f:
-                f.write(get(f"{base}/dists/sid/InRelease"))
-            os.mkdir(os.path.join(d, "gpg"), 0o700)
-            r = subprocess.run(["gpg", "--homedir", os.path.join(d, "gpg"), "--batch", "--no-default-keyring",
-                                "--keyring", os.path.abspath(DEBIAN_KEYRING), "--status-fd", "1",
-                                "--output", os.path.join(d, "Release"), "--decrypt", signed],
-                               capture_output=True, text=True)
-            status = r.stdout.splitlines()
-            if r.returncode != 0 or not any(s.startswith("[GNUPG:] VALIDSIG ") for s in status) \
-                    or any(s.split()[1:2] in (["BADSIG"], ["ERRSIG"], ["EXPKEYSIG"], ["REVKEYSIG"]) for s in status):
-                raise ChecksumMismatch(f"{base}/dists/sid/InRelease: not signed by Debian's archive key")
+                f.write(get(where))
+            verify_debian_signature(signed, os.path.join(d, "Release"), d, where)
             release = open(os.path.join(d, "Release"), encoding="utf-8", errors="replace").read()
+        check_sid_release(release, where)
         want, section = None, False
         for line in release.splitlines():
             if not line.startswith(" "):
@@ -215,8 +290,12 @@ def published_sha256(url):
 
 def sha256(url):
     """The file's sha256; it must match the one published with its release (published_sha256)."""
-    got = hashlib.sha256(get(url)).hexdigest()
     want = debian_dsc_sha256(url)
+    if want is None and debian_hosted(url):
+        # fail closed: a Debian source at a URL the signed index cannot vouch for is never pinned
+        # on the hash of the download itself
+        raise ChecksumMismatch(f"{url}: not a deb.debian.org pool URL, cannot check it against sid's signed index")
+    got = hashlib.sha256(get(url)).hexdigest()
     if want and want != got:
         raise ChecksumMismatch(f"{url}: sha256 {got}, but Debian's signed index lists {want}")
     want = want or published_sha256(url)
@@ -231,10 +310,33 @@ def section_span(text, header):
     return start, (start + 1 + nxt.start()) if nxt else len(text)
 
 
+def source_url(template, version):
+    """A source URL of versions.toml for <version> (as tools/publish-sources.sh reads it)."""
+    return template.replace("{v3}", ".".join(version.split(".")[:3])).replace("{v1}", version.split(".")[0]).replace("{v}", version)
+
+
+def move_source_sha256(body, old, new):
+    """The entry's source_sha256 for the new version: tools/publish-sources.sh publishes a source only
+    when its download is the file pinned here."""
+    import tomllib
+    e = next(iter(next(iter(tomllib.loads(body).values())).values()))
+    templates = e.get("source")
+    if not isinstance(templates, list) or not templates:
+        return body
+    olds = {source_url(t, old) for t in templates}
+    pins = {u: s for u, s in e.get("source_sha256", {}).items() if u not in olds}
+    pins.update({source_url(t, new): sha256(source_url(t, new)) for t in templates})
+    line = "source_sha256 = { " + ", ".join(f'"{u}" = "{s}"' for u, s in pins.items()) + " }\n"
+    if re.search(r"^source_sha256 = .*\n", body, re.M):
+        return re.sub(r"^source_sha256 = .*\n", lambda m: line, body, count=1, flags=re.M)
+    return re.sub(r"^source = \[.*\]\n", lambda m: m.group(0) + line, body, count=1, flags=re.M)
+
+
 def move_url_entry(text, header, old, new):
-    """[pkg]/[mirror]/[files] entry: every URL with the old version gets the new one and its sha256."""
+    """[pkg]/[mirror]/[files] entry: every URL with the old version gets the new one and its sha256,
+    and so does each source (source_sha256)."""
     a, b = section_span(text, header)
-    body = text[a:b]
+    body = move_source_sha256(text[a:b], old, new)
     for url in re.findall(r'url = "([^"]+)"', body):
         if old not in url:
             continue
@@ -249,6 +351,8 @@ def move_deb_entry(text, header, url, new):
     pool, name = url.rsplit("/", 1)
     source = name.split("_")[0]
     nurl = f"{pool}/{source}_{new.split(':', 1)[-1]}.dsc"
+    if not DEBIAN_POOL_DSC.match(nurl):
+        raise ChecksumMismatch(f"{nurl}: not a deb.debian.org pool URL, cannot check it against sid's signed index")
     a, b = section_span(text, header)
     body = text[a:b].replace(url, nurl)
     body = re.sub(r'sha256 = "[0-9a-f]{64}"', f'sha256 = "{sha256(nurl)}"', body)

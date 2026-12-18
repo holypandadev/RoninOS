@@ -9,6 +9,7 @@
 version = "4.2.0"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/InioX/matugen/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/InioX/matugen/archive/refs/tags/v4.2.0.tar.gz" = "82044ab8ac3e793b2b94f8f75917b348b4038585133a77c07f5de59c88d65244" }
 fetch = [
   { url = "https://github.com/InioX/matugen/releases/download/v4.2.0/matugen-4.2.0-x86_64.tar.gz", sha256 = "a2e3b50e49ed6439999ba3c252ed04fabd98ee4e9d12e5e5dff2e66370569751", dest = "fetched/bin/" },
   { url = "https://raw.githubusercontent.com/InioX/matugen/v4.2.0/LICENSE", sha256 = "db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73", dest = "fetched/LICENSE" },
@@ -33,6 +34,7 @@ url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.t
 sha256 = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz" = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b" }
 
 [files.dms-greeter]
 # DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; matches dms 2.2.0.
@@ -48,12 +50,14 @@ url = "https://github.com/lnqs/textual-image/archive/refs/tags/v0.14.4.tar.gz"
 sha256 = "9bb4a08867e67828e54938a9f79232921cc1d89241f4144c334bf519998130cd"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/lnqs/textual-image/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/lnqs/textual-image/archive/refs/tags/v0.14.4.tar.gz" = "9bb4a08867e67828e54938a9f79232921cc1d89241f4144c334bf519998130cd" }
 [pkg.adw-gtk3]
 version = "6.5"
 url = "https://github.com/lassekongo83/adw-gtk3/releases/download/v6.5/adw-gtk3v6.5.tar.xz"
 sha256 = "a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/lassekongo83/adw-gtk3/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/lassekongo83/adw-gtk3/archive/refs/tags/v6.5.tar.gz" = "fc9fc3b3e89d90d9a0e38bae05445ce9e65faf47acea3ac658e5f42566def473" }
 
 [pkg.game-devices-udev]
 version = "1.1"
@@ -66,6 +70,7 @@ url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.49.tar.gz"
 sha256 = "14e4072d72fe946f4ad095a1a02411a6b0518b03ff065db17cf044553aa3fb03"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/Bali10050/Darkly/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.5.49.tar.gz" = "14e4072d72fe946f4ad095a1a02411a6b0518b03ff065db17cf044553aa3fb03" }
 
 [pkg.decibels]
 version = "48.0"
@@ -73,11 +78,13 @@ url = "https://download.gnome.org/sources/decibels/48/decibels-48.0.tar.xz"
 sha256 = "229b11a9263147bcb8c3e21ff0d4af659fb26262f8aece547adcf8c65e031f74"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://download.gnome.org/sources/decibels/{v1}/decibels-{v}.tar.xz"]
+source_sha256 = { "https://download.gnome.org/sources/decibels/48/decibels-48.0.tar.xz" = "229b11a9263147bcb8c3e21ff0d4af659fb26262f8aece547adcf8c65e031f74" }
 
 [mirror.peazip]
 version = "11.5.0"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/peazip/PeaZip/releases/download/{v}/peazip-{v}.src.zip"]
+source_sha256 = { "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip-11.5.0.src.zip" = "cfb5dbbfdcd6aa74fe0c10ea449fd7baf7485638713cafb10c25bf48a809f33d" }
 url = "https://github.com/peazip/PeaZip/releases/download/11.5.0/peazip_11.5.0.LINUX.Qt6-1_amd64.deb"
 sha256 = "18012e589369243e002f57521cd71d1e1ecb361eb845f2a410fcee587fb20a5e"
 
@@ -90,6 +97,7 @@ sha256 = "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
 version = "1.39.0"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/Schniz/fnm/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/Schniz/fnm/archive/refs/tags/v1.39.0.tar.gz" = "224081a677a02acd9f972885e824a98fa3843f5b778b28400ad5af97752f6127" }
 url = "https://github.com/Schniz/fnm/releases/download/v1.39.0/fnm-linux.zip"
 sha256 = "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224"
 
@@ -120,6 +128,7 @@ version = "162.0.1"
 list = "mirror/firefox.list"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://archive.mozilla.org/pub/firefox/releases/{v}/source/firefox-{v}.source.tar.xz"]
+source_sha256 = { "https://archive.mozilla.org/pub/firefox/releases/162.0.1/source/firefox-162.0.1.source.tar.xz" = "7fd0dd43adb05edd1bb2b323d5779739fda959b65031ce55d5ddb388a108c76f" }
 
 [deb."lua5.5"]
 dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
@@ -128,6 +137,9 @@ sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
 [deb.libinput]
 dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.1-1.dsc"
 sha256 = "03761a5ceb264b82a37aaf2801522defce99d7afe36d8cdc17b56302354d9816"
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): a GPL-2 header is built in
+source = "dsc"
 
 [deb.broadcom-sta]
 # Broadcom's wl WiFi driver (non-free, Broadcom's own object file + GPL glue), DKMS; sid's builds for kernel 7.x
@@ -137,11 +149,17 @@ sha256 = "3dc04b0560451de37f44a92c4e2440750e557e620cc85e54976c7921ed412002"
 [deb.v4l2loopback]
 dsc = "https://deb.debian.org/debian/pool/main/v/v4l2loopback/v4l2loopback_0.15.4-2.dsc"
 sha256 = "77d139b54b13a660c99fb22bd1d5fb7cd92fa63dc62ca5767fb154c79b732494"
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): GPL-2+
+source = "dsc"
 
 [deb.xone-dkms]
 # Xbox Wireless Adapter driver (GPL-2+), DKMS; trixie has no xone-dkms
 dsc = "https://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.5.8-2.dsc"
 sha256 = "c8e409b8374b6e981a48f2f1b1b983df600cde9a9527d0811f85bce8c21f3ffc"
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): GPL-2+
+source = "dsc"
 
 [deb.wayland-protocols]
 dsc = "https://deb.debian.org/debian/pool/main/w/wayland-protocols/wayland-protocols_1.50-1.dsc"
@@ -150,10 +168,16 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 [deb.hyprland]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): an LGPL-2.1+ protocol is built in
+source = "dsc"
 
 [deb.quickshell]
 dsc = "https://deb.debian.org/debian/pool/main/q/quickshell/quickshell_0.3.2-1.dsc"
 sha256 = "68ef55c84f8f91878b531eced6c3eef4c881baae0efa512a213bd9884ea74374"
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): LGPL-3.0
+source = "dsc"
 
 [deb.hyprland-plugins]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugins_0.57.0-1.dsc"
@@ -163,12 +187,17 @@ sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
 version = "1.33.0"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/zed-industries/zed/archive/refs/tags/v{v}.tar.gz"]
+source_sha256 = { "https://github.com/zed-industries/zed/archive/refs/tags/v1.33.0.tar.gz" = "ce3522660aeee131f145e4da616b207390ea8ac8b3eea63cd8622112408fc2fa" }
 fetch = [
   { url = "https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz", sha256 = "6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba", dest = "fetched/zed/" },
 ]
 
 [files.roninos-themes]
 version = "0.1.0"
+# source code of the Bibata cursors (GPL-3; fetched below as rendered files), published next to
+# the packages (tools/publish-sources.sh)
+source = ["https://github.com/ful1e5/Bibata_Cursor/archive/refs/tags/v2.0.7.tar.gz"]
+source_sha256 = { "https://github.com/ful1e5/Bibata_Cursor/archive/refs/tags/v2.0.7.tar.gz" = "1f21e5cade53d668476f973bd8ec827882a0e32c38e0e766abf007f8b3b46313" }
 fetch = [
   { url = "https://github.com/Mibea/Hatter/archive/d44473b1c11a10c4383290f9c15f7a80d4d54fd3.tar.gz", sha256 = "babd6d243798f51af47186eb7e9ec6a99657a9098e10e53d250cb234fa97e6c9", dest = "fetched/hatter/" },
   { url = "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Classic.tar.xz", sha256 = "7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8", dest = "fetched/bibata/" },
