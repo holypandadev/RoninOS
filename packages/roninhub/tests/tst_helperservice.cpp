@@ -617,6 +617,28 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // RoninHub itself is never removed, even recorded as installed from a file: apt's simulation
+    // shows it would go, and it is on the protected list.
+    void remove_deb_refuses_roninhub()
+    {
+        fakeApt("Remv roninhub [1.0]");
+        QDir().mkpath(state.path() + "/files");
+        QFile record(state.path() + "/files/roninhub");
+        QVERIFY(record.open(QIODevice::WriteOnly));
+        record.close();
+        polkit.allowNow = {"org.roninos.hub.remove"};
+        QDBusMessage call = callHelper("RemoveDeb");
+        call << QStringLiteral("roninhub");
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        polkit.allowNow.clear();
+        QFile::remove(record.fileName());
+        QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemoveSystem"));
+        QVERIFY2(!text(state.path() + "/apt.log").contains("-y remove"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // Some updates chosen: apt says what they really need, with nothing installed or removed.
     void plan_lists_what_a_selection_really_installs()
     {

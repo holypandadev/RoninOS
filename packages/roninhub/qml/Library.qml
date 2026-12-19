@@ -147,6 +147,7 @@ Item {
                 required property string status
                 required property int percent
                 required property bool addon
+                required property bool removable
                 readonly property bool shown: root.filter === "all" || (root.filter === "addons") === addon
                 width: list.width
                 height: shown ? 70 : 0
@@ -186,7 +187,16 @@ Item {
                             anchors.right: parent.right
                             spacing: 8
                             PillButton { small: true; text: "Open"; visible: !addon; onClicked: Hub.open(appId, kind) }
-                            PillButton { objectName: "libraryRemove"; small: true; kind: "ghost"; text: "Remove"; onClicked: window.askRemove(libraryRow.appId, libraryRow.kind, libraryRow.name) }
+                            PillButton { objectName: "libraryRemove"; small: true; kind: "ghost"; text: "Remove"; visible: libraryRow.removable; onClicked: window.askRemove(libraryRow.appId, libraryRow.kind, libraryRow.name) }
+                            // part of RoninOS (RoninHub itself): kept, never removed from here
+                            Text {
+                                objectName: "libraryPartOfRoninOS"
+                                textFormat: Text.PlainText
+                                visible: !libraryRow.removable
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Part of RoninOS"
+                                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+                            }
                         }
                     }
                 }

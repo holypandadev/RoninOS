@@ -993,6 +993,51 @@ private slots:
         QCOMPARE(debs->calls, QStringList{"remove thirdparty-app"});
     }
 
+    // The owner's PC 2026-12-18: Library offered "Remove" on RoninHub itself. A package on the
+    // protected list is part of RoninOS: its row can't be removed, and remove() refuses it too
+    // (the CLI's path included).
+    void library_never_offers_to_remove_part_of_roninos()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("protected-packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("# kept\nblender\nthirdparty-app\n");
+        list.close();
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(list.fileName()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_PROTECTED_PACKAGES"); });
+        make();
+        debs->installedList.insert("blender", "5.0-1");
+        debs->installedList.insert("krita", "5.2-1");
+        debs->installedList.insert("thirdparty-app", "1.0");
+        debs->fileList = {{"thirdparty-app", {}}};
+        fp->installedList << InstalledFlatpak{"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.1"};
+        hub->load();
+        QHash<QString, bool> removable;
+        for (const auto &r : hub->library()->rows())
+            removable.insert(r.appId + ' ' + r.kind, r.removable);
+        QCOMPARE(removable.size(), 4);
+        QCOMPARE(removable.value("org.blender.Blender deb", true), false);
+        QCOMPARE(removable.value("thirdparty-app deb", true), false);
+        QCOMPARE(removable.value("org.kde.krita deb", false), true);
+        QCOMPARE(removable.value("org.blender.Blender flatpak", false), true);   // the Flatpak is not the system's
+        const int row = [&] {
+            for (int i = 0; i < hub->library()->rowCount(); ++i)
+                if (hub->library()->rows().at(i).appId == "org.blender.Blender" && hub->library()->rows().at(i).kind == "deb")
+                    return i;
+            return -1;
+        }();
+        QCOMPARE(hub->library()->data(hub->library()->index(row), AppListModel::RemovableRole).toBool(), false);
+        QVERIFY(!hub->removable("org.blender.Blender", "deb"));
+        QVERIFY(!hub->removable("thirdparty-app", "deb"));
+        QVERIFY(hub->removable("org.kde.krita", "deb"));
+        QVERIFY(hub->removable("org.blender.Blender", "flatpak"));
+        hub->remove("org.blender.Blender", "deb");
+        hub->remove("thirdparty-app", "deb");
+        QVERIFY2(debs->calls.isEmpty(), qPrintable(debs->calls.join(", ")));
+        hub->remove("org.kde.krita", "deb");
+        QCOMPARE(debs->calls, QStringList{"remove krita"});
+    }
+
     // --- updates for apps installed from files ---
     QHash<QString, AppListModel::Row> rowsOf(AppListModel *m)
     {
