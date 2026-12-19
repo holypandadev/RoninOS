@@ -269,6 +269,24 @@ teardown() { rm -rf "${W:-}"; }
   ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list" || false
 }
 
+@test "Nvidia's 620 driver is on the stick for the installer, built for the ISO's kernel, and not installed (owner 19 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  n=squashfs-root/usr/share/roninos-installer/nvidia
+  grep -q "^$n/pool/Packages$" "$W/list"
+  grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
+  grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
+  k=$(grep -o '^squashfs-root/lib/modules/[^/]*$' "$W/list" | sed 's|.*/||')
+  [ "$(wc -l <<<"$k")" -eq 1 ]
+  grep -q "^$n/nvidia-620[.0-9]*-$k\.dkms\.tar\.gz$" "$W/list"
+  # only the installer puts it in: the live system runs on the basic driver, with no compiler left over
+  ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
+  ! grep -q '^squashfs-root/usr/bin/g++$' "$W/list" || false
+  ! grep -q '^squashfs-root/usr/src/nvidia-' "$W/list" || false
+  unsquashfs -d "$W/x" "$W/fs.squashfs" "${n#squashfs-root/}" >/dev/null
+  tar -tzf "$W/x/${n#squashfs-root/}"/nvidia-620*.dkms.tar.gz | grep -q "/$k/x86_64/module/nvidia\.ko"
+}
+
 @test "the USB stick opens the installer first; the desktop comes after it" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/fs" "$W/fs.squashfs" etc/greetd/config.toml usr/lib/roninos-installer/roninos-installer-session >/dev/null

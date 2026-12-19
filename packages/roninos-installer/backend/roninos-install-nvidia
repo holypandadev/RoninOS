@@ -3,11 +3,13 @@
 # RoninOS's own package repository (owner 18 Dec: the RTX 3080's desktop hung on nouveau, and the
 # installer only detected the card). What RoninHub's Drivers page installs, the same packages:
 # roninos-nvidia (620) for Turing and newer, roninos-nvidia-legacy (580, its version pin first) for
-# Maxwell to Volta. Exits 0 when it is in or there is nothing to do, 1 when it could not be put in:
-# the install goes on with the basic driver, and /var/lib/roninos/nvidia-pending says which one is
-# still to come (RoninHub offers it).
+# Maxwell to Volta. The 620 driver comes from the USB stick when it can, built for its kernel already
+# (owner 19 Dec: no internet needed, no build during the install); the 580 one, which does not fit
+# on the stick too, from the internet. Exits 0 when it is in or there is nothing to do, 1 when it
+# could not be put in: what went in of it is taken out again, the install goes on with the basic
+# driver (RoninHub's Drivers page offers Nvidia's), and /var/lib/roninos/nvidia-pending says which.
 # Tests: RONINOS_NVIDIA_FLAVOUR (the card's driver), RONINOS_SECURE_BOOT (0/1),
-# RONINOS_LIVE_RESOLV (the live system's DNS file).
+# RONINOS_LIVE_RESOLV (the live system's DNS file), RONINOS_NVIDIA_OFFLINE (the stick's copy).
 set -u
 T=${1:?target}
 here=$(dirname "$0")
@@ -27,8 +29,17 @@ if [ "$sb" = 1 ]; then
   echo "roninos-install-nvidia: Secure Boot is on, so Nvidia's driver would not start: the basic driver stays (RoninHub offers Nvidia's once it is off)"
   exit 0
 fi
-pending() { mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"; echo "roninos-install-nvidia: $1" >&2; restore; exit 1; }
 inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
+installed() { inroot dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | sort; }
+before=$(installed)
+# Whatever went in of the driver comes out again: an apt cut off (by the time limit, a lost
+# connection) leaves dpkg half done, and Nvidia's libraries without its kernel module.
+undo() {
+  inroot dpkg --configure -a >/dev/null 2>&1
+  local new; new=$(comm -13 <(echo "$before") <(installed) | tr '\n' ' ')
+  [ -z "${new// }" ] || inroot dpkg --purge --force-depends --force-remove-reinstreq $new >/dev/null 2>&1
+}
+pending() { undo; mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"; echo "roninos-install-nvidia: $1" >&2; restore; exit 1; }
 # the live system's DNS while it downloads, the new system's own file back after
 resolv="$T/etc/resolv.conf"; saved=$(mktemp -d)
 had=0; if [ -e "$resolv" ] || [ -L "$resolv" ]; then had=1; cp -P --preserve=all "$resolv" "$saved/r"; fi
@@ -38,6 +49,38 @@ restore() {
 rm -f "$resolv"; cat "${RONINOS_LIVE_RESOLV:-/etc/resolv.conf}" > "$resolv" 2>/dev/null || true
 apt=(apt-get -y -q --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
      -o Acquire::Retries=2 -o Acquire::http::Timeout=20)
+# From the USB stick: its packages alone (live/config/hooks/normal/0510-installer-nvidia.hook.chroot),
+# DKMS's own build turned off while they go in, then the module the ISO's build made for this kernel.
+# DKMS builds it again for every later kernel, as for a driver from the internet.
+offline() {
+  local off=${RONINOS_NVIDIA_OFFLINE:-/usr/share/roninos-installer/nvidia} tb name v k ok=1 noauto=0
+  [ "$flavour" = nvidia ] && [ -s "$off/pool/Packages" ] || return 1
+  tb=$(ls "$off"/nvidia-*.dkms.tar.gz 2>/dev/null | head -n 1); [ -n "$tb" ] || return 1
+  name=${tb##*/}; v=${name#nvidia-}; v=${v%%-*}; k=${name#nvidia-"$v"-}; k=${k%.dkms.tar.gz}
+  [ -d "$T/lib/modules/$k" ] || { echo "roninos-install-nvidia: the stick's driver is built for $k, not this kernel" >&2; return 1; }
+  local m="$T/tmp/roninos-nvidia" mounted=0
+  mkdir -p "$m" "$T/tmp/roninos-nvidia-lists/partial" "$T/tmp/roninos-nvidia-parts"
+  if mount --bind -o ro "$off" "$m" 2>/dev/null; then mounted=1; else cp -a "$off/." "$m/"; fi
+  echo "deb [trusted=yes] file:/tmp/roninos-nvidia/pool ./" > "$T/tmp/roninos-nvidia.list"
+  [ -e "$T/etc/dkms/no-autoinstall" ] || { mkdir -p "$T/etc/dkms"; touch "$T/etc/dkms/no-autoinstall"; noauto=1; }
+  local o=(-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list -o Dir::Etc::SourceParts=/tmp/roninos-nvidia-parts
+           -o Dir::State::Lists=/tmp/roninos-nvidia-lists -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=)
+  inroot apt-get -q "${o[@]}" update >/dev/null 2>&1 &&
+    inroot "${apt[@]}" "${o[@]}" install -- roninos-nvidia &&
+    inroot dkms ldtarball --archive "/tmp/roninos-nvidia/$name" &&
+    inroot dkms install -m nvidia -v "$v" -k "$k" || ok=0
+  [ "$noauto" = 0 ] || rm -f "$T/etc/dkms/no-autoinstall"
+  if [ "$mounted" = 1 ]; then umount "$m"; else rm -rf "${m:?}"/* "${m:?}"/.[!.]* 2>/dev/null; fi
+  rmdir "$m" 2>/dev/null; rm -rf "$T/tmp/roninos-nvidia.list" "$T/tmp/roninos-nvidia-lists" "$T/tmp/roninos-nvidia-parts"
+  [ "$ok" = 1 ] && ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 && return 0
+  echo "roninos-install-nvidia: the stick's copy did not go in; trying the internet" >&2
+  undo; return 1
+}
+if offline; then
+  restore
+  echo "roninos-install-nvidia: Nvidia's driver is in ($flavour, from the USB stick)"
+  exit 0
+fi
 timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1 ||
   pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
 for p in "${pkgs[@]}"; do

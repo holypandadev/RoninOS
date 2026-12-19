@@ -387,10 +387,12 @@ class SummaryScreen(StepScreen):
                              ("Time zone", f"{m.zone_label()} ({offset})"), ("User name", m.username),
                              ("Password", "••••••••"), ("Computer name", m.hostname)):
             grid.add_row(label, value)
-        # Nvidia's driver comes with the install (owner 18 Dec), from the internet: said before it starts
+        # Nvidia's driver comes with the install (owner 18 Dec): 620 from the USB stick (owner 19 Dec),
+        # 580 from the internet. Said before it starts
         r = m.probe_result
         if r.nvidia_driver and not r.secure_boot:
-            grid.add_row("Graphics driver", "NVIDIA, downloaded while it installs (needs internet)")
+            grid.add_row("Graphics driver", "NVIDIA, installed with RoninOS" if r.nvidia_driver == "nvidia"
+                         else "NVIDIA, downloaded while it installs (needs internet)")
         yield Center(Static(grid, id="summary", classes="box"), id="summary-row")
 
     def on_mount(self):
@@ -694,6 +696,7 @@ class DoneScreen(StepScreen):
 
     def content(self):
         yield Static(id="took")
+        yield Static(id="notes")
         with Center():
             yield Button("Restart now", id="restart", classes="primary")
 
@@ -709,6 +712,7 @@ class DoneScreen(StepScreen):
         else:
             text = Text("")
         self.query_one("#took", Static).update(text)
+        self.query_one("#notes", Static).update(Text("\n".join(self.model.notes)))
 
     @on(Button.Pressed, "#restart")
     def _restart(self, event):
@@ -918,6 +922,7 @@ class InstallerApp(App):
             await self.go(st.INSTALLING)
             started = time.monotonic()
             m.install_seconds = None
+            m.notes = []
             self.eta.update(0, started)
             try:
                 proc = await asyncio.create_subprocess_exec(
@@ -937,6 +942,8 @@ class InstallerApp(App):
                         self.eta.update(e.percent, time.monotonic())
                         if m.step == st.INSTALLING:
                             self.sync_screen()
+                    elif e.kind == "note":
+                        m.notes.append(e.text)
                     elif e.kind == "done":
                         m.percent = 100
                         m.install_seconds = time.monotonic() - started

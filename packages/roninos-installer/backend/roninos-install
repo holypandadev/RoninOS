@@ -389,6 +389,21 @@ fi
 # No: RoninOS says how to enrol its DKMS key when a driver needs it.
 printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
   "shim-signed-common shim/disable_secureboot boolean false" | inroot debconf-set-selections
+# Nvidia's driver for this PC's card, from the USB stick or the internet (owner 18 Dec: the RTX 3080
+# hung on nouveau). Before the signing below: the stick's driver gets this PC's key too.
+# Never fails the install: without it RoninOS starts with the basic driver and RoninHub offers it.
+nvidia_in=""
+if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null)" ] ||
+   [ -n "${RONINOS_NVIDIA_FLAVOUR:-}" ]; then
+  progress 82 "Installing the NVIDIA driver"
+  mark nvidia
+  if "$(dirname "$0")/roninos-install-nvidia" "$T"; then
+    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 && nvidia_in=1
+  else
+    # said on the last screen, not only in the log (audit 19 Dec)
+    say "NOTE NVIDIA's driver could not be installed. RoninHub's Drivers page can put it in."
+  fi
+fi
 # Kernel modules built by DKMS (the virtual camera's) are signed with a key of this PC's own: the ISO
 # carries none, since a shared one would be published with it. dkms makes the key.
 if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
@@ -398,17 +413,6 @@ if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
   inroot sh -c 'dkms status 2>/dev/null | sed -n "s|^\([^/]*\)/\([^,]*\), \([^,]*\),.*: installed.*|\1 \2 \3|p" |
     while read -r m v k; do dkms build --force -m "$m" -v "$v" -k "$k" >/dev/null && dkms install --force -m "$m" -v "$v" -k "$k" >/dev/null; done' ||
     echo "roninos-install: could not sign the kernel modules with a new key" >&2
-fi
-# Nvidia's driver for this PC's card, from the internet (owner 18 Dec: the RTX 3080 hung on nouveau).
-# Never fails the install: without it RoninOS starts with the basic driver and RoninHub offers it.
-nvidia_in=""
-if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null)" ] ||
-   [ -n "${RONINOS_NVIDIA_FLAVOUR:-}" ]; then
-  progress 82 "Installing the NVIDIA driver"
-  mark nvidia
-  if "$(dirname "$0")/roninos-install-nvidia" "$T"; then
-    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 && nvidia_in=1
-  fi
 fi
 progress 84 "Setting your language, keyboard and time zone"
 sed -i "s/^# *\($(sed 's/[.]/\\./g' <<<"$locale") UTF-8\)/\1/; s/^# *\(en_US\.UTF-8 UTF-8\)/\1/" "$T/etc/locale.gen"
