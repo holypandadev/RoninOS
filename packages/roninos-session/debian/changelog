@@ -6,7 +6,9 @@ roninos-session (0.1.17) trixie; urgency=medium
     were shrunk to 90% and centred, and the mouse missed what they drew.
   * Steam keeps only its own title bar, which now moves it; its menus and
     dialogs open where Steam puts them, not centred.
-  * Panels and pop-ups start at 80% opacity with a 48 px background blur.
+  * Panels and pop-ups start at 80% opacity with a 48 px background blur;
+    DMS's own windows (Settings) stay opaque: their title bars looked broken
+    see-through (owner 19 Dec).
   * Firefox opens at three quarters of the screen, centred, not at 296
     pixels: Hyprland reports every window as maximized and Firefox took the
     smallest size it was given.

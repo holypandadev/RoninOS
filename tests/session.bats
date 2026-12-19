@@ -42,6 +42,11 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(jq -r .popupTransparency "$s")" = 0.8 ]   # Settings > Theme > Surfaces: opacity
   [ "$(jq -r .blurEnabled "$s")" = true ]          # ... Background blur
   [ "$(jq -r .blurStrength "$s")" = 48 ]
+  # DMS's own windows (Settings), whose title bars broke see-through, stay opaque: they no longer
+  # follow the surfaces (Settings > Floating windows > Override); their inner layers stay as before
+  [ "$(jq -r .floatingWindowSyncGlobal "$s")" = false ]
+  [ "$(jq -r .floatingWindowTransparency "$s")" = 1 ]
+  [ "$(jq -r .floatingWindowForegroundTransparency "$s")" = 0.5 ]
   # the bar keeps following the surfaces' style (DMS compares it with the opacity only when migrating)
   [ "$(jq -r '.barConfigs[0].followInterfaceStyle' "$s")" = true ]
   # Hyprland's title bars keep their own solid colour: no opacity or blur rule touches them
