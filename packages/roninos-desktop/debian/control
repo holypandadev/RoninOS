@@ -10,10 +10,10 @@ Package: roninos-desktop
 Architecture: all
 Depends: ${misc:Depends},
  roninos-branding, roninos-archive-keyring, roninos-tuning, roninos-snapshots,
- roninos-session, roninhub, firefox, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
- zed, roninos-snap, ca-certificates, xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-utils, zenity, hyprland-guiutils,
+ roninos-session, roninhub, fish, fastfetch, gnome-terminal, dconf-cli, plasma-integration, roninos-themes,
+ roninos-snap, ca-certificates, xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-utils, zenity, hyprland-guiutils,
  gnome-keyring, libpam-gnome-keyring, upower, wl-clipboard, brightnessctl, xwayland, os-prober,
- showtime, loupe, decibels, papers, flatseal, gnome-disk-utility, peazip, libqt6widgets6, libqt6printsupport6, xdg-terminal-exec,
+ libqt6widgets6, libqt6printsupport6, xdg-terminal-exec,
  git, curl, wget, unzip, build-essential, cmake, pkg-config, python3-pip, python3-venv, rustup, uv, fnm, roninos-go,
  ffmpeg, ocl-icd-libopencl1, mesa-opencl-icd, clinfo, fonts-noto-core, fonts-noto-cjk,
  linux-image-amd64 (>= 7.3~), intel-microcode, amd64-microcode,
@@ -34,6 +34,8 @@ Depends: ${misc:Depends},
  ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, libfuse2t64, 7zip, unrar-free, fwupd,
  console-setup, kbd, libnss-mdns, avahi-daemon, dnsmasq-base, switcheroo-control, fprintd, libpam-fprintd,
  spice-vdagent, qemu-guest-agent, open-vm-tools
+Recommends:
+ firefox, zed, showtime, loupe, decibels, papers, flatseal, gnome-disk-utility, peazip
 Description: the RoninOS desktop
  Everything a RoninOS install has: the RoninOS desktop (Hyprland with Dux Modular Shell), the
  Firefox web browser, the Zed code editor, a current kernel and graphics stack, audio, networking,

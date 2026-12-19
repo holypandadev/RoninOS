@@ -37,4 +37,11 @@ fi
 if [ "$1" = configure ]; then
   /usr/lib/roninos/keyring-pam || true
 fi
+# The apps RoninOS comes with are the user's to keep or remove (RoninHub's Library; owner 18 Dec):
+# recommended, not required, from 0.7.18. Kept on a PC that had them as dependencies only.
+if [ "$1" = configure ] && [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.7.18; then
+  for p in firefox zed showtime loupe decibels papers flatseal gnome-disk-utility peazip; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && apt-mark manual "$p" >/dev/null 2>&1 || true
+  done
+fi
 #DEBHELPER#
