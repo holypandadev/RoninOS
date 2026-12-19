@@ -1,13 +1,35 @@
--- RoninOS: every screen at its highest resolution and, at that, its highest refresh rate ("highres";
--- Hyprland's "preferred" is often 60 Hz on a 144 Hz monitor), at a scale from its pixel density
+-- RoninOS: every screen at its own resolution (its preferred mode) and, at that, its highest refresh
+-- rate (the preferred mode is often 60 Hz on a 144 Hz monitor), at a scale from its pixel density
 -- (Hyprland's own guess is 1.5 from 140 pixels per inch: a 15.6" 1080p screen, 141, came up with
--- everything far too big). Owner's PC, 18 Dec. A screen set in Settings > Displays (DMS writes
+-- everything far too big). Owner's PC, 18 Dec. Not Hyprland's "highres": it took a 5120x2160 mode
+-- a virtual machine's screen offers, as some TVs do. A screen set in Settings > Displays (DMS writes
 -- dms/outputs.lua) keeps what was set there.
 local M = {}
 
+-- the screen's own resolution and the highest refresh rate it has at it (nil: no list of modes)
+function M.native(m)
+    local modes = type(m.available_modes) == "table" and m.available_modes or {}
+    local pref
+    for _, x in ipairs(modes) do if x.preferred then pref = x break end end
+    pref = pref or modes[1]
+    if not pref then return nil end
+    local best = pref
+    for _, x in ipairs(modes) do
+        if x.width == pref.width and x.height == pref.height and (x.refresh_rate or 0) > (best.refresh_rate or 0) then best = x end
+    end
+    return best.width, best.height, best.refresh_rate or 0
+end
+
+function M.mode(m)
+    local w, h, r = M.native(m)
+    if not w then return "preferred" end
+    return string.format("%dx%d@%.2f", w, h, r)
+end
+
 function M.scale(m)
     local w, h = tonumber(m.physical_width) or 0, tonumber(m.physical_height) or 0
-    local pw, ph = tonumber(m.width) or 0, tonumber(m.height) or 0
+    local pw, ph = M.native(m)
+    pw, ph = tonumber(pw or m.width) or 0, tonumber(ph or m.height) or 0
     if w <= 0 or h <= 0 or pw <= 0 or ph <= 0 then return 1 end  -- no size given (TVs, projectors)
     local ppi = math.sqrt(pw * pw + ph * ph) / (math.sqrt(w * w + h * h) / 25.4)
     if ppi >= 220 then return 2 end
@@ -34,7 +56,7 @@ end
 
 function M.apply(m)
     if not (m and m.name) or M.set_in_settings(m) then return end
-    hl.monitor({ output = m.name, mode = "highres", position = "auto", scale = M.scale(m) })
+    hl.monitor({ output = m.name, mode = M.mode(m), position = "auto", scale = M.scale(m) })
 end
 
 hl.on("monitor.added", M.apply)
@@ -43,5 +65,37 @@ local list = hl.get_monitors and hl.get_monitors() or {}
 if type(list) == "table" then
     for _, m in pairs(list) do M.apply(m) end
 end
+
+-- The main screen (Settings > Displays > Main screen writes its name here): desktops 1-3 live on it
+-- and the focus starts there, so apps open on it. None chosen: the focus starts on the best screen,
+-- the one with the most pixels and then the highest refresh rate.
+local function read_primary()
+    local f = io.open((os.getenv("HOME") or "") .. "/.config/roninos/primary-screen")
+    if not f then return nil end
+    local name = (f:read("l") or ""):match("^%s*(.-)%s*$")
+    f:close()
+    return name ~= "" and name or nil
+end
+M.primary = read_primary()
+if M.primary and hl.workspace_rule then
+    for i = 1, 3 do
+        hl.workspace_rule({ workspace = tostring(i), monitor = M.primary, persistent = true, default = i == 1 })
+    end
+end
+
+function M.best(list)
+    local best, key
+    for _, m in pairs(list or {}) do
+        local w, h, r = M.native(m)
+        local k = { (tonumber(w or m.width) or 0) * (tonumber(h or m.height) or 0), tonumber(r or m.refresh_rate) or 0 }
+        if not key or k[1] > key[1] or (k[1] == key[1] and k[2] > key[2]) then best, key = m, k end
+    end
+    return best and best.name
+end
+
+hl.on("hyprland.start", function()
+    local target = M.primary or M.best(hl.get_monitors and hl.get_monitors())
+    if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end
+end)
 
 return M
