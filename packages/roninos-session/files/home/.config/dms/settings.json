@@ -273,7 +273,7 @@
   "blurBorderEnabled": false,
   "focusRingWidth": 1.5,
   "interfaceStyle": "classic",
-  "popupTransparency": 1,
+  "popupTransparency": 0.8,
   "widgetColorMode": "default",
   "acMonitorTimeout": 600,
   "acLockTimeout": 600,
@@ -382,5 +382,7 @@
         "shape": "round"
       }
     }
-  ]
+  ],
+  "blurEnabled": true,
+  "blurStrength": 48
 }

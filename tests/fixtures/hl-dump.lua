@@ -2,6 +2,9 @@
 -- the merged hl.config values, the hyprbars buttons and the windows without a hyprbars bar.
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
 local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {}, {}, {}, {}, {}, {}, {}, {}
+local handlers, nocenter, execs, dispatched = {}, {}, {}, {}
+-- HL_MONITORS: the screens hl.get_monitors() gives, as a Lua table expression
+local monitors = os.getenv("HL_MONITORS") and load("return " .. os.getenv("HL_MONITORS"))() or {}
 local function merge(dst, src) for k, v in pairs(src) do if type(v) == "table" and type(dst[k]) == "table" then merge(dst[k], v) else dst[k] = v end end end
 local function proxy() return setmetatable({}, { __index = function() return proxy() end, __call = function() return proxy() end }) end
 hl = setmetatable({
@@ -10,9 +13,18 @@ hl = setmetatable({
     if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") end
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
     if r.tile then tiles[#tiles + 1] = r.match.class end
+    if r.center == false then nocenter[#nocenter + 1] = r.match.class end
   end,
   workspace_rule = function(r) if r.persistent then persistent[#persistent + 1] = r.workspace end end,
-  on = function(ev) events[#events + 1] = ev; return proxy() end,
+  on = function(ev, fn) events[#events + 1] = ev; handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn); return proxy() end,
+  exec_cmd = function(c) execs[#execs + 1] = c end,
+  dispatch = function(d) dispatched[#dispatched + 1] = d end,
+  -- dispatchers record their name: hl.dsp.window.resize(...) -> "window.resize"
+  dsp = setmetatable({}, { __index = function(_, a)
+    local f = function() return a end
+    return setmetatable({}, { __index = function(_, b) return function() return a .. "." .. b end end, __call = f })
+  end }),
+  get_monitors = function() return monitors end,
   env = function(k, v) env[#env + 1] = k .. "=" .. v end,
   bind = function(keys, _, opts) binds[#binds + 1] = keys .. ((opts and opts.release) and " release" or "") end,
   plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action end } }, { __index = function() return proxy() end }),
@@ -49,3 +61,13 @@ local e = cfg.ecosystem or {}
 print("no_update_news=" .. tostring(e.no_update_news))
 print("no_donation_nag=" .. tostring(e.no_donation_nag))
 print("no_hardware_cursors=" .. tostring((cfg.cursor or {}).no_hardware_cursors))
+print("no_center=" .. table.concat(nocenter, " "))
+-- HL_RUN="event": run that event's handlers with the window or monitor HL_ARG gives (a Lua table
+-- expression, e.g. "{ class = 'steam_app_1', floating = true, ... }"), then print what they did
+local run = os.getenv("HL_RUN")
+if run then
+  local arg_ = os.getenv("HL_ARG") and load("return " .. os.getenv("HL_ARG"))() or nil
+  for _, fn in ipairs(handlers[run] or {}) do if type(fn) == "function" then fn(arg_) end end
+  for _, d in ipairs(dispatched) do print("dispatch " .. tostring(d)) end
+  for _, c in ipairs(execs) do print("exec " .. c) end
+end

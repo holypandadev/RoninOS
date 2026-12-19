@@ -58,10 +58,11 @@ for _, class in ipairs({
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
     "^(zenity)$",  -- zenity's dialogs (winetricks)
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
+    -- Steam draws its own header, which now moves it (RoninOS's Hyprland answers X11 move requests;
+    -- it showed two bars, owner 19 Dec); games (steam_app_<id>, gamescope) fill their own window
+    "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$",
 }) do
     hl.window_rule({ match = { class = class }, ["hyprbars:no_bar"] = true })
 end
 -- Not Zed: it asks Hyprland to draw its bar, so without one it had no way to close, minimize or
--- maximize (owner 18 Dec). Not Steam: an X11 app, whose own header cannot move it under Hyprland
--- (no X11 move requests); its pop-ups stay bare.
-hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam)$", title = "^(notificationtoasts)" }, ["hyprbars:no_bar"] = true })
+-- maximize (owner 18 Dec).

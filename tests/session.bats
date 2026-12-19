@@ -36,6 +36,18 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms" || false
 }
 
+@test "panels and pop-ups start at 80% opacity with a 48 px background blur; title bars stay as they are (owner 19 Dec)" {
+  setup_home
+  s="$home/.config/dms/settings.json"
+  [ "$(jq -r .popupTransparency "$s")" = 0.8 ]   # Settings > Theme > Surfaces: opacity
+  [ "$(jq -r .blurEnabled "$s")" = true ]          # ... Background blur
+  [ "$(jq -r .blurStrength "$s")" = 48 ]
+  # the bar keeps following the surfaces' style (DMS compares it with the opacity only when migrating)
+  [ "$(jq -r '.barConfigs[0].followInterfaceStyle' "$s")" = true ]
+  # Hyprland's title bars keep their own solid colour: no opacity or blur rule touches them
+  out=$(hyprdump); grep -qx 'bar_color=rgb(272c31)' <<<"$out"
+}
+
 @test "the dock starts with Firefox, RoninHub, Terminal, Files and Settings pinned" {
   setup_home
   [ "$(jq -c .dockPins.dock "$home/.local/state/dms/session.json")" = '["firefox","org.roninos.Hub","org.gnome.Terminal","org.gnome.Nautilus","dms_settings"]' ]
@@ -119,16 +131,50 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   done
 }
 
-@test "Zed and Steam get RoninOS's title bar: Zed showed none, Steam's own could not drag it (owner 18 Dec)" {
-  # Zed asks for server-side decorations and Hyprland gives them, so it draws no bar of its own; Steam
-  # is an X11 app and Hyprland does not answer an X11 move request, so its header does not drag
+@test "Zed gets RoninOS's title bar; Steam keeps only its own, which drags it (owner 18 and 19 Dec)" {
+  # Zed asks for server-side decorations and Hyprland gives them, so it draws no bar of its own.
+  # Steam showed two bars on 19 Dec: its own header now moves it (Hyprland's X11 move patch), so
+  # it gets none of RoninOS's
   setup_home
   out=$(hyprdump); echo "$out"
   nobar=$(sed -n 's/^no_bar=//p' <<<"$out")
   ! grep -qi 'zed' <<<"$nobar" || false
-  ! grep -Eq '(^| )[^ ]*steam[^@ ]*( |$)' <<<"$nobar" || false      # no rule for every Steam window
-  grep -q 'steam.*@^(notificationtoasts)' <<<"$nobar"                   # its pop-ups stay bare
+  grep -qF '^(steam|com\.valvesoftware\.Steam|steam_app_[0-9]+|gamescope)$' <<<"$nobar"   # every Steam window, not only its pop-ups
   grep -q 'zenity' <<<"$nobar"
+}
+
+@test "games get no title bar and open at the place and size they ask for (owner 19 Dec)" {
+  # A game (steam_app_<id>) got RoninOS's bar inside its window and, asking for the whole screen,
+  # was shrunk to 90% and centred: the mouse did not land where the game drew it (Super Battle Golf)
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -q 'steam_app_' <<<"$(sed -n 's/^no_bar=//p' <<<"$out")"
+  grep -q 'steam_app_' <<<"$(sed -n 's/^no_center=//p' <<<"$out")"
+  # Steam's own menus and dialogs open where Steam puts them, by the mouse, not centred
+  grep -q '\^(steam' <<<"$(sed -n 's/^no_center=//p' <<<"$out")"
+  screen="{ x = 0, y = 0, width = 2560, height = 1440, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  game=$(HL_RUN=window.open HL_ARG="{ class = 'steam_app_1422450', floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$game" || false
+  # an ordinary window that big is still shrunk to fit
+  app=$(HL_RUN=window.open HL_ARG="{ class = 'org.gnome.Nautilus', floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump)
+  grep -qx 'dispatch window.resize' <<<"$app"
+}
+
+@test "X11 apps and games take the main screen as their primary one (owner 19 Dec)" {
+  # Deadlock opened on the main screen but listed the second one's resolution (1920x1080 at 60 Hz):
+  # Xwayland's primary output was the other screen, and Wine/Proton reads the primary one
+  setup_home
+  mons="{ { name = 'HDMI-A-1', width = 1920, height = 1080, refresh_rate = 60 }, { name = 'DP-1', width = 2560, height = 1440, refresh_rate = 144 } }"
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output DP-1 --primary" <<<"$out"
+  # chosen in Settings > Displays > Main screen
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  # a screen plugged in later sets it again
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=monitor.added HL_ARG="{ name = 'DP-2' }" hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  grep -qw 'x11-xserver-utils' "$x/DEBIAN/control" 2>/dev/null || dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw x11-xserver-utils
 }
 
 @test "Hyprland never shows its update news or donation window (owner 18 Dec: 'Hyprland updated' after a restart)" {
@@ -151,6 +197,7 @@ hl = {
   workspace_rule = function(r) print(string.format("workspace %s on %s%s", r.workspace, r.monitor, r.default and " default" or "")) end,
   dsp = { focus = function(t) return "focus " .. t.monitor end },
   dispatch = function(d) print(d) end,
+  exec_cmd = function() end,
 }
 local function show() for _, r in ipairs(rules) do print(string.format("%s %s %s %s", r.output, r.mode, r.position, tostring(r.scale))) end rules = {} end
 dofile("roninos/monitors.lua")
@@ -488,9 +535,14 @@ hyprdump() {
   chmod +x "$b"/*
   sed "s|/usr/bin/roninos-session-setup|$b/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$b/session"
   run env -u XDG_DATA_DIRS HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
-  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share" ]
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share:$home/.local/share/roninos/steam" ]
   run env XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/share HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
-  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share" ]
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share:$home/.local/share/roninos/steam" ]
+  # A game's dock icon was a letter (owner 19 Dec): Steam from Flathub keeps the games' icons
+  # (steam_icon_<id>, the name the dock looks for) in its own folder. Only its icons are seen, not
+  # its launchers, whose "steam" command exists only inside Steam's sandbox
+  [ "$(readlink "$home/.local/share/roninos/steam/icons")" = "$home/.var/app/com.valvesoftware.Steam/.local/share/icons" ]
+  [ ! -e "$home/.local/share/roninos/steam/applications" ]
   # the folders exist before the first app is installed: the menu does not see a folder made later
   grep -qx 'd /var/lib/flatpak/exports/share/applications 0755 root root -' "$x/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf"
   setup_home

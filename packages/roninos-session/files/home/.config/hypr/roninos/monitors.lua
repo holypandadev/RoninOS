@@ -59,7 +59,8 @@ function M.apply(m)
     hl.monitor({ output = m.name, mode = M.mode(m), position = "auto", scale = M.scale(m) })
 end
 
-hl.on("monitor.added", M.apply)
+-- (M.x11_primary is defined below; it is looked up when a screen comes)
+hl.on("monitor.added", function(m) M.apply(m); if M.x11_primary then M.x11_primary() end end)
 -- a config reload drops the rules made above: made again for the screens already there
 local list = hl.get_monitors and hl.get_monitors() or {}
 if type(list) == "table" then
@@ -93,9 +94,21 @@ function M.best(list)
     return best and best.name
 end
 
+-- X11 apps and games (Wine/Proton) take Xwayland's primary output as the main screen: its
+-- resolutions are the ones a game offers. It was the other screen (owner 19 Dec: Deadlock offered
+-- 1920x1080 at 60 Hz on the 2560x1440 one). Set when Hyprland starts (Xwayland may still be coming
+-- up: tried for 10 s) and again when a screen is plugged in.
+function M.x11_primary()
+    -- read again: Settings may have changed the main screen since the session started
+    local target = read_primary() or M.best(hl.get_monitors and hl.get_monitors())
+    if not (target and target:match("^[%w%-_.]+$")) then return end
+    -- (the name is checked above: nothing in it the shell would read)
+    hl.exec_cmd("sh -c 'for i in $(seq 40); do xrandr --output " .. target .. " --primary 2>/dev/null && exit 0; sleep 0.25; done'")
+end
 hl.on("hyprland.start", function()
     local target = M.primary or M.best(hl.get_monitors and hl.get_monitors())
     if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end
+    M.x11_primary()
 end)
 
 return M

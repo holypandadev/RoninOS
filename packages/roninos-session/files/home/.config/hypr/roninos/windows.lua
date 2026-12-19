@@ -8,6 +8,12 @@ if tiling then
 else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
 end
+-- Steam's menus and dialogs open where Steam puts them, by the mouse, and games (steam_app_<id>,
+-- gamescope) where they ask, not centred (owner 19 Dec: Steam opened windows away from the mouse)
+local function is_game(class)
+    return (class or ""):match("^steam_app_%d+$") ~= nil or class == "gamescope"
+end
+hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$" }, center = false })
 
 -- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
 -- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
@@ -52,6 +58,8 @@ end
 local TITLE_BAR = 30 -- bar_height in titlebars.lua
 hl.on("window.open", function(w)
     if not (w and w.floating and w.monitor and w.size) then return end
+    -- a game asking for the whole screen keeps it: shrunk, the mouse missed what it drew (owner 19 Dec)
+    if is_game(w.class) then return end
     local m, r = w.monitor, w.monitor.reserved or {}
     local scale = m.scale or 1
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)
