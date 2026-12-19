@@ -499,6 +499,21 @@ check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/va
 sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1); modinfo -F sig_key \"$f\" | tr -d ':'")
 serial = sh.run("chroot /mnt/t openssl x509 -inform DER -in /var/lib/dkms/mok.pub -noout -serial 2>&1 | sed 's/^serial=//'")
 check(bool(sig) and sig.upper() == serial.upper(), "kernel modules are signed with this PC's own key")
+# signed as they were, without a rebuild (owner 18 Dec: 38 of 99 s): each signature checked against
+# the key, as the kernel does (tests/vm/modsig-verify.py, sent in short lines: the serial console
+# loses the end of long ones)
+import base64 as _b64
+_src = _b64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modsig-verify.py"), "rb").read()).decode()
+sh.run(": > /tmp/msv.b64")
+for i in range(0, len(_src), 120):
+    sh.run(f"echo {_src[i:i + 120]} >> /tmp/msv.b64")
+sh.run("base64 -d /tmp/msv.b64 > /tmp/msv.py")
+verified = sh.run("n=0; bad=0; for m in /mnt/t/lib/modules/*/updates/dkms/*.ko*; do n=$((n+1)); "
+                  "python3 /tmp/msv.py \"$m\" /mnt/t/var/lib/dkms/mok.pub >/dev/null 2>&1 || { bad=$((bad+1)); echo \"BAD $m\"; }; done; echo \"modules=$n bad=$bad\"", 120)
+log("module signatures: " + verified)
+check(re.search(r"modules=([1-9][0-9]*) bad=0$", verified) is not None, "every DKMS module's signature checks out against this PC's key")
+signing = sh.run("grep -a -A1 \"^--- [0-9]*s kernel modules signed\" /var/log/roninos-install.log")
+log(signing)
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 # the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
 # never Debian's root shell, which refuses with root locked (Fable 18 Dec: only the settings were tested)
