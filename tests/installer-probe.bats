@@ -277,7 +277,7 @@ fake_gpu() {  # fake_gpu SYSFS NAME DEVICE: an Nvidia graphics card with that PC
 #!/bin/sh
 shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
 echo "$* | $(cat "$T/etc/resolv.conf")" >> "$CALLS"
-case "$*" in *" install "*roninos-nvidia*) [ -n "${APT_FAILS:-}" ] && exit 100; [ -n "${NO_MODULES:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko" ;; esac
+case "$*" in *" install "*roninos-nvidia*) [ -n "${APT_FAILS:-}" ] && exit 100; [ -n "${NO_MODULES:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
 case "$*" in *update*) [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
 exit 0
 EOS
@@ -314,6 +314,9 @@ EOS
 }
 
 @test "the install calls the Nvidia step, and makes the initramfs again when the driver went in" {
+  # Debian's DKMS compresses the modules (nvidia.ko.xz): looking for nvidia*.ko alone took a driver that went
+  # in for one that did not (VM install, 19 Dec)
+  grep -q 'ls "$T"/lib/modules/\*/updates/dkms/nvidia\*.ko\* >/dev/null 2>&1 && nvidia_in=1' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q 'roninos-install-nvidia" "\$T"' "$f"
   grep -q 'roninos-install-nvidia' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
