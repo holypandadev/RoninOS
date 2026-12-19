@@ -32,9 +32,19 @@ function M.scale(m)
     pw, ph = tonumber(pw or m.width) or 0, tonumber(ph or m.height) or 0
     if w <= 0 or h <= 0 or pw <= 0 or ph <= 0 then return 1 end  -- no size given (TVs, projectors)
     local ppi = math.sqrt(pw * pw + ph * ph) / (math.sqrt(w * w + h * h) / 25.4)
-    if ppi >= 220 then return 2 end
-    if ppi >= 170 then return 1.5 end
-    if ppi >= 150 then return 1.25 end
+    local want = ppi >= 220 and 2 or ppi >= 170 and 1.5 or ppi >= 150 and 1.25 or 1
+    return M.whole(pw, ph, want)
+end
+
+-- Hyprland takes a scale in 1/120 steps that leaves whole pixels, and warns in red otherwise
+-- (2560x1600 at 1.5 is 1706.67 wide): the nearest one that does, the smaller on a tie
+function M.whole(pw, ph, want)
+    local k0 = math.floor(want * 120 + 0.5)
+    for d = 0, 120 do
+        for _, k in ipairs({ k0 - d, k0 + d }) do
+            if k >= 120 and (pw * 120) % k == 0 and (ph * 120) % k == 0 then return k % 120 == 0 and k // 120 or k / 120 end
+        end
+    end
     return 1
 end
 
