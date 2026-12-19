@@ -476,9 +476,11 @@ hyprdump() {
   grep -q '^events=.*window\.fullscreen' <<<"$out"
 }
 
-@test "GTK apps (Files, Terminal) use the shell's colours, the panel's greys" {
+@test "GTK 3 apps use the shell's greys; GTK 4 apps (Files) keep GNOME's and follow light mode at once (owner 19 Dec)" {
+  # GTK 4 reads gtk.css once: Files' background process kept the dark greys after a switch to light
   setup_home
-  for v in 3.0 4.0; do grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-$v/gtk.css"; done
+  grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-3.0/gtk.css"
+  ! grep -q 'dank-colors' "$home/.config/gtk-4.0/gtk.css" || false
 }
 
 @test "the top bar has the battery (DMS shows it only on laptops)" {
@@ -572,10 +574,8 @@ hyprdump() {
 
 @test "GTK apps find dank-colors.css from the first login (it is written later by the shell)" {
   setup_home
-  for v in 3 4; do
-    grep -q '@import url("dank-colors.css")' "$home/.config/gtk-$v.0/gtk.css"
-    [ -f "$home/.config/gtk-$v.0/dank-colors.css" ]
-  done
+  grep -q '@import url("dank-colors.css")' "$home/.config/gtk-3.0/gtk.css"
+  [ -f "$home/.config/gtk-3.0/dank-colors.css" ]
 }
 
 @test "the lock screen clock is where Settings shows it: top centre, no automatic placement (owner 18 Dec)" {

@@ -14,6 +14,8 @@ roninos-session (0.1.17) trixie; urgency=medium
     smallest size it was given.
   * A screen's scale leaves whole pixels: a 14" 2560x1600 laptop gets 1.6,
     not 1.5, which Hyprland refused with a red warning.
+  * Files follows light mode at once: GTK 4 apps keep GNOME's greys (they
+    read the shell's colours once, and Files stayed dark after a switch).
   * A game's dock icon is its own, not a letter: the session also looks in
     Steam's (Flathub) folder of game icons.
   * Each screen at its own resolution and its highest refresh rate there, at
