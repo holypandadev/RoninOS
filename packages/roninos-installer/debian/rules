@@ -19,6 +19,7 @@ override_dh_auto_install:
 	install -Dm755 backend/roninos-install-undo-boot $(D)/usr/lib/roninos-installer/roninos-install-undo-boot
 	install -Dm755 backend/roninos-install-keep-boot $(D)/usr/lib/roninos-installer/roninos-install-keep-boot
 	install -Dm755 backend/roninos-install-boot-entry $(D)/usr/lib/roninos-installer/roninos-install-boot-entry
+	install -Dm755 backend/roninos-install-sign-modules $(D)/usr/lib/roninos-installer/roninos-install-sign-modules
 	install -Dm755 backend/roninos-live-disks $(D)/usr/lib/roninos-installer/roninos-live-disks
 	install -Dm755 backend/roninos-install-boot-path $(D)/usr/lib/roninos-installer/roninos-install-boot-path
 	install -Dm755 backend/roninos-install-rtc-local $(D)/usr/lib/roninos-installer/roninos-install-rtc-local

@@ -1202,3 +1202,58 @@ EOF2
   d="$BATS_TEST_DIRNAME/../packages/roninos-installer"
   ! grep -rqiE 'geoip|urllib|urlopen|timezone-guess' "$d/backend" "$d/tui/roninos_installer_tui" "$d/data" || false
 }
+
+# a sign-file as the kernel's (scripts/sign-file): PKCS#7 over the module, then the signature's
+# description and the magic line
+fake_sign_file() {
+  cat > "$1" <<'EOS'
+#!/bin/bash
+set -e
+key=$2; pub=$3; m=$4
+openssl x509 -inform DER -in "$pub" -out "$m.pem"
+openssl cms -sign -binary -noattr -nocerts -nosmimecap -md "$1" -signer "$m.pem" -inkey "$key" -in "$m" -outform DER -out "$m.p7s"
+cat "$m.p7s" >> "$m"
+printf '\0\0\2\0\0\0\0\0' >> "$m"; python3 -c "import struct,sys,os; sys.stdout.buffer.write(struct.pack('>I', os.path.getsize('$m.p7s')))" >> "$m"
+printf '~Module signature appended~\n' >> "$m"; rm -f "$m.pem" "$m.p7s"
+EOS
+  chmod +x "$1"
+}
+
+@test "the ISO's DKMS modules are signed with this PC's own key without being built again (owner 18 Dec: 38 of 99 s)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-sign-modules"
+  T=$(mktemp -d); d="$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"; mkdir -p "$d" "$T/var/lib/dkms"
+  fake_sign_file "$T/sign-file"
+  # the ISO's: signed with the build's key, which did not ship
+  openssl req -new -x509 -nodes -days 1 -subj "/CN=ISO build key/" -newkey rsa:2048 -keyout "$T/old.key" -outform DER -out "$T/old.pub" 2>/dev/null
+  printf 'int roninos_test_%s(void) { return %s; }\n' a 1 > "$T/a.c"; gcc -c -o "$d/one.ko" "$T/a.c"
+  printf 'int roninos_test_%s(void) { return %s; }\n' b 2 > "$T/b.c"; gcc -c -o "$T/two.ko" "$T/b.c"
+  "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$d/one.ko"; "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$T/two.ko"
+  xz --check=crc32 -c "$T/two.ko" > "$d/two.ko.xz"; chmod 600 "$d/two.ko.xz"
+  # this PC's
+  openssl req -new -x509 -nodes -days 1 -subj "/CN=this PC/" -newkey rsa:2048 -keyout "$T/var/lib/dkms/mok.key" -outform DER -out "$T/var/lib/dkms/mok.pub" 2>/dev/null
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"
+  [ "$status" -eq 0 ]
+  for m in "$d/one.ko" "$d/two.ko.xz"; do
+    run python3 "$BATS_TEST_DIRNAME/vm/modsig-verify.py" "$m" "$T/var/lib/dkms/mok.pub"
+    [ "$status" -eq 0 ]
+    ! python3 "$BATS_TEST_DIRNAME/vm/modsig-verify.py" "$m" "$T/old.pub" >/dev/null 2>&1 || false
+  done
+  # what the module is stays the same; its file keeps its mode
+  [ "$(stat -c %a "$d/two.ko.xz")" = 600 ]
+  xz -dc "$d/two.ko.xz" > "$T/two.out"; objcopy "$T/two.out" "$T/two.elf"; objcopy "$T/two.ko" "$T/two.ref"; cmp "$T/two.elf" "$T/two.ref"
+  # a module it cannot handle (another compression) fails it, so the install builds them all again
+  touch "$d/three.ko.zst"
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"
+  [ "$status" -ne 0 ]
+  # no key, or no sign-file: fails too
+  rm "$d/three.ko.zst" "$T/var/lib/dkms/mok.key"
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"; [ "$status" -ne 0 ]
+  rm -rf "$T"
+}
+
+@test "the install signs the modules without building them, and builds them again only when that fails" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'inroot dkms generate_mok' "$f"
+  grep -q '"$(dirname "$0")/roninos-install-sign-modules" "$T"' "$f"
+  grep -q 'roninos-install-sign-modules' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+}

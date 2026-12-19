@@ -390,9 +390,11 @@ fi
 printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
   "shim-signed-common shim/disable_secureboot boolean false" | inroot debconf-set-selections
 # Kernel modules built by DKMS (the virtual camera's) are signed with a key of this PC's own: the ISO
-# carries none, since a shared one would be published with it. dkms makes the key while it rebuilds.
+# carries none, since a shared one would be published with it. dkms makes the key.
 if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
   mark "kernel modules signed with this PC's own key"
+  # signed as they are (1 s); built again (38 s) only when that cannot be done
+  { inroot dkms generate_mok >/dev/null 2>&1 && "$(dirname "$0")/roninos-install-sign-modules" "$T"; } ||
   inroot sh -c 'dkms status 2>/dev/null | sed -n "s|^\([^/]*\)/\([^,]*\), \([^,]*\),.*: installed.*|\1 \2 \3|p" |
     while read -r m v k; do dkms build --force -m "$m" -v "$v" -k "$k" >/dev/null && dkms install --force -m "$m" -v "$v" -k "$k" >/dev/null; done' ||
     echo "roninos-install: could not sign the kernel modules with a new key" >&2
