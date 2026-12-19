@@ -622,8 +622,32 @@ cache_pkg() {
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
   cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
-  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3" ]
-  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3 splash" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7 splash" ]
+  # someone who turned the picture off keeps it off
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet nosplash" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet nosplash loglevel=3" ]
+}
+
+@test "the installed system's boot menu looks like the ISO's: dark, the logo, red countdown, not GRUB's blue one (owner 18 Dec)" {
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
+  theme=$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_THEME")
+  [ "$theme" = /usr/share/grub/themes/roninos/theme.txt ]
+  t="$x$theme"; [ -f "$t" ]
+  grep -qx 'desktop-image: "background.png"' "$t"; [ -f "$x/usr/share/grub/themes/roninos/background.png" ]
+  grep -qx 'desktop-color: "#000000"' "$t"
+  grep -qx 'title-text: ""' "$t"
+  sed -n '/+ progress_bar/,/}/p' "$t" | grep -qx ' *fg_color = "#e3141f"'
+  # wide enough for "Advanced options for RoninOS GNU/Linux" and another system's name
+  w=$(sed -n '/+ boot_menu/,/}/s/^ *width = //p' "$t"); [ "$w" -ge 480 ]
+  # the text menu, when the picture cannot load, is not blue either
+  # (Debian's 05_debian_theme writes cyan/blue; 06 comes after it)
+  out=$(sh "$x/etc/grub.d/06_roninos_colours")
+  echo "$out" | grep -qx 'set menu_color_normal=light-gray/black'
+  echo "$out" | grep -qx 'set menu_color_highlight=white/red'
+  [ -x "$x/etc/grub.d/06_roninos_colours" ]
 }
 
 @test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {
