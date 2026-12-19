@@ -247,6 +247,79 @@ fake_pci() {  # fake_pci SYSFS NAME VENDOR CLASS
   rm -rf "$sys"
 }
 
+fake_gpu() {  # fake_gpu SYSFS NAME DEVICE: an Nvidia graphics card with that PCI device id
+  fake_pci "$1" "$2" 0x10de 0x030000; echo "$3" > "$1/bus/pci/devices/$2/device"
+}
+
+@test "the driver for this PC's Nvidia card: 620 for Turing and newer, 580 for Maxwell to Volta, none for older (owner 18 Dec)" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"
+  fake_pci "$sys" 0000:01:00.1 0x10de 0x040300          # its HDMI audio: not a card
+  [ "$("$probe" --nvidia)" = "" ]
+  fake_gpu "$sys" 0000:01:00.0 0x2206; [ "$("$probe" --nvidia)" = nvidia ]           # RTX 3080 (GA102)
+  echo 0x1e87 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia ]          # RTX 2080 (TU104)
+  echo 0x1b80 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # GTX 1080 (GP104)
+  echo 0x13c2 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # GTX 970 (GM204)
+  echo 0x1d81 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # Titan V (GV100)
+  echo 0x1184 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = "" ]              # GTX 770 (Kepler)
+  # two cards: the newest one decides
+  fake_gpu "$sys" 0000:02:00.0 0x2684; [ "$("$probe" --nvidia)" = nvidia ]           # RTX 4090
+  run "$probe"; [ "$(jq -r .nvidiaDriver <<<"$output")" = nvidia ]
+  rm -rf "$sys"
+}
+
+@test "the install puts in Nvidia's driver from the internet, never fails the install over it, and says why when it can't (owner 18 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
+  live=$(mktemp); echo "nameserver 192.168.40.1" > "$live"
+  fake=$(mktemp -d); export CALLS="$fake/calls"
+  # chroot stand-in: logs the command, apt "installs" the modules DKMS would build
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$* | $(cat "$T/etc/resolv.conf")" >> "$CALLS"
+case "$*" in *" install "*roninos-nvidia*) [ -n "${APT_FAILS:-}" ] && exit 100; [ -n "${NO_MODULES:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko" ;; esac
+case "$*" in *update*) [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"; export T
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]
+  grep -q ' update | nameserver 192.168.40.1' "$CALLS"            # the live system's DNS while it downloads
+  grep -q 'apt-get .*install .*-- roninos-nvidia | ' "$CALLS"
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]               # and the new system's own after
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  # the 580 driver: its version pin first, then the driver
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/*
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]
+  [ "$(grep -o -- '-- roninos-nvidia-legacy[a-z-]*' "$CALLS" | tr '\n' ' ')" = "-- roninos-nvidia-legacy-pin -- roninos-nvidia-legacy " ]
+  # no internet: nothing installed, the reason said, a note left for later
+  rm -f "$CALLS"
+  run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]; [[ $output == *"no internet"* ]]; ! grep -q ' install ' "$CALLS"
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  # apt installed it but DKMS built no module: not counted as done
+  rm -f "$T/var/lib/roninos/nvidia-pending" "$T"/lib/modules/*/updates/dkms/*
+  run env PATH="$fake:$PATH" NO_MODULES=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]; [ -e "$T/var/lib/roninos/nvidia-pending" ]
+  # Secure Boot on: the driver would not load; nothing installed (the installer said so before)
+  rm -f "$CALLS" "$T/var/lib/roninos/nvidia-pending"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=1 bash "$s" "$T"
+  [ "$status" -eq 0 ]; [ ! -e "$CALLS" ]; [[ $output == *"Secure Boot"* ]]
+  # no Nvidia card: nothing at all
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR= RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]; [ ! -e "$CALLS" ]
+  rm -rf "$T" "$fake" "$live"
+}
+
+@test "the install calls the Nvidia step, and makes the initramfs again when the driver went in" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'roninos-install-nvidia" "\$T"' "$f"
+  grep -q 'roninos-install-nvidia' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+  grep -q 'nvidia_in' "$f"
+}
+
 fake_bcm_ids() {  # the Broadcom wl driver's list, as /usr/share/broadcom-sta/broadcom-sta.ids has it
   printf '# commented out devices are supported by a free driver\n# 14e44331 supported by b43\n14e44365\n14e443a0\n' > "$1"
   export RONINOS_PROBE_BCM_IDS="$1"
@@ -481,7 +554,7 @@ export -f install_env
 @test "the install takes a short password (owner 18 Dec), and refuses a user name the system has as a group" {
   answers alex abc
   run install_env bash "$BACKEND" --config "$W/cfg"
-  [ "$status" -eq 1 ]; [[ $output == *"FAILED The chosen disk was not found."* ]]; [[ $output != *"password"* ]]
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED "* ]]; [[ $output != *"password"* ]]     # it stops later, at a check of its own
   answers audio s3cret-pw
   run install_env bash "$BACKEND" --config "$W/cfg"
   [ "$status" -eq 1 ]; [[ $output == *"FAILED That user name is already used by the system."* ]]

@@ -9,6 +9,7 @@ from conftest import APP_FIXTURES, FIXTURES, HERE
 from helpers import PASSWORD, screen_text, type_text, wait_for
 from roninos_installer_tui.app import InstallerApp
 from roninos_installer_tui.paths import Paths
+from roninos_installer_tui import probe as pr
 
 pytestmark = pytest.mark.asyncio
 SIZE = (120, 36)
@@ -546,3 +547,17 @@ async def test_enter_on_the_disk_step_never_goes_back(fake_env, monkeypatch):
         await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "disks", what="the disk list focused")
         await pilot.press("enter")
         await wait_for(pilot, lambda: app.model.step == "how", what="the next step")
+
+
+async def test_the_summary_says_the_nvidia_driver_comes_from_the_internet(fake_env, monkeypatch):
+    # owner 18 Dec: he expected Nvidia's driver installed by the installer; it says so, and what it needs
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia"}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA, downloaded while it installs (needs internet)" in screen_text(app)
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": false, "nvidiaDriver": ""}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA" not in screen_text(app)
