@@ -10,6 +10,13 @@ if [ "$1" = configure ]; then
     mkdir -p /var/lib/roninos
     [ -e /var/lib/roninos/plymouth-theme-before ] || plymouth-set-default-theme > /var/lib/roninos/plymouth-theme-before
     plymouth-set-default-theme roninos
+    # Draw on the EFI framebuffer after half a second instead of waiting 8 s for a graphics
+    # driver: NVIDIA's comes 2.6 s in, with the greeter right after, so the splash never showed
+    # (owner's PC, 19 Dec). Plymouth moves to the driver's screen when it comes.
+    c=/etc/plymouth/plymouthd.conf
+    # after the Theme line: plymouth-set-default-theme reads the theme only as the section's first
+    # setting
+    grep -q '^DeviceTimeout=' "$c" 2>/dev/null || sed -i '/^Theme=roninos$/a DeviceTimeout=0.5' "$c"
     dpkg-trigger --no-await update-initramfs 2>/dev/null || true
   fi
 fi

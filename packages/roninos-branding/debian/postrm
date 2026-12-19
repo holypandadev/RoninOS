@@ -15,6 +15,7 @@ if [ "$1" = remove ] || [ "$1" = purge ] || [ "$1" = abort-install ]; then
   # Give the boot splash back to the theme that was there before.
   if [ -e /var/lib/roninos/plymouth-theme-before ] && command -v plymouth-set-default-theme >/dev/null; then
     plymouth-set-default-theme "$(cat /var/lib/roninos/plymouth-theme-before)" || true
+    sed -i '/^DeviceTimeout=0\.5$/d' /etc/plymouth/plymouthd.conf 2>/dev/null || true
     rm -f /var/lib/roninos/plymouth-theme-before
     rmdir /var/lib/roninos 2>/dev/null || true
     dpkg-trigger --no-await update-initramfs 2>/dev/null || true
