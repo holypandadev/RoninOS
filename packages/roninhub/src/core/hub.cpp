@@ -294,6 +294,19 @@ void Hub::loadInBackground()
 
 namespace {
 QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
+// The driver branches a card runs, its own first: Turing, Ampere and Ada run 620 (open kernel
+// modules) and 580 (proprietary); Blackwell and unnamed newer cards only the open ones; Maxwell,
+// Pascal and Volta only 580.
+QStringList driverChoices(const Gpu &g)
+{
+    if (g.flavour == QLatin1String("nvidia") && !g.chip.isEmpty() && !g.chip.startsWith(QLatin1String("GB")))
+        return {QStringLiteral("nvidia"), QStringLiteral("nvidia-legacy")};
+    return g.flavour.isEmpty() ? QStringList{} : QStringList{g.flavour};
+}
+QString modulesOf(const QString &flavour)
+{
+    return flavour == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)");
+}
 // The NVIDIA version a RoninOS driver package installs: its own version without the epoch and the
 // packaging suffix ("620.70.10+4" -> "620.70.10").
 QString nvidiaVersionOf(const QString &candidate)
@@ -320,11 +333,12 @@ void Hub::useCatalog(Catalog catalog, bool ok)
         m_driverAvailable.clear();
         m_driverVersion.clear();
         for (const Gpu &g : std::as_const(m_gpus))
-            if (!g.flavour.isEmpty() && !m_driverAvailable.contains(driverPackage(g.flavour))) {
-                const QString candidate = m_debs->candidate(driverPackage(g.flavour));
-                m_driverAvailable.insert(driverPackage(g.flavour), !candidate.isEmpty());
-                m_driverVersion.insert(driverPackage(g.flavour), nvidiaVersionOf(candidate));
-            }
+            for (const QString &f : driverChoices(g))
+                if (!m_driverAvailable.contains(driverPackage(f))) {
+                    const QString candidate = m_debs->candidate(driverPackage(f));
+                    m_driverAvailable.insert(driverPackage(f), !candidate.isEmpty());
+                    m_driverVersion.insert(driverPackage(f), nvidiaVersionOf(candidate));
+                }
     }
     refreshInstalled();
     if (!m_searchText.isEmpty())
@@ -747,19 +761,46 @@ bool Hub::flatpakRunning(const QString &id) const
 
 bool Hub::open(const QString &id, const QString &kind)
 {
-    if (kind == QLatin1String("flatpak"))  // works for installed apps the catalogue doesn't know too
-        return QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
-    if (kind == QLatin1String("appimage")) {
+    bool started = false;
+    if (kind == QLatin1String("flatpak")) {  // works for installed apps the catalogue doesn't know too
+        started = QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
+    } else if (kind == QLatin1String("appimage")) {
         for (const auto &a : m_appImages)
             if (a.id == id)
-                return QProcess::startDetached(a.path, {});
-        return false;
+                started = QProcess::startDetached(a.path, {});
+    } else {
+        const AppEntry *e = m_catalog.find(id);
+        started = e ? launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
+                                                               e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId))
+                    : launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
     }
-    const AppEntry *e = m_catalog.find(id);
-    if (!e)
-        return launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
-    return launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
-                                                    e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId));
+    if (started)
+        setOpening(id);
+    return started;
+}
+
+// Open showed nothing while an app started (owner 19 Dec): "Opening" until its window takes the
+// focus from RoninHub, or for 10 s for an app that shows none.
+void Hub::setOpening(const QString &id)
+{
+    if (m_opening != id) {
+        m_opening = id;
+        emit openingChanged();
+    }
+    if (id.isEmpty())
+        return;
+    const int serial = ++m_openingSerial;
+    QTimer::singleShot(10000, this, [this, serial] {
+        if (serial == m_openingSerial)
+            setOpening({});
+    });
+}
+
+void Hub::setWindowActive(bool active)
+{
+    m_windowActive = active;
+    if (!active)
+        setOpening({});
 }
 
 bool Hub::launchDesktopFile(const QString &file) const
@@ -1339,13 +1380,30 @@ QVariantList Hub::drivers() const
         const Gpu &g = m_gpus[i];
         QString title = g.name, detail, state = QStringLiteral("in-use");
         bool recommended = false;
+        // the branch installed now (one at a time), and the one that runs (by its version)
+        const QStringList choices = driverChoices(g);
+        QString installed, running;
+        const QString runningMajor = m_nvidiaVersion.section(QLatin1Char('.'), 0, 0);
+        for (const QString &f : choices) {
+            if (m_driverPackages.contains(driverPackage(f)))
+                installed = f;
+            const QString v = m_driverVersion.value(driverPackage(f));
+            if (g.driver == QLatin1String("nvidia") && !runningMajor.isEmpty() && v.section(QLatin1Char('.'), 0, 0) == runningMajor)
+                running = f;
+        }
         if (g.vendor == QLatin1String("nvidia") && g.driver == QLatin1String("nvidia")) {
             title = QStringLiteral("NVIDIA driver");
             detail = QStringLiteral("For your %1").arg(g.name);
+            // another branch is installed than the one that runs: a switch waits for the restart
+            if (!installed.isEmpty() && !running.isEmpty() && installed != running) {
+                state = QStringLiteral("restart");
+                detail = QStringLiteral("Restart your PC to finish switching drivers");
+            }
         } else if (g.vendor == QLatin1String("nvidia") && !g.flavour.isEmpty()) {
             title = QStringLiteral("NVIDIA driver");
             recommended = true;
-            const bool there = m_driverPackages.contains(driverPackage(g.flavour)), available = m_driverAvailable.value(driverPackage(g.flavour));
+            // there: this card's branch, or the other one it was switched to
+            const bool there = !installed.isEmpty(), available = m_driverAvailable.value(driverPackage(g.flavour));
             // Secure Boot before a failed or a half installed driver: with it on the module can't
             // load, so "Try again" would install one that doesn't load and "Restart" would be asked
             // for ever (independent audit of main 2026-12-16)
@@ -1378,8 +1436,24 @@ QVariantList Hub::drivers() const
             if (g.driver == QLatin1String("nouveau"))
                 inUse = QStringLiteral("nouveau (open source, basic)");
             else if (g.driver == QLatin1String("nvidia"))
-                inUse = m_nvidiaVersion.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + m_nvidiaVersion;
+                inUse = (m_nvidiaVersion.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + m_nvidiaVersion)
+                        + (running.isEmpty() ? QString() : modulesOf(running));
         }
+        // the branches to choose from, when the card runs more than one (owner 19 Dec)
+        QVariantList choiceList;
+        if (choices.size() > 1 && !m_secureBoot)
+            for (const QString &f : choices) {
+                if (!m_driverAvailable.value(driverPackage(f)))
+                    continue;
+                const QString v = m_driverVersion.value(driverPackage(f));
+                choiceList << QVariantMap{
+                    {QStringLiteral("key"), f},
+                    {QStringLiteral("label"), (v.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + v) + modulesOf(f)},
+                    {QStringLiteral("detail"), f == g.flavour ? QStringLiteral("The newest, made for this card")
+                                                               : QStringLiteral("An older branch, for a game or app that has trouble with the newest")},
+                    {QStringLiteral("current"), installed.isEmpty() ? f == running : f == installed},
+                    {QStringLiteral("recommended"), f == g.flavour}};
+            }
         if (state == QLatin1String("install")) {
             const QString version = m_driverVersion.value(driverPackage(g.flavour));
             willInstall = (version.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + version)
@@ -1390,7 +1464,7 @@ QVariantList Hub::drivers() const
                            {QStringLiteral("inUse"), inUse},         {QStringLiteral("willInstall"), willInstall},
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
-                           {QStringLiteral("percent"), job.second},
+                           {QStringLiteral("percent"), job.second},  {QStringLiteral("choices"), choiceList},
                            {QStringLiteral("failed"), !g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour))}};
     }
     return out;
@@ -1400,7 +1474,22 @@ void Hub::installDriver(int index)
 {
     if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
         return;
-    const QString flavour = m_gpus[index].flavour;
+    startDriver(index, m_gpus[index].flavour);
+}
+
+void Hub::switchDriver(int index, const QString &flavour)
+{
+    if (index < 0 || index >= m_gpus.size() || m_jobs.contains(driverJobKey(index)))
+        return;
+    for (const QVariant &c : drivers().value(index).toMap().value(QStringLiteral("choices")).toList())
+        if (c.toMap().value(QStringLiteral("key")).toString() == flavour && !c.toMap().value(QStringLiteral("current")).toBool()) {
+            startDriver(index, flavour);
+            return;
+        }
+}
+
+void Hub::startDriver(int index, const QString &flavour)
+{
     enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
         // the helper has already written or cleared the system's mark; this is what shows now. Turned
         // away because DKMS builds nothing: nothing was tried, so no failed install (audit of main 16d13ae)
