@@ -74,7 +74,9 @@ def login_screen_up(t=180):
     """Waits for the login screen before its password is typed: typed blind 25 s after the start, the
     keys once went to the text console (CI 19 Dec, phase 4), and the desktop never came."""
     start = time.time()
-    up = settles("pgrep -c -f '^/usr/bin/dms-greeter ' || true", "1", t)
+    # the greeter's own Hyprland (user greeter, greetd's config) has started the shell that draws the
+    # login box: dms-greeter alone is up before Hyprland holds the screen
+    up = settles("p=$(pgrep -o -u greeter -x Hyprland); [ -n \"$p\" ] && pgrep -P \"$p\" >/dev/null && echo U''P || echo NO", "UP", t)
     log(f"login screen {'up' if up else 'NOT up'} after {time.time() - start:.0f} s")
     time.sleep(10)  # its window drawn and the password field taking keys
     return up
@@ -690,6 +692,7 @@ check("sudo" in groups, "the account can run admin tasks (sudo group)")
 check("input" not in groups, "the account is not in the input group (it would let any program read every keyboard)")
 check(sh.run(f"{PASSWORD_SH} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
       "the chosen password works for admin tasks")
+check(login_screen_up(), "the login screen is up")
 qmp.shot("11-login-screen")
 qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
 qmp.shot("12-after-login")
@@ -817,6 +820,7 @@ if MODE == "whole":
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
     check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
+    check(login_screen_up(), "the login screen is up on the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active"),
