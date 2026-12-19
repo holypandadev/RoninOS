@@ -276,8 +276,9 @@ teardown() { rm -rf "${W:-}"; }
   grep -q "^$n/pool/Packages$" "$W/list"
   grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
   grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
-  k=$(grep -o '^squashfs-root/lib/modules/[^/]*$' "$W/list" | sed 's|.*/||')
-  [ "$(wc -l <<<"$k")" -eq 1 ]
+  # /lib is a link to /usr/lib (merged /usr): the kernel's folder is listed under usr/lib
+  k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
+  [ -n "$k" ] && [ "$(wc -l <<<"$k")" -eq 1 ]
   grep -q "^$n/nvidia-620[.0-9]*-$k\.dkms\.tar\.gz$" "$W/list"
   # only the installer puts it in: the live system runs on the basic driver, with no compiler left over
   ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
