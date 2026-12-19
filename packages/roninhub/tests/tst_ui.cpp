@@ -4,6 +4,7 @@
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
+#include <cmath>
 
 #include "fakes.h"
 #include "hub.h"
@@ -1259,6 +1260,73 @@ private slots:
         QTRY_VERIFY(shownTexts().filter("default web browser").size() == 1);
         QVERIFY(QMetaObject::invokeMethod(find("removeConfirm"), "clicked"));
         QCOMPARE(debs->calls.filter("remove"), QStringList{"remove firefox"});
+    }
+
+    // The owner's PC 2026-12-18: RoninHub stayed dark with the desktop in light mode. The palette
+    // follows DesktopSettings.mode, live, and stays readable: body text 4.5:1, the red accent 3:1.
+    static double luminance(const QColor &c)
+    {
+        auto ch = [](double x) { return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+    }
+    static double contrast(const QColor &a, const QColor &b)
+    {
+        const double la = luminance(a), lb = luminance(b);
+        return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+    }
+    void light_mode_turns_roninhub_light()
+    {
+        open(false);
+        QQmlComponent c(engine);
+        c.setData("import QtQuick\nimport RoninHub\nQtObject {\n"
+                  "property color bg: Theme.bg; property color card: Theme.card; property color inner: Theme.inner\n"
+                  "property color text: Theme.text; property color muted: Theme.muted; property color meta: Theme.meta\n"
+                  "property color accent: Theme.accent; property color accentText: Theme.accentText; property color textOnAccent: Theme.textOnAccent\n"
+                  "property color ok: Theme.ok; property color warn: Theme.warn }", QUrl());
+        QScopedPointer<QObject> theme(c.create());
+        QVERIFY2(theme, qPrintable(c.errorString()));
+        auto color = [&](const char *name) { return theme->property(name).value<QColor>(); };
+        QCOMPARE(desktop->mode(), QStringLiteral("dark"));
+        QVERIFY(color("bg").lightnessF() < 0.2);
+        QVERIFY(color("text").lightnessF() > 0.8);
+        const QColor darkBg = color("bg");
+        desktop->setMode("light");
+        QCoreApplication::processEvents();
+        QVERIFY2(color("bg").lightnessF() > 0.9, qPrintable(color("bg").name()));
+        QVERIFY2(color("text").lightnessF() < 0.2, qPrintable(color("text").name()));
+        QCOMPARE(window->color(), color("bg"));   // the window itself
+        for (const char *surface : {"bg", "card", "inner"}) {
+            for (const char *fg : {"text", "muted", "meta", "accentText", "ok", "warn"})
+                QVERIFY2(contrast(color(fg), color(surface)) >= 4.5,
+                         qPrintable(QString("%1 %2 on %3 %4: %5").arg(fg, color(fg).name(), surface, color(surface).name()).arg(contrast(color(fg), color(surface)))));
+            QVERIFY2(contrast(color("accent"), color(surface)) >= 3.0, surface);
+        }
+        QVERIFY2(contrast(color("textOnAccent"), color("accent")) >= 4.5, qPrintable(color("accent").name()));   // a primary button's label
+        desktop->setMode("dark");
+        QCoreApplication::processEvents();
+        QCOMPARE(color("bg"), darkBg);
+    }
+    // Every colour comes from Theme: a literal elsewhere would stay dark in light mode.
+    void qml_colours_live_in_the_theme()
+    {
+        const QDir qml(QStringLiteral(FIXTURES "/../../qml"));
+        QVERIFY(qml.exists("Theme.qml"));
+        QStringList found;
+        const QRegularExpression literal(QStringLiteral("\"#[0-9a-fA-F]{6,8}\""));
+        for (const QString &dir : {QStringLiteral("."), QStringLiteral("components")})
+            for (const QFileInfo &fi : QDir(qml.filePath(dir)).entryInfoList({"*.qml"}, QDir::Files)) {
+                if (fi.fileName() == QLatin1String("Theme.qml"))
+                    continue;
+                QFile f(fi.filePath());
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                int n = 0;
+                for (const QString &line : QString::fromUtf8(f.readAll()).split('\n')) {
+                    ++n;
+                    if (literal.match(line).hasMatch())
+                        found << QStringLiteral("%1:%2").arg(fi.fileName()).arg(n);
+                }
+            }
+        QVERIFY2(found.isEmpty(), qPrintable(found.join(", ")));
     }
 
     void no_sources_filter_without_sources()

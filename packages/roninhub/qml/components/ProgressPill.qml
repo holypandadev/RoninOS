@@ -26,7 +26,7 @@ Rectangle {
         textFormat: Text.PlainText
         anchors.centerIn: parent
         text: root.text
-        color: "#ffffff"
+        color: Theme.textOnAccent
         font.family: Theme.font
         font.pixelSize: 14
         font.weight: Font.Medium

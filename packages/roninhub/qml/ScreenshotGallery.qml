@@ -21,7 +21,7 @@ Column {
         width: parent.width
         height: Math.min(480, Math.round(width * 9 / 16))
         radius: Theme.radius
-        color: "#000000"
+        color: Theme.shotBg
         border.color: Theme.line
         border.width: 1
 
@@ -50,14 +50,14 @@ Column {
                 width: 40; height: 40; radius: 20
                 anchors.verticalCenter: parent.verticalCenter
                 x: modelData < 0 ? 14 : stageFrame.width - width - 14
-                color: arrowArea.containsMouse ? "#d90a0a0b" : "#b30a0a0b"
-                border.color: "#26ffffff"
+                color: arrowArea.containsMouse ? Theme.viewerButtonHover : Theme.viewerButton
+                border.color: Theme.viewerLine
                 Text {
                     textFormat: Text.PlainText
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -2
                     text: modelData < 0 ? "‹" : "›"
-                    color: "#ffffff"; font.family: Theme.font; font.pixelSize: 24
+                    color: Theme.viewerText; font.family: Theme.font; font.pixelSize: 24
                 }
                 MouseArea {
                     id: arrowArea
@@ -76,13 +76,13 @@ Column {
             width: countText.implicitWidth + 20
             height: 24
             radius: 12
-            color: "#b30a0a0b"
+            color: Theme.viewerButton
             Text {
                 textFormat: Text.PlainText
                 id: countText
                 anchors.centerIn: parent
                 text: (root.current + 1) + " / " + root.shots.length
-                color: "#ffffff"; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                color: Theme.viewerText; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
             }
         }
     }
@@ -118,7 +118,7 @@ Column {
                     objectName: "screenshotThumb" + index
                     width: 152; height: 87
                     radius: 10
-                    color: "#000000"
+                    color: Theme.shotBg
                     border.width: 2
                     border.color: index === root.current ? Theme.accent : "transparent"
                     opacity: index === root.current || thumbArea.containsMouse ? 1 : 0.6
