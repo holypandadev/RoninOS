@@ -59,12 +59,12 @@ Flickable {
                             Rectangle {
                                 width: 46; height: 46; radius: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: modelData.vendor === "nvidia" ? "#13230f" : modelData.vendor === "amd" ? "#2a1012" : modelData.vendor === "intel" ? "#0f1c2a" : Theme.inner
+                                color: modelData.vendor === "nvidia" ? Theme.nvidiaTint : modelData.vendor === "amd" ? Theme.amdTint : modelData.vendor === "intel" ? Theme.intelTint : Theme.inner
                                 Text {
                                     textFormat: Text.PlainText
                                     anchors.centerIn: parent
                                     text: modelData.vendor === "nvidia" ? "NV" : modelData.vendor === "amd" ? "AMD" : modelData.vendor === "intel" ? "Intel" : "GPU"
-                                    color: modelData.vendor === "nvidia" ? "#76b900" : modelData.vendor === "amd" ? "#ff5a5f" : modelData.vendor === "intel" ? "#4aa8ff" : Theme.muted
+                                    color: modelData.vendor === "nvidia" ? Theme.nvidiaText : modelData.vendor === "amd" ? Theme.amdText : modelData.vendor === "intel" ? Theme.intelText : Theme.muted
                                     font.family: Theme.font; font.pixelSize: modelData.vendor === "intel" ? 12 : 13; font.weight: Font.Black
                                 }
                             }

@@ -19,7 +19,7 @@ AbstractButton {
     contentItem: Item {}
     background: Rectangle {
         radius: height / 2
-        color: control.checked ? (control.down ? "#c50f16" : Theme.accent) : (control.hovered ? "#3a3a3a" : "#2f2f2f")
+        color: control.checked ? (control.down ? Theme.accentDown : Theme.accent) : (control.hovered ? Theme.toggleOffHover : Theme.toggleOff)
         border.width: control.visualFocus ? 2 : 0
         border.color: Theme.accentText
         Behavior on color { ColorAnimation { duration: 120 } }
@@ -27,7 +27,7 @@ AbstractButton {
             width: 20; height: 20; radius: 10
             y: 3
             x: control.checked ? parent.width - width - 3 : 3
-            color: control.checked ? "#ffffff" : "#cfcfcf"
+            color: control.checked ? Theme.textOnAccent : Theme.knobOff
             Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
         }
     }

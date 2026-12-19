@@ -36,16 +36,16 @@ Button {
                 id: label
                 text: control.text
                 font: control.font
-                color: !control.enabled ? Theme.meta : control.kind === "primary" ? "#ffffff" : Theme.text
+                color: !control.enabled ? Theme.meta : control.kind === "primary" ? Theme.textOnAccent : Theme.text
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
     background: Rectangle {
         radius: height / 2
-        color: control.kind === "primary" ? (control.down ? "#c50f16" : Theme.accent)
+        color: control.kind === "primary" ? (control.down ? Theme.accentDown : Theme.accent)
              : control.kind === "ghost" ? (control.hovered ? Theme.hover : "transparent")
-             : (control.hovered ? "#2a2a2a" : Theme.hover)
+             : (control.hovered ? Theme.buttonHover : Theme.hover)
         border.width: 1
         border.color: control.kind === "primary" ? Theme.accent : Theme.line2
         opacity: control.enabled ? 1 : 0.6

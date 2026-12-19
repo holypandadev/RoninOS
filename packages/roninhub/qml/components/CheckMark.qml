@@ -26,7 +26,7 @@ AbstractButton {
             name: "check"
             size: 16
             strokeWidth: 2.4
-            color: "#ffffff"
+            color: Theme.textOnAccent
         }
     }
 }

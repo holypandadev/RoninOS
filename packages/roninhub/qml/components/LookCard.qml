@@ -22,9 +22,9 @@ AbstractButton {
 
     background: Rectangle {
         radius: Theme.radius
-        color: control.down ? "#1b1b1b" : Theme.card
+        color: control.down ? Theme.pressed : Theme.card
         border.width: control.current ? 2 : 1
-        border.color: control.current ? Theme.accent : control.hovered || control.visualFocus ? "#3a3a3a" : Theme.line
+        border.color: control.current ? Theme.accent : control.hovered || control.visualFocus ? Theme.lineHover : Theme.line
         Behavior on border.color { ColorAnimation { duration: 120 } }
     }
     contentItem: Item {
@@ -85,7 +85,7 @@ AbstractButton {
             anchors.verticalCenter: titleRow.verticalCenter
             width: 20; height: 20; radius: 10
             color: Theme.accent
-            Icon { anchors.centerIn: parent; name: "check"; size: 13; strokeWidth: 2.4; color: "#ffffff" }
+            Icon { anchors.centerIn: parent; name: "check"; size: 13; strokeWidth: 2.4; color: Theme.textOnAccent }
         }
         Text {
             textFormat: Text.PlainText
