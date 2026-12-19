@@ -18,9 +18,9 @@ def test_username_rules():
 
 def test_password_rules():
     assert v.password_problem("") == "Choose a password."
-    # at least 6 characters, as the install itself checks (audit 2026-12-15: one was enough)
-    assert v.password_problem("a") == "Use at least 6 characters."
-    assert v.password_problem("abcde") == "Use at least 6 characters."
+    # a short one is allowed: the installer recommends a long one, it does not force it (owner 18 Dec)
+    assert v.password_problem("a") == ""
+    assert v.password_problem("abcde") == ""
     assert v.password_problem("abcdef") == ""
     assert v.password_problem("a b üc") == ""
     assert v.password_problem("a\nb") == "The password can't contain a line break."
@@ -76,3 +76,10 @@ def test_a_user_name_in_another_alphabet_says_how_to_type_latin_letters():
     assert v.username_problem("αλεξ", []) == msg
     # a Latin letter with an accent is typed on a Latin keyboard: the usual rule
     assert v.username_problem("maría", []) == "Use lowercase letters, numbers, - and _, and start with a letter."
+
+
+def test_password_hint_recommends_a_longer_one():
+    assert v.password_hint("") == ""
+    assert v.password_hint("a") == "A longer password is safer: 12 characters or more."
+    assert v.password_hint("a" * 11) != ""
+    assert v.password_hint("a" * 12) == ""

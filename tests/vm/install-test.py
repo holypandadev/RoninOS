@@ -570,6 +570,11 @@ order = sh.run("efibootmgr | sed -n 's/^BootOrder: //p'")
 other = "0077"
 sh.run(f"efibootmgr -q -c -b {other} -d /dev/vda -p 1 -L RoninOS -l '\\EFI\\Other\\other.efi'")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None, "a second RoninOS entry is made for the check")
+# the firmware's default path is RoninOS's own (whole disk, its own EFI partition): every update writes
+# it again, so a firmware that loses its entries (owner's PC, 18 Dec) starts today's shim and GRUB
+own_default = MODE == "whole" or NEW_ESP
+if own_default:
+    sh.run("echo stale > /boot/efi/EFI/BOOT/BOOTX64.EFI")
 # an automatic update: no one to answer a question (shim's asked about Secure Boot and failed). In
 # the order apt runs them: GRUB's update leaves shim's Secure Boot check pending (a dpkg trigger),
 # which dpkg runs before it ends; dpkg-reconfigure refuses a package with one pending (CI 16 Dec).
@@ -584,6 +589,12 @@ after = sh.run("efibootmgr")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", after, re.M) is not None and
       re.search(rf"^Boot{current}\*? +RoninOS\b", after, re.M) is not None,
       "a GRUB update leaves the boot entries alone, another RoninOS's included")
+if own_default:
+    check(sh.run("cmp -s /boot/efi/EFI/BOOT/BOOTX64.EFI /boot/efi/EFI/RoninOS/shimx64.efi && echo SAME") == "SAME",
+          "a GRUB update writes the firmware's default path again (RoninOS's own)")
+elif MODE == "free":
+    check(sh.run("ls /boot/efi/EFI/BOOT/BOOTX64.EFI /boot/efi/EFI/BOOT/bootx64.efi 2>/dev/null | wc -l") == "0",
+          "a GRUB update leaves another system's default path alone")
 sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
 check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
 time.sleep(25)
