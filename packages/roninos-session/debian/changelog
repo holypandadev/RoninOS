@@ -1,3 +1,19 @@
+roninos-session (0.1.17) trixie; urgency=medium
+
+  * Each screen at its highest resolution and refresh rate, at a scale from
+    its pixel density, unless set in Settings > Displays (owner's PC: 144 Hz
+    came up at 60, a 15.6" 1080p screen at 1.5).
+  * The mouse pointer is drawn by Hyprland on nouveau (it flickered).
+  * Dynamic tiling on or off moves the windows already open too.
+  * Zed and Steam get RoninOS's title bar (Zed had none, Steam's header
+    cannot move it under Hyprland).
+  * No "Hyprland updated" or donation window, in the session and the login.
+  * The app menu finds Flathub apps, the first one included.
+  * GTK apps find dank-colors.css from the first login.
+  * The lock screen clock is where Settings shows it (no automatic placement).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:12:19 -0400
+
 roninos-session (0.1.16) trixie; urgency=medium
 
   * The desktop and the login screen take the keyboard options too:
