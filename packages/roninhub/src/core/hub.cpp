@@ -25,6 +25,7 @@
 #include <QStandardPaths>
 
 #include "categories.h"
+#include "desktopentries.h"
 
 namespace {
 
@@ -82,8 +83,14 @@ QString debDesktopFile(const QString &package)
         if (!f.open(QIODevice::ReadOnly))
             continue;
         for (const QByteArray &line : f.readAll().split('\n'))
-            if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop"))
-                return QString::fromUtf8(line);
+            if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop")) {
+                const QString path = QString::fromUtf8(line);
+                if (QFileInfo::exists(path))
+                    return path;
+                // the same launcher in the data dirs (XDG_DATA_DIRS)
+                const QString found = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, QFileInfo(path).fileName());
+                return found.isEmpty() ? path : found;
+            }
     }
     return {};
 }
@@ -139,7 +146,8 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
     : QObject(parent), m_flatpak(flatpak), m_debs(debs), m_loader(std::move(loader)),
       m_discover(new AppListModel(this)), m_featuredModel(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
       m_updates(new AppListModel(this)), m_featured(loadFeatured()),
-      m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages"))))
+      m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages")))),
+      m_preinstalled(readPackageList(qEnvironmentVariable("RONINHUB_REMOVABLE_APPS", QStringLiteral("/usr/share/roninhub/removable-apps"))) - m_protected)
 {
 }
 
@@ -359,7 +367,7 @@ void Hub::refreshInstalled()
         if (g.driver == QLatin1String("nvidia") && !g.flavour.isEmpty() && m_driverPackages.contains(driverPackage(g.flavour)))
             m_driverFailed.remove(driverPackage(g.flavour));
     for (auto it = all.cbegin(); it != all.cend(); ++it)
-        if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
+        if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()) || m_preinstalled.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
     QSet<QString> refs;
     for (const auto &f : m_installedFlatpaks)
@@ -469,6 +477,26 @@ void Hub::rebuildLibrary()
         r.detail = QStringLiteral(".deb · installed from a file");
         r.removable = !m_protected.contains(pkg);
         r.summary = m_fileDebs.value(pkg).isEmpty() ? websiteUpdates() : QStringLiteral("Installed from a file");
+        const auto job = m_jobs.value(pkg);
+        r.status = job.first;
+        r.percent = job.second;
+        rows << r;
+    }
+    // apps RoninOS preinstalls, named and drawn from their launcher
+    for (const QString &pkg : std::as_const(m_preinstalled)) {
+        if (appDebs.contains(pkg) || m_fileDebs.contains(pkg) || !m_installedDebs.contains(pkg))
+            continue;
+        const DesktopEntry launcher = readDesktopEntry(debDesktopFile(pkg));
+        AppListModel::Row r;
+        r.appId = pkg;
+        r.name = launcher.name.isEmpty() ? pkg : launcher.name;
+        r.icon = iconFile(launcher.icon, QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation));
+        r.kind = QStringLiteral("deb");
+        r.kinds = {r.kind};
+        r.version = m_installedDebs.value(pkg);
+        r.installed = true;
+        r.detail = QStringLiteral(".deb · preinstalled");
+        r.summary = QStringLiteral("Came with RoninOS");
         const auto job = m_jobs.value(pkg);
         r.status = job.first;
         r.percent = job.second;
@@ -613,7 +641,9 @@ void Hub::remove(const QString &id, const QString &kind)
             enqueue({id, [this, id]() -> Job * { return m_files->removeAppImage(id); }, [this](bool) { refreshInstalled(); }});
         return;
     }
-    if (kind == QLatin1String("deb") && m_fileDebs.contains(id) && !m_catalog.debAppPackages().contains(id)) {
+    if (kind == QLatin1String("deb") && (m_fileDebs.contains(id) || m_preinstalled.contains(id)) && !m_catalog.debAppPackages().contains(id)) {
+        if (!m_installedDebs.contains(id))
+            return;
         enqueue({id, [this, id]() -> Job * { return m_debs->remove(id, id); }, [this](bool) { refreshInstalled(); }});
         return;
     }
@@ -662,7 +692,12 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
         if (m_debs && !m_debs->installedFromFiles().value(id).isEmpty())
             keeps += QStringLiteral(" The app source it added stays. You can remove it in Library, under App sources.");
     }
-    return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
+    // Firefox comes as RoninOS's web browser: without it, links open nowhere until another one is in
+    QString warning;
+    if (kind == QLatin1String("deb") && id == QLatin1String("firefox") && m_preinstalled.contains(id))
+        warning = QStringLiteral("Firefox is your default web browser. Install another browser first, or links won't open.");
+    return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("warning"), warning},
+            {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
 }
 
 // `flatpak ps` lists the apps running right now.

@@ -33,6 +33,8 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
     grep '^MimeType=' /usr/share/applications/org.roninos.Hub.desktop | grep -q "$m;"
   done
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q libfuse2t64
+  # the apps RoninOS preinstalls, which Library lets you keep or remove
+  cmp packages/roninhub/data/removable-apps /usr/share/roninhub/removable-apps
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 

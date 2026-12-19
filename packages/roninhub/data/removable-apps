@@ -1,0 +1,12 @@
+# Apps RoninOS preinstalls that Library lists so you can keep them or remove them (apt remove, the
+# helper's usual checks). Read by the helper (built in) and by RoninHub (installed to
+# /usr/share/roninhub). A package on protected-packages is never removable, whatever this says.
+firefox
+zed
+showtime
+loupe
+decibels
+papers
+flatseal
+gnome-disk-utility
+peazip

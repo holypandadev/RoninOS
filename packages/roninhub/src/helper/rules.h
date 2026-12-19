@@ -19,6 +19,10 @@ QString chosenUpdatesProblem(const QStringList &names);
 // Packages whose removal would break RoninOS.
 QSet<QString> protectedPackages();   // data/protected-packages, built in
 const char *protectedPackagesList();  // that file as it is (protected.cpp, made by CMake)
+// The apps RoninOS preinstalls that RemoveDeb may take out: data/removable-apps, built in, without
+// any protected package (the protected list always wins).
+QSet<QString> removableApps();
+const char *removableAppsList();      // that file as it is
 
 struct RemovalVerdict {
     bool allowed = false;
