@@ -7,6 +7,10 @@ if tiling then
     tiling:close()
 else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
+    -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
+    -- it, saves "maximized" and takes the size it is given, which for a floating window is its
+    -- smallest (owner 19 Dec: Firefox opened at 296 pixels): it gets a size here, centred.
+    hl.window_rule({ match = { class = "^(firefox|org\\.mozilla\\.firefox)$", title = "Mozilla Firefox$" }, size = { "monitor_w * 0.75", "monitor_h * 0.8" } })
 end
 -- Steam's menus and dialogs open where Steam puts them, by the mouse, and games (steam_app_<id>,
 -- gamescope) where they ask, not centred (owner 19 Dec: Steam opened windows away from the mouse)

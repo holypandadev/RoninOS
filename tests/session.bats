@@ -160,6 +160,18 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -qx 'dispatch window.resize' <<<"$app"
 }
 
+@test "Firefox opens big, not at 296 pixels (owner 19 Dec: Firefox opens small)" {
+  # Hyprland tells every app it is maximized (so GTK draws no borders of its own): Firefox believes it,
+  # saves "maximized" and takes the size it is given, which for a floating window is its smallest
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qxF 'size_rule=^(firefox|org\.mozilla\.firefox)$@Mozilla Firefox$ monitor_w * 0.75 monitor_h * 0.8' <<<"$out"
+  # with dynamic tiling on, the layout sizes it
+  mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
+  out=$(HOME="$home" hyprdump); echo "$out"
+  ! grep -q '^size_rule=^(firefox' <<<"$out" || false
+}
+
 @test "X11 apps and games take the main screen as their primary one (owner 19 Dec)" {
   # Deadlock opened on the main screen but listed the second one's resolution (1920x1080 at 60 Hz):
   # Xwayland's primary output was the other screen, and Wine/Proton reads the primary one
