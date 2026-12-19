@@ -747,6 +747,35 @@ PY
   [[ $output == *"nmtui"* ]]
 }
 
+@test "the login screen shows on the main screen chosen in Settings > Displays (owner 18 Dec)" {
+  s="$x/usr/lib/roninos/greeter-start"
+  bin=$(mktemp -d); dri=$(mktemp -d); cfg=$(mktemp -d); gh=$(mktemp -d); touch "$dri/card0"
+  printf '#!/bin/sh\necho started\n' > "$bin/dms-greeter"; chmod +x "$bin/dms-greeter"
+  printf '{"currentThemeName":"red","screenPreferences":{"notifications":["all"]}}\n' > "$cfg/settings.json"
+  start() { env HOME="$gh" RONINOS_DRI="$dri" RONINOS_DMS_GREETER="$bin/dms-greeter" RONINOS_LOGIN_SCREEN="$home/login-screen" RONINOS_GREETER_CFG="$cfg" "$s"; }
+  # chosen: the login box there, Hyprland's focus and desktops there (roninos/monitors.lua)
+  printf 'DP-1\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences "$cfg/settings.json")" = '{"notifications":["all"],"lockScreen":["DP-1"]}' ]
+  [ "$(jq -r .currentThemeName "$cfg/settings.json")" = red ]
+  [ "$(cat "$gh/.config/roninos/primary-screen")" = DP-1 ]
+  # "All screens" again: no choice left behind
+  : > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences "$cfg/settings.json")" = '{"notifications":["all"]}' ]
+  [ ! -e "$gh/.config/roninos/primary-screen" ]
+  # the account writes that file: only a screen's name is taken from it, and a broken one never stops the login
+  printf 'DP-1"; rm -rf /\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences.lockScreen "$cfg/settings.json")" = '["DP-1rm-rf"]' ]
+  printf 'not json' > "$cfg/settings.json"; printf 'HDMI-A-1\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  # the installer gives that file to the account; Main screen writes it
+  grep -q 'install -m 644 -o "$user" /dev/null /var/lib/roninos/login-screen' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q '/var/lib/roninos/login-screen' "$x/usr/share/quickshell/dms/Modules/Settings/RoninPrimaryScreenRow.qml" 2>/dev/null ||
+    grep -q '/var/lib/roninos/login-screen' "$BATS_TEST_DIRNAME/../packages/dms/debian/roninos-PrimaryScreenRow.qml"
+}
+
 @test "the installed boot menu's recovery entries are safe graphics ones, which start to a login (audit 18 Dec)" {
   # Debian's recovery mode went to a root shell that refuses (root is locked): a dead end
   c="$BATS_TEST_DIRNAME/../packages/roninos-branding/files/grub/roninos.cfg"

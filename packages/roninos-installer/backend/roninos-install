@@ -475,6 +475,9 @@ cat > "$g/.local/state/memory.json" <<EOF
 }
 EOF
 inroot chown -R greeter:greeter /var/cache/dms-greeter
+# the main screen chosen in Settings > Displays, for the login screen (roninos-session's greeter-start)
+inroot install -d -m 755 /var/lib/roninos
+inroot install -m 644 -o "$user" /dev/null /var/lib/roninos/login-screen
 
 progress 88 "Installing the boot loader"
 if [ "$mode" != whole ]; then

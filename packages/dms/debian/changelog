@@ -3,6 +3,7 @@ dms (2.2.0+roninos2) trixie; urgency=medium
   * Settings > Displays: a 480 px area with room above and below the screens
     for one more, so one screen goes under or over another easily (owner's
     PC).
+  * Main screen also tells the login screen (/var/lib/roninos/login-screen).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:17:14 -0400
 
