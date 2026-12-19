@@ -245,7 +245,9 @@ async def test_done_screen_says_what_did_not_go_in(fake_env, monkeypatch):
         await wait_for(pilot, lambda: "RoninOS is installed." in screen_text(app), what="done screen drawn")
         text = screen_text(app)
         assert "NVIDIA's driver could not be installed" in text and "RoninHub" in text
-        assert app.focused.id == "restart"
+        # the button gets its focus once the screen is mounted, which can come after the text is drawn
+        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "restart",
+                       what="Restart focused")
 
 
 async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatch):
