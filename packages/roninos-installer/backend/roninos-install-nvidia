@@ -46,7 +46,7 @@ for p in "${pkgs[@]}"; do
     pending "the download or the install of $p failed: Nvidia's driver was not put in"
 done
 # DKMS built the kernel modules for the new system's kernel, or it is not done
-ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko >/dev/null 2>&1 ||
+ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 ||
   pending "DKMS built no Nvidia kernel module: Nvidia's driver was not put in"
 inroot apt-get clean >/dev/null 2>&1 || true
 restore
