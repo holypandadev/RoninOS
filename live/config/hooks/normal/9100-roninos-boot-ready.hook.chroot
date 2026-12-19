@@ -9,3 +9,13 @@ ldconfig
 systemd-hwdb update
 journalctl --update-catalog || true
 /usr/lib/systemd/systemd-update-done
+# live-build's reproducible hooks also drop Python's bytecode (9010-remove-python-pyc) and the icon
+# caches (9000-remove-gnome-icon-cache): the installer compiled some 300 files from the USB stick at
+# every start, and every Python program did so again on the installed system (its users cannot write
+# there), while GTK apps read whole icon folders as they opened (owner's PC, 18 Dec: a slow installer
+# and slow apps). Made again here, after those hooks.
+python3 -m compileall -q -j 0 --invalidation-mode timestamp /usr/lib/python3/dist-packages \
+    /usr/lib/roninos-installer/tui $(ls -d /usr/lib/python3.[0-9]* 2>/dev/null) >/dev/null 2>&1 || true
+for d in /usr/share/icons/*/; do
+    [ ! -f "$d/index.theme" ] || gtk-update-icon-cache -q -f "$d" || true
+done

@@ -12,4 +12,21 @@ if ! ls "$dri"/card* >/dev/null 2>&1; then
         sleep 1; n=$((n + 1))
     done
 fi
+# The main screen chosen in Settings > Displays (written there by the account, owner 18 Dec): the
+# login box shows on it, and Hyprland's focus and desktops go to it (roninos/monitors.lua). Only a
+# screen's name is taken from that file; anything wrong with it leaves the login on every screen.
+cfg=${RONINOS_GREETER_CFG:-/var/cache/dms-greeter}
+main=$(head -n 1 "${RONINOS_LOGIN_SCREEN:-/var/lib/roninos/login-screen}" 2>/dev/null | head -c 64 | tr -cd 'A-Za-z0-9._-')
+if [ -f "$cfg/settings.json" ] &&
+   jq --arg n "$main" 'if $n == "" then del(.screenPreferences.lockScreen) else .screenPreferences.lockScreen = [$n] end' \
+       "$cfg/settings.json" > "$cfg/settings.json.new" 2>/dev/null; then
+    mv -f "$cfg/settings.json.new" "$cfg/settings.json"
+else
+    rm -f "$cfg/settings.json.new"
+fi
+if [ -n "$main" ]; then
+    mkdir -p "$HOME/.config/roninos" 2>/dev/null && printf '%s\n' "$main" > "$HOME/.config/roninos/primary-screen" 2>/dev/null
+else
+    rm -f "$HOME/.config/roninos/primary-screen" 2>/dev/null
+fi
 exec "${RONINOS_DMS_GREETER:-/usr/bin/dms-greeter}" --command hyprland -C /usr/share/roninos/greeter/hyprland.lua --cache-dir /var/cache/dms-greeter

@@ -26,6 +26,11 @@ end
 hl.env("DMS_RUN_GREETER", "1")
 hl.config({
 	misc = { disable_hyprland_logo = true },
+	-- no "Hyprland updated" or donation window over the login screen (owner 18 Dec)
+	ecosystem = { no_update_news = true, no_donation_nag = true },
 	-- NumLock on, as in the session: a password with digits typed on the number pad (audit 18 Dec)
 	input = { kb_layout = layout, kb_variant = variant, kb_options = options, numlock_by_default = true },
 })
+-- The screens as in the session (owner 18 Dec): each at its own resolution and best refresh rate, at a
+-- scale for its size, and the focus on the best one (no account here, so no main screen chosen).
+pcall(function() dofile("/usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua") end)

@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
+import RoninHub
 
 // A line icon from RoninHub's set, drawn on a 24x24 grid like the mockups.
 Item {
     id: root
     property string name
-    property color color: "#f5f5f5"
+    property color color: Theme.text
     property real size: 18
     property real strokeWidth: 1.7
     width: size

@@ -1,3 +1,44 @@
+roninos-session (0.1.17) trixie; urgency=medium
+
+  * Games take the main screen as X11's primary one, so they offer its
+    resolutions (Deadlock offered the second screen's 1920x1080 at 60 Hz).
+  * Games get no title bar and keep the size and place they ask for; they
+    were shrunk to 90% and centred, and the mouse missed what they drew.
+  * Steam keeps only its own title bar, which now moves it; its menus and
+    dialogs open where Steam puts them, not centred.
+  * Panels and pop-ups start at 80% opacity with a 48 px background blur;
+    DMS's own windows (Settings) stay opaque: their title bars looked broken
+    see-through (owner 19 Dec).
+  * Firefox opens at three quarters of the screen, centred, not at 296
+    pixels: Hyprland reports every window as maximized and Firefox took the
+    smallest size it was given.
+  * A screen's scale leaves whole pixels: a 14" 2560x1600 laptop gets 1.6,
+    not 1.5, which Hyprland refused with a red warning.
+  * Files follows light mode at once: GTK 4 apps keep GNOME's greys (they
+    read the shell's colours once, and Files stayed dark after a switch).
+  * A game's dock icon is its own, not a letter: the session also looks in
+    Steam's (Flathub) folder of game icons.
+  * Each screen at its own resolution and its highest refresh rate there, at
+    a scale from its pixel density, unless set in Settings > Displays
+    (owner's PC: 144 Hz came up at 60, a 15.6" 1080p screen at 1.5).
+  * The main screen chosen in Settings > Displays holds desktops 1-3 and the
+    focus at the start, so apps open there; none chosen, the best screen.
+  * The login screen sets the screens up the same way.
+  * Zed does not try to update itself (it showed "Failed to Update"):
+    RoninOS updates it with the system.
+  * The mouse pointer is drawn by Hyprland on nouveau (it flickered).
+  * Dynamic tiling on or off moves the windows already open too.
+  * Zed and Steam get RoninOS's title bar (Zed had none, Steam's header
+    cannot move it under Hyprland).
+  * No "Hyprland updated" or donation window, in the session and the login.
+  * The app menu finds Flathub apps, the first one included.
+  * GTK apps find dank-colors.css from the first login.
+  * The lock screen clock is where Settings shows it (no automatic placement).
+  * The login screen shows on the main screen chosen in Settings > Displays
+    (read from /var/lib/roninos/login-screen, which the account writes).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:12:19 -0400
+
 roninos-session (0.1.16) trixie; urgency=medium
 
   * The desktop and the login screen take the keyboard options too:

@@ -39,6 +39,17 @@ override_dh_auto_install:
 	  -e 's/return expanded ? Math.min(bodyY - innerReach, dock.height - 1) : dock.height - 1;/return expanded ? Math.min(bodyY - innerReach, dock.height - 6) : dock.height - 6;/' \
 	  -e '/if (!expanded)$$/{n;s/return 1;/return 6;/}' $(Q)/Modules/Dock/DockBody.qml
 	grep -c 'return 6;\|dock.height - 6;\|dock.width - 6;' $(Q)/Modules/Dock/DockBody.qml | grep -qx 4
+	# Settings > Displays: room above and below the screens for one more, as tall as the tallest, in a
+	# 480 px area (owner 18-19 Dec: side by side they filled the width of a 280 px area, with no room
+	# to drop one under or over another).
+	sed -i 's/^    height: 280$$/    height: 480/' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
+	grep -q '^    height: 480$$' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
+	perl -0pi -e 's/\n        property var bounds: root\.filteredBounds\n/\n        property var bounds: {\n            const b = root.filteredBounds;\n            const all = DisplayConfigState.allOutputs || {};\n            let tall = 0;\n            for (const name of root.filteredOutputs) {\n                const o = all[name];\n                if (o?.logical)\n                    tall = Math.max(tall, DisplayConfigState.getLogicalSize(o).h || 1080);\n            }\n            return { minX: b.minX, minY: b.minY - tall, width: b.width, height: b.height + 2 * tall };\n        }\n/' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
+	grep -q 'return { minX: b.minX, minY: b.minY - tall, width: b.width, height: b.height + 2 \* tall };' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
+	# Settings > Displays: one "Main screen" choice under the arrangement (owner 18 Dec).
+	install -m644 debian/roninos-PrimaryScreenRow.qml $(Q)/Modules/Settings/RoninPrimaryScreenRow.qml
+	perl -0pi -e 's/(\n( *)MonitorCanvas \{\n *id: monitorCanvas\n *width: parent\.width\n *\}\n)/$$1\n$$2RoninPrimaryScreenRow {}\n/' $(Q)/Modules/Settings/DisplayConfigTab.qml
+	grep -q '^ *RoninPrimaryScreenRow {}$$' $(Q)/Modules/Settings/DisplayConfigTab.qml
 	# RoninOS defaults (owner 2026-12-11): foreground layers at 50% and the island bar's Dim palette.
 	sed -i '/^    foregroundLayerTransparency: {$$/{n;s/def: 1.0,/def: 0.5,/}' $(Q)/Common/settings/SettingsSpec.js
 	sed -n '/^    foregroundLayerTransparency: {$$/{n;p}' $(Q)/Common/settings/SettingsSpec.js | grep -q 'def: 0.5,'

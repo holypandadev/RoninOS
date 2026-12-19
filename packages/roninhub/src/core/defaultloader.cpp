@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -18,8 +19,9 @@ QString env(const char *name, const QString &fallback)
     return v.isEmpty() ? fallback : v;
 }
 
-// The real PC: lspci (pciutils) and the SecureBoot EFI variable. RONINHUB_LSPCI / RONINHUB_SECUREBOOT
-// name files to read instead, for screenshots and tests.
+// The real PC: lspci (pciutils), the SecureBoot EFI variable and the loaded NVIDIA module's version.
+// RONINHUB_LSPCI / RONINHUB_SECUREBOOT / RONINHUB_NVIDIA_VERSION name files to read instead, for
+// screenshots and tests.
 struct LocalMachine : IMachine {
     QString lspci() override
     {
@@ -41,6 +43,22 @@ struct LocalMachine : IMachine {
     {
         QFile f(env("RONINHUB_SECUREBOOT", QStringLiteral("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")));
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    QString nvidiaVersion() override
+    {
+        QFile f(env("RONINHUB_NVIDIA_VERSION", QStringLiteral("/sys/module/nvidia/version")));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.read(64)).trimmed() : QString();
+    }
+    bool installedThisBoot(const QString &package) override
+    {
+        const QFileInfo list(env("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info")) + QLatin1Char('/') + package + QStringLiteral(".list"));
+        QFile stat(env("RONINHUB_PROC_STAT", QStringLiteral("/proc/stat")));
+        if (!list.exists() || !stat.open(QIODevice::ReadOnly))
+            return false;
+        for (const QByteArray &line : stat.readAll().split('\n'))
+            if (line.startsWith("btime "))
+                return list.lastModified().toSecsSinceEpoch() >= line.mid(6).trimmed().toLongLong();
+        return false;
     }
 };
 } // namespace

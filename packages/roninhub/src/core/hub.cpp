@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStorageInfo>
 #include <QtConcurrent/QtConcurrentRun>
@@ -25,6 +26,7 @@
 #include <QStandardPaths>
 
 #include "categories.h"
+#include "desktopentries.h"
 
 namespace {
 
@@ -39,6 +41,21 @@ QStringList loadFeatured()
     QStringList out;
     for (const auto &v : QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("popular")).toArray())
         out << v.toString();
+    return out;
+}
+
+// A list of package names, one per line, # comments: the protected packages, the removable apps.
+QSet<QString> readPackageList(const QString &file)
+{
+    QSet<QString> out;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    for (const QByteArray &line : f.read(1 << 20).split('\n')) {
+        const QString name = QString::fromUtf8(line).trimmed();
+        if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
+            out.insert(name);
+    }
     return out;
 }
 
@@ -58,19 +75,44 @@ QString fileKindName(FileKind k)
     }
 }
 
-// The .desktop file a package installed, from dpkg's list of its files.
+// A launcher the app menu hides (NoDisplay=true), such as Papers' print previewer.
+static bool hiddenLauncher(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    for (const QByteArray &line : f.readAll().split('\n'))
+        if (line.trimmed() == "NoDisplay=true")
+            return true;
+    return false;
+}
+
+// The .desktop file a package installed, from dpkg's list of its files: the first one the app
+// menu shows (a package such as gnome-disk-utility also installs a hidden one, listed first).
 QString debDesktopFile(const QString &package)
 {
     const QString info = qEnvironmentVariable("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info"));
+    QString first;
     for (const QString &name : {package + QStringLiteral(".list"), package + QStringLiteral(":amd64.list")}) {
         QFile f(info + QLatin1Char('/') + name);
         if (!f.open(QIODevice::ReadOnly))
             continue;
         for (const QByteArray &line : f.readAll().split('\n'))
-            if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop"))
-                return QString::fromUtf8(line);
+            if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop")) {
+                QString path = QString::fromUtf8(line);
+                if (!QFileInfo::exists(path)) {
+                    // the same launcher in the data dirs (XDG_DATA_DIRS)
+                    const QString found = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, QFileInfo(path).fileName());
+                    if (!found.isEmpty())
+                        path = found;
+                }
+                if (first.isEmpty())
+                    first = path;
+                if (!hiddenLauncher(path))
+                    return path;
+            }
     }
-    return {};
+    return first;
 }
 
 // Apps installed from downloaded files: the name and icon their file showed, kept for the Library.
@@ -123,7 +165,9 @@ QString desktopName(const QString &file)
 Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
     : QObject(parent), m_flatpak(flatpak), m_debs(debs), m_loader(std::move(loader)),
       m_discover(new AppListModel(this)), m_featuredModel(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
-      m_updates(new AppListModel(this)), m_featured(loadFeatured())
+      m_updates(new AppListModel(this)), m_featured(loadFeatured()),
+      m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages")))),
+      m_preinstalled(readPackageList(qEnvironmentVariable("RONINHUB_REMOVABLE_APPS", QStringLiteral("/usr/share/roninhub/removable-apps"))) - m_protected)
 {
 }
 
@@ -250,6 +294,27 @@ void Hub::loadInBackground()
 
 namespace {
 QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
+// The driver branches a card runs, its own first: Turing, Ampere and Ada run 620 (open kernel
+// modules) and 580 (proprietary); Blackwell and unnamed newer cards only the open ones; Maxwell,
+// Pascal and Volta only 580.
+QStringList driverChoices(const Gpu &g)
+{
+    if (g.flavour == QLatin1String("nvidia") && !g.chip.isEmpty() && !g.chip.startsWith(QLatin1String("GB")))
+        return {QStringLiteral("nvidia"), QStringLiteral("nvidia-legacy")};
+    return g.flavour.isEmpty() ? QStringList{} : QStringList{g.flavour};
+}
+QString modulesOf(const QString &flavour)
+{
+    return flavour == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)");
+}
+// The NVIDIA version a RoninOS driver package installs: its own version without the epoch and the
+// packaging suffix ("620.70.10+4" -> "620.70.10").
+QString nvidiaVersionOf(const QString &candidate)
+{
+    QString v = candidate.section(QLatin1Char(':'), -1);
+    const qsizetype end = v.indexOf(QRegularExpression(QStringLiteral("[+~-]")));
+    return end < 0 ? v : v.left(end);
+}
 }  // namespace
 
 void Hub::useCatalog(Catalog catalog, bool ok)
@@ -264,10 +329,20 @@ void Hub::useCatalog(Catalog catalog, bool ok)
     if (m_machine) {
         m_gpus = parseLspci(m_machine->lspci());
         m_secureBoot = secureBootOn(m_machine->secureBootVariable());
+        m_nvidiaVersion = m_machine->nvidiaVersion();
+        m_driverThisBoot.clear();
+        for (const QString &p : {QStringLiteral("roninos-nvidia"), QStringLiteral("roninos-nvidia-legacy")})
+            if (m_machine->installedThisBoot(p))
+                m_driverThisBoot.insert(p);
         m_driverAvailable.clear();
+        m_driverVersion.clear();
         for (const Gpu &g : std::as_const(m_gpus))
-            if (!g.flavour.isEmpty() && !m_driverAvailable.contains(driverPackage(g.flavour)))
-                m_driverAvailable.insert(driverPackage(g.flavour), !m_debs->candidate(driverPackage(g.flavour)).isEmpty());
+            for (const QString &f : driverChoices(g))
+                if (!m_driverAvailable.contains(driverPackage(f))) {
+                    const QString candidate = m_debs->candidate(driverPackage(f));
+                    m_driverAvailable.insert(driverPackage(f), !candidate.isEmpty());
+                    m_driverVersion.insert(driverPackage(f), nvidiaVersionOf(candidate));
+                }
     }
     refreshInstalled();
     if (!m_searchText.isEmpty())
@@ -343,7 +418,7 @@ void Hub::refreshInstalled()
         if (g.driver == QLatin1String("nvidia") && !g.flavour.isEmpty() && m_driverPackages.contains(driverPackage(g.flavour)))
             m_driverFailed.remove(driverPackage(g.flavour));
     for (auto it = all.cbegin(); it != all.cend(); ++it)
-        if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()))
+        if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()) || m_preinstalled.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
     QSet<QString> refs;
     for (const auto &f : m_installedFlatpaks)
@@ -423,6 +498,7 @@ void Hub::rebuildLibrary()
         r.version = version;
         r.installed = true;
         r.detail = kind == AppPackage::Flatpak ? QStringLiteral("Flatpak") : QStringLiteral(".deb");
+        r.removable = removable(id, kindName(kind));
         rows << r;
     };
     for (const auto &f : m_installedFlatpaks) {
@@ -450,7 +526,28 @@ void Hub::rebuildLibrary()
         r.version = m_installedDebs.value(pkg);
         r.installed = true;
         r.detail = QStringLiteral(".deb · installed from a file");
+        r.removable = !m_protected.contains(pkg);
         r.summary = m_fileDebs.value(pkg).isEmpty() ? websiteUpdates() : QStringLiteral("Installed from a file");
+        const auto job = m_jobs.value(pkg);
+        r.status = job.first;
+        r.percent = job.second;
+        rows << r;
+    }
+    // apps RoninOS preinstalls, named and drawn from their launcher
+    for (const QString &pkg : std::as_const(m_preinstalled)) {
+        if (appDebs.contains(pkg) || m_fileDebs.contains(pkg) || !m_installedDebs.contains(pkg))
+            continue;
+        const DesktopEntry launcher = readDesktopEntry(debDesktopFile(pkg));
+        AppListModel::Row r;
+        r.appId = pkg;
+        r.name = launcher.name.isEmpty() ? pkg : launcher.name;
+        r.icon = iconFile(launcher.icon, QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation));
+        r.kind = QStringLiteral("deb");
+        r.kinds = {r.kind};
+        r.version = m_installedDebs.value(pkg);
+        r.installed = true;
+        r.detail = QStringLiteral(".deb · preinstalled");
+        r.summary = QStringLiteral("Came with RoninOS");
         const auto job = m_jobs.value(pkg);
         r.status = job.first;
         r.percent = job.second;
@@ -570,8 +667,23 @@ void Hub::install(const QString &id, const QString &kind)
     enqueue(job);
 }
 
+QString Hub::debPackage(const QString &id) const
+{
+    const AppEntry *e = m_catalog.find(id);
+    const AppPackage *d = e ? e->package(AppPackage::Deb) : nullptr;
+    return d ? d->ref : id;   // a .deb installed from a file is its package name
+}
+
+bool Hub::removable(const QString &id, const QString &kind) const
+{
+    return kind != QLatin1String("deb") || !m_protected.contains(debPackage(id));
+}
+
 void Hub::remove(const QString &id, const QString &kind)
 {
+    // Part of RoninOS: never removed from here (the helper refuses it too)
+    if (!removable(id, kind))
+        return;
     // An open app would keep running from deleted files: close it first (the question said so).
     if (kind == QLatin1String("flatpak") && flatpakRunning(id))
         m_commands->run(QStringLiteral("flatpak"), {QStringLiteral("kill"), id});
@@ -580,7 +692,9 @@ void Hub::remove(const QString &id, const QString &kind)
             enqueue({id, [this, id]() -> Job * { return m_files->removeAppImage(id); }, [this](bool) { refreshInstalled(); }});
         return;
     }
-    if (kind == QLatin1String("deb") && m_fileDebs.contains(id) && !m_catalog.debAppPackages().contains(id)) {
+    if (kind == QLatin1String("deb") && (m_fileDebs.contains(id) || m_preinstalled.contains(id)) && !m_catalog.debAppPackages().contains(id)) {
+        if (!m_installedDebs.contains(id))
+            return;
         enqueue({id, [this, id]() -> Job * { return m_debs->remove(id, id); }, [this](bool) { refreshInstalled(); }});
         return;
     }
@@ -629,7 +743,12 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
         if (m_debs && !m_debs->installedFromFiles().value(id).isEmpty())
             keeps += QStringLiteral(" The app source it added stays. You can remove it in Library, under App sources.");
     }
-    return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
+    // Firefox comes as RoninOS's web browser: without it, links open nowhere until another one is in
+    QString warning;
+    if (kind == QLatin1String("deb") && id == QLatin1String("firefox") && m_preinstalled.contains(id))
+        warning = QStringLiteral("Firefox is your default web browser. Install another browser first, or links won't open.");
+    return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("warning"), warning},
+            {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
 }
 
 // `flatpak ps` lists the apps running right now.
@@ -646,34 +765,56 @@ bool Hub::flatpakRunning(const QString &id) const
 
 bool Hub::open(const QString &id, const QString &kind)
 {
-    if (kind == QLatin1String("flatpak"))  // works for installed apps the catalogue doesn't know too
-        return QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
-    if (kind == QLatin1String("appimage")) {
+    bool started = false;
+    if (kind == QLatin1String("flatpak")) {  // works for installed apps the catalogue doesn't know too
+        started = QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
+    } else if (kind == QLatin1String("appimage")) {
         for (const auto &a : m_appImages)
             if (a.id == id)
-                return QProcess::startDetached(a.path, {});
-        return false;
+                started = QProcess::startDetached(a.path, {});
+    } else {
+        const AppEntry *e = m_catalog.find(id);
+        started = e ? launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
+                                                               e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId))
+                    : launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
     }
-    const AppEntry *e = m_catalog.find(id);
-    if (!e)
-        return launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
-    return launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
-                                                    e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId));
+    if (started)
+        setOpening(id);
+    return started;
 }
 
+// Open showed nothing while an app started (owner 19 Dec): "Opening" until its window takes the
+// focus from RoninHub, or for 10 s for an app that shows none.
+void Hub::setOpening(const QString &id)
+{
+    if (m_opening != id) {
+        m_opening = id;
+        emit openingChanged();
+    }
+    if (id.isEmpty())
+        return;
+    const int serial = ++m_openingSerial;
+    QTimer::singleShot(10000, this, [this, serial] {
+        if (serial == m_openingSerial)
+            setOpening({});
+    });
+}
+
+void Hub::setWindowActive(bool active)
+{
+    m_windowActive = active;
+    if (!active)
+        setOpening({});
+}
+
+// GLib's launcher reads the entry as the desktop entry rules say (field codes, quoting, Terminal=true,
+// D-Bus activation): QSettings took an Exec line with quotes or commas apart (audit 19 Dec). gio
+// returns once the app is started.
 bool Hub::launchDesktopFile(const QString &file) const
 {
-    if (file.isEmpty())
+    if (file.isEmpty() || !m_commands)
         return false;
-    QSettings desktop(file, QSettings::IniFormat);
-    QString exec = desktop.value(QStringLiteral("Desktop Entry/Exec")).toString();
-    for (const char *code : {"%f", "%F", "%u", "%U", "%i", "%c", "%k"})
-        exec.remove(QLatin1String(code));
-    QStringList args = QProcess::splitCommand(exec.trimmed());
-    if (args.isEmpty())
-        return false;
-    const QString program = args.takeFirst();
-    return QProcess::startDetached(program, args);
+    return m_commands->run(QStringLiteral("gio"), {QStringLiteral("launch"), file}) == 0;
 }
 
 void Hub::checkUpdates()
@@ -1238,13 +1379,30 @@ QVariantList Hub::drivers() const
         const Gpu &g = m_gpus[i];
         QString title = g.name, detail, state = QStringLiteral("in-use");
         bool recommended = false;
+        // the branch installed now (one at a time), and the one that runs (by its version)
+        const QStringList choices = driverChoices(g);
+        QString installed, running;
+        const QString runningMajor = m_nvidiaVersion.section(QLatin1Char('.'), 0, 0);
+        for (const QString &f : choices) {
+            if (m_driverPackages.contains(driverPackage(f)))
+                installed = f;
+            const QString v = m_driverVersion.value(driverPackage(f));
+            if (g.driver == QLatin1String("nvidia") && !runningMajor.isEmpty() && v.section(QLatin1Char('.'), 0, 0) == runningMajor)
+                running = f;
+        }
         if (g.vendor == QLatin1String("nvidia") && g.driver == QLatin1String("nvidia")) {
             title = QStringLiteral("NVIDIA driver");
             detail = QStringLiteral("For your %1").arg(g.name);
+            // another branch is installed than the one that runs: a switch waits for the restart
+            if (!installed.isEmpty() && !running.isEmpty() && installed != running) {
+                state = QStringLiteral("restart");
+                detail = QStringLiteral("Restart your PC to finish switching drivers");
+            }
         } else if (g.vendor == QLatin1String("nvidia") && !g.flavour.isEmpty()) {
             title = QStringLiteral("NVIDIA driver");
             recommended = true;
-            const bool there = m_driverPackages.contains(driverPackage(g.flavour)), available = m_driverAvailable.value(driverPackage(g.flavour));
+            // there: this card's branch, or the other one it was switched to
+            const bool there = !installed.isEmpty(), available = m_driverAvailable.value(driverPackage(g.flavour));
             // Secure Boot before a failed or a half installed driver: with it on the module can't
             // load, so "Try again" would install one that doesn't load and "Restart" would be asked
             // for ever (independent audit of main 2026-12-16)
@@ -1258,9 +1416,14 @@ QVariantList Hub::drivers() const
                 // the install failed: never "restart to finish"; it can be tried again
                 state = QStringLiteral("install");
                 detail = QStringLiteral("Couldn't install it. Try again.");
-            } else if (there) {
+            } else if (there && (!m_restartReason.isEmpty() || m_driverThisBoot.contains(driverPackage(installed)))) {
                 state = QStringLiteral("restart");
                 detail = QStringLiteral("Restart your PC to finish installing it");
+            } else if (there) {
+                // installed before this boot (by RoninHub, another user, or the installer), and the card still
+                // runs on the basic driver: asking for a restart again would never end (audit 19 Dec)
+                state = QStringLiteral("install");
+                detail = QStringLiteral("It's installed but didn't start. Install it again, then restart.");
             } else {
                 state = QStringLiteral("install");
                 detail = QStringLiteral("For your %1 · better games and video").arg(g.name);
@@ -1271,12 +1434,43 @@ QVariantList Hub::drivers() const
         } else {
             detail = g.driver.isEmpty() ? QStringLiteral("Built-in driver") : QStringLiteral("Built-in driver (%1)").arg(g.driver);
         }
+        // which driver runs now, and (with Install) which one goes in
+        QString inUse, willInstall;
+        if (g.vendor == QLatin1String("nvidia")) {
+            if (g.driver == QLatin1String("nouveau"))
+                inUse = QStringLiteral("nouveau (open source, basic)");
+            else if (g.driver == QLatin1String("nvidia"))
+                inUse = (m_nvidiaVersion.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + m_nvidiaVersion)
+                        + (running.isEmpty() ? QString() : modulesOf(running));
+        }
+        // the branches to choose from, when the card runs more than one (owner 19 Dec)
+        QVariantList choiceList;
+        if (choices.size() > 1 && !m_secureBoot)
+            for (const QString &f : choices) {
+                if (!m_driverAvailable.value(driverPackage(f)))
+                    continue;
+                const QString v = m_driverVersion.value(driverPackage(f));
+                choiceList << QVariantMap{
+                    {QStringLiteral("key"), f},
+                    {QStringLiteral("label"), (v.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + v) + modulesOf(f)},
+                    {QStringLiteral("detail"), f == g.flavour ? QStringLiteral("The newest, made for this card")
+                                                               : QStringLiteral("An older branch, for a game or app that has trouble with the newest")},
+                    {QStringLiteral("current"), installed.isEmpty() ? f == running : f == installed},
+                    {QStringLiteral("recommended"), f == g.flavour}};
+            }
+        if (state == QLatin1String("install")) {
+            const QString version = m_driverVersion.value(driverPackage(g.flavour));
+            willInstall = (version.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + version)
+                          + (g.flavour == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)"));
+        }
         const auto job = m_jobs.value(driverJobKey(i));
         out << QVariantMap{{QStringLiteral("title"), title},         {QStringLiteral("detail"), detail},
+                           {QStringLiteral("inUse"), inUse},         {QStringLiteral("willInstall"), willInstall},
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
-                           {QStringLiteral("percent"), job.second},
-                           {QStringLiteral("failed"), !g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour))}};
+                           {QStringLiteral("percent"), job.second},  {QStringLiteral("choices"), choiceList},
+                           {QStringLiteral("failed"), (!g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour)))
+                                                          || detail.startsWith(QStringLiteral("It's installed but didn't start"))}};
     }
     return out;
 }
@@ -1285,7 +1479,22 @@ void Hub::installDriver(int index)
 {
     if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
         return;
-    const QString flavour = m_gpus[index].flavour;
+    startDriver(index, m_gpus[index].flavour);
+}
+
+void Hub::switchDriver(int index, const QString &flavour)
+{
+    if (index < 0 || index >= m_gpus.size() || m_jobs.contains(driverJobKey(index)))
+        return;
+    for (const QVariant &c : drivers().value(index).toMap().value(QStringLiteral("choices")).toList())
+        if (c.toMap().value(QStringLiteral("key")).toString() == flavour && !c.toMap().value(QStringLiteral("current")).toBool()) {
+            startDriver(index, flavour);
+            return;
+        }
+}
+
+void Hub::startDriver(int index, const QString &flavour)
+{
     enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
         // the helper has already written or cleared the system's mark; this is what shows now. Turned
         // away because DKMS builds nothing: nothing was tried, so no failed install (audit of main 16d13ae)

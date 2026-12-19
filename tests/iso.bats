@@ -99,6 +99,16 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^TIMESTAMP_NSEC=' "$W/u/var/.updated"
 }
 
+@test "Python's bytecode and the icon caches are in the ISO: live-build's reproducible hooks drop them (owner 18 Dec: slow installer and apps)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  # the installer's own modules and what it imports, from the read-only stick: compiled at every start
+  grep -qE '^squashfs-root/usr/lib/python3/dist-packages/textual/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
+  grep -qE '^squashfs-root/usr/lib/roninos-installer/tui/roninos_installer_tui/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
+  grep -qE '^squashfs-root/usr/lib/python3\.[0-9]+/__pycache__/os\.cpython-[0-9]+\.pyc$' "$W/list"
+  for t in hicolor Adwaita; do grep -qx "squashfs-root/usr/share/icons/$t/icon-theme.cache" "$W/list"; done
+}
+
 @test "nothing private is in the live system" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
@@ -257,6 +267,26 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^squashfs-root/usr/share/roninos-installer/debs/grub-efi-amd64_.*\.deb$' "$W/list"
   # GRUB's EFI package is kept for the new system, not installed in the live one
   ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list" || false
+}
+
+@test "Nvidia's 620 driver is on the stick for the installer, built for the ISO's kernel, and not installed (owner 19 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  n=squashfs-root/usr/share/roninos-installer/nvidia
+  grep -q "^$n/pool/Packages$" "$W/list"
+  grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
+  grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
+  # /lib is a link to /usr/lib (merged /usr): the kernel's folder is listed under usr/lib
+  k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
+  [ -n "$k" ]
+  [ "$(wc -l <<<"$k")" -eq 1 ]
+  grep -q "^$n/nvidia-620[.0-9]*-$k\.dkms\.tar\.gz$" "$W/list"
+  # only the installer puts it in: the live system runs on the basic driver, and the driver's source
+  # is not left behind (the image already carries a compiler for its other DKMS drivers)
+  ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
+  ! grep -q '^squashfs-root/usr/src/nvidia-' "$W/list" || false
+  unsquashfs -d "$W/x" "$W/fs.squashfs" "${n#squashfs-root/}" >/dev/null
+  tar -tzf "$W/x/${n#squashfs-root/}"/nvidia-620*.dkms.tar.gz | grep -q "/$k/x86_64/module/nvidia\.ko"
 }
 
 @test "the USB stick opens the installer first; the desktop comes after it" {

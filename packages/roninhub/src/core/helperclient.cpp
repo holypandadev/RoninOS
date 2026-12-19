@@ -155,6 +155,10 @@ bool HelperClient::systemBusy() const
 QString HelperClient::candidate(const QString &package) const
 {
     QProcess p;
+    // apt translates "Candidate:" (a PC in Spanish lost every driver version, 19 Dec)
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    p.setProcessEnvironment(env);
     p.start(QStringLiteral("apt-cache"), {QStringLiteral("policy"), QStringLiteral("--"), package});
     if (!p.waitForFinished(5000))
         return {};

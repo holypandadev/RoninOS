@@ -7,7 +7,49 @@ if tiling then
     tiling:close()
 else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
+    -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
+    -- it, saves "maximized" and takes the size it is given, which for a floating window is its
+    -- smallest (owner 19 Dec: Firefox opened at 296 pixels): it gets a size here, centred.
+    hl.window_rule({ match = { class = "^(firefox|org\\.mozilla\\.firefox)$", title = "Mozilla Firefox$" }, size = { "monitor_w * 0.75", "monitor_h * 0.8" } })
 end
+-- Steam's menus and dialogs open where Steam puts them, by the mouse, and games (steam_app_<id>,
+-- gamescope) where they ask, not centred (owner 19 Dec: Steam opened windows away from the mouse)
+local function is_game(class)
+    return (class or ""):match("^steam_app_%d+$") ~= nil or class == "gamescope"
+end
+hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$" }, center = false })
+
+-- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
+-- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
+-- tiled by hand stays as it is then. Apps that always float (hyprland.lua, DMS's own) stay floating.
+local APPLIED = (os.getenv("HOME") or "") .. "/.cache/roninos/tiling.applied"
+local ALWAYS_FLOAT = { "^org%.gnome%.Calculator$", "^gnome%-calculator$", "^galculator$", "^blueman%-manager$",
+    "^xdg%-desktop%-portal", "^zoom$", "^org%.quickshell", "^dms", "^dev%.duxlabs" }
+local function always_floats(class)
+    for _, p in ipairs(ALWAYS_FLOAT) do if (class or ""):find(p) then return true end end
+    return false
+end
+hl.on("config.reloaded", function()
+    local want = tiling and "on" or "off"
+    local f = io.open(APPLIED)
+    local was = f and f:read("l")
+    if f then f:close() end
+    if was == want then return end
+    local list = hl.get_windows and hl.get_windows() or {}
+    for _, w in pairs(type(list) == "table" and list or {}) do
+        if not always_floats(w.class) then
+            if want == "on" and w.floating then
+                hl.dispatch(hl.dsp.window.float({ action = "disable", window = w }))
+            elseif want == "off" and not w.floating then
+                hl.dispatch(hl.dsp.window.float({ action = "enable", window = w }))
+                hl.dispatch(hl.dsp.window.center({ window = w }))
+            end
+        end
+    end
+    os.execute("mkdir -p '" .. APPLIED:match("^(.*)/") .. "'")
+    f = io.open(APPLIED, "w")
+    if f then f:write(want, "\n"); f:close() end
+end)
 
 -- Three desktops are always there, as in KDE, even with no windows on them (Hyprland otherwise keeps
 -- only the ones in use). More are made as you go to them.
@@ -20,6 +62,8 @@ end
 local TITLE_BAR = 30 -- bar_height in titlebars.lua
 hl.on("window.open", function(w)
     if not (w and w.floating and w.monitor and w.size) then return end
+    -- a game asking for the whole screen keeps it: shrunk, the mouse missed what it drew (owner 19 Dec)
+    if is_game(w.class) then return end
     local m, r = w.monitor, w.monitor.reserved or {}
     local scale = m.scale or 1
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)

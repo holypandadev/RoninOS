@@ -48,6 +48,7 @@ class ProbeResult:
     nvidia: bool = False          # an Nvidia graphics card
     broadcom_wl: bool = False     # a Broadcom WiFi card that needs the wl driver
     secure_boot: bool = False     # Secure Boot is on
+    nvidia_driver: str = ""       # Nvidia's driver the install puts in: "nvidia" (620), "nvidia-legacy" (580) or ""
 
 
 def _bytes(v) -> int:
@@ -66,7 +67,8 @@ def parse_probe(text) -> ProbeResult:
         return ProbeResult(error=NOT_UNDERSTOOD)
     r = ProbeResult(ok=True, min_ronin=_bytes(root.get("minRoninOS")),
                     nvidia=root.get("nvidia") is True, broadcom_wl=root.get("broadcomWl") is True,
-                    secure_boot=root.get("secureBoot") is True)
+                    secure_boot=root.get("secureBoot") is True,
+                    nvidia_driver=root.get("nvidiaDriver") if root.get("nvidiaDriver") in ("nvidia", "nvidia-legacy") else "")
     for o in root.get("tooSmall") or []:
         if isinstance(o, dict) and o.get("path"):
             r.too_small.append(DiskInfo(path=str(o["path"]), model=str(o.get("model") or "").strip(),

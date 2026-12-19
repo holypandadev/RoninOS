@@ -140,9 +140,9 @@ Flickable {
                     }
                     background: Rectangle {
                         radius: Theme.radius
-                        color: modeCard.down ? "#1b1b1b" : Theme.card
+                        color: modeCard.down ? Theme.pressed : Theme.card
                         border.width: modeCard.selected ? 2 : 1
-                        border.color: modeCard.selected ? Theme.accent : modeCard.hovered || modeCard.visualFocus ? "#3a3a3a" : Theme.line
+                        border.color: modeCard.selected ? Theme.accent : modeCard.hovered || modeCard.visualFocus ? Theme.lineHover : Theme.line
                         Behavior on border.color { ColorAnimation { duration: 120 } }
                     }
                     contentItem: Item {
@@ -154,7 +154,7 @@ Flickable {
                             height: Math.round(width * 10 / 16)  // the screenshots are 16:10, whole
                             radius: 8
                             clip: true
-                            color: modeCard.modelData.id === "dark" ? "#0b0b0b" : "#e9e9e9"
+                            color: modeCard.modelData.id === "dark" ? Theme.previewDark : Theme.previewLight
                             border.color: Theme.line2
                             Image {
                                 id: modeShot
@@ -168,7 +168,7 @@ Flickable {
                                 visible: modeShot.status !== Image.Ready
                                 x: parent.width * 0.12; y: parent.height * 0.25
                                 width: parent.width * 0.5; height: parent.height * 0.55; radius: 3
-                                color: modeCard.modelData.id === "dark" ? "#262626" : "#ffffff"
+                                color: modeCard.modelData.id === "dark" ? Theme.previewDarkWindow : Theme.previewLightWindow
                                 Rectangle { x: 6; y: 6; width: parent.width * 0.5; height: 3; radius: 1.5; color: Theme.accent }
                             }
                         }

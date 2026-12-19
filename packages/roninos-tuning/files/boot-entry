@@ -1,0 +1,38 @@
+#!/bin/bash
+# RoninOS's boot entry in the firmware, made again when the firmware lost it. The owner's PC lost it
+# after a hang (18 Dec): the board then listed only "UEFI OS" (the default path) and Kubuntu, and
+# RoninOS was missing from the boot picker until another restart. Run at every start; it only writes
+# to the firmware when no entry starts RoninOS from this EFI partition. A firmware that refuses the
+# entry is asked once (some fill up or misbehave with writes, CachyOS issue 98): RoninOS then keeps
+# starting from the default path, which its GRUB and shim updates keep current.
+set -u
+esp=${RONINOS_ESP:-/boot/efi}
+refused=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-refused
+[ -d "${RONINOS_EFI_DIR:-/sys/firmware/efi}" ] || exit 0
+loader='\EFI\RoninOS\shimx64.efi'
+[ -e "$esp/EFI/RoninOS/shimx64.efi" ] || { loader='\EFI\RoninOS\grubx64.efi'; [ -e "$esp/EFI/RoninOS/grubx64.efi" ] || exit 0; }
+[ ! -e "$refused" ] || exit 0
+if [ -n "${RONINOS_ESP_PART:-}" ]; then
+    read -r disk part uuid <<<"$RONINOS_ESP_PART"
+else
+    # mounted on demand (x-systemd.automount): findmnt lists the autofs point (systemd-1) first, then
+    # the partition; the test above mounted it
+    dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null | grep '^/dev/' | tail -n 1)
+    [ -n "$dev" ] || exit 0
+    disk=$(lsblk -no PKNAME "$dev" | head -n 1); part=$(lsblk -no PARTN "$dev" | head -n 1)
+    uuid=$(lsblk -no PARTUUID "$dev" | head -n 1)
+fi
+[ -n "${disk:-}" ] && [ -n "${part:-}" ] && [ -n "${uuid:-}" ] || exit 0
+entries=$(efibootmgr -v 2>/dev/null) || exit 0
+uuid=${uuid,,}
+while IFS= read -r line; do
+    line=${line,,}
+    [[ $line == *"gpt,$uuid,"* && $line == *'\efi\roninos\'* ]] && exit 0
+done <<<"$entries"
+if efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
+    echo "RoninOS's boot entry was missing from the firmware: made again"
+else
+    mkdir -p "${refused%/*}"; touch "$refused"
+    echo "the firmware refused RoninOS's boot entry: RoninOS starts from the default path"
+fi
+exit 0

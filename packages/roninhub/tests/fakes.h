@@ -3,6 +3,7 @@
 #include "commands.h"
 #include "notifier.h"
 #include <QHash>
+#include <QSet>
 #include "job.h"
 #include <QThread>
 #include <atomic>
@@ -93,8 +94,12 @@ struct FakeDebs : IDebs {
 struct FakeMachine : IMachine {
     QString lspciText;
     bool secureBoot = false;
+    QString nvidia;   // the loaded NVIDIA module's version
     QString lspci() override { return lspciText; }
     QByteArray secureBootVariable() override { return secureBoot ? QByteArray("\x06\x00\x00\x00\x01", 5) : QByteArray(); }
+    QString nvidiaVersion() override { return nvidia; }
+    QSet<QString> newThisBoot;   // packages installed since this boot
+    bool installedThisBoot(const QString &package) override { return newThisBoot.contains(package); }
 };
 
 struct FakeFiles : IFiles {

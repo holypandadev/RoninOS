@@ -33,6 +33,8 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
     grep '^MimeType=' /usr/share/applications/org.roninos.Hub.desktop | grep -q "$m;"
   done
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q libfuse2t64
+  # the apps RoninOS preinstalls, which Library lets you keep or remove
+  cmp packages/roninhub/data/removable-apps /usr/share/roninhub/removable-apps
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 
@@ -481,6 +483,11 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   j=$(hub Refresh | jobid); wait_job "$j" >/dev/null
   run roninhub --cli install org.roninos.DummyApp
   [ "$status" -eq 0 ]
+  dpkg -s app-dummy | grep -q 'install ok installed'
+  # a package on the protected list (RoninHub itself on a real PC) is part of RoninOS: kept
+  echo app-dummy > "$WORK/protected"
+  run --separate-stderr env RONINHUB_PROTECTED_PACKAGES="$WORK/protected" timeout 300 /usr/bin/roninhub --cli remove org.roninos.DummyApp
+  [ "$status" -ne 0 ]; [[ "$stderr" == *"Dummy App is part of RoninOS and can't be removed."* ]]
   dpkg -s app-dummy | grep -q 'install ok installed'
   run roninhub --cli remove org.roninos.DummyApp
   [ "$status" -eq 0 ]

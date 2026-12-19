@@ -14,6 +14,7 @@ namespace {
 
 void out(const QString &s) { std::fputs(qPrintable(s + QLatin1Char('\n')), stdout); }
 const QString kListFailed = QStringLiteral("Couldn't check RoninOS for updates. Try again later.");
+const QString kPartOfRoninOS = QStringLiteral("%1 is part of RoninOS and can't be removed.");
 
 int fail(const QString &s)
 {
@@ -202,6 +203,8 @@ int runCli(int argc, char *argv[])
             known = known || (r.appId == arg && r.kind == args.value(2));
         if (!known)
             return fail(QStringLiteral("%1 isn't installed.").arg(arg));
+        if (!hub->removable(arg, args.value(2)))
+            return fail(kPartOfRoninOS.arg(arg));
         hub->remove(arg, args.value(2));
         return waitIdle(hub);
     }
@@ -218,6 +221,8 @@ int runCli(int argc, char *argv[])
             return fail(QStringLiteral("%1 is not available as %2.").arg(e->name, kind));
         if (cmd == QLatin1String("install"))
             hub->install(arg, kind);
+        else if (!hub->removable(arg, kind))
+            return fail(kPartOfRoninOS.arg(e->name));
         else
             hub->remove(arg, kind);
         return waitIdle(hub);

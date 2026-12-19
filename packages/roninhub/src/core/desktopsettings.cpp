@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -16,6 +17,39 @@ DesktopSettings::DesktopSettings(ICommands *cmd, const QString &looksDir, const 
     : QObject(parent), m_cmd(cmd), m_looksDir(looksDir), m_home(home)
 {
     refresh();
+    watchSession();
+}
+
+// The shell keeps light/dark in its session file and writes it when the mode is switched in its own
+// panel: RoninHub's window follows at once. Its folder is watched too, as the file is replaced
+// (written by rename) or made later.
+void DesktopSettings::watchSession()
+{
+    m_sessionWatch = new QFileSystemWatcher(this);
+    const QString dir = QFileInfo(sessionPath()).path();
+    if (QFileInfo(dir).isDir())   // made by the shell; never by RoninHub just to watch it
+        m_sessionWatch->addPath(dir);
+    if (QFileInfo::exists(sessionPath()))
+        m_sessionWatch->addPath(sessionPath());
+    auto follow = [this] {
+        if (QFileInfo::exists(sessionPath()) && !m_sessionWatch->files().contains(sessionPath()))
+            m_sessionWatch->addPath(sessionPath());
+        followSessionMode();
+    };
+    connect(m_sessionWatch, &QFileSystemWatcher::directoryChanged, this, follow);
+    connect(m_sessionWatch, &QFileSystemWatcher::fileChanged, this, follow);
+}
+
+void DesktopSettings::followSessionMode()
+{
+    const QJsonObject session = readJsonObject(sessionPath());
+    if (!session.contains(QStringLiteral("isLightMode")))
+        return;
+    const QString mode = session.value(QStringLiteral("isLightMode")).toBool() ? QStringLiteral("light") : QStringLiteral("dark");
+    if (mode == m_mode)
+        return;
+    m_mode = mode;
+    emit changed();
 }
 
 QString DesktopSettings::settingsPath() const { return m_home + QStringLiteral("/.config/dms/settings.json"); }
@@ -133,6 +167,13 @@ void DesktopSettings::setMode(const QString &mode)
         }
     }
     m_mode = mode;
+    // GTK apps follow too, whatever the shell did with them (a safety net: the owner's PC stayed dark)
+    const bool light = mode == QLatin1String("light");
+    const QString iface = QStringLiteral("org.gnome.desktop.interface");
+    m_cmd->run(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("gtk-theme"),
+                                             light ? QStringLiteral("adw-gtk3") : QStringLiteral("adw-gtk3-dark")});
+    m_cmd->run(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("color-scheme"),
+                                             light ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
     emit changed();
 }
 

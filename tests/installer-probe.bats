@@ -247,6 +247,149 @@ fake_pci() {  # fake_pci SYSFS NAME VENDOR CLASS
   rm -rf "$sys"
 }
 
+fake_gpu() {  # fake_gpu SYSFS NAME DEVICE: an Nvidia graphics card with that PCI device id
+  fake_pci "$1" "$2" 0x10de 0x030000; echo "$3" > "$1/bus/pci/devices/$2/device"
+}
+
+@test "the driver for this PC's Nvidia card: 620 for Turing and newer, 580 for Maxwell to Volta, none for older (owner 18 Dec)" {
+  sys=$(mktemp -d); export RONINOS_PROBE_SYSFS="$sys"
+  fake_pci "$sys" 0000:01:00.1 0x10de 0x040300          # its HDMI audio: not a card
+  [ "$("$probe" --nvidia)" = "" ]
+  fake_gpu "$sys" 0000:01:00.0 0x2206; [ "$("$probe" --nvidia)" = nvidia ]           # RTX 3080 (GA102)
+  echo 0x1e87 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia ]          # RTX 2080 (TU104)
+  echo 0x1b80 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # GTX 1080 (GP104)
+  echo 0x13c2 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # GTX 970 (GM204)
+  echo 0x1d81 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = nvidia-legacy ]   # Titan V (GV100)
+  echo 0x1184 > "$sys/bus/pci/devices/0000:01:00.0/device"; [ "$("$probe" --nvidia)" = "" ]              # GTX 770 (Kepler)
+  # two cards: the newest one decides
+  fake_gpu "$sys" 0000:02:00.0 0x2684; [ "$("$probe" --nvidia)" = nvidia ]           # RTX 4090
+  run "$probe"; [ "$(jq -r .nvidiaDriver <<<"$output")" = nvidia ]
+  rm -rf "$sys"
+}
+
+@test "the install puts in Nvidia's driver from the internet, never fails the install over it, and says why when it can't (owner 18 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
+  live=$(mktemp); echo "nameserver 192.168.40.1" > "$live"
+  fake=$(mktemp -d); export CALLS="$fake/calls"
+  # chroot stand-in: logs the command, apt "installs" the modules DKMS would build
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$* | $(cat "$T/etc/resolv.conf")" >> "$CALLS"
+case "$*" in *" install "*roninos-nvidia*) [ -n "${APT_FAILS:-}" ] && exit 100; [ -n "${NO_MODULES:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in *update*) [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"; export T
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]
+  grep -q ' update | nameserver 192.168.40.1' "$CALLS"            # the live system's DNS while it downloads
+  grep -q 'apt-get .*install .*-- roninos-nvidia | ' "$CALLS"
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]               # and the new system's own after
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  # the 580 driver: its version pin first, then the driver
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/*
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]
+  [ "$(grep -o -- '-- roninos-nvidia-legacy[a-z-]*' "$CALLS" | tr '\n' ' ')" = "-- roninos-nvidia-legacy-pin -- roninos-nvidia-legacy " ]
+  # no internet: nothing installed, the reason said, a note left for later
+  rm -f "$CALLS"
+  run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]; [[ $output == *"no internet"* ]]; ! grep -q ' install ' "$CALLS"
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  # apt installed it but DKMS built no module: not counted as done
+  rm -f "$T/var/lib/roninos/nvidia-pending" "$T"/lib/modules/*/updates/dkms/*
+  run env PATH="$fake:$PATH" NO_MODULES=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]; [ -e "$T/var/lib/roninos/nvidia-pending" ]
+  # Secure Boot on: the driver would not load; nothing installed (the installer said so before)
+  rm -f "$CALLS" "$T/var/lib/roninos/nvidia-pending"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=1 bash "$s" "$T"
+  [ "$status" -eq 0 ]; [ ! -e "$CALLS" ]; [[ $output == *"Secure Boot"* ]]
+  # no Nvidia card: nothing at all
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR= RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]; [ ! -e "$CALLS" ]
+  rm -rf "$T" "$fake" "$live"
+}
+
+@test "Nvidia's 620 driver goes in from the USB stick, built already, with no internet (owner 19 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  k=7.3.4+deb13-amd64
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/$k/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
+  off=$(mktemp -d); mkdir -p "$off/pool"; echo "Package: roninos-nvidia" > "$off/pool/Packages"; touch "$off/pool/roninos-nvidia_0.1_amd64.deb"
+  echo tarball > "$off/nvidia-620.70.10-$k.dkms.tar.gz"
+  fake=$(mktemp -d); export CALLS="$fake/calls" T
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$*" >> "$CALLS"
+case "$*" in *"Dir::Etc::SourceList"*update) [ -n "${LOCAL_FAILS:-}" ] && exit 100; exit 0 ;; esac
+case "$*" in *" update") [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
+case "$*" in "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-"*) [ -e "$T/etc/dkms/no-autoinstall" ] || exit 9 ;; esac
+case "$*" in "dkms install -m nvidia -v 620.70.10 -k "*) touch "$T/lib/modules/$8/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in *" install -- roninos-nvidia") [ -n "${OFFLINE:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in "dpkg-query "*) [ -n "${NEW_PKGS:-}" ] && [ -e "$T/after" ] && printf '%s\n' $NEW_PKGS; touch "$T/after" ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"
+  run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  echo "$output"; cat "$CALLS"
+  [ "$status" -eq 0 ]
+  # the USB stick's packages only, DKMS's build turned off while they go in, its built driver loaded after
+  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*update' "$CALLS"
+  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*install -- roninos-nvidia$' "$CALLS"
+  grep -qx "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-$k.dkms.tar.gz" "$CALLS"
+  grep -qx "dkms install -m nvidia -v 620.70.10 -k $k" "$CALLS"
+  [ ! -e "$T/etc/dkms/no-autoinstall" ]; [ ! -e "$T/tmp/roninos-nvidia.list" ]
+  [ -z "$(ls -A "$T/tmp/roninos-nvidia" 2>/dev/null)" ]
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  # the USB stick's copy fails: from the internet as before
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/* "$T/after"
+  run env PATH="$fake:$PATH" LOCAL_FAILS=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]; grep -q 'apt-get .*install -- roninos-nvidia$' "$CALLS"
+  ! grep -q 'dkms ldtarball' "$CALLS" || false
+  [ ! -e "$T/etc/dkms/no-autoinstall" ]
+  # the 580 driver is not on the stick: the internet
+  rm -f "$CALLS" "$T/after"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  ! grep -q 'SourceList' "$CALLS" || false
+  rm -rf "$T" "$fake" "$off"
+}
+
+@test "a Nvidia driver that could not go in is taken out again, so dpkg is not left half done (audit 19 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"
+  fake=$(mktemp -d); export CALLS="$fake/calls" T
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$*" >> "$CALLS"
+case "$*" in *" install -- roninos-nvidia") exit 100 ;; esac
+case "$*" in "dpkg-query "*) [ -e "$T/after" ] && printf '%s\n' nvidia-driver-libs libnvidia-gl roninos-nvidia; [ -e "$T/after" ] || printf '%s\n' bash; touch "$T/after" ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE=/nonexistent RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  echo "$output"; cat "$CALLS"
+  [ "$status" -eq 1 ]
+  grep -qx 'dpkg --configure -a' "$CALLS"
+  grep -qx 'dpkg --purge --force-depends --force-remove-reinstreq libnvidia-gl nvidia-driver-libs roninos-nvidia' "$CALLS"
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  rm -rf "$T" "$fake"
+}
+
+@test "the install calls the Nvidia step, and makes the initramfs again when the driver went in" {
+  # Debian's DKMS compresses the modules (nvidia.ko.xz): looking for nvidia*.ko alone took a driver that went
+  # in for one that did not (VM install, 19 Dec)
+  grep -q 'ls "$T"/lib/modules/\*/updates/dkms/nvidia\*.ko\* >/dev/null 2>&1 && nvidia_in=1' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'roninos-install-nvidia" "\$T"' "$f"
+  grep -q 'roninos-install-nvidia' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+  grep -q 'nvidia_in' "$f"
+}
+
 fake_bcm_ids() {  # the Broadcom wl driver's list, as /usr/share/broadcom-sta/broadcom-sta.ids has it
   printf '# commented out devices are supported by a free driver\n# 14e44331 supported by b43\n14e44365\n14e443a0\n' > "$1"
   export RONINOS_PROBE_BCM_IDS="$1"
@@ -478,10 +621,10 @@ answers() {   # answers USERNAME PASSWORD
 install_env() { env RONINOS_LIVE_MEDIUM="$W/live" RONINOS_INSTALL_LOG="$W/log" RONINOS_INSTALL_LOCK="$W/lock" "$@"; }
 export -f install_env
 
-@test "the install refuses a password under 6 characters, and a user name the system has as a group" {
+@test "the install takes a short password (owner 18 Dec), and refuses a user name the system has as a group" {
   answers alex abc
   run install_env bash "$BACKEND" --config "$W/cfg"
-  [ "$status" -eq 1 ]; [[ $output == *"FAILED Use a password of at least 6 characters."* ]]
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED "* ]]; [[ $output != *"password"* ]]     # it stops later, at a check of its own
   answers audio s3cret-pw
   run install_env bash "$BACKEND" --config "$W/cfg"
   [ "$status" -eq 1 ]; [[ $output == *"FAILED That user name is already used by the system."* ]]
@@ -498,11 +641,11 @@ export -f install_env
 
 @test "closing the installer's window does not kill the install: it goes on and logs how it ends" {
   # the app reads the install's output; with the app gone, writing to it must not stop the install
-  answers alex abc
+  answers root s3cret-pw
   run bash -c '{ sleep 1; install_env bash "$0" --config "$1"; echo "rc=$?" > "$2/rc"; } | true' "$BACKEND" "$W/cfg" "$W"
   for i in $(seq 50); do [ -e "$W/rc" ] && break; sleep 0.1; done
   [ "$(cat "$W/rc")" = rc=1 ]
-  grep -q "FAILED: Use a password of at least 6 characters." "$W/log"
+  grep -q "FAILED: That user name can't be used." "$W/log"
 }
 
 @test "next to Windows, the shrunk partition's end is counted in the disk's own sectors (4096-byte disks too)" {
@@ -1128,4 +1271,60 @@ EOF2
   # it asked geoip.ubuntu.com, which sent the person's address to Canonical without saying so
   d="$BATS_TEST_DIRNAME/../packages/roninos-installer"
   ! grep -rqiE 'geoip|urllib|urlopen|timezone-guess' "$d/backend" "$d/tui/roninos_installer_tui" "$d/data" || false
+}
+
+# a sign-file as the kernel's (scripts/sign-file): PKCS#7 over the module, then the signature's
+# description and the magic line
+fake_sign_file() {
+  cat > "$1" <<'EOS'
+#!/bin/bash
+set -e
+key=$2; pub=$3; m=$4
+openssl x509 -inform DER -in "$pub" -out "$m.pem"
+openssl cms -sign -binary -noattr -nocerts -nosmimecap -md "$1" -signer "$m.pem" -inkey "$key" -in "$m" -outform DER -out "$m.p7s"
+cat "$m.p7s" >> "$m"
+printf '\0\0\2\0\0\0\0\0' >> "$m"; python3 -c "import struct,sys,os; sys.stdout.buffer.write(struct.pack('>I', os.path.getsize('$m.p7s')))" >> "$m"
+printf '~Module signature appended~\n' >> "$m"; rm -f "$m.pem" "$m.p7s"
+EOS
+  chmod +x "$1"
+}
+
+@test "the ISO's DKMS modules are signed with this PC's own key without being built again (owner 18 Dec: 38 of 99 s)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-sign-modules"
+  T=$(mktemp -d); d="$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"; mkdir -p "$d" "$T/var/lib/dkms"
+  fake_sign_file "$T/sign-file"
+  # the ISO's: signed with the build's key, which did not ship
+  openssl req -new -x509 -nodes -days 1 -subj "/CN=ISO build key/" -newkey rsa:2048 -keyout "$T/old.key" -outform DER -out "$T/old.pub" 2>/dev/null
+  # two small ELF files (objcopy wraps bytes in one; no compiler in the CI image)
+  printf 'module one' > "$T/a.bin"; objcopy -I binary -O elf64-x86-64 -B i386:x86-64 "$T/a.bin" "$d/one.ko"
+  printf 'module two' > "$T/b.bin"; objcopy -I binary -O elf64-x86-64 -B i386:x86-64 "$T/b.bin" "$T/two.ko"
+  "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$d/one.ko"; "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$T/two.ko"
+  xz --check=crc32 -c "$T/two.ko" > "$d/two.ko.xz"; chmod 600 "$d/two.ko.xz"
+  # this PC's
+  openssl req -new -x509 -nodes -days 1 -subj "/CN=this PC/" -newkey rsa:2048 -keyout "$T/var/lib/dkms/mok.key" -outform DER -out "$T/var/lib/dkms/mok.pub" 2>/dev/null
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"
+  [ "$status" -eq 0 ]
+  for m in "$d/one.ko" "$d/two.ko.xz"; do
+    run python3 "$BATS_TEST_DIRNAME/vm/modsig-verify.py" "$m" "$T/var/lib/dkms/mok.pub"
+    [ "$status" -eq 0 ]
+    ! python3 "$BATS_TEST_DIRNAME/vm/modsig-verify.py" "$m" "$T/old.pub" >/dev/null 2>&1 || false
+  done
+  # what the module is stays the same; its file keeps its mode
+  [ "$(stat -c %a "$d/two.ko.xz")" = 600 ]
+  xz -dc "$d/two.ko.xz" > "$T/two.out"; objcopy "$T/two.out" "$T/two.elf"; objcopy "$T/two.ko" "$T/two.ref"; cmp "$T/two.elf" "$T/two.ref"
+  # a module it cannot handle (another compression) fails it, so the install builds them all again
+  touch "$d/three.ko.zst"
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"
+  [ "$status" -ne 0 ]
+  # no key, or no sign-file: fails too
+  rm "$d/three.ko.zst" "$T/var/lib/dkms/mok.key"
+  RONINOS_SIGN_FILE="$T/sign-file" run "$s" "$T"; [ "$status" -ne 0 ]
+  rm -rf "$T"
+}
+
+@test "the install signs the modules without building them, and builds them again only when that fails" {
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q 'inroot dkms generate_mok' "$f"
+  grep -q '"$(dirname "$0")/roninos-install-sign-modules" "$T"' "$f"
+  grep -q 'roninos-install-sign-modules' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }

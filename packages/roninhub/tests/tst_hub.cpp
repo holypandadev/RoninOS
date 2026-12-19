@@ -993,6 +993,141 @@ private slots:
         QCOMPARE(debs->calls, QStringList{"remove thirdparty-app"});
     }
 
+    // The owner's PC 2026-12-18: Library offered "Remove" on RoninHub itself. A package on the
+    // protected list is part of RoninOS: its row can't be removed, and remove() refuses it too
+    // (the CLI's path included).
+    void library_never_offers_to_remove_part_of_roninos()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("protected-packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("# kept\nblender\nthirdparty-app\n");
+        list.close();
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(list.fileName()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_PROTECTED_PACKAGES"); });
+        make();
+        debs->installedList.insert("blender", "5.0-1");
+        debs->installedList.insert("krita", "5.2-1");
+        debs->installedList.insert("thirdparty-app", "1.0");
+        debs->fileList = {{"thirdparty-app", {}}};
+        fp->installedList << InstalledFlatpak{"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.1"};
+        hub->load();
+        QHash<QString, bool> removable;
+        for (const auto &r : hub->library()->rows())
+            removable.insert(r.appId + ' ' + r.kind, r.removable);
+        QCOMPARE(removable.size(), 4);
+        QCOMPARE(removable.value("org.blender.Blender deb", true), false);
+        QCOMPARE(removable.value("thirdparty-app deb", true), false);
+        QCOMPARE(removable.value("org.kde.krita deb", false), true);
+        QCOMPARE(removable.value("org.blender.Blender flatpak", false), true);   // the Flatpak is not the system's
+        const int row = [&] {
+            for (int i = 0; i < hub->library()->rowCount(); ++i)
+                if (hub->library()->rows().at(i).appId == "org.blender.Blender" && hub->library()->rows().at(i).kind == "deb")
+                    return i;
+            return -1;
+        }();
+        QCOMPARE(hub->library()->data(hub->library()->index(row), AppListModel::RemovableRole).toBool(), false);
+        QVERIFY(!hub->removable("org.blender.Blender", "deb"));
+        QVERIFY(!hub->removable("thirdparty-app", "deb"));
+        QVERIFY(hub->removable("org.kde.krita", "deb"));
+        QVERIFY(hub->removable("org.blender.Blender", "flatpak"));
+        hub->remove("org.blender.Blender", "deb");
+        hub->remove("thirdparty-app", "deb");
+        QVERIFY2(debs->calls.isEmpty(), qPrintable(debs->calls.join(", ")));
+        hub->remove("org.kde.krita", "deb");
+        QCOMPARE(debs->calls, QStringList{"remove krita"});
+    }
+
+    // The owner's PC 2026-12-18: the apps RoninOS preinstalls (Firefox, Loupe...) were nowhere in
+    // Library, so they could be neither kept knowingly nor removed. Installed ones get a row, named
+    // and drawn from their launcher, and remove() takes them out with apt (through the helper).
+    void library_lists_the_apps_roninos_preinstalls()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("removable-apps", "# preinstalled\nfirefox\nloupe\nroninhub\n");
+        write("protected-packages", "roninhub\n");
+        write("info/firefox.list", "/usr/lib/firefox\n/usr/share/applications/firefox.desktop\n");
+        write("data/applications/firefox.desktop", "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\n");
+        write("data/icons/hicolor/scalable/apps/firefox.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(dir.filePath("removable-apps")));
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(dir.filePath("protected-packages")));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_REMOVABLE_APPS");
+            qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        make();
+        debs->installedList.insert("firefox", "146.0-1");
+        debs->installedList.insert("roninhub", "0.5");   // on both lists: the protected one wins
+        debs->installedList.insert("nautilus", "48.0");  // on neither
+        hub->load();
+        const auto rows = rowsOf(hub->library());
+        QCOMPARE(rows.keys(), QStringList{"firefox"});   // loupe is not installed
+        const auto ff = rows.value("firefox");
+        QCOMPARE(ff.name, QStringLiteral("Firefox"));
+        QCOMPARE(ff.icon, dir.filePath("data/icons/hicolor/scalable/apps/firefox.svg"));
+        QCOMPARE(ff.kind, QStringLiteral("deb"));
+        QCOMPARE(ff.version, QStringLiteral("146.0-1"));
+        QCOMPARE(ff.detail, QStringLiteral(".deb · preinstalled"));
+        QVERIFY(ff.removable);
+        QVERIFY(hub->removable("firefox", "deb"));
+        // the question says Firefox is the default browser
+        QVERIFY2(hub->removeInfo("firefox", "deb").value("warning").toString().contains("default web browser"),
+                 qPrintable(hub->removeInfo("firefox", "deb").value("warning").toString()));
+        QVERIFY(hub->removeInfo("org.kde.krita", "deb").value("warning").toString().isEmpty());
+        hub->remove("roninhub", "deb");
+        hub->remove("nautilus", "deb");
+        QVERIFY2(debs->calls.isEmpty(), qPrintable(debs->calls.join(", ")));
+        hub->remove("firefox", "deb");
+        QCOMPARE(debs->calls, QStringList{"remove firefox"});
+        debs->installedList.remove("firefox");
+        finish(debs->jobs.last());
+        QVERIFY(rowsOf(hub->library()).isEmpty());
+    }
+
+    // In a VM 2026-12-19: Papers showed as "Print Preview" and Disks as "Disk Image Mounter": both
+    // packages install a hidden second launcher (NoDisplay=true), listed first by dpkg.
+    void library_names_an_app_from_its_visible_launcher()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("removable-apps", "papers\n");
+        write("protected-packages", "roninhub\n");
+        write("info/papers.list", "/usr/share/applications/org.gnome.Papers.previewer.desktop\n/usr/share/applications/org.gnome.Papers.desktop\n");
+        write("data/applications/org.gnome.Papers.previewer.desktop", "[Desktop Entry]\nType=Application\nName=Print Preview\nNoDisplay=true\nExec=papers-previewer\n");
+        write("data/applications/org.gnome.Papers.desktop", "[Desktop Entry]\nType=Application\nName=Papers\nExec=papers %U\n");
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(dir.filePath("removable-apps")));
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(dir.filePath("protected-packages")));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_REMOVABLE_APPS");
+            qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        make();
+        debs->installedList.insert("papers", "48.3-1");
+        hub->load();
+        QCOMPARE(rowsOf(hub->library()).value("papers").name, QStringLiteral("Papers"));
+    }
+
     // --- updates for apps installed from files ---
     QHash<QString, AppListModel::Row> rowsOf(AppListModel *m)
     {
@@ -1107,8 +1242,11 @@ private slots:
         hub->load();
         QVERIFY(discoverIds().contains("nvidia-settings"));
     }
+    // The owner's PC 2026-12-18: the card said "Recommended" but neither which driver ran (nouveau)
+    // nor which one Install puts in.
     void drivers_recommend_the_nvidia_driver()
     {
+        debs->candidates["roninos-nvidia"] = "620.70.10+4";
         machine(rtx3080("nouveau"));
         hub->load();
         QCOMPARE(hub->drivers().size(), 1);
@@ -1116,6 +1254,169 @@ private slots:
         QCOMPARE(driverRow().value("title").toString(), QStringLiteral("NVIDIA driver"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("For your GeForce RTX 3080 · better games and video"));
         QVERIFY(driverRow().value("recommended").toBool());
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+    }
+    void the_older_driver_says_its_version_and_modules()
+    {
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+2";
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+    }
+    // Once the NVIDIA driver runs, the card names its version and offers nothing to install.
+    void the_nvidia_driver_in_use_says_its_version()
+    {
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 620.70.10"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QString());
+        // installed, waiting for the restart: what runs now, nothing more to install
+        debs->installedList.insert("roninos-nvidia", "620.70.10+4");
+        machine(rtx3080("nouveau"))->newThisBoot.insert("roninos-nvidia");
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QString());
+    }
+    // The owner's PC 2026-12-19: the card said "In use: NVIDIA 620.70.10" but not which modules, and
+    // offered no other driver. A Turing, Ampere or Ada card runs either branch.
+    static QVariantMap choice(const QVariantMap &row, const QString &key)
+    {
+        for (const QVariant &c : row.value("choices").toList())
+            if (c.toMap().value("key").toString() == key)
+                return c.toMap();
+        return {};
+    }
+    void the_driver_in_use_names_its_modules_and_the_other_branch_is_offered()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+        QCOMPARE(driverRow().value("choices").toList().size(), 2);
+        const QVariantMap open = choice(driverRow(), "nvidia"), closed = choice(driverRow(), "nvidia-legacy");
+        QCOMPARE(open.value("label").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+        QVERIFY(open.value("current").toBool());
+        QVERIFY(open.value("recommended").toBool());
+        QCOMPARE(closed.value("label").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+        QVERIFY(!closed.value("current").toBool());
+        QVERIFY(!closed.value("recommended").toBool());
+        QVERIFY(!closed.value("detail").toString().isEmpty());
+        hub->switchDriver(0, "nvidia-legacy");
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+    }
+    void a_switched_driver_asks_for_a_restart_until_it_runs()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";   // 620 still loaded
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish switching drivers"));
+        QVERIFY(choice(driverRow(), "nvidia-legacy").value("current").toBool());
+        // after the restart: 580 runs, with its modules named, and 620 is offered back
+        machine(rtx3080("nvidia"))->nvidia = "580.196.11";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+        QVERIFY(!choice(driverRow(), "nvidia").value("current").toBool());
+        QVERIFY(choice(driverRow(), "nvidia").value("recommended").toBool());
+    }
+    void only_the_driver_a_card_can_run_is_offered()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        // Blackwell runs only the open modules
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2b85] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QVERIFY(choice(driverRow(), "nvidia-legacy").isEmpty());
+        hub->switchDriver(0, "nvidia-legacy");
+        QVERIFY(!debs->calls.contains("driver nvidia-legacy"));
+        // a Pascal card runs only 580
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QVERIFY(choice(driverRow(), "nvidia").isEmpty());
+        hub->switchDriver(0, "nvidia");
+        QVERIFY(!debs->calls.contains("driver nvidia"));
+    }
+    // The owner 2026-12-19: Open showed nothing while the app started. The app opening says so until
+    // its window takes the focus from RoninHub, or for 10 s at most.
+    // audit 19 Dec: Open read the launcher with QSettings, which takes an Exec line with quotes or
+    // commas apart, and split it itself: such an app never opened, silently. GLib's launcher reads
+    // it as the desktop entry rules say (field codes, quoting, Terminal=true).
+    void open_starts_a_deb_app_through_its_launcher_with_gio()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("info/tool.list", "/usr/share/applications/tool.desktop\n");
+        write("data/applications/tool.desktop", "[Desktop Entry]\nType=Application\nName=Tool\nExec=sh -c \"echo a, b\" %U\n");
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        wireRestart();
+        hub->load();
+        QVERIFY(hub->open("tool", "deb"));
+        QVERIFY2(commands->calls.contains("gio launch " + dir.filePath("data/applications/tool.desktop")), qPrintable(commands->calls.join(", ")));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        // gio could not start it: no "Opening"
+        hub->setWindowActive(false);   // its window came
+        hub->setWindowActive(true);
+        commands->exitCode = 1;
+        QVERIFY(!hub->open("tool", "deb"));
+        QCOMPARE(hub->opening(), QString());
+    }
+    // gio launch leaves the app it starts with gio's output: a pipe RoninHub closed once gio was done,
+    // so an app that wrote a line died of SIGPIPE (seen in a VM, 19 Dec). Output nobody reads goes nowhere.
+    void a_program_a_command_starts_outlives_the_command()
+    {
+        QTemporaryDir dir;
+        const QString done = dir.filePath("done");
+        ProcessCommands commands;
+        QCOMPARE(commands.run("sh", {"-c", "(sleep 0.3; echo talk; echo talk >&2; touch \"$0\") &", done}), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(done), 3000);
+        // what a caller reads is still read
+        QString out;
+        QCOMPARE(commands.run("sh", {"-c", "echo hello"}, &out), 0);
+        QCOMPARE(out.trimmed(), QStringLiteral("hello"));
+    }
+    void open_says_the_app_is_opening_until_its_window_comes()
+    {
+        files->images << InstalledAppImage{"tool", "Tool", "/bin/true", {}, {}, false};
+        hub->load();
+        QSignalSpy changed(hub, &Hub::openingChanged);
+        QVERIFY(hub->open("tool", "appimage"));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        QVERIFY(changed.count() >= 1);
+        hub->setWindowActive(false);   // the app's window came and took the focus
+        QCOMPARE(hub->opening(), QString());
+        // an app that never shows a window: the sign goes after 10 s
+        hub->setWindowActive(true);
+        QVERIFY(hub->open("tool", "appimage"));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->opening(), QString(), 11000);
+        // a launch that fails shows nothing
+        QVERIFY(!hub->open("missing", "appimage"));
+        QCOMPARE(hub->opening(), QString());
     }
     void drivers_ask_to_turn_off_secure_boot_first()
     {
@@ -1137,6 +1438,13 @@ private slots:
         finish(debs->jobs.last());
         QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish installing it"));
+        // restarted, and the card still runs on the basic driver: never "restart" again for ever
+        // (audit 19 Dec); it can be installed again
+        hub->setRestartState(restartFile(), QStringLiteral("a-later-boot"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("It's installed but didn't start. Install it again, then restart."));
+        QVERIFY(driverRow().value("failed").toBool());
     }
     // The restart notice (spec 2026-12-11-roninhub-desktop-settings).
     void staged_system_update_asks_for_a_restart()
@@ -1329,7 +1637,7 @@ private slots:
         QFile::remove(restartFile());
         wireRestart();
         hub->setDriverFailedFile(failedFile);
-        machine(rtx3080("nouveau"));
+        machine(rtx3080("nouveau"))->newThisBoot.insert("roninos-nvidia");   // the other user's install, this boot
         debs->installedList.insert("roninos-nvidia", "1");
         hub->load();
         QCOMPARE(driverRow().value("failed").toBool(), true);

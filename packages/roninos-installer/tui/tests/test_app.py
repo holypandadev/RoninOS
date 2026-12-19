@@ -3,12 +3,13 @@ import re
 import stat
 
 import pytest
-from textual.widgets import Static
+from textual.widgets import Input, Static
 
 from conftest import APP_FIXTURES, FIXTURES, HERE
 from helpers import PASSWORD, screen_text, type_text, wait_for
 from roninos_installer_tui.app import InstallerApp
 from roninos_installer_tui.paths import Paths
+from roninos_installer_tui import probe as pr
 
 pytestmark = pytest.mark.asyncio
 SIZE = (120, 36)
@@ -231,6 +232,20 @@ async def jump_to_confirm(app, pilot, disk_index=1):
     m.choose_disk(disk_index)
     await app.go("confirm")
     await pilot.pause()
+
+
+async def test_done_screen_says_what_did_not_go_in(fake_env, monkeypatch):
+    """A part that could not go in (Nvidia's driver) is said on the last screen, not only in the log (audit 19 Dec)."""
+    monkeypatch.setenv("FAKE_MODE", "note")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "done", what="done step")
+        await wait_for(pilot, lambda: "RoninOS is installed." in screen_text(app), what="done screen drawn")
+        text = screen_text(app)
+        assert "NVIDIA's driver could not be installed" in text and "RoninHub" in text
+        assert app.focused.id == "restart"
 
 
 async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatch):
@@ -507,3 +522,61 @@ async def test_the_first_key_or_click_tells_the_screen_helper_someone_is_here(fa
         await pilot.pause()
         await pilot.click("#next")
         await wait_for(pilot, lambda: flag.exists(), what="the file the first click makes")
+
+
+async def test_a_short_password_is_allowed_with_a_hint(fake_env):
+    # owner 18 Dec: "recomienda uno largo, pero no obligues a poner uno largo"
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        await type_text(pilot, "tester")
+        app.screen.query_one("#password", Input).focus()
+        await type_text(pilot, "abc")
+        await pilot.pause()
+        assert note(app, "password") == "A longer password is safer: 12 characters or more."
+        app.screen.query_one("#confirm", Input).focus()
+        await type_text(pilot, "abc")
+        await pilot.pause()
+        assert app.model.password_problem == "" and app.model.passwords_match, app.model.password
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: app.model.step != "account",
+                       what=f"the step after the account ({app.model.username_problem!r} {app.model.hostname_problem!r})")
+
+
+async def test_enter_on_the_disk_step_never_goes_back(fake_env, monkeypatch):
+    # owner 18 Dec: on his PC the disks took a while to show; Enter then went Back (the only button
+    # with focus while "Looking for disks" showed), so he had to click Next with the mouse
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe.json"))
+    monkeypatch.setenv("FAKE_PROBE_DELAY", "3")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        await app.go("disk")
+        await pilot.pause()
+        assert app.model.probing
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.model.step == "disk"
+        await wait_for(pilot, lambda: app.model.disks, what="the disks", timeout=15)
+        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "disks", what="the disk list focused")
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: app.model.step == "how", what="the next step")
+
+
+async def test_the_summary_says_where_the_nvidia_driver_comes_from(fake_env, monkeypatch):
+    # owner 18 Dec: he expected Nvidia's driver installed by the installer; it says so, and what it needs:
+    # 620 is on the USB stick (owner 19 Dec), 580 comes from the internet
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia"}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA, installed with RoninOS" in screen_text(app) and "internet" not in screen_text(app)
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia-legacy"}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA, downloaded while it installs (needs internet)" in screen_text(app)
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": false, "nvidiaDriver": ""}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA" not in screen_text(app)

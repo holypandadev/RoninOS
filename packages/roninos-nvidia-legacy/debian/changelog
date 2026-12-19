@@ -1,3 +1,13 @@
+roninos-nvidia-legacy (580.196.11+5) trixie; urgency=medium
+
+  * nvidia-smi (in nvidia-driver-cuda: Nvidia's nvidia-smi package is an
+    empty one), NVDEC (libnvcuvid1) and NVENC (libnvidia-encode1) are
+    installed with the driver: nothing in Nvidia's repository pulled them
+    in, so nvidia-smi was missing and hardware video decoding in browsers
+    and recording in Steam or OBS had no library to use.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 19 Dec 2026 09:17:19 -0400
+
 roninos-nvidia-legacy (580.196.11+4) trixie; urgency=medium
 
   * The shell's video memory profile also covers DMS 2.2's processes (dms,

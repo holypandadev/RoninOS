@@ -20,7 +20,7 @@ Item {
             textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root.name.length ? root.name.charAt(0).toUpperCase() : ""
-            color: "#ffffff"
+            color: Theme.textOnAccent
             font.family: Theme.font
             font.pixelSize: Math.round(root.size * 0.4)
             font.weight: Font.DemiBold

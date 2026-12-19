@@ -51,6 +51,13 @@ all_at() { # list: each package at the version the list gives
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
   [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
   [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
+  # nvidia-smi (owner 19 Dec: missing; Nvidia's package of that name is an empty one, the command is in
+  # nvidia-driver-cuda), and NVDEC and NVENC: nothing in Nvidia's repository pulls them in, and
+  # nvidia-vaapi-driver, Steam's recording and OBS use them
+  for p in nvidia-driver-cuda libnvcuvid1 libnvidia-encode1; do
+    [[ "$d" == *"$p (= $v)"* ]] || { echo "620 lacks $p"; false; }
+    [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)" == *"$p (= $lv)"* ]] || { echo "580 lacks $p"; false; }
+  done
   l=$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)
   [[ "$l" == *"nvidia-kernel-dkms (= $lv)"* ]]; [[ "$l" == *"nvidia-vulkan-icd:i386 (= $lv)"* ]]
   [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Conflicts)" == *roninos-nvidia-legacy* ]]
@@ -100,6 +107,7 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
+  command -v nvidia-smi
 }
 
 @test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
@@ -114,6 +122,7 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+  command -v nvidia-smi
   # the suspend services NVreg_PreserveVideoMemoryAllocations needs are on
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-suspend.service /etc/systemd/system/systemd-hibernate.service.wants/nvidia-hibernate.service
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-resume.service
@@ -152,7 +161,7 @@ all_at() { # list: each package at the version the list gives
   dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
   ls /var/cache/apt/archives/nvidia-driver_580*.deb
   # with the pin in, removing 620 takes the X driver down to 580, from the download just made
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }

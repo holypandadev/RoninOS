@@ -354,7 +354,7 @@ private slots:
         QVERIFY2(runs[0].endsWith("install --no-remove -- roninos-nvidia-legacy-pin"), qPrintable(runs[0]));
         // 580 is downloaded while 620 is still in: a download that fails has removed nothing
         QVERIFY2(runs[1].contains(" -d ") && runs[1].endsWith("install --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[1]));
-        QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd"), qPrintable(runs[2]));
+        QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras"), qPrintable(runs[2]));
         QVERIFY2(runs[3].endsWith("install --no-remove --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[3]));
         // apt open in a terminal, or a check running: wait for the lock instead of failing
         QVERIFY2(runs[0].contains("DPkg::Lock::Timeout=120"), qPrintable(runs[0]));
@@ -613,6 +613,56 @@ private slots:
         // it says what would go, and that leaving that update out lets the rest through
         QVERIFY2(started.error().message().contains("would remove firefox"), qPrintable(started.error().message()));
         QVERIFY2(started.error().message().contains("Leave out"), qPrintable(started.error().message()));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // RoninHub itself is never removed, even recorded as installed from a file: apt's simulation
+    // shows it would go, and it is on the protected list.
+    void remove_deb_refuses_roninhub()
+    {
+        fakeApt("Remv roninhub [1.0]");
+        QDir().mkpath(state.path() + "/files");
+        QFile record(state.path() + "/files/roninhub");
+        QVERIFY(record.open(QIODevice::WriteOnly));
+        record.close();
+        polkit.allowNow = {"org.roninos.hub.remove"};
+        QDBusMessage call = callHelper("RemoveDeb");
+        call << QStringLiteral("roninhub");
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        polkit.allowNow.clear();
+        QFile::remove(record.fileName());
+        QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemoveSystem"));
+        QVERIFY2(!text(state.path() + "/apt.log").contains("-y remove"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // An app RoninOS preinstalls (data/removable-apps, the helper's own copy) can be removed when
+    // apt removes only it; the file manager, not on that list and no store app, is refused.
+    void remove_deb_takes_a_preinstalled_app_and_refuses_the_rest()
+    {
+        fakeApt("Remv firefox [146.0]");
+        polkit.allowNow = {"org.roninos.hub.remove"};
+        QSignalSpy finished(service, &HubService::Finished);
+        QDBusMessage call = callHelper("RemoveDeb");
+        call << QStringLiteral("firefox");
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().name() + ": " + w.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        const QString log = text(state.path() + "/apt.log");
+        QVERIFY2(log.contains(QRegularExpression("^-q -o .* -y remove -- firefox$", QRegularExpression::MultilineOption)), qPrintable(log));
+        QVERIFY2(!log.contains("purge") && !log.contains("autoremove"), qPrintable(log));
+        fakeApt("Remv nautilus [48.0]");
+        QDBusMessage other = callHelper("RemoveDeb");
+        other << QStringLiteral("nautilus");
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(other, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(refused.isFinished(), 20000);
+        polkit.allowNow.clear();
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
+        QVERIFY2(!text(state.path() + "/apt.log").contains("remove"), qPrintable(text(state.path() + "/apt.log")));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }

@@ -1,0 +1,51 @@
+#!/bin/sh
+# Nvidia's 620 driver on the USB stick for the installer (owner 19 Dec): live/nvidia-debs.sh put
+# its packages in the pool. Here the Debian packages it needs that the image lacks join them, the
+# pool gets its index, and its kernel module is built for the image's kernel: the install puts it in
+# with no internet and no build (roninos-install-nvidia). Nothing of it is installed here.
+set -e
+d=/usr/share/roninos-installer/nvidia
+p=$d/pool
+ls "$p"/roninos-nvidia_*.deb >/dev/null
+index() {
+  (cd "$p" && for f in *.deb; do
+     dpkg-deb -f "$f"; echo "Filename: ./$f"; echo "Size: $(stat -c %s "$f")"
+     echo "SHA256: $(sha256sum "$f" | cut -d' ' -f1)"; echo
+   done) > "$p/Packages"
+}
+index
+w=$(mktemp -d)
+mkdir -p "$w/parts" "$w/lists/partial" "$w/archives/partial"
+echo "deb [trusted=yes] file:$p ./" > "$w/parts/pool.list"
+# the image's own sources and the pool: apt fetches into the pool what Debian must give
+cp /etc/apt/sources.list.d/* "$w/parts/" 2>/dev/null || true
+[ -s /etc/apt/sources.list ] && cp /etc/apt/sources.list "$w/parts/main.list"
+o="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=$w/parts -o Dir::State::Lists=$w/lists -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
+apt-get -q $o update >/dev/null
+apt-get -y -q $o --download-only -o Dir::Cache::archives="$w/archives" install roninos-nvidia
+mv "$w"/archives/*.deb "$p/" 2>/dev/null || true
+index
+# the pool alone must be enough, as on a PC with no internet
+rm -rf "$w/parts"/* "$w/lists"; mkdir -p "$w/lists/partial"
+echo "deb [trusted=yes] file:$p ./" > "$w/parts/pool.list"
+apt-get -q $o update >/dev/null
+apt-get -s -q $o install roninos-nvidia > "$w/sim"
+grep -q '^Inst roninos-nvidia ' "$w/sim"
+# the kernel module, built for the image's kernel with the source the driver's own package carries,
+# and the compiler it asks for (g++) only while it builds: the image stays as it was
+k=$(ls /lib/modules | sort -V | tail -n 1)
+f=$(ls "$p"/nvidia-kernel-open-dkms_*.deb)
+dpkg-query -W -f='${binary:Package}\n' | sort > "$w/before"
+apt-get -y -q $o install --no-install-recommends g++ >/dev/null
+v=$(dpkg-deb -f "$f" Version); v=${v#*:}; v=${v%-*}
+dpkg-deb -x "$f" "$w/src"
+cp -a "$w/src/usr/src/nvidia-$v" /usr/src/
+dkms add -m nvidia -v "$v"
+dkms build -m nvidia -v "$v" -k "$k"
+dkms mktarball -m nvidia -v "$v" -k "$k" --archive "$d/nvidia-$v-$k.dkms.tar.gz"
+dkms remove -m nvidia -v "$v" --all
+dpkg-query -W -f='${binary:Package}\n' | sort | comm -13 "$w/before" - > "$w/added"
+[ ! -s "$w/added" ] || dpkg --purge $(cat "$w/added")
+rm -rf "/usr/src/nvidia-$v" "$w"
+tar -tzf "$d/nvidia-$v-$k.dkms.tar.gz" | grep -q "/$k/.*/nvidia\.ko"
+ls -la "$d"

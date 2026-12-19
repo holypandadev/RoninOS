@@ -67,6 +67,10 @@ struct IMachine {
     virtual ~IMachine() = default;
     virtual QString lspci() = 0;                  // `lspci -nnk`
     virtual QByteArray secureBootVariable() = 0;  // the SecureBoot EFI variable; empty when missing
+    virtual QString nvidiaVersion() = 0;          // /sys/module/nvidia/version; empty when it isn't loaded
+    // the package went in after this boot (dpkg's file list is newer than the boot): a driver's
+    // module can't run before a restart. For every user, the installer's install too.
+    virtual bool installedThisBoot(const QString &package) { Q_UNUSED(package); return false; }
 };
 
 struct InstalledAppImage {

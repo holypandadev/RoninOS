@@ -20,9 +20,9 @@ Rectangle {
     border.color: Theme.line
     gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: "#1c0c0e" }
-        GradientStop { position: 0.6; color: "#141416" }
-        GradientStop { position: 1.0; color: "#0e0e10" }
+        GradientStop { position: 0.0; color: Theme.heroFrom }
+        GradientStop { position: 0.6; color: Theme.heroMid }
+        GradientStop { position: 1.0; color: Theme.heroTo }
     }
     onCountChanged: if (current >= count) current = 0
 
@@ -47,7 +47,7 @@ Rectangle {
         width: parent.width * 0.52
         height: width * 9 / 16
         radius: 12
-        color: "#000000"
+        color: Theme.shotBg
         border.color: Theme.line2
         clip: true
         Image {
@@ -112,8 +112,8 @@ Rectangle {
                 objectName: "heroInstall"
                 kind: info.installedKind ? "secondary" : "primary"
                 width: Math.max(implicitWidth, 110)
-                text: info.status === "waiting" ? "Waiting" : info.status === "running" ? (info.percent || 0) + "%" : info.installedKind ? "Open" : "Install"
-                enabled: !info.status
+                text: info.status === "waiting" ? "Waiting" : info.status === "running" ? (info.percent || 0) + "%" : info.installedKind ? (Hub.opening === root.appId ? "Opening…" : "Open") : "Install"
+                enabled: !info.status && Hub.opening !== root.appId
                 onClicked: info.installedKind ? Hub.open(root.appId, info.installedKind) : Hub.install(root.appId, info.preferredKind)
             }
             PillButton { text: "Details"; onClicked: root.openApp(root.appId) }

@@ -1,3 +1,36 @@
+roninhub (0.1.23) trixie; urgency=medium
+
+  * An NVIDIA driver installed before this boot that still doesn't run says
+    so and can be installed again, instead of asking for a restart for ever;
+    one installed during this boot (by any user, or the installer) asks for
+    the restart.
+  * Open starts apps through GLib's launcher (gio launch), which reads their
+    launcher as the desktop entry rules say: an Exec line with quotes or
+    commas made Open do nothing.
+  * The Drivers page reads apt's versions in any language: on a PC in
+    Spanish it showed no version and no other driver to switch to.
+  * Moving a PC from the 620 driver to 580 takes out 620's tile compiler
+    (libnvidia-tileiras, which now comes with nvidia-smi) too: it kept apt
+    from taking the rest down to 580.
+  * Drivers names the kernel modules of the NVIDIA driver in use and lists
+    the branches the card runs (620 open or 580 proprietary for Turing to
+    Ada) with Switch; a switch asks for a restart until it runs.
+  * Open says "Opening…" until the app's window comes, or for 10 s.
+  * Library offers no Remove for a part of RoninOS (RoninHub itself): it says
+    "Part of RoninOS", and Hub and roninhub --cli remove refuse it too.
+  * Library lists the apps RoninOS preinstalls (Firefox, Zed, Showtime,
+    Loupe, Decibels, Papers, Flatseal, Disks, PeaZip) so they can be kept or
+    removed; the helper takes them out with apt remove, never a protected
+    package. Removing Firefox says it is the default web browser. An app is
+    named from the launcher the app menu shows, not a hidden one (Papers was
+    "Print Preview", Disks "Disk Image Mounter").
+  * Drivers say which driver runs now and which NVIDIA driver Install puts
+    in, with its version and kernel modules.
+  * RoninHub turns light with the desktop's light mode, live, and switching
+    the mode also sets GTK's theme and colour scheme.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:11:49 -0400
+
 roninhub (0.1.22) trixie; urgency=medium
 
   * At shutdown (SIGTERM) the helper stops once an install or removal running is

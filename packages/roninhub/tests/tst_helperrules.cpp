@@ -118,6 +118,26 @@ private slots:
         for (const QString &p : protectedPackages())
             QVERIFY2(validPackageName(p), qPrintable(p));
     }
+    // The apps RoninOS preinstalls that Library lets you keep or remove: none of them is on the
+    // protected list (data/removable-apps as it is, comments left out), and the file manager and
+    // the terminal are not among them.
+    void removable_apps_are_never_protected()
+    {
+        QSet<QString> listed;
+        for (const QString &line : QString::fromUtf8(removableAppsList()).split(QLatin1Char('\n')))
+            if (!line.trimmed().isEmpty() && !line.trimmed().startsWith(QLatin1Char('#')))
+                listed.insert(line.trimmed());
+        for (const char *p : {"firefox", "zed", "showtime", "loupe", "decibels", "papers", "flatseal", "gnome-disk-utility", "peazip"})
+            QVERIFY2(listed.contains(QLatin1String(p)) && removableApps().contains(QLatin1String(p)), p);
+        for (const char *p : {"nautilus", "gnome-terminal"})
+            QVERIFY2(!listed.contains(QLatin1String(p)) && !removableApps().contains(QLatin1String(p)), p);
+        QSet<QString> both = listed;
+        both.intersect(protectedPackages());
+        QVERIFY2(both.isEmpty(), qPrintable(QStringList(both.values()).join(' ')));
+        QCOMPARE(removableApps(), listed);
+        for (const QString &p : listed)
+            QVERIFY2(validPackageName(p), qPrintable(p));
+    }
     // The graphics drivers RoninHub may install, by fixed name only.
     void driver_names_map_to_roninos_packages()
     {
@@ -134,7 +154,7 @@ private slots:
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
             {"-y", "-d", "install", "--allow-downgrades", "--", "roninos-nvidia-legacy"},
             // with the pin in, removing 620 makes apt take its 580 packages back down (CI 2026-12-15)
-            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
+            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd", "libnvidia-tileiras"},
             {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());

@@ -1,0 +1,63 @@
+Description: move and resize an X11 window when it asks (_NET_WM_MOVERESIZE)
+ Hyprland lists _NET_WM_MOVERESIZE as supported but drops the request, so an X11 app that draws
+ its own title bar (Steam) cannot be moved by it. It now starts the same drag as an xdg_toplevel's
+ move or resize request.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/desktop/view/window/X11Backend.cpp
++++ b/src/desktop/view/window/X11Backend.cpp
+@@ -215,6 +215,17 @@
+     });
+     m_listeners.activate    = surface->m_events.activate.listen([this] { m_events.activationRequest.emit(); });
+     m_listeners.pong        = surface->m_events.pong.listen([this] { m_events.pong.emit(); });
++    // RoninOS: _NET_WM_MOVERESIZE, as the Wayland backend's move and resize requests
++    m_listeners.moveResize = surface->m_events.moveResize.listen([this](uint32_t direction) {
++        using E = eBackendResizeEdge;
++        static constexpr E EDGES[] = {E::BACKEND_RESIZE_EDGE_TOP_LEFT,     E::BACKEND_RESIZE_EDGE_TOP,         E::BACKEND_RESIZE_EDGE_TOP_RIGHT,
++                                      E::BACKEND_RESIZE_EDGE_RIGHT,        E::BACKEND_RESIZE_EDGE_BOTTOM_RIGHT, E::BACKEND_RESIZE_EDGE_BOTTOM,
++                                      E::BACKEND_RESIZE_EDGE_BOTTOM_LEFT,  E::BACKEND_RESIZE_EDGE_LEFT};
++        if (direction == 8)
++            m_events.moveRequest.emit();
++        else if (direction < 8)
++            m_events.resizeRequest.emit(EDGES[direction]);
++    });
+ }
+ 
+ void CX11Backend::attach(PHLWINDOWREF window) {
+--- a/src/desktop/view/window/X11Backend.hpp
++++ b/src/desktop/view/window/X11Backend.hpp
+@@ -82,6 +82,7 @@
+             CHyprSignalListener setGeometry;
+             CHyprSignalListener activate;
+             CHyprSignalListener pong;
++            CHyprSignalListener moveResize;
+         } m_listeners;
+     };
+ }
+--- a/src/xwayland/XSurface.hpp
++++ b/src/xwayland/XSurface.hpp
+@@ -60,6 +60,8 @@
+         CSignalT<>     pong;
+ 
+         CSignalT<>     activate;
++        // RoninOS: _NET_WM_MOVERESIZE's direction (0-7 a resize edge, 8 move)
++        CSignalT<uint32_t> moveResize;
+     } m_events;
+ 
+     struct {
+--- a/src/xwayland/XWM.cpp
++++ b/src/xwayland/XWM.cpp
+@@ -485,6 +485,12 @@
+         XSURF->m_events.stateChanged.emit();
+     } else if (e->type == HYPRATOMS["_NET_ACTIVE_WINDOW"]) {
+         XSURF->m_events.activate.emit();
++    } else if (e->type == HYPRATOMS["_NET_WM_MOVERESIZE"]) {
++        // RoninOS: an X11 app that draws its own title bar (Steam) moves and resizes its window
++        // through the window manager, as an xdg_toplevel's move and resize requests do.
++        // data32[2]: 0-7 the edge or corner, 8 move; 9-10 are keyboard ones, 11 cancels.
++        if (e->format == 32 && e->data.data32[2] <= 8)
++            XSURF->m_events.moveResize.emit(e->data.data32[2]);
+     } else if (e->type == HYPRATOMS["XdndStatus"]) {
+         if (m_dndDataOffers.empty() || !m_dndDataOffers.at(0)->getSource()) {
+             LOG(Log::TRACE, "[xwm] Rejecting XdndStatus message: nothing to get");

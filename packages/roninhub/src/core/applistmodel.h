@@ -25,6 +25,7 @@ public:
         GroupRole,   // Updates: "system" (at restart) or "apps" (right away)
         KeyRole,     // Updates: "<kind>:<id>", unique across formats
         SelectedRole,  // Updates: chosen to install
+        RemovableRole, // Library: false for a package that is part of RoninOS
     };
     struct Row {
         QString appId, name, summary, icon;
@@ -39,6 +40,7 @@ public:
         QString key;     // Updates: "<kind>:<id>"
         QString jobKey;  // the job whose progress the row shows; empty: its appId
         bool selected = false;
+        bool removable = true;
     };
 
     using QAbstractListModel::QAbstractListModel;

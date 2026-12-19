@@ -416,6 +416,46 @@ private slots:
         QCOMPARE(d.mode(), QStringLiteral("light"));
     }
 
+    // The owner's PC 2026-12-18: GTK apps stayed dark in light mode. After the switch RoninHub sets
+    // GTK's theme and colour scheme too, as a safety net.
+    void mode_sets_the_gtk_theme_too()
+    {
+        DesktopSettings d(&cmd, looks(), home.path());
+        cmd.calls.clear();
+        d.setMode("light");
+        QCOMPARE(cmd.calls, (QStringList{"dms ipc call theme light",
+                                         "gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3",
+                                         "gsettings set org.gnome.desktop.interface color-scheme prefer-light"}));
+        cmd.calls.clear();
+        d.setMode("dark");
+        QCOMPARE(cmd.calls, (QStringList{"dms ipc call theme dark",
+                                         "gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark",
+                                         "gsettings set org.gnome.desktop.interface color-scheme prefer-dark"}));
+        // a mode that isn't one changes nothing
+        cmd.calls.clear();
+        d.setMode("blue");
+        QVERIFY(cmd.calls.isEmpty());
+    }
+    // Switched in the shell's own panel: RoninHub follows at once (its window turns light or dark).
+    void mode_follows_a_switch_made_in_the_shell()
+    {
+        QDir().mkpath(QFileInfo(sessionPath()).path());   // the shell's folder
+        DesktopSettings d(&cmd, looks(), home.path());
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        QSignalSpy changed(&d, &DesktopSettings::changed);
+        QFile f(sessionPath() + ".new");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"isLightMode\": true, \"wallpaperPath\": \"/x.jpg\"}");
+        f.close();
+        QVERIFY(QFile::rename(f.fileName(), sessionPath()));   // written as the shell does, by rename
+        QTRY_COMPARE(d.mode(), QStringLiteral("light"));
+        QVERIFY(changed.size() >= 1);
+        QFile g(sessionPath());
+        QVERIFY(g.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        g.write("{\"isLightMode\": false}");
+        g.close();
+        QTRY_COMPARE(d.mode(), QStringLiteral("dark"));
+    }
     void mode_without_dms_goes_to_the_session_file()
     {
         cmd.exitCode = 1;

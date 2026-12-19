@@ -1,4 +1,15 @@
 roninos-desktop
+# the apps RoninOS comes with: recommended by roninos-desktop (removable from RoninHub's Library),
+# and the ISO is built without recommends
+firefox
+zed
+showtime
+loupe
+decibels
+papers
+flatseal
+gnome-disk-utility
+peazip
 live-boot
 live-config
 live-config-systemd

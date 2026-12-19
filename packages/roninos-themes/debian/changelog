@@ -1,3 +1,10 @@
+roninos-themes (0.1.1) trixie; urgency=medium
+
+  * Bibata is the system's default cursor (x-cursor-theme, priority 100):
+    Steam's window showed Adwaita's cursor (owner 19 Dec).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 19 Dec 2026 10:31:47 -0400
+
 roninos-themes (0.1.0) trixie; urgency=medium
 
   * Hatter icon theme KDE variants (Hatter-kde, Hatter-kde-dark, Hatter-kde-light)

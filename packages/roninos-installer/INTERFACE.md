@@ -33,6 +33,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
     }
   ],
   "nvidia": true,
+  "nvidiaDriver": "nvidia",
   "broadcomWl": false,
   "secureBoot": true
 }
@@ -40,6 +41,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 
 - `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids). Like Nvidia's, that driver needs Secure Boot off, so it is asked about too.
 - `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
+- `nvidiaDriver`: the Nvidia driver the install puts in (roninos-install-nvidia; owner 18 Dec): 620 from the USB stick, built for its kernel already (owner 19 Dec), else from the internet: `nvidia` (620, Turing and newer, PCI device id 0x1e00 on), `nvidia-legacy` (580, Maxwell to Volta, 0x1340 to 0x1dff) or "" (older cards keep nouveau). Not with Secure Boot on. When it cannot go in, what went in of it is taken out, the install goes on with the basic driver, says so on its last screen (`NOTE`) and leaves /var/lib/roninos/nvidia-pending; RoninHub's Drivers page offers the driver.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
 - `contents`: what is on the disk, from its partitions' kinds (mounted or not): any of "Windows", "Linux", "encrypted data", "BitLocker", "data". EFI, Microsoft reserved and Windows recovery partitions are not counted. Empty only when the disk has no other partition; the card then says "empty".
@@ -77,8 +79,10 @@ Standard output, one line per event:
 ```
 PROGRESS 12 Preparing the disk
 PROGRESS 64 Copying the system
+NOTE NVIDIA's driver could not be installed. RoninHub's Drivers page can put it in.
 DONE
 ```
+`NOTE` lines are parts that did not go in without failing the install; the app shows them on its last screen.
 or, on failure, a last line
 ```
 FAILED Plain words for the person
@@ -88,6 +92,6 @@ FAILED Plain words for the person
 ## 3. Rules the app enforces before step 5
 
 - Username: `^[a-z_][a-z0-9_-]{0,31}$`, not `root`, `ronin`, or any name in `/etc/passwd` or `/etc/group` (the install checks both again before it touches a disk).
-- Password: at least 6 characters; confirm must match.
+- Password: any, not empty, no line break; under 12 characters the app recommends a longer one (owner 18 Dec); confirm must match.
 - Computer name: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`; suggested as `<username>-pc` until the person edits it.
 - Restart at the end: `systemctl reboot`.

@@ -36,6 +36,23 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -rq '/home/ronin' "$home/.config/dms" "$home/.local/state/dms" || false
 }
 
+@test "panels and pop-ups start at 80% opacity with a 48 px background blur; title bars stay as they are (owner 19 Dec)" {
+  setup_home
+  s="$home/.config/dms/settings.json"
+  [ "$(jq -r .popupTransparency "$s")" = 0.8 ]   # Settings > Theme > Surfaces: opacity
+  [ "$(jq -r .blurEnabled "$s")" = true ]          # ... Background blur
+  [ "$(jq -r .blurStrength "$s")" = 48 ]
+  # DMS's own windows (Settings), whose title bars broke see-through, stay opaque: they no longer
+  # follow the surfaces (Settings > Floating windows > Override); their inner layers stay as before
+  [ "$(jq -r .floatingWindowSyncGlobal "$s")" = false ]
+  [ "$(jq -r .floatingWindowTransparency "$s")" = 1 ]
+  [ "$(jq -r .floatingWindowForegroundTransparency "$s")" = 0.5 ]
+  # the bar keeps following the surfaces' style (DMS compares it with the opacity only when migrating)
+  [ "$(jq -r '.barConfigs[0].followInterfaceStyle' "$s")" = true ]
+  # Hyprland's title bars keep their own solid colour: no opacity or blur rule touches them
+  out=$(hyprdump); grep -qx 'bar_color=rgb(272c31)' <<<"$out"
+}
+
 @test "the dock starts with Firefox, RoninHub, Terminal, Files and Settings pinned" {
   setup_home
   [ "$(jq -c .dockPins.dock "$home/.local/state/dms/session.json")" = '["firefox","org.roninos.Hub","org.gnome.Terminal","org.gnome.Nautilus","dms_settings"]' ]
@@ -114,9 +131,206 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   setup_home
   t="$home/.config/hypr/roninos/titlebars.lua"
   [ -f "$t" ]
-  for app in discord firefox Nautilus Terminal quickshell duxlabs Zed zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
+  for app in discord firefox Nautilus Terminal quickshell duxlabs zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
     grep -q "$app" "$t"
   done
+}
+
+@test "Zed gets RoninOS's title bar; Steam keeps only its own, which drags it (owner 18 and 19 Dec)" {
+  # Zed asks for server-side decorations and Hyprland gives them, so it draws no bar of its own.
+  # Steam showed two bars on 19 Dec: its own header now moves it (Hyprland's X11 move patch), so
+  # it gets none of RoninOS's
+  setup_home
+  out=$(hyprdump); echo "$out"
+  nobar=$(sed -n 's/^no_bar=//p' <<<"$out")
+  ! grep -qi 'zed' <<<"$nobar" || false
+  grep -qF '^(steam|com\.valvesoftware\.Steam|steam_app_[0-9]+|gamescope)$' <<<"$nobar"   # every Steam window, not only its pop-ups
+  grep -q 'zenity' <<<"$nobar"
+}
+
+@test "games get no title bar and open at the place and size they ask for (owner 19 Dec)" {
+  # A game (steam_app_<id>) got RoninOS's bar inside its window and, asking for the whole screen,
+  # was shrunk to 90% and centred: the mouse did not land where the game drew it (Super Battle Golf)
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -q 'steam_app_' <<<"$(sed -n 's/^no_bar=//p' <<<"$out")"
+  grep -q 'steam_app_' <<<"$(sed -n 's/^no_center=//p' <<<"$out")"
+  # Steam's own menus and dialogs open where Steam puts them, by the mouse, not centred
+  grep -q '\^(steam' <<<"$(sed -n 's/^no_center=//p' <<<"$out")"
+  screen="{ x = 0, y = 0, width = 2560, height = 1440, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  game=$(HL_RUN=window.open HL_ARG="{ class = 'steam_app_1422450', floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$game" || false
+  # an ordinary window that big is still shrunk to fit
+  app=$(HL_RUN=window.open HL_ARG="{ class = 'org.gnome.Nautilus', floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump)
+  grep -qx 'dispatch window.resize' <<<"$app"
+}
+
+@test "Firefox opens big, not at 296 pixels (owner 19 Dec: Firefox opens small)" {
+  # Hyprland tells every app it is maximized (so GTK draws no borders of its own): Firefox believes it,
+  # saves "maximized" and takes the size it is given, which for a floating window is its smallest
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qxF 'size_rule=^(firefox|org\.mozilla\.firefox)$@Mozilla Firefox$ monitor_w * 0.75 monitor_h * 0.8' <<<"$out"
+  # with dynamic tiling on, the layout sizes it
+  mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
+  out=$(HOME="$home" hyprdump); echo "$out"
+  ! grep -q '^size_rule=^(firefox' <<<"$out" || false
+}
+
+@test "X11 apps and games take the main screen as their primary one (owner 19 Dec)" {
+  # Deadlock opened on the main screen but listed the second one's resolution (1920x1080 at 60 Hz):
+  # Xwayland's primary output was the other screen, and Wine/Proton reads the primary one
+  setup_home
+  mons="{ { name = 'HDMI-A-1', width = 1920, height = 1080, refresh_rate = 60 }, { name = 'DP-1', width = 2560, height = 1440, refresh_rate = 144 } }"
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output DP-1 --primary" <<<"$out"
+  # chosen in Settings > Displays > Main screen
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  # a screen plugged in later sets it again
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=monitor.added HL_ARG="{ name = 'DP-2' }" hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  grep -qw 'x11-xserver-utils' "$x/DEBIAN/control" 2>/dev/null || dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw x11-xserver-utils
+}
+
+@test "Hyprland never shows its update news or donation window (owner 18 Dec: 'Hyprland updated' after a restart)" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'no_update_news=true' <<<"$out"
+  grep -qx 'no_donation_nag=true' <<<"$out"
+  # the login screen's Hyprland too
+  g="$x/usr/share/roninos/greeter/hyprland.lua"; [ -f "$g" ] || g=$(grep -rl 'DMS_RUN_GREETER' "$x" | head -n 1)
+  grep -q 'no_update_news = true' "$g"; grep -q 'no_donation_nag = true' "$g"
+}
+
+monitor_harness() {  # monitor_harness OUTPUTS_LUA: loads roninos/monitors.lua with a fake hl, prints what it sets
+  cat > "$home/mon-test.lua" <<'EOL'
+local rules, handlers, monitors = {}, {}, {}
+hl = {
+  monitor = function(r) rules[#rules + 1] = r end,
+  on = function(ev, fn) handlers[ev] = fn end,
+  get_monitors = function() return monitors end,
+  workspace_rule = function(r) print(string.format("workspace %s on %s%s", r.workspace, r.monitor, r.default and " default" or "")) end,
+  dsp = { focus = function(t) return "focus " .. t.monitor end },
+  dispatch = function(d) print(d) end,
+  exec_cmd = function() end,
+}
+local function show() for _, r in ipairs(rules) do print(string.format("%s %s %s %s", r.output, r.mode, r.position, tostring(r.scale))) end rules = {} end
+dofile("roninos/monitors.lua")
+show()
+-- the owner's PC: 27" 1440p at 144 Hz, 15.6" 1080p pen display; a 14" 1080p laptop; a 13" 2560x1600 one; a TV with no size
+local function modes(list) local t = {} for _, x in ipairs(list) do t[#t + 1] = { width = x[1], height = x[2], refresh_rate = x[3], preferred = x[4] or false } end return t end
+local pc = {
+  -- his HKC: 60 Hz is the preferred mode, 144 Hz is there; a 4K mode it only scales down is offered too
+  { name = "DP-1", description = "HKC OVERSEA LIMITED 27E3", width = 2560, height = 1440, physical_width = 600, physical_height = 340,
+    available_modes = modes({ { 2560, 1440, 59.95, true }, { 3840, 2160, 30 }, { 2560, 1440, 143.91 }, { 1920, 1080, 120 } }) },
+  { name = "HDMI-A-1", description = "Huion Kamvas Pro 16", width = 1920, height = 1080, physical_width = 344, physical_height = 194,
+    available_modes = modes({ { 1920, 1080, 60, true }, { 1280, 720, 60 } }) },
+  { name = "eDP-1", description = "BOE laptop", width = 1920, height = 1080, physical_width = 309, physical_height = 174,
+    available_modes = modes({ { 1920, 1080, 60.01, true }, { 1920, 1080, 165 } }) },
+  { name = "eDP-2", description = "LG laptop", width = 2560, height = 1600, physical_width = 286, physical_height = 179,
+    available_modes = modes({ { 2560, 1600, 120, true } }) },
+  -- a 14" 2560x1600 laptop: 1.5 would give 1706.67 pixels, which Hyprland refuses with a red warning
+  { name = "eDP-3", description = "AUO laptop", width = 2560, height = 1600, physical_width = 301, physical_height = 188,
+    available_modes = modes({ { 2560, 1600, 165, true } }) },
+  -- a TV with no size; and a virtual machine's screen, now at a huge mode it also offers
+  { name = "HDMI-A-2", description = "Some TV", width = 3840, height = 2160, physical_width = 0, physical_height = 0,
+    available_modes = modes({ { 4096, 2160, 60 }, { 3840, 2160, 60, true }, { 3840, 2160, 30 } }) },
+  { name = "Virtual-1", description = "QEMU", width = 5120, height = 2160, physical_width = 480, physical_height = 270,
+    available_modes = modes({ { 1920, 1080, 75, true }, { 5120, 2160, 50 }, { 3840, 2160, 60 } }) },
+}for _, m in ipairs(pc) do handlers["monitor.added"](m) end
+show()
+if handlers["hyprland.start"] then monitors = pc; handlers["hyprland.start"]() end
+print("-- reload")
+monitors = pc; rules = {}
+dofile("roninos/monitors.lua")
+show()
+EOL
+  (cd "$home/.config/hypr" && HOME="$home" lua5.4 "$home/mon-test.lua")
+}
+
+@test "each screen starts at its highest resolution and refresh rate, at a scale for its size (owner 18 Dec)" {
+  # his 144 Hz monitor came up at 60 Hz (its preferred mode) and his 15.6" 1080p pen display at 1.5
+  # (Hyprland's own guess turns 1.5 at 140 pixels per inch; that one has 141)
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  grep -q 'output = "", mode = "preferred", position = "auto"' "$home/.config/hypr/dms/outputs.lua"
+  grep -q 'require("roninos.monitors")' "$home/.config/hypr/hyprland.lua"
+  out=$(monitor_harness); echo "$out"
+  # the screen's own resolution (its preferred mode), at the highest refresh rate it has there
+  grep -qx 'DP-1 2560x1440@143.91 auto 1' <<<"$out"
+  grep -qx 'HDMI-A-1 1920x1080@60.00 auto 1' <<<"$out"
+  grep -qx 'eDP-1 1920x1080@165.00 auto 1.25' <<<"$out"
+  grep -qx 'eDP-2 2560x1600@120.00 auto 2' <<<"$out"
+  grep -qx 'eDP-3 2560x1600@165.00 auto 1.6' <<<"$out"   # whole pixels: 1600x1000 (audit 19 Dec)
+  grep -qx 'HDMI-A-2 3840x2160@60.00 auto 1' <<<"$out"
+  grep -qx 'Virtual-1 1920x1080@75.00 auto 1' <<<"$out"   # not 5120x2160 (seen in a VM, 19 Dec)
+  # a config reload keeps them (the rules made at "monitor.added" go with the old config)
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 7 ]
+  # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
+  printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
+  out=$(monitor_harness); echo "$out"
+  ! grep -q '^HDMI-A-1 ' <<<"$out" || false
+  grep -qx 'DP-1 2560x1440@143.91 auto 1' <<<"$out"
+}
+
+@test "the main screen chosen in Settings gets the first desktops and the focus, so apps open there (owner 18 Dec)" {
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  # none chosen: the best screen (most pixels, then refresh) gets the focus at the start
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'focus HDMI-A-2' <<<"$out"   # most pixels in its own mode (4K), not the VM's 5120 one
+  ! grep -q '^workspace ' <<<"$out" || false
+  # chosen: desktops 1-3 live there, 1 first, and the focus starts there
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'workspace 1 on HDMI-A-1 default' <<<"$out"
+  grep -qx 'workspace 2 on HDMI-A-1' <<<"$out"
+  grep -qx 'workspace 3 on HDMI-A-1' <<<"$out"
+  grep -qx 'focus HDMI-A-1' <<<"$out"
+}
+
+@test "the login screen's Hyprland sets the screens up like the session: own resolution, best refresh, scale (owner 18 Dec)" {
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  m=$(sed -n 's/.*dofile("\([^"]*monitors\.lua\)").*/\1/p' "$g")
+  [ "$m" = /usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua ]
+  [ -f "$x$m" ]
+  # it runs at the login screen too: no account there, so no file of the account is needed
+  cat > "$home/g.lua" <<'EOL'
+local rules = {}
+hl = { monitor = function(r) rules[#rules + 1] = r end, on = function() end, get_monitors = function() return {} end,
+       workspace_rule = function() error("no main screen at the login screen") end }
+dofile(arg[1])
+print("ok")
+EOL
+  HOME=/nonexistent run lua5.4 "$home/g.lua" "$x$m"
+  [ "$status" -eq 0 ]; [ "$output" = ok ]
+}
+
+@test "Zed does not update itself: RoninOS updates it with the system (a VM showed 'Failed to Update', 19 Dec)" {
+  setup_home
+  [ "$(jq -r .auto_update "$home/.config/zed/settings.json")" = false ]
+}
+
+@test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  d=$(mktemp -d)
+  gpu() { rm -rf "$d"/*; mkdir -p "$d/card0/device"; printf 'DRIVER=%s\nPCI_CLASS=30000\n' "$1" > "$d/card0/device/uevent"; }
+  dump() { (cd "$home/.config/hypr" && RONINOS_DRM="$d" lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-dump.lua" hyprland.lua) | grep '^no_hardware_cursors='; }
+  gpu nouveau; [ "$(dump)" = "no_hardware_cursors=true" ]
+  gpu nvidia; [ "$(dump)" = "no_hardware_cursors=nil" ]
+  gpu amdgpu; [ "$(dump)" = "no_hardware_cursors=nil" ]
+}
+
+@test "turning dynamic tiling on or off also moves the windows already open, not only new ones (owner 18 Dec)" {
+  setup_home
+  w="$home/.config/hypr/roninos/windows.lua"
+  grep -q 'hl.on("config.reloaded"' "$w"
+  grep -q 'hl.dsp.window.float' "$w"
+  grep -q 'tiling.applied' "$w"   # only when the switch changed, not at every reload (DMS reloads too)
 }
 
 @test "the Snap Assistant plugin loads when installed and Super+Z opens its layouts" {
@@ -262,9 +476,11 @@ hyprdump() {
   grep -q '^events=.*window\.fullscreen' <<<"$out"
 }
 
-@test "GTK apps (Files, Terminal) use the shell's colours, the panel's greys" {
+@test "GTK 3 apps use the shell's greys; GTK 4 apps (Files) keep GNOME's and follow light mode at once (owner 19 Dec)" {
+  # GTK 4 reads gtk.css once: Files' background process kept the dark greys after a switch to light
   setup_home
-  for v in 3.0 4.0; do grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-$v/gtk.css"; done
+  grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-3.0/gtk.css"
+  ! grep -q 'dank-colors' "$home/.config/gtk-4.0/gtk.css" || false
 }
 
 @test "the top bar has the battery (DMS shows it only on laptops)" {
@@ -331,6 +547,42 @@ hyprdump() {
   setup_home
   grep -qx 'default_toolchain = "stable"' "$home/.rustup/settings.toml"
   grep -qx 'version = "12"' "$home/.rustup/settings.toml"
+}
+
+@test "the app menu finds Flathub apps, the first one included (owner 18 Dec: Steam missing from it)" {
+  # the session's XDG_DATA_DIRS has Flatpak's two export folders, once each
+  e=$(mktemp -d); b=$(mktemp -d)
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$b/systemd-cat"
+  printf '#!/bin/sh\necho "$XDG_DATA_DIRS"\n' > "$b/start-hyprland"
+  printf '#!/bin/sh\nexit 0\n' > "$b/roninos-session-setup"
+  chmod +x "$b"/*
+  sed "s|/usr/bin/roninos-session-setup|$b/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$b/session"
+  run env -u XDG_DATA_DIRS HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share:$home/.local/share/roninos/steam" ]
+  run env XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/share HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share:$home/.local/share/roninos/steam" ]
+  # A game's dock icon was a letter (owner 19 Dec): Steam from Flathub keeps the games' icons
+  # (steam_icon_<id>, the name the dock looks for) in its own folder. Only its icons are seen, not
+  # its launchers, whose "steam" command exists only inside Steam's sandbox
+  [ "$(readlink "$home/.local/share/roninos/steam/icons")" = "$home/.var/app/com.valvesoftware.Steam/.local/share/icons" ]
+  [ ! -e "$home/.local/share/roninos/steam/applications" ]
+  # the folders exist before the first app is installed: the menu does not see a folder made later
+  grep -qx 'd /var/lib/flatpak/exports/share/applications 0755 root root -' "$x/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf"
+  setup_home
+  [ -d "$home/.local/share/flatpak/exports/share/applications" ]
+}
+
+@test "GTK apps find dank-colors.css from the first login (it is written later by the shell)" {
+  setup_home
+  grep -q '@import url("dank-colors.css")' "$home/.config/gtk-3.0/gtk.css"
+  [ -f "$home/.config/gtk-3.0/dank-colors.css" ]
+}
+
+@test "the lock screen clock is where Settings shows it: top centre, no automatic placement (owner 18 Dec)" {
+  setup_home
+  s="$home/.config/dms/settings.json"
+  [ "$(jq -r '.lockScreenWidgetInstances[] | select(.widgetType == "desktopClock") | .config.autoPosition' "$s")" = false ]
+  [ "$(jq -r '[.lockScreenWidgetInstances[].widgetType] | join(" ")' "$s")" = "desktopClock lockDate lockAuth lockNotifications lockStatus lockPower" ]
 }
 
 @test "the session reads drop-in environment files first (the Nvidia driver puts its variables there)" {
@@ -566,6 +818,35 @@ PY
   [[ $output == *"The desktop could not start"* ]]
   [[ $output == *"sudo apt install roninos-nvidia"* ]]
   [[ $output == *"nmtui"* ]]
+}
+
+@test "the login screen shows on the main screen chosen in Settings > Displays (owner 18 Dec)" {
+  s="$x/usr/lib/roninos/greeter-start"
+  bin=$(mktemp -d); dri=$(mktemp -d); cfg=$(mktemp -d); gh=$(mktemp -d); touch "$dri/card0"
+  printf '#!/bin/sh\necho started\n' > "$bin/dms-greeter"; chmod +x "$bin/dms-greeter"
+  printf '{"currentThemeName":"red","screenPreferences":{"notifications":["all"]}}\n' > "$cfg/settings.json"
+  start() { env HOME="$gh" RONINOS_DRI="$dri" RONINOS_DMS_GREETER="$bin/dms-greeter" RONINOS_LOGIN_SCREEN="$home/login-screen" RONINOS_GREETER_CFG="$cfg" "$s"; }
+  # chosen: the login box there, Hyprland's focus and desktops there (roninos/monitors.lua)
+  printf 'DP-1\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences "$cfg/settings.json")" = '{"notifications":["all"],"lockScreen":["DP-1"]}' ]
+  [ "$(jq -r .currentThemeName "$cfg/settings.json")" = red ]
+  [ "$(cat "$gh/.config/roninos/primary-screen")" = DP-1 ]
+  # "All screens" again: no choice left behind
+  : > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences "$cfg/settings.json")" = '{"notifications":["all"]}' ]
+  [ ! -e "$gh/.config/roninos/primary-screen" ]
+  # the account writes that file: only a screen's name is taken from it, and a broken one never stops the login
+  printf 'DP-1"; rm -rf /\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  [ "$(jq -c .screenPreferences.lockScreen "$cfg/settings.json")" = '["DP-1rm-rf"]' ]
+  printf 'not json' > "$cfg/settings.json"; printf 'HDMI-A-1\n' > "$home/login-screen"
+  run start; [ "$output" = started ]
+  # the installer gives that file to the account; Main screen writes it
+  grep -q 'install -m 644 -o "$user" /dev/null /var/lib/roninos/login-screen' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  grep -q '/var/lib/roninos/login-screen' "$x/usr/share/quickshell/dms/Modules/Settings/RoninPrimaryScreenRow.qml" 2>/dev/null ||
+    grep -q '/var/lib/roninos/login-screen' "$BATS_TEST_DIRNAME/../packages/dms/debian/roninos-PrimaryScreenRow.qml"
 }
 
 @test "the installed boot menu's recovery entries are safe graphics ones, which start to a login (audit 18 Dec)" {

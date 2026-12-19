@@ -1,0 +1,6 @@
+#!/bin/sh
+# RoninOS: the boot menu's colours when its picture cannot be shown. Debian's 05_debian_theme just
+# before this one sets its traditional cyan on blue (owner 18 Dec: "se ve horrible").
+set -e
+echo "set menu_color_normal=light-gray/black"
+echo "set menu_color_highlight=white/red"

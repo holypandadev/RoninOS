@@ -35,6 +35,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          sqv,
          flatpak,
          pciutils,
+         libglib2.0-bin,
          fonts-inter
 Description: RoninOS app store, updates and drivers
  RoninHub is one place to find and install apps, as Flatpak or as

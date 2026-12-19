@@ -54,10 +54,15 @@ for _, class in ipairs({
     "^(discord|vesktop|Slack|spotify|obsidian|code|Code|code-oss|VSCodium)$",  -- Electron apps
     "^(chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
     "^(org\\.gnome\\..*|gnome-.*|nautilus|org\\.gnome\\.Nautilus|org\\.gnome\\.Terminal)$",  -- GTK/libadwaita
-    "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client|com\\.valvesoftware\\.Steam|steam)$",
+    "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client)$",
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
-    "^(dev\\.zed\\.Zed|Zed|zenity)$",  -- Zed and zenity's dialogs (winetricks) too
+    "^(zenity)$",  -- zenity's dialogs (winetricks)
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
+    -- Steam draws its own header, which now moves it (RoninOS's Hyprland answers X11 move requests;
+    -- it showed two bars, owner 19 Dec); games (steam_app_<id>, gamescope) fill their own window
+    "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$",
 }) do
     hl.window_rule({ match = { class = class }, ["hyprbars:no_bar"] = true })
 end
+-- Not Zed: it asks Hyprland to draw its bar, so without one it had no way to close, minimize or
+-- maximize (owner 18 Dec).

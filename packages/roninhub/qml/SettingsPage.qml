@@ -75,7 +75,7 @@ Flickable {
                             onClicked: picker.open()
                             background: Rectangle {
                                 radius: Theme.radius
-                                color: addApp.hovered || addApp.visualFocus ? "#1c1c1c" : "transparent"
+                                color: addApp.hovered || addApp.visualFocus ? Theme.rowHover : "transparent"
                                 Rectangle { visible: PcSettings.startupApps.length > 0; width: parent.width; height: 1; color: Theme.line }
                             }
                             contentItem: Item {
@@ -213,7 +213,7 @@ Flickable {
         modal: true
         padding: 18
         onOpened: { filter.text = ""; filter.forceActiveFocus() }
-        Overlay.modal: Rectangle { color: "#99000000" }
+        Overlay.modal: Rectangle { color: Theme.scrim }
         background: Rectangle { radius: Theme.radius; color: Theme.card; border.color: Theme.line2 }
         contentItem: Column {
             spacing: 12

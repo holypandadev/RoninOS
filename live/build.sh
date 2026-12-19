@@ -6,11 +6,12 @@
 set -eo pipefail
 repo=${RONINOS_REPO:?set RONINOS_REPO to a directory of built .debs}
 lb clean --purge >/dev/null 2>&1 || true
-rm -rf config/packages.chroot config/package-lists/selftest.list.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service
+rm -rf config/packages.chroot config/includes.chroot/usr/share/roninos-installer/nvidia config/package-lists/selftest.list.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service
 lb config
 # RoninOS packages go into the image as a local package set; apt pinning matches an installed system.
 mkdir -p config/packages.chroot
 ../live/select-debs.sh "$repo" config/packages.chroot   # not the Nvidia drivers
+../live/nvidia-debs.sh "$repo" config/includes.chroot/usr/share/roninos-installer/nvidia/pool   # 620 for the installer
 mkdir -p config/archives
 cp ../packages/roninos-branding/files/preferences.d/roninos config/archives/roninos.pref.chroot
 if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then

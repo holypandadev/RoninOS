@@ -410,3 +410,74 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   apt-get update -qq; apt-get install -y -qq --no-install-recommends kmod "$deb" >/dev/null
   modprobe -c 2>/dev/null | grep -qx 'blacklist tls'
 }
+
+# a fake firmware: efibootmgr prints $W/entries; -c adds an entry unless $W/refuse exists
+boot_rig() {
+  W=$(mktemp -d); mkdir -p "$W/bin" "$W/esp/EFI/RoninOS" "$W/efi" "$W/state"; touch "$W/esp/EFI/RoninOS/shimx64.efi" "$W/entries"
+  cat > "$W/bin/efibootmgr" <<'EOS'
+#!/bin/bash
+echo "$*" >> "$W/calls"
+case " $* " in
+  *" -c "*) [ ! -e "$W/refuse" ] || exit 5
+            printf 'Boot0009* RoninOS\tHD(1,GPT,%s,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n' 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc >> "$W/entries" ;;
+  *) cat "$W/entries" 2>/dev/null ;;
+esac
+EOS
+  chmod +x "$W/bin/efibootmgr"; export W
+  export PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_EFI_DIR="$W/efi" RONINOS_STATE="$W/state" \
+    RONINOS_ESP_PART="sdb 1 0F2B8C1E-AAAA-4BBB-8CCC-123456789ABC"
+}
+check_entry() { "$X/usr/lib/roninos/boot-entry"; }
+
+@test "a firmware that lost RoninOS's boot entry gets it back at the next start (owner's PC, 18 Dec)" {
+  boot_rig
+  printf 'Boot0000* Kubuntu\tHD(1,GPT,11111111-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\ubuntu\\shimx64.efi)\n' > "$W/entries"
+  run check_entry
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q -c -d /dev/sdb -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$W/calls"
+  # there now: the next start changes nothing
+  : > "$W/calls"; run check_entry
+  [ "$status" -eq 0 ]; ! grep -q -- ' -c ' "$W/calls" || false
+}
+
+@test "the EFI partition mounted on demand (x-systemd.automount, as installed) is found: findmnt lists autofs first" {
+  boot_rig; unset RONINOS_ESP_PART
+  printf 'Boot0000* Kubuntu\tHD(1,GPT,11111111-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\ubuntu\\shimx64.efi)\n' > "$W/entries"
+  # what findmnt prints for a mounted automount point (checked on a real one, 19 Dec)
+  printf '#!/bin/sh\nprintf "systemd-1\\n/dev/sdb1\\n"\n' > "$W/bin/findmnt"
+  cat > "$W/bin/lsblk" <<'EOS'
+#!/bin/bash
+[ "${!#}" = /dev/sdb1 ] || exit 32
+case "$2" in PKNAME) echo sdb ;; PARTN) echo 1 ;; PARTUUID) echo 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc ;; esac
+EOS
+  chmod +x "$W/bin/findmnt" "$W/bin/lsblk"
+  run check_entry
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q -c -d /dev/sdb -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$W/calls"
+}
+
+@test "an entry that is there (any name, any letter case) is left alone; another disk's RoninOS does not count" {
+  boot_rig
+  printf 'Boot0003* My Linux\tHD(1,GPT,0f2b8c1e-aaaa-4bbb-8ccc-123456789abc,0x800,0x100000)/\\EFI\\RONINOS\\SHIMX64.EFI\n' > "$W/entries"
+  run check_entry; [ "$status" -eq 0 ]; ! grep -q -- '-c' "$W/calls" || false
+  printf 'Boot0003* RoninOS\tHD(1,GPT,99999999-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\RoninOS\\shimx64.efi)\n' > "$W/entries"
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
+}
+
+@test "a firmware that refuses the entry is asked once, never at every start; RoninOS starts from the default path" {
+  boot_rig; touch "$W/refuse"
+  run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; [ ! -s "$W/calls" ]
+}
+
+@test "the boot entry check does nothing without UEFI, without RoninOS's boot loader, or on the USB stick" {
+  boot_rig; rmdir "$W/efi"
+  run check_entry; [ "$status" -eq 0 ]; [ ! -e "$W/calls" ]
+  boot_rig; rm "$W/esp/EFI/RoninOS/shimx64.efi"
+  run check_entry; [ "$status" -eq 0 ]; [ ! -e "$W/calls" ]
+  u="$X/usr/lib/systemd/system/roninos-boot-entry.service"
+  grep -qx 'ConditionKernelCommandLine=!boot=live' "$u"
+  grep -qx 'ExecStart=/usr/lib/roninos/boot-entry' "$u"
+  dpkg-deb -e "$deb" "$W/ctl"; grep -q 'roninos-boot-entry.service' "$W/ctl/postinst"
+  dpkg-deb -f "$deb" Depends | tr ',' '\n' | grep -qx ' *efibootmgr'
+}

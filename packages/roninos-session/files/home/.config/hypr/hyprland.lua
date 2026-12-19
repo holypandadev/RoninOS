@@ -48,6 +48,11 @@ hl.config({
 			color = "rgba(00000070)",
 		},
 	},
+	-- no "Hyprland updated" or donation window after an update (owner 18 Dec)
+	ecosystem = {
+		no_update_news = true,
+		no_donation_nag = true,
+	},
 	misc = {
 		disable_hyprland_logo = true,
 		disable_splash_rendering = true,
@@ -89,8 +94,10 @@ hl.layer_rule({ match = { namespace = "^dms:.*" }, no_anim = true })
 
 require("dms.colors")
 require("dms.outputs")
+require("roninos.monitors")
 require("dms.layout")
 require("dms.cursor")
+require("roninos.gpu")
 require("dms.input")
 require("dms.binds")
 require("dms.binds-user")

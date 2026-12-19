@@ -14,7 +14,7 @@ Rectangle {
     property string status
     property int percent
     signal openApp(string appId)
-    color: area.containsMouse ? "#1b1b1b" : Theme.card
+    color: area.containsMouse ? Theme.cardHover : Theme.card
     border.color: Theme.line
     radius: Theme.radius
     Behavior on color { ColorAnimation { duration: 120 } }

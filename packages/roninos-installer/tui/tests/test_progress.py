@@ -59,3 +59,11 @@ def test_eta_from_rate():
 def test_how_long_it_took_reads_well(seconds, text):
     from roninos_installer_tui.progress import took_text
     assert took_text(seconds) == text
+
+
+def test_a_note_is_its_own_event():
+    pp = ProgressParser()
+    pp.parse_line("PROGRESS 50 Copying")
+    e = pp.parse_line("NOTE NVIDIA's driver could not be installed.")
+    assert (e.kind, e.percent, e.text) == ("note", 50, "NVIDIA's driver could not be installed.")
+    assert pp.parse_line("NOTE").kind is None   # nothing to say

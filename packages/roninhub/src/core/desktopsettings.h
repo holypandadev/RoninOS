@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QVariantList>
 
+class QFileSystemWatcher;
 struct ICommands;
 
 // The Desktop page: one-click looks (Dux Shell settings), light/dark, the window switches.
@@ -58,8 +59,11 @@ private:
     QString flagPath(const QString &name) const;
     QString userLuaPath() const;
     void writeUserLua(bool seeThrough, bool animations);
+    void watchSession();
+    void followSessionMode();   // the shell switched light/dark itself: follow it
 
     ICommands *m_cmd;
     QList<Look> m_looks;
     QString m_looksDir, m_home, m_mode;
+    QFileSystemWatcher *m_sessionWatch = nullptr;
 };

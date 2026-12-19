@@ -31,6 +31,7 @@ Flickable {
                 id: driverRows
                 x: 20
                 width: parent.width - 40
+                function rowStatus(i) { return Hub.drivers[i] ? Hub.drivers[i].status : "" }
                 Item {
                     width: parent.width
                     height: 52
@@ -48,8 +49,10 @@ Flickable {
                     delegate: Item {
                         required property var modelData
                         required property int index
+                        objectName: "driverRow" + index
                         width: driverRows.width
-                        height: 70
+                        // taller with the lines on which driver runs and which one goes in
+                        height: Math.max(70, driverText.implicitHeight + 28)
                         Rectangle { width: parent.width; height: 1; color: Theme.line }
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
@@ -57,16 +60,17 @@ Flickable {
                             Rectangle {
                                 width: 46; height: 46; radius: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: modelData.vendor === "nvidia" ? "#13230f" : modelData.vendor === "amd" ? "#2a1012" : modelData.vendor === "intel" ? "#0f1c2a" : Theme.inner
+                                color: modelData.vendor === "nvidia" ? Theme.nvidiaTint : modelData.vendor === "amd" ? Theme.amdTint : modelData.vendor === "intel" ? Theme.intelTint : Theme.inner
                                 Text {
                                     textFormat: Text.PlainText
                                     anchors.centerIn: parent
                                     text: modelData.vendor === "nvidia" ? "NV" : modelData.vendor === "amd" ? "AMD" : modelData.vendor === "intel" ? "Intel" : "GPU"
-                                    color: modelData.vendor === "nvidia" ? "#76b900" : modelData.vendor === "amd" ? "#ff5a5f" : modelData.vendor === "intel" ? "#4aa8ff" : Theme.muted
+                                    color: modelData.vendor === "nvidia" ? Theme.nvidiaText : modelData.vendor === "amd" ? Theme.amdText : modelData.vendor === "intel" ? Theme.intelText : Theme.muted
                                     font.family: Theme.font; font.pixelSize: modelData.vendor === "intel" ? 12 : 13; font.weight: Font.Black
                                 }
                             }
                             Column {
+                                id: driverText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: driverRows.width - 60 - 110
                                 spacing: 3
@@ -88,6 +92,96 @@ Flickable {
                                     text: modelData.detail
                                     color: modelData.state === "secure-boot" || modelData.state === "restart" || modelData.failed ? Theme.warn : Theme.muted
                                     font.family: Theme.font; font.pixelSize: 13
+                                }
+                                Text {
+                                    objectName: "driverInUse" + index
+                                    textFormat: Text.PlainText
+                                    visible: (modelData.inUse || "") !== ""
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: "In use: " + modelData.inUse
+                                    Accessible.name: text
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                }
+                                Text {
+                                    objectName: "driverWillInstall" + index
+                                    textFormat: Text.PlainText
+                                    visible: (modelData.willInstall || "") !== ""
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: "Will install: " + modelData.willInstall
+                                    Accessible.name: text
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                }
+                                // the branches this card runs: the one installed, and Switch for the other
+                                Column {
+                                    id: choiceList
+                                    property int card: index
+                                    visible: (modelData.choices || []).length > 1
+                                    width: parent.width
+                                    topPadding: 10
+                                    spacing: 8
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: "Drivers for this card"
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                    }
+                                    Repeater {
+                                        model: modelData.choices || []
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: choiceList.width
+                                            height: Math.max(48, choiceText.implicitHeight + 16)
+                                            radius: 10
+                                            color: Theme.inner
+                                            border.width: modelData.current ? 1 : 0
+                                            border.color: Theme.accent
+                                            Column {
+                                                id: choiceText
+                                                x: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 24 - 90
+                                                spacing: 2
+                                                // the badge goes under the name when both don't fit beside the button
+                                                // (720 px wide, Inter: it ran under Switch)
+                                                Flow {
+                                                    width: parent.width
+                                                    spacing: 8
+                                                    Text { textFormat: Text.PlainText; width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                                    Rectangle {
+                                                        visible: modelData.recommended
+                                                        width: choiceRec.implicitWidth + 12; height: 18; radius: 9
+                                                        color: Theme.accentTint
+                                                        Text { textFormat: Text.PlainText; id: choiceRec; anchors.centerIn: parent; text: "Recommended"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
+                                                    }
+                                                }
+                                                Text {
+                                                    textFormat: Text.PlainText
+                                                    width: parent.width
+                                                    wrapMode: Text.WordWrap
+                                                    text: modelData.detail
+                                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                                }
+                                            }
+                                            Text {
+                                                visible: modelData.current
+                                                anchors.right: parent.right; anchors.rightMargin: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                textFormat: Text.PlainText
+                                                text: "Installed"
+                                                color: Theme.ok; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                            }
+                                            PillButton {
+                                                objectName: "driverSwitch" + choiceList.card + "_" + modelData.key
+                                                visible: !modelData.current && (driverRows.rowStatus(choiceList.card) === "")
+                                                anchors.right: parent.right; anchors.rightMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                small: true
+                                                text: "Switch"
+                                                onClicked: Hub.switchDriver(choiceList.card, modelData.key)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

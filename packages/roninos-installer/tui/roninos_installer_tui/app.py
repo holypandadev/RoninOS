@@ -20,6 +20,7 @@ from textual.widgets.option_list import Option
 from . import probe as pr
 from . import regional
 from . import state as st
+from . import validation as v
 from .config import ConfigError, remove_config, write_config
 from .paths import Paths
 from .progress import Eta, ProgressParser, took_text
@@ -53,6 +54,9 @@ class StepScreen(Screen):
     extra_buttons = ()            # (id, label) pairs shown left of Next
 
     BINDINGS = [Binding("escape", "back", show=False)]
+    # With nothing else to focus (the disks still being looked for), Enter is Next, never Back (owner
+    # 18 Dec: Enter on the disk step went back). Screens that focus something themselves still do.
+    AUTO_FOCUS = "#next"
 
     @property
     def model(self) -> st.Model:
@@ -330,7 +334,10 @@ class AccountScreen(StepScreen):
         problem = m.username_problem
         self._note("username", problem if problem and (m.username or show) else "", AMBER)
         problem = m.password_problem
-        self._note("password", problem if problem and (m.password or show) else "", AMBER)
+        if problem and (m.password or show):
+            self._note("password", problem, AMBER)
+        else:
+            self._note("password", v.password_hint(m.password), GREY)
         if m.confirm or show:
             if m.passwords_match:
                 self._note("confirm", "✓ They match", GREEN)
@@ -380,6 +387,12 @@ class SummaryScreen(StepScreen):
                              ("Time zone", f"{m.zone_label()} ({offset})"), ("User name", m.username),
                              ("Password", "••••••••"), ("Computer name", m.hostname)):
             grid.add_row(label, value)
+        # Nvidia's driver comes with the install (owner 18 Dec): 620 from the USB stick (owner 19 Dec),
+        # 580 from the internet. Said before it starts
+        r = m.probe_result
+        if r.nvidia_driver and not r.secure_boot:
+            grid.add_row("Graphics driver", "NVIDIA, installed with RoninOS" if r.nvidia_driver == "nvidia"
+                         else "NVIDIA, downloaded while it installs (needs internet)")
         yield Center(Static(grid, id="summary", classes="box"), id="summary-row")
 
     def on_mount(self):
@@ -589,7 +602,9 @@ class ConfirmScreen(StepScreen):
         yield Static(Text.assemble(main, "\n\n", (small, "#e3a7a6")), id="confirm-box")
 
     def on_mount(self):
-        self.query_one("#back", Button).focus()
+        # Enter installs (owner 19 Dec: with Go back focused, Enter after choosing the disk went back);
+        # the red box above already says what is erased
+        self.query_one("#next", Button).focus()
 
     def action_next(self):
         self.app.install()
@@ -681,6 +696,7 @@ class DoneScreen(StepScreen):
 
     def content(self):
         yield Static(id="took")
+        yield Static(id="notes")
         with Center():
             yield Button("Restart now", id="restart", classes="primary")
 
@@ -696,6 +712,7 @@ class DoneScreen(StepScreen):
         else:
             text = Text("")
         self.query_one("#took", Static).update(text)
+        self.query_one("#notes", Static).update(Text("\n".join(self.model.notes)))
 
     @on(Button.Pressed, "#restart")
     def _restart(self, event):
@@ -905,6 +922,7 @@ class InstallerApp(App):
             await self.go(st.INSTALLING)
             started = time.monotonic()
             m.install_seconds = None
+            m.notes = []
             self.eta.update(0, started)
             try:
                 proc = await asyncio.create_subprocess_exec(
@@ -924,6 +942,8 @@ class InstallerApp(App):
                         self.eta.update(e.percent, time.monotonic())
                         if m.step == st.INSTALLING:
                             self.sync_screen()
+                    elif e.kind == "note":
+                        m.notes.append(e.text)
                     elif e.kind == "done":
                         m.percent = 100
                         m.install_seconds = time.monotonic() - started

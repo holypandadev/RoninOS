@@ -1,3 +1,34 @@
+roninos-installer (0.1.16) trixie; urgency=medium
+
+  * Enter on the last step ("Erase and install") installs; with Go back
+    focused it went back (owner's PC, 19 Dec).
+  * A short password is allowed; the account step recommends 12 characters
+    or more.
+  * Enter on the disk step never goes Back (it pressed Back while the disks
+    were being read).
+  * Installing on a whole disk or a new EFI partition keeps the firmware's
+    default boot path current, so the PC still starts if the firmware drops
+    RoninOS's boot entry.
+  * PCs with an NVIDIA card (GTX 16/RTX and newer, or the older 580 series)
+    get NVIDIA's driver while installing when the internet is there and
+    Secure Boot is off; the summary says so.
+  * NVIDIA's 620 driver (GTX 16/RTX and newer) is on the USB stick, built
+    for its kernel already: it goes in with no internet and no build, in
+    under a minute (owner 19 Dec). The 580 one still comes from the
+    internet. Either way the new system gets its own module key after.
+  * A driver that could not go in is taken out again, so dpkg is not left
+    half done, and the last screen says so (RoninHub's Drivers page offers
+    it).
+  * The account gets /var/lib/roninos/login-screen, where Settings >
+    Displays' Main screen tells the login screen where to show.
+  * The ISO's DKMS modules are signed with the PC's own key as they are,
+    without building them again: about 1 s instead of 38 s of the install.
+  * NVIDIA's driver counts as in when its modules are compressed
+    (nvidia.ko.xz, as Debian's DKMS leaves them): the initramfs is made
+    again with it and nothing is left pending (seen in a VM install).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:49:28 -0400
+
 roninos-installer (0.1.15) trixie; urgency=medium
 
   * A keyboard that cannot type Latin letters (Russian, Greek, Arabic...)

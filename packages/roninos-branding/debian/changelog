@@ -1,3 +1,16 @@
+roninos-branding (0.6.13) trixie; urgency=medium
+
+  * The boot picture shows on NVIDIA PCs: Plymouth draws on the EFI
+    framebuffer after half a second instead of waiting 8 s for the graphics
+    driver, which came 2.6 s in with the login screen right after (owner's
+    PC, 19 Dec); it moves to the driver's screen when that comes.
+  * The installed system starts with the RoninOS picture ("splash"), not
+    every line systemd prints (owner's PC, 18 Dec).
+  * Its boot menu looks like the ISO's: the logo on black, the menu centred,
+    a red countdown; the text menu is dark too, not Debian's blue.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 20:37:51 -0400
+
 roninos-branding (0.6.12) trixie; urgency=medium
 
   * The boot menu's recovery entries are safe graphics ones (the graphics

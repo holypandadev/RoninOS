@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+# Bibata is the system's default cursor too (/usr/share/icons/default, Debian's x-cursor-theme), above
+# Adwaita's 90: X11 apps that do not read XCURSOR_THEME, such as Steam's window, showed Adwaita's
+# cursor (owner 19 Dec). A cursor chosen by hand (update-alternatives --set) is kept.
+if [ "$1" = configure ]; then
+    update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme \
+        /usr/share/icons/Bibata-Modern-Classic/cursor.theme 100
+fi
+#DEBHELPER#
+exit 0

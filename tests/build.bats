@@ -90,8 +90,17 @@ teardown() { rm -rf "$OUT"; }
   for f in logo.png piece-1.png piece-2.png glow.png edge-0.png edge-59.png roninos.script; do [ -s "$t/$f" ]; done
   # The prompt and boot messages are text: the label plugin must be there.
   dpkg -s plymouth-label >/dev/null
+  # Owner's PC 19 Dec: no splash. Plymouth waited 8 s (DeviceTimeout) for a graphics driver; the
+  # NVIDIA one came 2.6 s in, the greeter 0.5 s after. It draws on the EFI framebuffer after half a
+  # second, and moves to the driver's screen when it comes.
+  [ "$(sed -n '/^\[Daemon\]/,/^\[/p' /etc/plymouth/plymouthd.conf | grep -c '^DeviceTimeout=0.5$')" = 1 ]
+  # a reinstall adds no second line
+  dpkg-reconfigure roninos-branding >/dev/null 2>&1 || dpkg --configure -a
+  apt-get install -y -qq --reinstall "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  [ "$(grep -c '^DeviceTimeout=' /etc/plymouth/plymouthd.conf)" = 1 ]
   dpkg --purge roninos-branding
   [ "$(plymouth-set-default-theme)" = "$before" ]
+  ! grep -q '^DeviceTimeout=0.5$' /etc/plymouth/plymouthd.conf || false
 }
 
 @test "a source whose sha256 does not match is refused" {
@@ -622,8 +631,32 @@ cache_pkg() {
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
   cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
-  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3" ]
-  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT=quiet /bin/sh -c ". '$cfg'; . '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=3 splash" ]
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=7" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet loglevel=7 splash" ]
+  # someone who turned the picture off keeps it off
+  [ "$(PATH="$empty" GRUB_CMDLINE_LINUX_DEFAULT="quiet nosplash" /bin/sh -c ". '$cfg'; echo \$GRUB_CMDLINE_LINUX_DEFAULT")" = "quiet nosplash loglevel=3" ]
+}
+
+@test "the installed system's boot menu looks like the ISO's: dark, the logo, red countdown, not GRUB's blue one (owner 18 Dec)" {
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  cfg="$x/etc/default/grub.d/roninos.cfg"; empty=$(mktemp -d)
+  theme=$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_THEME")
+  [ "$theme" = /usr/share/grub/themes/roninos/theme.txt ]
+  t="$x$theme"; [ -f "$t" ]
+  grep -qx 'desktop-image: "background.png"' "$t"; [ -f "$x/usr/share/grub/themes/roninos/background.png" ]
+  grep -qx 'desktop-color: "#000000"' "$t"
+  grep -qx 'title-text: ""' "$t"
+  sed -n '/+ progress_bar/,/}/p' "$t" | grep -qx ' *fg_color = "#e3141f"'
+  # wide enough for "Advanced options for RoninOS GNU/Linux" and another system's name
+  w=$(sed -n '/+ boot_menu/,/}/s/^ *width = //p' "$t"); [ "$w" -ge 480 ]
+  # the text menu, when the picture cannot load, is not blue either
+  # (Debian's 05_debian_theme writes cyan/blue; 06 comes after it)
+  out=$(sh "$x/etc/grub.d/06_roninos_colours")
+  echo "$out" | grep -qx 'set menu_color_normal=light-gray/black'
+  echo "$out" | grep -qx 'set menu_color_highlight=white/red'
+  [ -x "$x/etc/grub.d/06_roninos_colours" ]
 }
 
 @test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {

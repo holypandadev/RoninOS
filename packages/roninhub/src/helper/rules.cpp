@@ -36,16 +36,20 @@ QString chosenUpdatesProblem(const QStringList &names)
     return {};
 }
 
-QSet<QString> protectedPackages()
+static QSet<QString> packageList(const char *text)
 {
     QSet<QString> out;
-    for (const QString &line : QString::fromUtf8(protectedPackagesList()).split(QLatin1Char('\n'))) {
+    for (const QString &line : QString::fromUtf8(text).split(QLatin1Char('\n'))) {
         const QString name = line.trimmed();
         if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
             out.insert(name);
     }
     return out;
 }
+
+QSet<QString> protectedPackages() { return packageList(protectedPackagesList()); }
+
+QSet<QString> removableApps() { return packageList(removableAppsList()) - protectedPackages(); }
 
 RemovalVerdict checkRemoval(const QString &simulation, const QSet<QString> &protectedNames, const QSet<QString> &importantPackages)
 {
@@ -150,14 +154,15 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
     // apt picks the older branch only once the pin package is installed: pin first; from 620 that
     // is a downgrade.
     if (driver == QLatin1String("nvidia-legacy"))
-        // likewise 620's open kernel modules and its power daemon, which 580 lacks. With the pin in,
-        // removing them makes apt take the 620 packages that stay (the X driver) down to 580, from
-        // the download just made.
+        // likewise 620's open kernel modules, its power daemon and its tile compiler (nvidia-driver-cuda's),
+        // which 580 lacks. With the pin in, removing them makes apt take the 620 packages that stay (the
+        // X driver) down to 580, from the download just made.
         return {aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
                 {QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("install"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")},
                 QStringList{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--allow-downgrades"), QStringLiteral("--"),
-                            QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"), QStringLiteral("nvidia-powerd")},
+                            QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"), QStringLiteral("nvidia-powerd"),
+                            QStringLiteral("libnvidia-tileiras")},
                 {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy")}};
     return {};

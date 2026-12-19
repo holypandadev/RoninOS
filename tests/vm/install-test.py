@@ -23,6 +23,10 @@ Phase 1 runs the live system from the ISO's kernel (the installer's backend is d
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
 Exit 0 and "RONINOS-INSTALL-TEST: PASS" only when every check passed. Needs qemu, ovmf, xorriso.
 
+INSTALL_TEST_NVIDIA=1 installs as on a PC with a recent NVIDIA card (RONINOS_NVIDIA_FLAVOUR=nvidia,
+Secure Boot off for that step): the driver is downloaded from the RoninOS repository and built, and
+its modules must be in the new system with an initramfs made for them. Needs internet.
+
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
 the keyboard as a person would, from the language to "Erase and install", and checks that the USB
 stick opened the installer first and that it restarts the PC when done.
@@ -65,6 +69,17 @@ def check(ok, what):
     if not ok: failures.append(what)
     return ok
 
+
+def login_screen_up(t=180):
+    """Waits for the login screen before its password is typed: typed blind 25 s after the start, the
+    keys once went to the text console (CI 19 Dec, phase 4), and the desktop never came."""
+    start = time.time()
+    # the greeter's own Hyprland (user greeter, greetd's config) has started the shell that draws the
+    # login box: dms-greeter alone is up before Hyprland holds the screen
+    up = settles("p=$(pgrep -o -u greeter -x Hyprland); [ -n \"$p\" ] && pgrep -P \"$p\" >/dev/null && echo U''P || echo NO", "UP", t)
+    log(f"login screen {'up' if up else 'NOT up'} after {time.time() - start:.0f} s")
+    time.sleep(10)  # its window drawn and the password field taking keys
+    return up
 
 def settles(cmd, want, t=90):
     """Asks again until the answer is want (or t seconds pass): for questions that change nothing.
@@ -304,13 +319,13 @@ if UI:
     # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step. The password is
     # typed as keys: the installer runs on the Spanish keyboard chosen, so they give PASSWORD.
     steps = [("spanish spain", "ret"), ("", "ret"), ("madrid", "ret"),
-             (USER, "tab"), ("", "tab"), (PASSWORD_KEYS, "tab"), (PASSWORD_KEYS, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
-    names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
+             (USER, "tab"), ("", "tab"), (PASSWORD_KEYS, "tab"), (PASSWORD_KEYS, "ret"), ("", "ret"), ("", "ret"), ("", "ret")]
+    names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm"]
     for (text, key), name in zip(steps, names):
         for ch in text:      # a string: its characters; a list: those keys
             qmp.key(ch if isinstance(text, list) else QCODE.get(ch, ch)); time.sleep(0.12)
         time.sleep(1)
-        if name in ("language", "account", "summary", "disk", "confirm-tab"):
+        if name in ("language", "account", "summary", "disk", "confirm"):
             qmp.shot(f"ui-2-{name}")
         qmp.key(key)
         time.sleep(20 if name == "summary" else 3)     # the disk list waits for the probe
@@ -425,7 +440,8 @@ else:
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
-    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800, again=False)
+    nv = "RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 " if os.environ.get("INSTALL_TEST_NVIDIA") == "1" else ""
+    out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
     log(f"install took {took:.0f} s")
@@ -458,6 +474,15 @@ check(sh.run(f"ls -d /mnt/t/home/{USER}").endswith(f"/home/{USER}"), "the accoun
 check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage foot python3-textual-image "
              "2>/dev/null | grep -c '^ii' || true").strip() == "0",
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
+if os.environ.get("INSTALL_TEST_NVIDIA") == "1":
+    LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia nvidia-kernel-open-dkms | tail -n 2") + "\n")
+    check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
+          "the NVIDIA driver's modules were built into the new system")
+    check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia 2>/dev/null | grep -c '^ii' || true").strip() == "1", "roninos-nvidia is installed")
+    check(sh.run("test -e /mnt/t/var/lib/roninos/nvidia-pending && echo yes || echo no").strip() == "no", "nothing left pending")
+    marks = sh.run("grep -a '^--- [0-9]*s initramfs' /var/log/roninos-install.log")
+    LOG.write(marks + "\n")
+    check("initramfs" in marks and "ready-made" not in marks, "the initramfs was made again for the driver, not copied ready-made")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 if MODE == "alongside":
@@ -485,6 +510,21 @@ check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/va
 sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1); modinfo -F sig_key \"$f\" | tr -d ':'")
 serial = sh.run("chroot /mnt/t openssl x509 -inform DER -in /var/lib/dkms/mok.pub -noout -serial 2>&1 | sed 's/^serial=//'")
 check(bool(sig) and sig.upper() == serial.upper(), "kernel modules are signed with this PC's own key")
+# signed as they were, without a rebuild (owner 18 Dec: 38 of 99 s): each signature checked against
+# the key, as the kernel does (tests/vm/modsig-verify.py, sent in short lines: the serial console
+# loses the end of long ones)
+import base64 as _b64
+_src = _b64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modsig-verify.py"), "rb").read()).decode()
+sh.run(": > /tmp/msv.b64")
+for i in range(0, len(_src), 120):
+    sh.run(f"echo {_src[i:i + 120]} >> /tmp/msv.b64")
+sh.run("base64 -d /tmp/msv.b64 > /tmp/msv.py")
+verified = sh.run("n=0; bad=0; for m in /mnt/t/lib/modules/*/updates/dkms/*.ko*; do n=$((n+1)); "
+                  "python3 /tmp/msv.py \"$m\" /mnt/t/var/lib/dkms/mok.pub >/dev/null 2>&1 || { bad=$((bad+1)); echo \"BAD $m\"; }; done; echo \"modules=$n bad=$bad\"", 120)
+log("module signatures: " + verified)
+check(re.search(r"modules=([1-9][0-9]*) bad=0$", verified) is not None, "every DKMS module's signature checks out against this PC's key")
+signing = sh.run("grep -a -A1 \"^--- [0-9]*s kernel modules signed\" /var/log/roninos-install.log")
+log(signing)
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 # the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
 # never Debian's root shell, which refuses with root locked (Fable 18 Dec: only the settings were tested)
@@ -570,6 +610,11 @@ order = sh.run("efibootmgr | sed -n 's/^BootOrder: //p'")
 other = "0077"
 sh.run(f"efibootmgr -q -c -b {other} -d /dev/vda -p 1 -L RoninOS -l '\\EFI\\Other\\other.efi'")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None, "a second RoninOS entry is made for the check")
+# the firmware's default path is RoninOS's own (whole disk, its own EFI partition): every update writes
+# it again, so a firmware that loses its entries (owner's PC, 18 Dec) starts today's shim and GRUB
+own_default = MODE == "whole" or NEW_ESP
+if own_default:
+    sh.run("echo stale > /boot/efi/EFI/BOOT/BOOTX64.EFI")
 # an automatic update: no one to answer a question (shim's asked about Secure Boot and failed). In
 # the order apt runs them: GRUB's update leaves shim's Secure Boot check pending (a dpkg trigger),
 # which dpkg runs before it ends; dpkg-reconfigure refuses a package with one pending (CI 16 Dec).
@@ -584,8 +629,24 @@ after = sh.run("efibootmgr")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", after, re.M) is not None and
       re.search(rf"^Boot{current}\*? +RoninOS\b", after, re.M) is not None,
       "a GRUB update leaves the boot entries alone, another RoninOS's included")
+if own_default:
+    check(sh.run("cmp -s /boot/efi/EFI/BOOT/BOOTX64.EFI /boot/efi/EFI/RoninOS/shimx64.efi && echo SAME") == "SAME",
+          "a GRUB update writes the firmware's default path again (RoninOS's own)")
+elif MODE == "free":
+    check(sh.run("ls /boot/efi/EFI/BOOT/BOOTX64.EFI /boot/efi/EFI/BOOT/bootx64.efi 2>/dev/null | wc -l") == "0",
+          "a GRUB update leaves another system's default path alone")
 sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
 check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
+# A firmware that loses RoninOS's entry (owner's PC after a hang, 18 Dec) gets it back at the next
+# start: roninos-boot-entry ran at this one and left the entry alone, and makes it again once gone.
+check(sh.run("systemctl is-enabled roninos-boot-entry; systemctl show -p Result --value roninos-boot-entry").split() == ["enabled", "success"],
+      "the boot entry check runs at every start")
+sh.run(f"efibootmgr -q -b {current} -B; systemctl start roninos-boot-entry")
+again = re.search(r"^Boot([0-9A-F]{4})\*? +RoninOS\b", sh.run("efibootmgr"), re.M)
+check(again is not None and "\\EFI\\RONINOS\\" in sh.run(f"efibootmgr -v | grep '^Boot{again.group(1)}'").upper(),
+      "a boot entry the firmware lost is made again")
+if again:
+    sh.run(f"efibootmgr -q -o {order.replace(current, again.group(1))}")
 time.sleep(25)
 # the process itself: earlyoom's command line names dms-greeter too and matched a looser grep (18 Dec)
 check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")
@@ -631,6 +692,7 @@ check("sudo" in groups, "the account can run admin tasks (sudo group)")
 check("input" not in groups, "the account is not in the input group (it would let any program read every keyboard)")
 check(sh.run(f"{PASSWORD_SH} | runuser -u {USER} -- sudo -S -k true 2>/dev/null && echo PA''SS") == "PASS",
       "the chosen password works for admin tasks")
+check(login_screen_up(), "the login screen is up")
 qmp.shot("11-login-screen")
 qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
 qmp.shot("12-after-login")
@@ -758,6 +820,7 @@ if MODE == "whole":
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
     check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
     check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
+    check(login_screen_up(), "the login screen is up on the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active"),
@@ -804,7 +867,7 @@ if MODE == "whole":
     check("disk" in sh.run("cat /sys/power/state").split(), "the kernel offers hibernation (DMS shows Hibernate)")
     check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "yes"'),
           "logind says the PC can hibernate")
-    time.sleep(25)
+    check(login_screen_up(), "the login screen is up with Secure Boot off")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     hypr_pid = sh.run(f"pgrep -o -u {USER} -x Hyprland")
     check(hypr_pid.isdigit(), "the desktop is up before hibernating")

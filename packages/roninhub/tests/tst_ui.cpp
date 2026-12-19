@@ -4,6 +4,7 @@
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
+#include <cmath>
 
 #include "fakes.h"
 #include "hub.h"
@@ -108,6 +109,14 @@ class TstUi : public QObject
             if (shown(item) && item->property("text").isValid())
                 out << item->property("text").toString();
         return out;
+    }
+    // The Accessible.name an item sets (its attached Accessible object), or empty.
+    static QString accessibleName(QObject *item)
+    {
+        for (QObject *child : item->children())
+            if (QByteArray(child->metaObject()->className()).contains("AccessibleAttached"))
+                return child->property("name").toString();
+        return {};
     }
     static bool shown(QQuickItem *item)
     {
@@ -759,13 +768,64 @@ private slots:
         QVERIFY(card && shown(card));
         const QStringList texts = shownTexts();
         for (const char *t : {"Drivers", "For this PC's graphics card", "NVIDIA driver", "Recommended",
-                              "For your GeForce RTX 3080 · better games and video"})
+                              "For your GeForce RTX 3080 · better games and video", "In use: nouveau (open source, basic)",
+                              "Will install: NVIDIA 1 (open kernel modules)"})
             QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        // read out by a screen reader as shown
+        QQuickItem *willInstall = find("driverWillInstall0");
+        QVERIFY(willInstall && shown(willInstall));
+        QCOMPARE(accessibleName(willInstall), QStringLiteral("Will install: NVIDIA 1 (open kernel modules)"));
+        QQuickItem *inUse = find("driverInUse0");
+        QVERIFY(inUse && shown(inUse));
+        QCOMPARE(accessibleName(inUse), QStringLiteral("In use: nouveau (open source, basic)"));
+        // the two lines stay inside their row, above the next one
+        QQuickItem *row = willInstall;
+        while (row && row->parentItem() && row->parentItem()->objectName() != "driverRow0")
+            row = row->parentItem();
+        QVERIFY(row && row->parentItem());
+        const QRectF inRow = willInstall->mapRectToItem(row->parentItem(), willInstall->boundingRect());
+        QVERIFY2(inRow.bottom() <= row->parentItem()->height(), qPrintable(QString::number(inRow.bottom()) + " > " + QString::number(row->parentItem()->height())));
         QQuickItem *install = find("driverInstall0");
         QVERIFY(install && shown(install));
         QCOMPARE(install->property("text").toString(), QStringLiteral("Install"));
         QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
         QVERIFY(debs->calls.contains("driver nvidia"));
+    }
+    // The owner's PC 2026-12-19: which driver runs, with its modules, and the other branch the card
+    // runs, with a Switch button.
+    void drivers_page_offers_the_other_branch()
+    {
+        open(false);
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        auto *machine = new FakeMachine;
+        machine->lspciText = "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                             "\tKernel driver in use: nvidia\n";
+        machine->nvidia = "620.70.10";
+        hub->setMachine(machine);
+        hub->load();
+        window->setProperty("page", QStringLiteral("drivers"));
+        QCoreApplication::processEvents();
+        const QStringList texts = shownTexts();
+        for (const char *t : {"In use: NVIDIA 620.70.10 (open kernel modules)", "Drivers for this card",
+                              "NVIDIA 620.70.10 (open kernel modules)", "NVIDIA 580.196.11 (proprietary kernel modules)"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        // the one in use has no button; the other switches to it
+        QQuickItem *current = find("driverSwitch0_nvidia");
+        QVERIFY(!current || !shown(current));
+        QQuickItem *other = find("driverSwitch0_nvidia-legacy");
+        QVERIFY(other && shown(other));
+        QCOMPARE(other->property("text").toString(), QStringLiteral("Switch"));
+        QVERIFY(QMetaObject::invokeMethod(other, "clicked"));
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+        // the list stays inside the card's row
+        QQuickItem *row = other;
+        while (row && row->objectName() != "driverRow0")
+            row = row->parentItem();
+        QVERIFY(row);
+        const QRectF inRow = other->mapRectToItem(row, other->boundingRect());
+        QVERIFY2(inRow.bottom() <= row->height(), qPrintable(QString::number(inRow.bottom()) + " > " + QString::number(row->height())));
     }
     void no_graphics_card_no_drivers_card()
     {
@@ -1190,6 +1250,119 @@ private slots:
         QVERIFY(yes && shown(yes));
         QVERIFY(QMetaObject::invokeMethod(yes, "clicked"));
         QCOMPARE(fp->calls.filter("remove"), QStringList{"remove app/org.example.Gone/x86_64/stable"});
+    }
+
+    // A package that is part of RoninOS (RoninHub itself) has no Remove button, only a word that says so.
+    void library_keeps_part_of_roninos_without_remove()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("protected-packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("blender\n");
+        list.close();
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(list.fileName()));
+        open(false);
+        qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+        debs->installedList.insert("blender", "5.0-1");
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(shownTexts().contains("Part of RoninOS"));
+        QQuickItem *rm = find("libraryRemove");
+        QVERIFY(rm);
+        QVERIFY(!shown(rm));
+        QQuickItem *label = find("libraryPartOfRoninOS");
+        QVERIFY(label && shown(label));
+    }
+
+    // Removing Firefox, the browser RoninOS preinstalls, says it is the default web browser.
+    void removing_firefox_says_it_is_the_default_browser()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("removable-apps"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("firefox\n");
+        list.close();
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(list.fileName()));
+        open(false);
+        qunsetenv("RONINHUB_REMOVABLE_APPS");
+        debs->installedList.insert("firefox", "146.0-1");
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QCoreApplication::processEvents();
+        QQuickItem *rm = find("libraryRemove");
+        QVERIFY(rm && shown(rm));
+        QVERIFY(QMetaObject::invokeMethod(rm, "clicked"));
+        QTRY_VERIFY(shownTexts().filter("default web browser").size() == 1);
+        QVERIFY(QMetaObject::invokeMethod(find("removeConfirm"), "clicked"));
+        QCOMPARE(debs->calls.filter("remove"), QStringList{"remove firefox"});
+    }
+
+    // The owner's PC 2026-12-18: RoninHub stayed dark with the desktop in light mode. The palette
+    // follows DesktopSettings.mode, live, and stays readable: body text 4.5:1, the red accent 3:1.
+    static double luminance(const QColor &c)
+    {
+        auto ch = [](double x) { return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+    }
+    static double contrast(const QColor &a, const QColor &b)
+    {
+        const double la = luminance(a), lb = luminance(b);
+        return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+    }
+    void light_mode_turns_roninhub_light()
+    {
+        open(false);
+        QQmlComponent c(engine);
+        c.setData("import QtQuick\nimport RoninHub\nQtObject {\n"
+                  "property color bg: Theme.bg; property color card: Theme.card; property color inner: Theme.inner\n"
+                  "property color text: Theme.text; property color muted: Theme.muted; property color meta: Theme.meta\n"
+                  "property color accent: Theme.accent; property color accentText: Theme.accentText; property color textOnAccent: Theme.textOnAccent\n"
+                  "property color ok: Theme.ok; property color warn: Theme.warn }", QUrl());
+        QScopedPointer<QObject> theme(c.create());
+        QVERIFY2(theme, qPrintable(c.errorString()));
+        auto color = [&](const char *name) { return theme->property(name).value<QColor>(); };
+        QCOMPARE(desktop->mode(), QStringLiteral("dark"));
+        QVERIFY(color("bg").lightnessF() < 0.2);
+        QVERIFY(color("text").lightnessF() > 0.8);
+        const QColor darkBg = color("bg");
+        desktop->setMode("light");
+        QCoreApplication::processEvents();
+        QVERIFY2(color("bg").lightnessF() > 0.9, qPrintable(color("bg").name()));
+        QVERIFY2(color("text").lightnessF() < 0.2, qPrintable(color("text").name()));
+        QCOMPARE(window->color(), color("bg"));   // the window itself
+        for (const char *surface : {"bg", "card", "inner"}) {
+            for (const char *fg : {"text", "muted", "meta", "accentText", "ok", "warn"})
+                QVERIFY2(contrast(color(fg), color(surface)) >= 4.5,
+                         qPrintable(QString("%1 %2 on %3 %4: %5").arg(fg, color(fg).name(), surface, color(surface).name()).arg(contrast(color(fg), color(surface)))));
+            QVERIFY2(contrast(color("accent"), color(surface)) >= 3.0, surface);
+        }
+        QVERIFY2(contrast(color("textOnAccent"), color("accent")) >= 4.5, qPrintable(color("accent").name()));   // a primary button's label
+        desktop->setMode("dark");
+        QCoreApplication::processEvents();
+        QCOMPARE(color("bg"), darkBg);
+    }
+    // Every colour comes from Theme: a literal elsewhere would stay dark in light mode.
+    void qml_colours_live_in_the_theme()
+    {
+        const QDir qml(QStringLiteral(FIXTURES "/../../qml"));
+        QVERIFY(qml.exists("Theme.qml"));
+        QStringList found;
+        const QRegularExpression literal(QStringLiteral("\"#[0-9a-fA-F]{6,8}\""));
+        for (const QString &dir : {QStringLiteral("."), QStringLiteral("components")})
+            for (const QFileInfo &fi : QDir(qml.filePath(dir)).entryInfoList({"*.qml"}, QDir::Files)) {
+                if (fi.fileName() == QLatin1String("Theme.qml"))
+                    continue;
+                QFile f(fi.filePath());
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                int n = 0;
+                for (const QString &line : QString::fromUtf8(f.readAll()).split('\n')) {
+                    ++n;
+                    if (literal.match(line).hasMatch())
+                        found << QStringLiteral("%1:%2").arg(fi.fileName()).arg(n);
+                }
+            }
+        QVERIFY2(found.isEmpty(), qPrintable(found.join(", ")));
     }
 
     void no_sources_filter_without_sources()

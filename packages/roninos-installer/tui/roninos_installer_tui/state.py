@@ -58,6 +58,7 @@ class Model:
 
         self.percent = 0
         self.install_seconds = None   # how long the last install took
+        self.notes = []               # what the last install could not do, said on the done screen
         self.phase = ""
         self.failure = ""
         self.log_tail = ""

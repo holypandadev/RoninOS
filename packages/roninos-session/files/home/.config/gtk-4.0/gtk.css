@@ -1,3 +1,2 @@
-/* RoninOS: GTK apps take the shell's colours (written by Dux Modular Shell), so Files and Terminal
-   use the same greys as the panel. */
-@import url("dank-colors.css");
+/* RoninOS: GTK 4 apps (Files) keep GNOME's own greys. GTK 4 reads this file once per process, so
+   the shell's colours stayed dark in Files after a switch to light mode (owner 19 Dec). */

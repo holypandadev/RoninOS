@@ -45,7 +45,7 @@ Item {
                 anchors.centerIn: parent
                 name: b.iconName
                 size: 16
-                color: b.danger && b.hovered ? "#ffffff" : b.hovered ? Theme.text : Theme.muted
+                color: b.danger && b.hovered ? Theme.textOnAccent : b.hovered ? Theme.text : Theme.muted
             }
         }
     }
