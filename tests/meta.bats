@@ -295,3 +295,16 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   c=$(apt-cache "${o[@]}" policy "$p" | awk '/Candidate:/{print $2}')
   [ "$c" = "$old" ] || { echo "from Debian: candidate $c, not the tested $old"; false; }
 }
+
+@test "the apps RoninOS comes with can be removed alone: recommended by roninos-desktop, in the ISO's list (owner 18 Dec)" {
+  for p in firefox zed showtime loupe decibels papers flatseal gnome-disk-utility peazip; do
+    ! dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p" || false
+    dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Recommends | tr ',' '\n' | grep -qx " *$p"
+    grep -qx "$p" "$BATS_TEST_DIRNAME/../live/config/package-lists/roninos.list.chroot"
+  done
+  # what the system needs stays required
+  for p in roninhub nautilus gnome-terminal; do
+    dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p" ||
+      dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p"
+  done
+}
