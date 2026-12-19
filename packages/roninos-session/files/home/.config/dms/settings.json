@@ -384,5 +384,8 @@
     }
   ],
   "blurEnabled": true,
-  "blurStrength": 48
+  "blurStrength": 48,
+  "floatingWindowSyncGlobal": false,
+  "floatingWindowTransparency": 1,
+  "floatingWindowForegroundTransparency": 0.5
 }
