@@ -36,16 +36,20 @@ QString chosenUpdatesProblem(const QStringList &names)
     return {};
 }
 
-QSet<QString> protectedPackages()
+static QSet<QString> packageList(const char *text)
 {
     QSet<QString> out;
-    for (const QString &line : QString::fromUtf8(protectedPackagesList()).split(QLatin1Char('\n'))) {
+    for (const QString &line : QString::fromUtf8(text).split(QLatin1Char('\n'))) {
         const QString name = line.trimmed();
         if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
             out.insert(name);
     }
     return out;
 }
+
+QSet<QString> protectedPackages() { return packageList(protectedPackagesList()); }
+
+QSet<QString> removableApps() { return packageList(removableAppsList()) - protectedPackages(); }
 
 RemovalVerdict checkRemoval(const QString &simulation, const QSet<QString> &protectedNames, const QSet<QString> &importantPackages)
 {

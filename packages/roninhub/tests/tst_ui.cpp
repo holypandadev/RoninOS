@@ -1215,6 +1215,29 @@ private slots:
         QVERIFY(label && shown(label));
     }
 
+    // Removing Firefox, the browser RoninOS preinstalls, says it is the default web browser.
+    void removing_firefox_says_it_is_the_default_browser()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("removable-apps"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("firefox\n");
+        list.close();
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(list.fileName()));
+        open(false);
+        qunsetenv("RONINHUB_REMOVABLE_APPS");
+        debs->installedList.insert("firefox", "146.0-1");
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QCoreApplication::processEvents();
+        QQuickItem *rm = find("libraryRemove");
+        QVERIFY(rm && shown(rm));
+        QVERIFY(QMetaObject::invokeMethod(rm, "clicked"));
+        QTRY_VERIFY(shownTexts().filter("default web browser").size() == 1);
+        QVERIFY(QMetaObject::invokeMethod(find("removeConfirm"), "clicked"));
+        QCOMPARE(debs->calls.filter("remove"), QStringList{"remove firefox"});
+    }
+
     void no_sources_filter_without_sources()
     {
         open(false);
