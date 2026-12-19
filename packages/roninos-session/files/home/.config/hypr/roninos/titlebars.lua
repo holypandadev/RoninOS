@@ -54,10 +54,14 @@ for _, class in ipairs({
     "^(discord|vesktop|Slack|spotify|obsidian|code|Code|code-oss|VSCodium)$",  -- Electron apps
     "^(chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
     "^(org\\.gnome\\..*|gnome-.*|nautilus|org\\.gnome\\.Nautilus|org\\.gnome\\.Terminal)$",  -- GTK/libadwaita
-    "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client|com\\.valvesoftware\\.Steam|steam)$",
+    "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client)$",
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
-    "^(dev\\.zed\\.Zed|Zed|zenity)$",  -- Zed and zenity's dialogs (winetricks) too
+    "^(zenity)$",  -- zenity's dialogs (winetricks)
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
 }) do
     hl.window_rule({ match = { class = class }, ["hyprbars:no_bar"] = true })
 end
+-- Not Zed: it asks Hyprland to draw its bar, so without one it had no way to close, minimize or
+-- maximize (owner 18 Dec). Not Steam: an X11 app, whose own header cannot move it under Hyprland
+-- (no X11 move requests); its pop-ups stay bare.
+hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam)$", title = "^(notificationtoasts)" }, ["hyprbars:no_bar"] = true })

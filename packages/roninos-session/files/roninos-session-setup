@@ -57,3 +57,6 @@ if grep -qw 'boot=live' "${RONINOS_CMDLINE:-/proc/cmdline}" 2>/dev/null && [ -f 
   sed -i -E 's/"(ac|battery)LockTimeout": [0-9]+/"\1LockTimeout": 0/; s/"lockBeforeSuspend": true/"lockBeforeSuspend": false/' \
     "$HOME/.config/dms/settings.json"
 fi
+# Flathub apps installed for this account only show in the app menu from their first one on: the
+# menu does not see a folder made after it started (owner 18 Dec: Steam missing from it).
+mkdir -p "$HOME/.local/share/flatpak/exports/share/applications"

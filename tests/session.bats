@@ -114,9 +114,101 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   setup_home
   t="$home/.config/hypr/roninos/titlebars.lua"
   [ -f "$t" ]
-  for app in discord firefox Nautilus Terminal quickshell duxlabs Zed zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
+  for app in discord firefox Nautilus Terminal quickshell duxlabs zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
     grep -q "$app" "$t"
   done
+}
+
+@test "Zed and Steam get RoninOS's title bar: Zed showed none, Steam's own could not drag it (owner 18 Dec)" {
+  # Zed asks for server-side decorations and Hyprland gives them, so it draws no bar of its own; Steam
+  # is an X11 app and Hyprland does not answer an X11 move request, so its header does not drag
+  setup_home
+  out=$(hyprdump); echo "$out"
+  nobar=$(sed -n 's/^no_bar=//p' <<<"$out")
+  ! grep -qi 'zed' <<<"$nobar" || false
+  ! grep -Eq '(^| )[^ ]*steam[^@ ]*( |$)' <<<"$nobar" || false      # no rule for every Steam window
+  grep -q 'steam.*@^(notificationtoasts)' <<<"$nobar"                   # its pop-ups stay bare
+  grep -q 'zenity' <<<"$nobar"
+}
+
+@test "Hyprland never shows its update news or donation window (owner 18 Dec: 'Hyprland updated' after a restart)" {
+  setup_home
+  out=$(hyprdump); echo "$out"
+  grep -qx 'no_update_news=true' <<<"$out"
+  grep -qx 'no_donation_nag=true' <<<"$out"
+  # the login screen's Hyprland too
+  g="$x/usr/share/roninos/greeter/hyprland.lua"; [ -f "$g" ] || g=$(grep -rl 'DMS_RUN_GREETER' "$x" | head -n 1)
+  grep -q 'no_update_news = true' "$g"; grep -q 'no_donation_nag = true' "$g"
+}
+
+monitor_harness() {  # monitor_harness OUTPUTS_LUA: loads roninos/monitors.lua with a fake hl, prints what it sets
+  cat > "$home/mon-test.lua" <<'EOL'
+local rules, handlers, monitors = {}, {}, {}
+hl = {
+  monitor = function(r) rules[#rules + 1] = r end,
+  on = function(ev, fn) handlers[ev] = fn end,
+  get_monitors = function() return monitors end,
+}
+local function show() for _, r in ipairs(rules) do print(string.format("%s %s %s %s", r.output, r.mode, r.position, tostring(r.scale))) end rules = {} end
+dofile("roninos/monitors.lua")
+show()
+-- the owner's PC: 27" 1440p at 144 Hz, 15.6" 1080p pen display; a 14" 1080p laptop; a 13" 2560x1600 one; a TV with no size
+local pc = {
+  { name = "DP-1", description = "HKC OVERSEA LIMITED 27E3", width = 2560, height = 1440, physical_width = 600, physical_height = 340 },
+  { name = "HDMI-A-1", description = "Huion Kamvas Pro 16", width = 1920, height = 1080, physical_width = 344, physical_height = 194 },
+  { name = "eDP-1", description = "BOE laptop", width = 1920, height = 1080, physical_width = 309, physical_height = 174 },
+  { name = "eDP-2", description = "LG laptop", width = 2560, height = 1600, physical_width = 286, physical_height = 179 },
+  { name = "HDMI-A-2", description = "Some TV", width = 3840, height = 2160, physical_width = 0, physical_height = 0 },
+}
+for _, m in ipairs(pc) do handlers["monitor.added"](m) end
+show()
+print("-- reload")
+monitors = pc; rules = {}
+dofile("roninos/monitors.lua")
+show()
+EOL
+  (cd "$home/.config/hypr" && HOME="$home" lua5.4 "$home/mon-test.lua")
+}
+
+@test "each screen starts at its highest resolution and refresh rate, at a scale for its size (owner 18 Dec)" {
+  # his 144 Hz monitor came up at 60 Hz (its preferred mode) and his 15.6" 1080p pen display at 1.5
+  # (Hyprland's own guess turns 1.5 at 140 pixels per inch; that one has 141)
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  grep -q 'output = "", mode = "highres", position = "auto"' "$home/.config/hypr/dms/outputs.lua"
+  grep -q 'require("roninos.monitors")' "$home/.config/hypr/hyprland.lua"
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'DP-1 highres auto 1' <<<"$out"
+  grep -qx 'HDMI-A-1 highres auto 1' <<<"$out"
+  grep -qx 'eDP-1 highres auto 1.25' <<<"$out"
+  grep -qx 'eDP-2 highres auto 2' <<<"$out"
+  grep -qx 'HDMI-A-2 highres auto 1' <<<"$out"
+  # a config reload keeps them (the rules made at "monitor.added" go with the old config)
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' highres auto ')" = 5 ]
+  # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
+  printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
+  out=$(monitor_harness); echo "$out"
+  ! grep -q '^HDMI-A-1 ' <<<"$out" || false
+  grep -qx 'DP-1 highres auto 1' <<<"$out"
+}
+
+@test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  d=$(mktemp -d)
+  gpu() { rm -rf "$d"/*; mkdir -p "$d/card0/device"; printf 'DRIVER=%s\nPCI_CLASS=30000\n' "$1" > "$d/card0/device/uevent"; }
+  dump() { (cd "$home/.config/hypr" && RONINOS_DRM="$d" lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-dump.lua" hyprland.lua) | grep '^no_hardware_cursors='; }
+  gpu nouveau; [ "$(dump)" = "no_hardware_cursors=true" ]
+  gpu nvidia; [ "$(dump)" = "no_hardware_cursors=nil" ]
+  gpu amdgpu; [ "$(dump)" = "no_hardware_cursors=nil" ]
+}
+
+@test "turning dynamic tiling on or off also moves the windows already open, not only new ones (owner 18 Dec)" {
+  setup_home
+  w="$home/.config/hypr/roninos/windows.lua"
+  grep -q 'hl.on("config.reloaded"' "$w"
+  grep -q 'hl.dsp.window.float' "$w"
+  grep -q 'tiling.applied' "$w"   # only when the switch changed, not at every reload (DMS reloads too)
 }
 
 @test "the Snap Assistant plugin loads when installed and Super+Z opens its layouts" {
@@ -331,6 +423,39 @@ hyprdump() {
   setup_home
   grep -qx 'default_toolchain = "stable"' "$home/.rustup/settings.toml"
   grep -qx 'version = "12"' "$home/.rustup/settings.toml"
+}
+
+@test "the app menu finds Flathub apps, the first one included (owner 18 Dec: Steam missing from it)" {
+  # the session's XDG_DATA_DIRS has Flatpak's two export folders, once each
+  e=$(mktemp -d); b=$(mktemp -d)
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$b/systemd-cat"
+  printf '#!/bin/sh\necho "$XDG_DATA_DIRS"\n' > "$b/start-hyprland"
+  printf '#!/bin/sh\nexit 0\n' > "$b/roninos-session-setup"
+  chmod +x "$b"/*
+  sed "s|/usr/bin/roninos-session-setup|$b/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$b/session"
+  run env -u XDG_DATA_DIRS HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share" ]
+  run env XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/share HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ "$output" = "$home/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share" ]
+  # the folders exist before the first app is installed: the menu does not see a folder made later
+  grep -qx 'd /var/lib/flatpak/exports/share/applications 0755 root root -' "$x/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf"
+  setup_home
+  [ -d "$home/.local/share/flatpak/exports/share/applications" ]
+}
+
+@test "GTK apps find dank-colors.css from the first login (it is written later by the shell)" {
+  setup_home
+  for v in 3 4; do
+    grep -q '@import url("dank-colors.css")' "$home/.config/gtk-$v.0/gtk.css"
+    [ -f "$home/.config/gtk-$v.0/dank-colors.css" ]
+  done
+}
+
+@test "the lock screen clock is where Settings shows it: top centre, no automatic placement (owner 18 Dec)" {
+  setup_home
+  s="$home/.config/dms/settings.json"
+  [ "$(jq -r '.lockScreenWidgetInstances[] | select(.widgetType == "desktopClock") | .config.autoPosition' "$s")" = false ]
+  [ "$(jq -r '[.lockScreenWidgetInstances[].widgetType] | join(" ")' "$s")" = "desktopClock lockDate lockAuth lockNotifications lockStatus lockPower" ]
 }
 
 @test "the session reads drop-in environment files first (the Nvidia driver puts its variables there)" {
