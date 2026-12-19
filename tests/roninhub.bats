@@ -482,6 +482,11 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   run roninhub --cli install org.roninos.DummyApp
   [ "$status" -eq 0 ]
   dpkg -s app-dummy | grep -q 'install ok installed'
+  # a package on the protected list (RoninHub itself on a real PC) is part of RoninOS: kept
+  echo app-dummy > "$WORK/protected"
+  run --separate-stderr env RONINHUB_PROTECTED_PACKAGES="$WORK/protected" timeout 300 /usr/bin/roninhub --cli remove org.roninos.DummyApp
+  [ "$status" -ne 0 ]; [[ "$stderr" == *"Dummy App is part of RoninOS and can't be removed."* ]]
+  dpkg -s app-dummy | grep -q 'install ok installed'
   run roninhub --cli remove org.roninos.DummyApp
   [ "$status" -eq 0 ]
   helper_teardown

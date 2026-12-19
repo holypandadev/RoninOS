@@ -147,6 +147,8 @@ public:
     Q_INVOKABLE QVariantMap app(const QString &id) const;
     Q_INVOKABLE void install(const QString &id, const QString &kind);
     Q_INVOKABLE void remove(const QString &id, const QString &kind);
+    // False for a .deb that is part of RoninOS (the protected list): Library offers no Remove for it.
+    Q_INVOKABLE bool removable(const QString &id, const QString &kind) const;
     // What the remove question says: {"keeps": what stays, "open": the app is running}.
     Q_INVOKABLE QVariantMap removeInfo(const QString &id, const QString &kind) const;
     bool flatpakRunning(const QString &id) const;
@@ -336,6 +338,8 @@ private:
     QTimer *m_catalogDeadline = nullptr;
     QString m_message, m_category, m_searchText;
     QStringList m_featured;
+    QSet<QString> m_protected;   // /usr/share/roninhub/protected-packages: never removed
+    QString debPackage(const QString &id) const;   // a Library .deb row's package
     QList<Pending> m_queue;
     QString m_running;
     int m_stallMs = 15 * 60 * 1000;

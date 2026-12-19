@@ -42,6 +42,21 @@ QStringList loadFeatured()
     return out;
 }
 
+// A list of package names, one per line, # comments: the protected packages, the removable apps.
+QSet<QString> readPackageList(const QString &file)
+{
+    QSet<QString> out;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    for (const QByteArray &line : f.read(1 << 20).split('\n')) {
+        const QString name = QString::fromUtf8(line).trimmed();
+        if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
+            out.insert(name);
+    }
+    return out;
+}
+
 const QString updatesKey = QStringLiteral("updates");
 const QString checkKey = QStringLiteral("check");
 const QString catalogKey = QStringLiteral("catalog");
@@ -123,7 +138,8 @@ QString desktopName(const QString &file)
 Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
     : QObject(parent), m_flatpak(flatpak), m_debs(debs), m_loader(std::move(loader)),
       m_discover(new AppListModel(this)), m_featuredModel(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
-      m_updates(new AppListModel(this)), m_featured(loadFeatured())
+      m_updates(new AppListModel(this)), m_featured(loadFeatured()),
+      m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages"))))
 {
 }
 
@@ -423,6 +439,7 @@ void Hub::rebuildLibrary()
         r.version = version;
         r.installed = true;
         r.detail = kind == AppPackage::Flatpak ? QStringLiteral("Flatpak") : QStringLiteral(".deb");
+        r.removable = removable(id, kindName(kind));
         rows << r;
     };
     for (const auto &f : m_installedFlatpaks) {
@@ -450,6 +467,7 @@ void Hub::rebuildLibrary()
         r.version = m_installedDebs.value(pkg);
         r.installed = true;
         r.detail = QStringLiteral(".deb · installed from a file");
+        r.removable = !m_protected.contains(pkg);
         r.summary = m_fileDebs.value(pkg).isEmpty() ? websiteUpdates() : QStringLiteral("Installed from a file");
         const auto job = m_jobs.value(pkg);
         r.status = job.first;
@@ -570,8 +588,23 @@ void Hub::install(const QString &id, const QString &kind)
     enqueue(job);
 }
 
+QString Hub::debPackage(const QString &id) const
+{
+    const AppEntry *e = m_catalog.find(id);
+    const AppPackage *d = e ? e->package(AppPackage::Deb) : nullptr;
+    return d ? d->ref : id;   // a .deb installed from a file is its package name
+}
+
+bool Hub::removable(const QString &id, const QString &kind) const
+{
+    return kind != QLatin1String("deb") || !m_protected.contains(debPackage(id));
+}
+
 void Hub::remove(const QString &id, const QString &kind)
 {
+    // Part of RoninOS: never removed from here (the helper refuses it too)
+    if (!removable(id, kind))
+        return;
     // An open app would keep running from deleted files: close it first (the question said so).
     if (kind == QLatin1String("flatpak") && flatpakRunning(id))
         m_commands->run(QStringLiteral("flatpak"), {QStringLiteral("kill"), id});
