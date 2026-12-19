@@ -70,5 +70,32 @@ setup() {
   # owner 2026-12-11: dynamic tiling turns Snap Assist off; turning tiling off brings back the
   # person's own choice (snap-assist.off is left as it was)
   grep -q '"/.config/roninos/tiling.on"' "$d/shell.qml"
-  grep -q 'function snapOff() { snapOffFile.reload(); tilingFile.reload(); return snapOffFile.loaded || tilingFile.loaded; }' "$d/shell.qml"
+}
+
+@test "turning dynamic tiling off gives Snap Assist back at once, not one drag later (owner 19 Dec)" {
+  # Quickshell 0.3.2's reload() reads in the background: "loaded" still said what the file was at the
+  # previous drag. The package's own snapOff(), run in real Quickshell (offscreen), answers at once.
+  command -v qs >/dev/null || apt-get install -y -qq "$(realpath "$DEBS")"/quickshell_*_amd64.deb >/dev/null 2>&1 \
+    || { apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq "$(realpath "$DEBS")"/quickshell_*_amd64.deb >/dev/null 2>&1; }
+  command -v qs >/dev/null
+  d="$x/usr/share/roninos/snap"; p=$(mktemp -d); h=$(mktemp -d); mkdir -p "$h/.config/roninos"
+  fn=$(grep -m1 '^ *function snapOff()' "$d/shell.qml")
+  [ -n "$fn" ]
+  cat > "$p/shell.qml" <<EOL
+import QtQuick
+import Quickshell
+import Quickshell.Io
+ShellRoot {
+    id: root
+    FileView { id: snapOffFile; path: Quickshell.env("HOME") + "/.config/roninos/snap-assist.off"; blockAllReads: true; printErrors: false }
+    FileView { id: tilingFile; path: Quickshell.env("HOME") + "/.config/roninos/tiling.on"; blockAllReads: true; printErrors: false }
+$fn
+    Process { id: off; command: ["rm", "-f", Quickshell.env("HOME") + "/.config/roninos/tiling.on"]; onExited: console.log("SNAPOFF after-tiling-off " + root.snapOff()) }
+    Process { id: on; command: ["touch", Quickshell.env("HOME") + "/.config/roninos/tiling.on"]; onExited: { console.log("SNAPOFF after-tiling-on " + root.snapOff()); off.running = true; } }
+    Component.onCompleted: { console.log("SNAPOFF start " + root.snapOff()); on.running = true; }
+    Timer { interval: 3000; running: true; onTriggered: Qt.quit() }
+}
+EOL
+  out=$(HOME="$h" QT_QPA_PLATFORM=offscreen timeout 20 qs -p "$p" 2>&1 | grep -o 'SNAPOFF .*'); echo "$out"
+  [ "$(printf '%s\n' "$out" | tr '\n' ,)" = "SNAPOFF start false,SNAPOFF after-tiling-on true,SNAPOFF after-tiling-off false," ]
 }
