@@ -25,5 +25,12 @@ if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r "$kbfile" ]; then
     # Alt+Shift between English (US) and a keyboard that cannot type Latin letters (roninos-keyboard-xkb)
     [ -n "$o" ] && export XKB_DEFAULT_OPTIONS="$o"
 fi
+# Flathub apps (system-wide and this account's) in the app menu: greetd's session does not read
+# /etc/profile.d/flatpak.sh (owner 18 Dec: Steam, installed from RoninHub, missing from the menu).
+dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+for d in /var/lib/flatpak/exports/share "$HOME/.local/share/flatpak/exports/share"; do
+    case ":$dirs:" in *":$d:"*) ;; *) dirs="$d:$dirs" ;; esac
+done
+export XDG_DATA_DIRS="$dirs"
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"

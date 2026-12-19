@@ -7,7 +7,7 @@ local function proxy() return setmetatable({}, { __index = function() return pro
 hl = setmetatable({
   config = function(t) merge(cfg, t) end,
   window_rule = function(r)
-    if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class end
+    if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") end
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
     if r.tile then tiles[#tiles + 1] = r.match.class end
   end,
@@ -45,3 +45,7 @@ for _, e in ipairs(env) do print("env " .. e) end
 print("no_bar=" .. table.concat(nobar, " "))
 print("resize_on_border=" .. tostring(g.resize_on_border))
 for _, k in ipairs(binds) do print("bind " .. k) end
+local e = cfg.ecosystem or {}
+print("no_update_news=" .. tostring(e.no_update_news))
+print("no_donation_nag=" .. tostring(e.no_donation_nag))
+print("no_hardware_cursors=" .. tostring((cfg.cursor or {}).no_hardware_cursors))

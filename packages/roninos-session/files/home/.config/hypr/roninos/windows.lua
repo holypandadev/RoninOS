@@ -9,6 +9,38 @@ else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
 end
 
+-- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
+-- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
+-- tiled by hand stays as it is then. Apps that always float (hyprland.lua, DMS's own) stay floating.
+local APPLIED = (os.getenv("HOME") or "") .. "/.cache/roninos/tiling.applied"
+local ALWAYS_FLOAT = { "^org%.gnome%.Calculator$", "^gnome%-calculator$", "^galculator$", "^blueman%-manager$",
+    "^xdg%-desktop%-portal", "^zoom$", "^org%.quickshell", "^dms", "^dev%.duxlabs" }
+local function always_floats(class)
+    for _, p in ipairs(ALWAYS_FLOAT) do if (class or ""):find(p) then return true end end
+    return false
+end
+hl.on("config.reloaded", function()
+    local want = tiling and "on" or "off"
+    local f = io.open(APPLIED)
+    local was = f and f:read("l")
+    if f then f:close() end
+    if was == want then return end
+    local list = hl.get_windows and hl.get_windows() or {}
+    for _, w in pairs(type(list) == "table" and list or {}) do
+        if not always_floats(w.class) then
+            if want == "on" and w.floating then
+                hl.dispatch(hl.dsp.window.float({ action = "disable", window = w }))
+            elseif want == "off" and not w.floating then
+                hl.dispatch(hl.dsp.window.float({ action = "enable", window = w }))
+                hl.dispatch(hl.dsp.window.center({ window = w }))
+            end
+        end
+    end
+    os.execute("mkdir -p '" .. APPLIED:match("^(.*)/") .. "'")
+    f = io.open(APPLIED, "w")
+    if f then f:write(want, "\n"); f:close() end
+end)
+
 -- Three desktops are always there, as in KDE, even with no windows on them (Hyprland otherwise keeps
 -- only the ones in use). More are made as you go to them.
 for i = 1, 3 do
