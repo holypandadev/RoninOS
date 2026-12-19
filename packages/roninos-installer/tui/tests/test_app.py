@@ -234,6 +234,20 @@ async def jump_to_confirm(app, pilot, disk_index=1):
     await pilot.pause()
 
 
+async def test_done_screen_says_what_did_not_go_in(fake_env, monkeypatch):
+    """A part that could not go in (Nvidia's driver) is said on the last screen, not only in the log (audit 19 Dec)."""
+    monkeypatch.setenv("FAKE_MODE", "note")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await jump_to_confirm(app, pilot)
+        await pilot.click("#next")
+        await wait_for(pilot, lambda: app.model.step == "done", what="done step")
+        await wait_for(pilot, lambda: "RoninOS is installed." in screen_text(app), what="done screen drawn")
+        text = screen_text(app)
+        assert "NVIDIA's driver could not be installed" in text and "RoninHub" in text
+        assert app.focused.id == "restart"
+
+
 async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "fail")
     app = make_app()
@@ -549,11 +563,16 @@ async def test_enter_on_the_disk_step_never_goes_back(fake_env, monkeypatch):
         await wait_for(pilot, lambda: app.model.step == "how", what="the next step")
 
 
-async def test_the_summary_says_the_nvidia_driver_comes_from_the_internet(fake_env, monkeypatch):
-    # owner 18 Dec: he expected Nvidia's driver installed by the installer; it says so, and what it needs
+async def test_the_summary_says_where_the_nvidia_driver_comes_from(fake_env, monkeypatch):
+    # owner 18 Dec: he expected Nvidia's driver installed by the installer; it says so, and what it needs:
+    # 620 is on the USB stick (owner 19 Dec), 580 comes from the internet
     app = make_app()
     async with app.run_test(size=SIZE) as pilot:
         app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia"}')
+        await app.go("summary")
+        await pilot.pause()
+        assert "NVIDIA, installed with RoninOS" in screen_text(app) and "internet" not in screen_text(app)
+        app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia-legacy"}')
         await app.go("summary")
         await pilot.pause()
         assert "NVIDIA, downloaded while it installs (needs internet)" in screen_text(app)

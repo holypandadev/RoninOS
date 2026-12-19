@@ -21,4 +21,5 @@ if [ "$FAKE_MODE" = fail ]; then
     exit 1
 fi
 if [ "$FAKE_MODE" = crash ]; then exit 3; fi
+[ "$FAKE_MODE" = note ] && echo "NOTE NVIDIA's driver could not be installed. RoninHub's Drivers page can put it in."
 echo "DONE"

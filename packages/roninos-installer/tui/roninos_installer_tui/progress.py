@@ -1,4 +1,4 @@
-"""Reads the backend's PROGRESS / DONE / FAILED lines and estimates the time left."""
+"""Reads the backend's PROGRESS / NOTE / DONE / FAILED lines and estimates the time left."""
 import re
 from dataclasses import dataclass
 from typing import List, Optional
@@ -9,7 +9,7 @@ FAILED_DEFAULT = "Something went wrong while installing."
 
 @dataclass
 class Event:
-    kind: Optional[str] = None   # "progress", "done", "failed" or None for other lines
+    kind: Optional[str] = None   # "progress", "note", "done", "failed" or None for other lines
     percent: int = 0
     text: str = ""
 
@@ -30,6 +30,8 @@ class ProgressParser:
             if words:
                 self.phase = words
             return Event("progress", self.percent, self.phase)
+        if line.startswith("NOTE ") and line[5:].strip():   # a part that did not go in, said at the end
+            return Event("note", self.percent, line[5:].strip())
         if line == "DONE":
             self.percent = 100
             return Event("done", 100)

@@ -313,6 +313,73 @@ EOS
   rm -rf "$T" "$fake" "$live"
 }
 
+@test "Nvidia's 620 driver goes in from the USB stick, built already, with no internet (owner 19 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  k=7.3.4+deb13-amd64
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/$k/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
+  off=$(mktemp -d); mkdir -p "$off/pool"; echo "Package: roninos-nvidia" > "$off/pool/Packages"; touch "$off/pool/roninos-nvidia_0.1_amd64.deb"
+  echo tarball > "$off/nvidia-620.70.10-$k.dkms.tar.gz"
+  fake=$(mktemp -d); export CALLS="$fake/calls" T
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$*" >> "$CALLS"
+case "$*" in *"Dir::Etc::SourceList"*update) [ -n "${LOCAL_FAILS:-}" ] && exit 100; exit 0 ;; esac
+case "$*" in *" update") [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
+case "$*" in "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-"*) [ -e "$T/etc/dkms/no-autoinstall" ] || exit 9 ;; esac
+case "$*" in "dkms install -m nvidia -v 620.70.10 -k "*) touch "$T/lib/modules/$8/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in *" install -- roninos-nvidia") [ -n "${OFFLINE:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in "dpkg-query "*) [ -n "${NEW_PKGS:-}" ] && [ -e "$T/after" ] && printf '%s\n' $NEW_PKGS; touch "$T/after" ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"
+  run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  echo "$output"; cat "$CALLS"
+  [ "$status" -eq 0 ]
+  # the USB stick's packages only, DKMS's build turned off while they go in, its built driver loaded after
+  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*update' "$CALLS"
+  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*install -- roninos-nvidia$' "$CALLS"
+  grep -qx "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-$k.dkms.tar.gz" "$CALLS"
+  grep -qx "dkms install -m nvidia -v 620.70.10 -k $k" "$CALLS"
+  [ ! -e "$T/etc/dkms/no-autoinstall" ]; [ ! -e "$T/tmp/roninos-nvidia.list" ]
+  [ -z "$(ls -A "$T/tmp/roninos-nvidia" 2>/dev/null)" ]
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  # the USB stick's copy fails: from the internet as before
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/* "$T/after"
+  run env PATH="$fake:$PATH" LOCAL_FAILS=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]; grep -q 'apt-get .*install -- roninos-nvidia$' "$CALLS"
+  ! grep -q 'dkms ldtarball' "$CALLS" || false
+  [ ! -e "$T/etc/dkms/no-autoinstall" ]
+  # the 580 driver is not on the stick: the internet
+  rm -f "$CALLS" "$T/after"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  ! grep -q 'SourceList' "$CALLS" || false
+  rm -rf "$T" "$fake" "$off"
+}
+
+@test "a Nvidia driver that could not go in is taken out again, so dpkg is not left half done (audit 19 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"
+  fake=$(mktemp -d); export CALLS="$fake/calls" T
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/sh
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$*" >> "$CALLS"
+case "$*" in *" install -- roninos-nvidia") exit 100 ;; esac
+case "$*" in "dpkg-query "*) [ -e "$T/after" ] && printf '%s\n' nvidia-driver-libs libnvidia-gl roninos-nvidia; [ -e "$T/after" ] || printf '%s\n' bash; touch "$T/after" ;; esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE=/nonexistent RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  echo "$output"; cat "$CALLS"
+  [ "$status" -eq 1 ]
+  grep -qx 'dpkg --configure -a' "$CALLS"
+  grep -qx 'dpkg --purge --force-depends --force-remove-reinstreq libnvidia-gl nvidia-driver-libs roninos-nvidia' "$CALLS"
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  rm -rf "$T" "$fake"
+}
+
 @test "the install calls the Nvidia step, and makes the initramfs again when the driver went in" {
   # Debian's DKMS compresses the modules (nvidia.ko.xz): looking for nvidia*.ko alone took a driver that went
   # in for one that did not (VM install, 19 Dec)

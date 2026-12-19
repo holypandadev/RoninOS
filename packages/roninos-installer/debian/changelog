@@ -12,6 +12,13 @@ roninos-installer (0.1.16) trixie; urgency=medium
   * PCs with an NVIDIA card (GTX 16/RTX and newer, or the older 580 series)
     get NVIDIA's driver while installing when the internet is there and
     Secure Boot is off; the summary says so.
+  * NVIDIA's 620 driver (GTX 16/RTX and newer) is on the USB stick, built
+    for its kernel already: it goes in with no internet and no build, in
+    under a minute (owner 19 Dec). The 580 one still comes from the
+    internet. Either way the new system gets its own module key after.
+  * A driver that could not go in is taken out again, so dpkg is not left
+    half done, and the last screen says so (RoninHub's Drivers page offers
+    it).
   * The account gets /var/lib/roninos/login-screen, where Settings >
     Displays' Main screen tells the login screen where to show.
   * The ISO's DKMS modules are signed with the PC's own key as they are,
