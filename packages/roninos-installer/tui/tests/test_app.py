@@ -3,7 +3,7 @@ import re
 import stat
 
 import pytest
-from textual.widgets import Static
+from textual.widgets import Input, Static
 
 from conftest import APP_FIXTURES, FIXTURES, HERE
 from helpers import PASSWORD, screen_text, type_text, wait_for
@@ -507,3 +507,42 @@ async def test_the_first_key_or_click_tells_the_screen_helper_someone_is_here(fa
         await pilot.pause()
         await pilot.click("#next")
         await wait_for(pilot, lambda: flag.exists(), what="the file the first click makes")
+
+
+async def test_a_short_password_is_allowed_with_a_hint(fake_env):
+    # owner 18 Dec: "recomienda uno largo, pero no obligues a poner uno largo"
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        await type_text(pilot, "tester")
+        app.screen.query_one("#password", Input).focus()
+        await type_text(pilot, "abc")
+        await pilot.pause()
+        assert note(app, "password") == "A longer password is safer: 12 characters or more."
+        app.screen.query_one("#confirm", Input).focus()
+        await type_text(pilot, "abc")
+        await pilot.pause()
+        assert app.model.password_problem == "" and app.model.passwords_match, app.model.password
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: app.model.step != "account",
+                       what=f"the step after the account ({app.model.username_problem!r} {app.model.hostname_problem!r})")
+
+
+async def test_enter_on_the_disk_step_never_goes_back(fake_env, monkeypatch):
+    # owner 18 Dec: on his PC the disks took a while to show; Enter then went Back (the only button
+    # with focus while "Looking for disks" showed), so he had to click Next with the mouse
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(FIXTURES / "probe.json"))
+    monkeypatch.setenv("FAKE_PROBE_DELAY", "3")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await app.go("account")
+        await app.go("disk")
+        await pilot.pause()
+        assert app.model.probing
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.model.step == "disk"
+        await wait_for(pilot, lambda: app.model.disks, what="the disks", timeout=15)
+        await wait_for(pilot, lambda: app.focused is not None and app.focused.id == "disks", what="the disk list focused")
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: app.model.step == "how", what="the next step")

@@ -4,4 +4,5 @@ echo "probe $*" >> "${FAKE_CALLS:-/dev/null}"
 case "$1" in
     --keyboard) exit 0 ;;
 esac
+[ -z "${FAKE_PROBE_DELAY:-}" ] || sleep "$FAKE_PROBE_DELAY"     # a slow PC (owner 18 Dec)
 cat "$FAKE_PROBE_JSON"

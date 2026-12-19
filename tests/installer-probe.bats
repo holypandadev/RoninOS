@@ -478,10 +478,10 @@ answers() {   # answers USERNAME PASSWORD
 install_env() { env RONINOS_LIVE_MEDIUM="$W/live" RONINOS_INSTALL_LOG="$W/log" RONINOS_INSTALL_LOCK="$W/lock" "$@"; }
 export -f install_env
 
-@test "the install refuses a password under 6 characters, and a user name the system has as a group" {
+@test "the install takes a short password (owner 18 Dec), and refuses a user name the system has as a group" {
   answers alex abc
   run install_env bash "$BACKEND" --config "$W/cfg"
-  [ "$status" -eq 1 ]; [[ $output == *"FAILED Use a password of at least 6 characters."* ]]
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED The chosen disk was not found."* ]]; [[ $output != *"password"* ]]
   answers audio s3cret-pw
   run install_env bash "$BACKEND" --config "$W/cfg"
   [ "$status" -eq 1 ]; [[ $output == *"FAILED That user name is already used by the system."* ]]
@@ -498,11 +498,11 @@ export -f install_env
 
 @test "closing the installer's window does not kill the install: it goes on and logs how it ends" {
   # the app reads the install's output; with the app gone, writing to it must not stop the install
-  answers alex abc
+  answers root s3cret-pw
   run bash -c '{ sleep 1; install_env bash "$0" --config "$1"; echo "rc=$?" > "$2/rc"; } | true' "$BACKEND" "$W/cfg" "$W"
   for i in $(seq 50); do [ -e "$W/rc" ] && break; sleep 0.1; done
   [ "$(cat "$W/rc")" = rc=1 ]
-  grep -q "FAILED: Use a password of at least 6 characters." "$W/log"
+  grep -q "FAILED: That user name can't be used." "$W/log"
 }
 
 @test "next to Windows, the shrunk partition's end is counted in the disk's own sectors (4096-byte disks too)" {

@@ -20,6 +20,7 @@ from textual.widgets.option_list import Option
 from . import probe as pr
 from . import regional
 from . import state as st
+from . import validation as v
 from .config import ConfigError, remove_config, write_config
 from .paths import Paths
 from .progress import Eta, ProgressParser, took_text
@@ -53,6 +54,9 @@ class StepScreen(Screen):
     extra_buttons = ()            # (id, label) pairs shown left of Next
 
     BINDINGS = [Binding("escape", "back", show=False)]
+    # With nothing else to focus (the disks still being looked for), Enter is Next, never Back (owner
+    # 18 Dec: Enter on the disk step went back). Screens that focus something themselves still do.
+    AUTO_FOCUS = "#next"
 
     @property
     def model(self) -> st.Model:
@@ -330,7 +334,10 @@ class AccountScreen(StepScreen):
         problem = m.username_problem
         self._note("username", problem if problem and (m.username or show) else "", AMBER)
         problem = m.password_problem
-        self._note("password", problem if problem and (m.password or show) else "", AMBER)
+        if problem and (m.password or show):
+            self._note("password", problem, AMBER)
+        else:
+            self._note("password", v.password_hint(m.password), GREY)
         if m.confirm or show:
             if m.passwords_match:
                 self._note("confirm", "✓ They match", GREEN)
