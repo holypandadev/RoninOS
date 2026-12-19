@@ -1095,6 +1095,39 @@ private slots:
         QVERIFY(rowsOf(hub->library()).isEmpty());
     }
 
+    // In a VM 2026-12-19: Papers showed as "Print Preview" and Disks as "Disk Image Mounter": both
+    // packages install a hidden second launcher (NoDisplay=true), listed first by dpkg.
+    void library_names_an_app_from_its_visible_launcher()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("removable-apps", "papers\n");
+        write("protected-packages", "roninhub\n");
+        write("info/papers.list", "/usr/share/applications/org.gnome.Papers.previewer.desktop\n/usr/share/applications/org.gnome.Papers.desktop\n");
+        write("data/applications/org.gnome.Papers.previewer.desktop", "[Desktop Entry]\nType=Application\nName=Print Preview\nNoDisplay=true\nExec=papers-previewer\n");
+        write("data/applications/org.gnome.Papers.desktop", "[Desktop Entry]\nType=Application\nName=Papers\nExec=papers %U\n");
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(dir.filePath("removable-apps")));
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(dir.filePath("protected-packages")));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_REMOVABLE_APPS");
+            qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        make();
+        debs->installedList.insert("papers", "48.3-1");
+        hub->load();
+        QCOMPARE(rowsOf(hub->library()).value("papers").name, QStringLiteral("Papers"));
+    }
+
     // --- updates for apps installed from files ---
     QHash<QString, AppListModel::Row> rowsOf(AppListModel *m)
     {
