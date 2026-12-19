@@ -611,6 +611,16 @@ elif MODE == "free":
           "a GRUB update leaves another system's default path alone")
 sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
 check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
+# A firmware that loses RoninOS's entry (owner's PC after a hang, 18 Dec) gets it back at the next
+# start: roninos-boot-entry ran at this one and left the entry alone, and makes it again once gone.
+check(sh.run("systemctl is-enabled roninos-boot-entry; systemctl show -p Result --value roninos-boot-entry") == "enabled\nsuccess",
+      "the boot entry check runs at every start")
+sh.run(f"efibootmgr -q -b {current} -B; systemctl start roninos-boot-entry")
+again = re.search(r"^Boot([0-9A-F]{4})\*? +RoninOS\b", sh.run("efibootmgr"), re.M)
+check(again is not None and "\\EFI\\RONINOS\\" in sh.run(f"efibootmgr -v | grep '^Boot{again.group(1)}'").upper(),
+      "a boot entry the firmware lost is made again")
+if again:
+    sh.run(f"efibootmgr -q -o {order.replace(current, again.group(1))}")
 time.sleep(25)
 # the process itself: earlyoom's command line names dms-greeter too and matched a looser grep (18 Dec)
 check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")

@@ -12,6 +12,7 @@ override_dh_auto_install:
 	install -Dm644 files/grub.cfg debian/roninos-tuning/etc/default/grub.d/roninos-tuning.cfg
 	install -Dm644 files/earlyoom.conf debian/roninos-tuning/usr/lib/systemd/system/earlyoom.service.d/10-roninos.conf
 	install -Dm755 files/oom-notice debian/roninos-tuning/usr/lib/roninos/oom-notice
+	install -Dm755 files/boot-entry debian/roninos-tuning/usr/lib/roninos/boot-entry
 	install -Dm644 files/roninos-oom-notice.service debian/roninos-tuning/usr/lib/systemd/user/roninos-oom-notice.service
 	mkdir -p debian/roninos-tuning/usr/lib/systemd/user/graphical-session.target.wants
 	ln -sf ../roninos-oom-notice.service debian/roninos-tuning/usr/lib/systemd/user/graphical-session.target.wants/roninos-oom-notice.service
@@ -29,3 +30,4 @@ override_dh_auto_install:
 override_dh_installsystemd:
 	dh_installsystemd --name=roninos-wifi-country --no-start
 	dh_installsystemd --name=roninos-hdmi-audio --no-start
+	dh_installsystemd --name=roninos-boot-entry --no-start

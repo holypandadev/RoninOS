@@ -1,0 +1,13 @@
+[Unit]
+Description=Make RoninOS's boot entry again if the firmware lost it
+ConditionPathExists=/sys/firmware/efi
+ConditionKernelCommandLine=!boot=live
+RequiresMountsFor=/boot/efi
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/roninos/boot-entry
+
+[Install]
+WantedBy=multi-user.target
