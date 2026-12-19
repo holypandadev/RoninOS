@@ -791,6 +791,42 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
         QVERIFY(debs->calls.contains("driver nvidia"));
     }
+    // The owner's PC 2026-12-19: which driver runs, with its modules, and the other branch the card
+    // runs, with a Switch button.
+    void drivers_page_offers_the_other_branch()
+    {
+        open(false);
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        auto *machine = new FakeMachine;
+        machine->lspciText = "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                             "\tKernel driver in use: nvidia\n";
+        machine->nvidia = "620.70.10";
+        hub->setMachine(machine);
+        hub->load();
+        window->setProperty("page", QStringLiteral("drivers"));
+        QCoreApplication::processEvents();
+        const QStringList texts = shownTexts();
+        for (const char *t : {"In use: NVIDIA 620.70.10 (open kernel modules)", "Drivers for this card",
+                              "NVIDIA 620.70.10 (open kernel modules)", "NVIDIA 580.196.11 (proprietary kernel modules)"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        // the one in use has no button; the other switches to it
+        QQuickItem *current = find("driverSwitch0_nvidia");
+        QVERIFY(!current || !shown(current));
+        QQuickItem *other = find("driverSwitch0_nvidia-legacy");
+        QVERIFY(other && shown(other));
+        QCOMPARE(other->property("text").toString(), QStringLiteral("Switch"));
+        QVERIFY(QMetaObject::invokeMethod(other, "clicked"));
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+        // the list stays inside the card's row
+        QQuickItem *row = other;
+        while (row && row->objectName() != "driverRow0")
+            row = row->parentItem();
+        QVERIFY(row);
+        const QRectF inRow = other->mapRectToItem(row, other->boundingRect());
+        QVERIFY2(inRow.bottom() <= row->height(), qPrintable(QString::number(inRow.bottom()) + " > " + QString::number(row->height())));
+    }
     void no_graphics_card_no_drivers_card()
     {
         open(false);

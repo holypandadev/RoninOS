@@ -31,6 +31,7 @@ Flickable {
                 id: driverRows
                 x: 20
                 width: parent.width - 40
+                function rowStatus(i) { return Hub.drivers[i] ? Hub.drivers[i].status : "" }
                 Item {
                     width: parent.width
                     height: 52
@@ -111,6 +112,74 @@ Flickable {
                                     text: "Will install: " + modelData.willInstall
                                     Accessible.name: text
                                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                }
+                                // the branches this card runs: the one installed, and Switch for the other
+                                Column {
+                                    id: choiceList
+                                    property int card: index
+                                    visible: (modelData.choices || []).length > 1
+                                    width: parent.width
+                                    topPadding: 10
+                                    spacing: 8
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: "Drivers for this card"
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                    }
+                                    Repeater {
+                                        model: modelData.choices || []
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: choiceList.width
+                                            height: Math.max(48, choiceText.implicitHeight + 16)
+                                            radius: 10
+                                            color: Theme.inner
+                                            border.width: modelData.current ? 1 : 0
+                                            border.color: Theme.accent
+                                            Column {
+                                                id: choiceText
+                                                x: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 24 - 90
+                                                spacing: 2
+                                                Row {
+                                                    spacing: 8
+                                                    Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                                    Rectangle {
+                                                        visible: modelData.recommended
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: choiceRec.implicitWidth + 12; height: 18; radius: 9
+                                                        color: Theme.accentTint
+                                                        Text { textFormat: Text.PlainText; id: choiceRec; anchors.centerIn: parent; text: "Recommended"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }
+                                                    }
+                                                }
+                                                Text {
+                                                    textFormat: Text.PlainText
+                                                    width: parent.width
+                                                    wrapMode: Text.WordWrap
+                                                    text: modelData.detail
+                                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                                }
+                                            }
+                                            Text {
+                                                visible: modelData.current
+                                                anchors.right: parent.right; anchors.rightMargin: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                textFormat: Text.PlainText
+                                                text: "Installed"
+                                                color: Theme.ok; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                            }
+                                            PillButton {
+                                                objectName: "driverSwitch" + choiceList.card + "_" + modelData.key
+                                                visible: !modelData.current && (driverRows.rowStatus(choiceList.card) === "")
+                                                anchors.right: parent.right; anchors.rightMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                small: true
+                                                text: "Switch"
+                                                onClicked: Hub.switchDriver(choiceList.card, modelData.key)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

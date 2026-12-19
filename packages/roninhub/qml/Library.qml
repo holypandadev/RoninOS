@@ -186,7 +186,7 @@ Item {
                             visible: status === ""
                             anchors.right: parent.right
                             spacing: 8
-                            PillButton { small: true; text: "Open"; visible: !addon; onClicked: Hub.open(appId, kind) }
+                            PillButton { objectName: "libraryOpen_" + appId; small: true; text: Hub.opening === appId ? "Opening…" : "Open"; enabled: Hub.opening !== appId; visible: !addon; onClicked: Hub.open(appId, kind) }
                             PillButton { objectName: "libraryRemove"; small: true; kind: "ghost"; text: "Remove"; visible: libraryRow.removable; onClicked: window.askRemove(libraryRow.appId, libraryRow.kind, libraryRow.name) }
                             // part of RoninOS (RoninHub itself): kept, never removed from here
                             Text {

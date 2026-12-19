@@ -1283,6 +1283,94 @@ private slots:
         QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
         QCOMPARE(driverRow().value("willInstall").toString(), QString());
     }
+    // The owner's PC 2026-12-19: the card said "In use: NVIDIA 620.70.10" but not which modules, and
+    // offered no other driver. A Turing, Ampere or Ada card runs either branch.
+    static QVariantMap choice(const QVariantMap &row, const QString &key)
+    {
+        for (const QVariant &c : row.value("choices").toList())
+            if (c.toMap().value("key").toString() == key)
+                return c.toMap();
+        return {};
+    }
+    void the_driver_in_use_names_its_modules_and_the_other_branch_is_offered()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+        QCOMPARE(driverRow().value("choices").toList().size(), 2);
+        const QVariantMap open = choice(driverRow(), "nvidia"), closed = choice(driverRow(), "nvidia-legacy");
+        QCOMPARE(open.value("label").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+        QVERIFY(open.value("current").toBool());
+        QVERIFY(open.value("recommended").toBool());
+        QCOMPARE(closed.value("label").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+        QVERIFY(!closed.value("current").toBool());
+        QVERIFY(!closed.value("recommended").toBool());
+        QVERIFY(!closed.value("detail").toString().isEmpty());
+        hub->switchDriver(0, "nvidia-legacy");
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+    }
+    void a_switched_driver_asks_for_a_restart_until_it_runs()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";   // 620 still loaded
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish switching drivers"));
+        QVERIFY(choice(driverRow(), "nvidia-legacy").value("current").toBool());
+        // after the restart: 580 runs, with its modules named, and 620 is offered back
+        machine(rtx3080("nvidia"))->nvidia = "580.196.11";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+        QVERIFY(!choice(driverRow(), "nvidia").value("current").toBool());
+        QVERIFY(choice(driverRow(), "nvidia").value("recommended").toBool());
+    }
+    void only_the_driver_a_card_can_run_is_offered()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        // Blackwell runs only the open modules
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2b85] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QVERIFY(choice(driverRow(), "nvidia-legacy").isEmpty());
+        hub->switchDriver(0, "nvidia-legacy");
+        QVERIFY(!debs->calls.contains("driver nvidia-legacy"));
+        // a Pascal card runs only 580
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QVERIFY(choice(driverRow(), "nvidia").isEmpty());
+        hub->switchDriver(0, "nvidia");
+        QVERIFY(!debs->calls.contains("driver nvidia"));
+    }
+    // The owner 2026-12-19: Open showed nothing while the app started. The app opening says so until
+    // its window takes the focus from RoninHub, or for 10 s at most.
+    void open_says_the_app_is_opening_until_its_window_comes()
+    {
+        files->images << InstalledAppImage{"tool", "Tool", "/bin/true", {}, {}, false};
+        hub->load();
+        QSignalSpy changed(hub, &Hub::openingChanged);
+        QVERIFY(hub->open("tool", "appimage"));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        QVERIFY(changed.count() >= 1);
+        hub->setWindowActive(false);   // the app's window came and took the focus
+        QCOMPARE(hub->opening(), QString());
+        // an app that never shows a window: the sign goes after 10 s
+        hub->setWindowActive(true);
+        QVERIFY(hub->open("tool", "appimage"));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub->opening(), QString(), 11000);
+        // a launch that fails shows nothing
+        QVERIFY(!hub->open("missing", "appimage"));
+        QCOMPARE(hub->opening(), QString());
+    }
     void drivers_ask_to_turn_off_secure_boot_first()
     {
         machine(rtx3080("nouveau"), true);

@@ -25,6 +25,8 @@ class Hub : public QObject
     Q_PROPERTY(AppListModel *discover READ discover CONSTANT)
     Q_PROPERTY(AppListModel *featured READ featured CONSTANT)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // the app Open started, until its window takes the focus (or 10 s): its button says "Opening"
+    Q_PROPERTY(QString opening READ opening NOTIFY openingChanged)
     Q_PROPERTY(QString osName READ osName CONSTANT)
     Q_PROPERTY(qint64 freeSpace READ freeSpace NOTIFY installedChanged)
     Q_PROPERTY(AppListModel *searchResults READ searchResults CONSTANT)
@@ -115,7 +117,8 @@ public:
     void setOnlineProbe(std::function<bool()> probe) { m_onlineProbe = std::move(probe); }
     // Opens a page: in the app, that page; from the background check, `roninhub --page`.
     void setPageOpener(std::function<void(const QString &page, const QString &app)> opener) { m_pageOpener = std::move(opener); }
-    Q_INVOKABLE void setWindowActive(bool active) { m_windowActive = active; }
+    Q_INVOKABLE void setWindowActive(bool active);
+    QString opening() const { return m_opening; }
     // The timer's check: fetch the lists, write the status file, say "Updates available" when there are more.
     void checkInBackground();
 
@@ -126,6 +129,8 @@ private:
 public:
     QVariantList drivers() const;
     Q_INVOKABLE void installDriver(int index);
+    // another driver branch the card can run (a choice of drivers()[index]["choices"])
+    Q_INVOKABLE void switchDriver(int index, const QString &flavour);
 
     // A downloaded file (double-clicked): its page, installing it, opening it afterwards.
     QVariantMap file() const;
@@ -180,6 +185,7 @@ public:
     Q_INVOKABLE void clearMessage();
 
 signals:
+    void openingChanged();
     void restartChanged();
     void busyChanged();
     void welcomeChanged();
@@ -215,6 +221,9 @@ private:
     std::function<bool()> m_onlineProbe;
     std::function<void(const QString &, const QString &)> m_pageOpener;
     bool m_windowActive = true;
+    QString m_opening;
+    int m_openingSerial = 0;
+    void setOpening(const QString &id);
     bool m_backgroundCheck = false;
     bool m_firstListPending = false;
     bool m_listKnown = false;
@@ -287,6 +296,7 @@ private:
     IFiles *m_files = nullptr;
     IMachine *m_machine = nullptr;
     QList<Gpu> m_gpus;          // read once per load()
+    void startDriver(int index, const QString &flavour);
     bool m_secureBoot = false;
     QSet<QString> m_driverPackages;  // RoninOS driver packages installed
     QSet<QString> m_driverFailed;    // driver packages whose install failed: the row offers it again

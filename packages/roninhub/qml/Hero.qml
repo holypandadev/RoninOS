@@ -112,8 +112,8 @@ Rectangle {
                 objectName: "heroInstall"
                 kind: info.installedKind ? "secondary" : "primary"
                 width: Math.max(implicitWidth, 110)
-                text: info.status === "waiting" ? "Waiting" : info.status === "running" ? (info.percent || 0) + "%" : info.installedKind ? "Open" : "Install"
-                enabled: !info.status
+                text: info.status === "waiting" ? "Waiting" : info.status === "running" ? (info.percent || 0) + "%" : info.installedKind ? (Hub.opening === root.appId ? "Opening…" : "Open") : "Install"
+                enabled: !info.status && Hub.opening !== root.appId
                 onClicked: info.installedKind ? Hub.open(root.appId, info.installedKind) : Hub.install(root.appId, info.preferredKind)
             }
             PillButton { text: "Details"; onClicked: root.openApp(root.appId) }
