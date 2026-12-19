@@ -600,7 +600,9 @@ class ConfirmScreen(StepScreen):
         yield Static(Text.assemble(main, "\n\n", (small, "#e3a7a6")), id="confirm-box")
 
     def on_mount(self):
-        self.query_one("#back", Button).focus()
+        # Enter installs (owner 19 Dec: with Go back focused, Enter after choosing the disk went back);
+        # the red box above already says what is erased
+        self.query_one("#next", Button).focus()
 
     def action_next(self):
         self.app.install()

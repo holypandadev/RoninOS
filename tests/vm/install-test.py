@@ -319,13 +319,13 @@ if UI:
     # The same keys as tui/tests/test_keys_only.py (KEYS); keep the two in step. The password is
     # typed as keys: the installer runs on the Spanish keyboard chosen, so they give PASSWORD.
     steps = [("spanish spain", "ret"), ("", "ret"), ("madrid", "ret"),
-             (USER, "tab"), ("", "tab"), (PASSWORD_KEYS, "tab"), (PASSWORD_KEYS, "ret"), ("", "ret"), ("", "ret"), ("", "tab"), ("", "ret")]
-    names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm-tab", "confirm"]
+             (USER, "tab"), ("", "tab"), (PASSWORD_KEYS, "tab"), (PASSWORD_KEYS, "ret"), ("", "ret"), ("", "ret"), ("", "ret")]
+    names = ["language", "keyboard", "timezone", "username", "hostname", "password", "account", "summary", "disk", "confirm"]
     for (text, key), name in zip(steps, names):
         for ch in text:      # a string: its characters; a list: those keys
             qmp.key(ch if isinstance(text, list) else QCODE.get(ch, ch)); time.sleep(0.12)
         time.sleep(1)
-        if name in ("language", "account", "summary", "disk", "confirm-tab"):
+        if name in ("language", "account", "summary", "disk", "confirm"):
             qmp.shot(f"ui-2-{name}")
         qmp.key(key)
         time.sleep(20 if name == "summary" else 3)     # the disk list waits for the probe
