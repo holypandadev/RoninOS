@@ -1,5 +1,7 @@
 roninos-installer (0.1.16) trixie; urgency=medium
 
+  * Enter on the last step ("Erase and install") installs; with Go back
+    focused it went back (owner's PC, 19 Dec).
   * A short password is allowed; the account step recommends 12 characters
     or more.
   * Enter on the disk step never goes Back (it pressed Back while the disks
