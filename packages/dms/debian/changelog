@@ -1,3 +1,10 @@
+dms (2.2.0+roninos2) trixie; urgency=medium
+
+  * Settings > Displays: the screens' area grows with their arrangement, up
+    to 640 px, so one screen goes under another easily (owner's PC).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:17:14 -0400
+
 dms (2.2.0+roninos1) trixie; urgency=medium
 
   * DMS 2.2.0 "Teddy Bear" (from Dux Labs' new home, duxlabs-dev/dux-shell):
