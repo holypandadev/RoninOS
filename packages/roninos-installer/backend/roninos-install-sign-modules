@@ -11,7 +11,7 @@ key=$T/var/lib/dkms/mok.key; pub=$T/var/lib/dkms/mok.pub
 sf=${RONINOS_SIGN_FILE:-$(ls "$T"/usr/lib/linux-kbuild-*/scripts/sign-file 2>/dev/null | sort -V | tail -n 1)}
 [ -n "$sf" ] && [ -x "$sf" ] && [ -s "$key" ] && [ -s "$pub" ] || { echo "no sign-file or no key" >&2; exit 1; }
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-signed() { [ "$(tail -c 28 "$1")" = "~Module signature appended~" ] || [ "$(tail -c 28 "$1" | head -c 27)" = "~Module signature appended~" ]; }
+signed() { tail -c 28 "$1" | grep -aqx '~Module signature appended~'; }
 shopt -s nullglob
 for f in "$T"/lib/modules/*/updates/dkms/*.ko*; do
     case $f in

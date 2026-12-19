@@ -407,7 +407,7 @@ if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvi
   progress 82 "Installing the NVIDIA driver"
   mark nvidia
   if "$(dirname "$0")/roninos-install-nvidia" "$T"; then
-    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko >/dev/null 2>&1 && nvidia_in=1
+    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 && nvidia_in=1
   fi
 fi
 progress 84 "Setting your language, keyboard and time zone"
