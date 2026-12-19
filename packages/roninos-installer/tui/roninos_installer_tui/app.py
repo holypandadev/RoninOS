@@ -387,6 +387,10 @@ class SummaryScreen(StepScreen):
                              ("Time zone", f"{m.zone_label()} ({offset})"), ("User name", m.username),
                              ("Password", "••••••••"), ("Computer name", m.hostname)):
             grid.add_row(label, value)
+        # Nvidia's driver comes with the install (owner 18 Dec), from the internet: said before it starts
+        r = m.probe_result
+        if r.nvidia_driver and not r.secure_boot:
+            grid.add_row("Graphics driver", "NVIDIA, downloaded while it installs (needs internet)")
         yield Center(Static(grid, id="summary", classes="box"), id="summary-row")
 
     def on_mount(self):

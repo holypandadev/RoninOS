@@ -6,6 +6,7 @@ Reading partitions needs root: when run by the live user it re-runs itself with 
 
   roninos-install-probe                      disks as JSON
   roninos-install-probe --keyboard L [V]     switch the live desktop's keyboard (test field)
+  roninos-install-probe --nvidia             the Nvidia driver for this PC's card (nvidia, nvidia-legacy or nothing)
 """
 import json
 import os
@@ -53,6 +54,29 @@ def nvidia_graphics():
         except OSError:
             continue
     return False
+
+
+def nvidia_driver():
+    """The RoninOS package set for this PC's Nvidia card, from its PCI device id (no name list needed):
+    "nvidia" (620, open kernel modules) for Turing and newer (0x1e00 on), "nvidia-legacy" (580) for
+    Maxwell, Pascal and Volta (0x1340 to 0x1dff), "" for older cards (nouveau) or none. With two
+    cards the newest decides. RoninHub picks the same way (src/core/gpu.cpp)."""
+    devices = sysfs("bus", "pci", "devices")
+    newest = 0
+    for d in os.listdir(devices) if os.path.isdir(devices) else []:
+        try:
+            with open(os.path.join(devices, d, "vendor")) as v, open(os.path.join(devices, d, "class")) as c:
+                if v.read().strip().lower() != NVIDIA or not c.read().strip().lower().startswith("0x03"):
+                    continue
+            with open(os.path.join(devices, d, "device")) as i:
+                newest = max(newest, int(i.read().strip(), 16))
+        except (OSError, ValueError):
+            continue
+    if newest >= 0x1e00:
+        return "nvidia"
+    if newest >= 0x1340:
+        return "nvidia-legacy"
+    return ""
 
 
 def broadcom_wl():
@@ -250,7 +274,7 @@ def disks():
             "freeSpace": free,
             "freeUsable": free >= need,
         })
-    return {"minRoninOS": MIN_RONINOS, "disks": found, "tooSmall": too_small, "nvidia": nvidia_graphics(), "broadcomWl": broadcom_wl(),
+    return {"minRoninOS": MIN_RONINOS, "disks": found, "tooSmall": too_small, "nvidia": nvidia_graphics(), "nvidiaDriver": nvidia_driver(), "broadcomWl": broadcom_wl(),
             "secureBoot": secure_boot()}
 
 
@@ -280,6 +304,9 @@ def keyboard(layout, variant=""):
 def main(argv):
     if argv[1:2] == ["--keyboard"] and len(argv) in (3, 4):
         return keyboard(*argv[2:])
+    if argv[1:] == ["--nvidia"]:
+        print(nvidia_driver())
+        return 0
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2
