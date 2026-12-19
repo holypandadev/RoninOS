@@ -52,6 +52,9 @@ menu() {
   read -r snap2 label <<<"$post"; [ -n "$label" ]
   [ "$(apt-config dump DPkg::Post-Invoke | sed -n "${label}p" | grep -c label-snapshot)" -eq 1 ]
   systemctl is-enabled roninos-boot-ok.service
+  # graphical.target waits for what it pulls in to finish starting: a oneshot that watches the
+  # login screen for 10 s put graphical.target 9-10 s late, and systemd-analyze with it (19 Dec)
+  [ "$(sed -n "s/^Type=//p" /usr/lib/systemd/system/roninos-boot-ok.service)" = exec ]
   # the values as snapper reads them (a shell-style file), not the text of one line
   ( . /usr/share/roninos-snapshots/snapper-root.conf
     [ "$TIMELINE_CREATE" = no ]

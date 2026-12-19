@@ -5,7 +5,9 @@ RequiresMountsFor=/boot/efi
 ConditionPathExists=/boot/efi/EFI/RoninOS/roninos.env
 
 [Service]
-Type=oneshot
+# exec, not oneshot: graphical.target waits for a oneshot to finish, and this one watches the
+# login screen for 10 s (systemd-analyze counted them, 19 Dec)
+Type=exec
 ExecStart=/usr/lib/roninos-snapshots/boot-ok
 
 [Install]

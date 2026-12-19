@@ -1,3 +1,10 @@
+roninos-snapshots (0.1.9) trixie; urgency=medium
+
+  * The login-screen check no longer holds graphical.target back for its
+    10 s (exec, not oneshot): systemd-analyze counted them in the boot time.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 19 Dec 2026 09:55:52 -0400
+
 roninos-snapshots (0.1.8) trixie; urgency=medium
 
   * Before hibernating, the EFI system partition is let go: Windows may
