@@ -440,6 +440,22 @@ check_entry() { "$X/usr/lib/roninos/boot-entry"; }
   [ "$status" -eq 0 ]; ! grep -q -- ' -c ' "$W/calls" || false
 }
 
+@test "the EFI partition mounted on demand (x-systemd.automount, as installed) is found: findmnt lists autofs first" {
+  boot_rig; unset RONINOS_ESP_PART
+  printf 'Boot0000* Kubuntu\tHD(1,GPT,11111111-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\ubuntu\\shimx64.efi)\n' > "$W/entries"
+  # what findmnt prints for a mounted automount point (checked on a real one, 19 Dec)
+  printf '#!/bin/sh\nprintf "systemd-1\\n/dev/sdb1\\n"\n' > "$W/bin/findmnt"
+  cat > "$W/bin/lsblk" <<'EOS'
+#!/bin/bash
+[ "${!#}" = /dev/sdb1 ] || exit 32
+case "$2" in PKNAME) echo sdb ;; PARTN) echo 1 ;; PARTUUID) echo 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc ;; esac
+EOS
+  chmod +x "$W/bin/findmnt" "$W/bin/lsblk"
+  run check_entry
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q -c -d /dev/sdb -p 1 -L RoninOS -l \\EFI\\RoninOS\\shimx64.efi' "$W/calls"
+}
+
 @test "an entry that is there (any name, any letter case) is left alone; another disk's RoninOS does not count" {
   boot_rig
   printf 'Boot0003* My Linux\tHD(1,GPT,0f2b8c1e-aaaa-4bbb-8ccc-123456789abc,0x800,0x100000)/\\EFI\\RONINOS\\SHIMX64.EFI\n' > "$W/entries"

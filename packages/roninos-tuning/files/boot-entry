@@ -15,7 +15,10 @@ loader='\EFI\RoninOS\shimx64.efi'
 if [ -n "${RONINOS_ESP_PART:-}" ]; then
     read -r disk part uuid <<<"$RONINOS_ESP_PART"
 else
-    dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null) || exit 0
+    # mounted on demand (x-systemd.automount): findmnt lists the autofs point (systemd-1) first, then
+    # the partition; the test above mounted it
+    dev=$(findmnt -no SOURCE --target "$esp" 2>/dev/null | grep '^/dev/' | tail -n 1)
+    [ -n "$dev" ] || exit 0
     disk=$(lsblk -no PKNAME "$dev" | head -n 1); part=$(lsblk -no PARTN "$dev" | head -n 1)
     uuid=$(lsblk -no PARTUUID "$dev" | head -n 1)
 fi
