@@ -106,10 +106,13 @@ PY
   ! grep -q helium tools/watch/upstream.py || false
 }
 
-@test "Firefox is the web browser: roninos-desktop pulls it in, it opens links and is pinned to the dock" {
-  dpkg_depends() { sed -n '/^Depends:/,/^[A-Z]/p' packages/roninos-desktop/debian/control | tr ',' '\n' | sed 's/^ *//; s/ *$//'; }
-  dpkg_depends | grep -qx firefox
-  ! dpkg_depends | grep -q helium || false
+@test "Firefox is the web browser: RoninOS comes with it (removable, owner 18 Dec), it opens links and is pinned to the dock" {
+  field() { sed -n "/^$1:/,/^[A-Z]/p" packages/roninos-desktop/debian/control | sed "s/^$1://" | grep -v '^[A-Z]' | tr ',' '\n' | sed 's/^ *//; s/ *$//'; }
+  field Recommends | grep -qx firefox
+  ! field Depends | grep -qx firefox || false
+  grep -qx firefox live/config/package-lists/roninos.list.chroot
+  ! field Depends | grep -q helium || false
+  ! field Recommends | grep -q helium || false
   m=packages/roninos-desktop/files/mimeapps.list
   for t in x-scheme-handler/http x-scheme-handler/https text/html; do grep -qx "$t=firefox.desktop" $m; done
   [ "$(jq -r '.dockPins.dock[0]' packages/roninos-session/files/home/.local/state/dms/session.json)" = firefox ]
