@@ -7,6 +7,9 @@ roninos-session (0.1.17) trixie; urgency=medium
   * Steam keeps only its own title bar, which now moves it; its menus and
     dialogs open where Steam puts them, not centred.
   * Panels and pop-ups start at 80% opacity with a 48 px background blur.
+  * Firefox opens at three quarters of the screen, centred, not at 296
+    pixels: Hyprland reports every window as maximized and Firefox took the
+    smallest size it was given.
   * A game's dock icon is its own, not a letter: the session also looks in
     Steam's (Flathub) folder of game icons.
   * Each screen at its own resolution and its highest refresh rate there, at

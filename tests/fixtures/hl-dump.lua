@@ -2,7 +2,7 @@
 -- the merged hl.config values, the hyprbars buttons and the windows without a hyprbars bar.
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
 local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {}, {}, {}, {}, {}, {}, {}, {}
-local handlers, nocenter, execs, dispatched = {}, {}, {}, {}
+local handlers, nocenter, execs, dispatched, sized = {}, {}, {}, {}, {}
 -- HL_MONITORS: the screens hl.get_monitors() gives, as a Lua table expression
 local monitors = os.getenv("HL_MONITORS") and load("return " .. os.getenv("HL_MONITORS"))() or {}
 local function merge(dst, src) for k, v in pairs(src) do if type(v) == "table" and type(dst[k]) == "table" then merge(dst[k], v) else dst[k] = v end end end
@@ -14,6 +14,7 @@ hl = setmetatable({
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
     if r.tile then tiles[#tiles + 1] = r.match.class end
     if r.center == false then nocenter[#nocenter + 1] = r.match.class end
+    if r.size then sized[#sized + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") .. " " .. tostring(r.size[1]) .. " " .. tostring(r.size[2]) end
   end,
   workspace_rule = function(r) if r.persistent then persistent[#persistent + 1] = r.workspace end end,
   on = function(ev, fn) events[#events + 1] = ev; handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn); return proxy() end,
@@ -62,6 +63,7 @@ print("no_update_news=" .. tostring(e.no_update_news))
 print("no_donation_nag=" .. tostring(e.no_donation_nag))
 print("no_hardware_cursors=" .. tostring((cfg.cursor or {}).no_hardware_cursors))
 print("no_center=" .. table.concat(nocenter, " "))
+for _, x in ipairs(sized) do print("size_rule=" .. x) end
 -- HL_RUN="event": run that event's handlers with the window or monitor HL_ARG gives (a Lua table
 -- expression, e.g. "{ class = 'steam_app_1', floating = true, ... }"), then print what they did
 local run = os.getenv("HL_RUN")
