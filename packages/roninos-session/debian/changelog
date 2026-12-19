@@ -16,6 +16,8 @@ roninos-session (0.1.17) trixie; urgency=medium
   * The app menu finds Flathub apps, the first one included.
   * GTK apps find dank-colors.css from the first login.
   * The lock screen clock is where Settings shows it (no automatic placement).
+  * The login screen shows on the main screen chosen in Settings > Displays
+    (read from /var/lib/roninos/login-screen, which the account writes).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:12:19 -0400
 

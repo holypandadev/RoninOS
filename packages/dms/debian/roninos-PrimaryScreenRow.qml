@@ -47,7 +47,7 @@ SettingsDropdownRow {
         for (const id of components)
             all[id] = prefs;
         SettingsData.set("screenPreferences", all);
-        Quickshell.execDetached(["sh", "-c", 'f="$HOME/.config/roninos/primary-screen"; mkdir -p "${f%/*}"; if [ -n "$1" ]; then printf "%s\\n" "$1" > "$f"; else rm -f "$f"; fi; hyprctl reload >/dev/null 2>&1', "sh", screen ? screen.name : ""]);
+        Quickshell.execDetached(["sh", "-c", 'f="$HOME/.config/roninos/primary-screen"; mkdir -p "${f%/*}"; if [ -n "$1" ]; then printf "%s\\n" "$1" > "$f"; else rm -f "$f"; fi; [ ! -w /var/lib/roninos/login-screen ] || printf "%s\\n" "$1" > /var/lib/roninos/login-screen; hyprctl reload >/dev/null 2>&1', "sh", screen ? screen.name : ""]);
     }
 
     width: parent?.width ?? 0
