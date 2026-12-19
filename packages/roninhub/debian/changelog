@@ -1,5 +1,8 @@
 roninhub (0.1.23) trixie; urgency=medium
 
+  * Moving a PC from the 620 driver to 580 takes out 620's tile compiler
+    (libnvidia-tileiras, which now comes with nvidia-smi) too: it kept apt
+    from taking the rest down to 580.
   * Drivers names the kernel modules of the NVIDIA driver in use and lists
     the branches the card runs (620 open or 580 proprietary for Turing to
     Ada) with Switch; a switch asks for a restart until it runs.
