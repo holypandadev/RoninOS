@@ -1,8 +1,10 @@
 roninos-session (0.1.17) trixie; urgency=medium
 
-  * Each screen at its highest resolution and refresh rate, at a scale from
-    its pixel density, unless set in Settings > Displays (owner's PC: 144 Hz
-    came up at 60, a 15.6" 1080p screen at 1.5).
+  * Each screen at its own resolution and its highest refresh rate there, at
+    a scale from its pixel density, unless set in Settings > Displays
+    (owner's PC: 144 Hz came up at 60, a 15.6" 1080p screen at 1.5).
+  * The main screen chosen in Settings > Displays holds desktops 1-3 and the
+    focus at the start, so apps open there; none chosen, the best screen.
   * The mouse pointer is drawn by Hyprland on nouveau (it flickered).
   * Dynamic tiling on or off moves the windows already open too.
   * Zed and Steam get RoninOS's title bar (Zed had none, Steam's header

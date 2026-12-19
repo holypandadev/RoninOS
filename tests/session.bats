@@ -148,20 +148,33 @@ hl = {
   monitor = function(r) rules[#rules + 1] = r end,
   on = function(ev, fn) handlers[ev] = fn end,
   get_monitors = function() return monitors end,
+  workspace_rule = function(r) print(string.format("workspace %s on %s%s", r.workspace, r.monitor, r.default and " default" or "")) end,
+  dsp = { focus = function(t) return "focus " .. t.monitor end },
+  dispatch = function(d) print(d) end,
 }
 local function show() for _, r in ipairs(rules) do print(string.format("%s %s %s %s", r.output, r.mode, r.position, tostring(r.scale))) end rules = {} end
 dofile("roninos/monitors.lua")
 show()
 -- the owner's PC: 27" 1440p at 144 Hz, 15.6" 1080p pen display; a 14" 1080p laptop; a 13" 2560x1600 one; a TV with no size
+local function modes(list) local t = {} for _, x in ipairs(list) do t[#t + 1] = { width = x[1], height = x[2], refresh_rate = x[3], preferred = x[4] or false } end return t end
 local pc = {
-  { name = "DP-1", description = "HKC OVERSEA LIMITED 27E3", width = 2560, height = 1440, physical_width = 600, physical_height = 340 },
-  { name = "HDMI-A-1", description = "Huion Kamvas Pro 16", width = 1920, height = 1080, physical_width = 344, physical_height = 194 },
-  { name = "eDP-1", description = "BOE laptop", width = 1920, height = 1080, physical_width = 309, physical_height = 174 },
-  { name = "eDP-2", description = "LG laptop", width = 2560, height = 1600, physical_width = 286, physical_height = 179 },
-  { name = "HDMI-A-2", description = "Some TV", width = 3840, height = 2160, physical_width = 0, physical_height = 0 },
-}
-for _, m in ipairs(pc) do handlers["monitor.added"](m) end
+  -- his HKC: 60 Hz is the preferred mode, 144 Hz is there; a 4K mode it only scales down is offered too
+  { name = "DP-1", description = "HKC OVERSEA LIMITED 27E3", width = 2560, height = 1440, physical_width = 600, physical_height = 340,
+    available_modes = modes({ { 2560, 1440, 59.95, true }, { 3840, 2160, 30 }, { 2560, 1440, 143.91 }, { 1920, 1080, 120 } }) },
+  { name = "HDMI-A-1", description = "Huion Kamvas Pro 16", width = 1920, height = 1080, physical_width = 344, physical_height = 194,
+    available_modes = modes({ { 1920, 1080, 60, true }, { 1280, 720, 60 } }) },
+  { name = "eDP-1", description = "BOE laptop", width = 1920, height = 1080, physical_width = 309, physical_height = 174,
+    available_modes = modes({ { 1920, 1080, 60.01, true }, { 1920, 1080, 165 } }) },
+  { name = "eDP-2", description = "LG laptop", width = 2560, height = 1600, physical_width = 286, physical_height = 179,
+    available_modes = modes({ { 2560, 1600, 120, true } }) },
+  -- a TV with no size; and a virtual machine's screen, now at a huge mode it also offers
+  { name = "HDMI-A-2", description = "Some TV", width = 3840, height = 2160, physical_width = 0, physical_height = 0,
+    available_modes = modes({ { 4096, 2160, 60 }, { 3840, 2160, 60, true }, { 3840, 2160, 30 } }) },
+  { name = "Virtual-1", description = "QEMU", width = 5120, height = 2160, physical_width = 480, physical_height = 270,
+    available_modes = modes({ { 1920, 1080, 75, true }, { 5120, 2160, 50 }, { 3840, 2160, 60 } }) },
+}for _, m in ipairs(pc) do handlers["monitor.added"](m) end
 show()
+if handlers["hyprland.start"] then monitors = pc; handlers["hyprland.start"]() end
 print("-- reload")
 monitors = pc; rules = {}
 dofile("roninos/monitors.lua")
@@ -175,21 +188,39 @@ EOL
   # (Hyprland's own guess turns 1.5 at 140 pixels per inch; that one has 141)
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
-  grep -q 'output = "", mode = "highres", position = "auto"' "$home/.config/hypr/dms/outputs.lua"
+  grep -q 'output = "", mode = "preferred", position = "auto"' "$home/.config/hypr/dms/outputs.lua"
   grep -q 'require("roninos.monitors")' "$home/.config/hypr/hyprland.lua"
   out=$(monitor_harness); echo "$out"
-  grep -qx 'DP-1 highres auto 1' <<<"$out"
-  grep -qx 'HDMI-A-1 highres auto 1' <<<"$out"
-  grep -qx 'eDP-1 highres auto 1.25' <<<"$out"
-  grep -qx 'eDP-2 highres auto 2' <<<"$out"
-  grep -qx 'HDMI-A-2 highres auto 1' <<<"$out"
+  # the screen's own resolution (its preferred mode), at the highest refresh rate it has there
+  grep -qx 'DP-1 2560x1440@143.91 auto 1' <<<"$out"
+  grep -qx 'HDMI-A-1 1920x1080@60.00 auto 1' <<<"$out"
+  grep -qx 'eDP-1 1920x1080@165.00 auto 1.25' <<<"$out"
+  grep -qx 'eDP-2 2560x1600@120.00 auto 2' <<<"$out"
+  grep -qx 'HDMI-A-2 3840x2160@60.00 auto 1' <<<"$out"
+  grep -qx 'Virtual-1 1920x1080@75.00 auto 1' <<<"$out"   # not 5120x2160 (seen in a VM, 19 Dec)
   # a config reload keeps them (the rules made at "monitor.added" go with the old config)
-  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' highres auto ')" = 5 ]
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 6 ]
   # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
   printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
   out=$(monitor_harness); echo "$out"
   ! grep -q '^HDMI-A-1 ' <<<"$out" || false
-  grep -qx 'DP-1 highres auto 1' <<<"$out"
+  grep -qx 'DP-1 2560x1440@143.91 auto 1' <<<"$out"
+}
+
+@test "the main screen chosen in Settings gets the first desktops and the focus, so apps open there (owner 18 Dec)" {
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  # none chosen: the best screen (most pixels, then refresh) gets the focus at the start
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'focus HDMI-A-2' <<<"$out"   # most pixels in its own mode (4K), not the VM's 5120 one
+  ! grep -q '^workspace ' <<<"$out" || false
+  # chosen: desktops 1-3 live there, 1 first, and the focus starts there
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'workspace 1 on HDMI-A-1 default' <<<"$out"
+  grep -qx 'workspace 2 on HDMI-A-1' <<<"$out"
+  grep -qx 'workspace 3 on HDMI-A-1' <<<"$out"
+  grep -qx 'focus HDMI-A-1' <<<"$out"
 }
 
 @test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
