@@ -142,12 +142,14 @@ Flickable {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: parent.width - 24 - 90
                                                 spacing: 2
-                                                Row {
+                                                // the badge goes under the name when both don't fit beside the button
+                                                // (720 px wide, Inter: it ran under Switch)
+                                                Flow {
+                                                    width: parent.width
                                                     spacing: 8
-                                                    Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                                    Text { textFormat: Text.PlainText; width: Math.min(implicitWidth, parent.width); wrapMode: Text.WordWrap; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
                                                     Rectangle {
                                                         visible: modelData.recommended
-                                                        anchors.verticalCenter: parent.verticalCenter
                                                         width: choiceRec.implicitWidth + 12; height: 18; radius: 9
                                                         color: Theme.accentTint
                                                         Text { textFormat: Text.PlainText; id: choiceRec; anchors.centerIn: parent; text: "Recommended"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 10; font.weight: Font.Bold }

@@ -334,6 +334,7 @@ private:
     QHash<QString, bool> m_driverAvailable;  // driver package -> some apt source has it
     QHash<QString, QString> m_driverVersion; // driver package -> the NVIDIA version it installs ("620.70.10")
     QString m_nvidiaVersion;                 // the NVIDIA module loaded now; empty: none
+    QSet<QString> m_driverThisBoot;          // driver packages installed since this boot: they wait for a restart
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"
     QString m_updatesError;

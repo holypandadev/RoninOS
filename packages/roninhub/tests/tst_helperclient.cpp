@@ -77,6 +77,26 @@ private slots:
         QVERIFY(QFile::remove(state.filePath("refreshed")));         // apt's alone
         QCOMPARE(client.listsFetchedAt(), 2000000);
     }
+
+    // On a PC in Spanish apt says "Candidato:", and the Drivers page lost the versions and the other
+    // branch (the owner's RTX 3080 showed neither, 19 Dec)
+    void a_package_version_is_read_whatever_the_language()
+    {
+        QTemporaryDir bin;
+        QFile apt(bin.filePath("apt-cache"));
+        QVERIFY(apt.open(QIODevice::WriteOnly));
+        apt.write("#!/bin/sh\n"
+                  "case \"${LC_ALL:-${LC_MESSAGES:-$LANG}}\" in C|C.*|POSIX) c=Candidate i=Installed ;; *) c=Candidato i=Instalados ;; esac\n"
+                  "echo \"$4:\"; echo \"  $i: (none)\"; echo \"  $c: 620.70.10+4\"\n");
+        apt.close();
+        QVERIFY(apt.setPermissions(apt.permissions() | QFileDevice::ExeOwner));
+        const QByteArray path = qgetenv("PATH"), lang = qgetenv("LANG");
+        qputenv("PATH", QFile::encodeName(bin.path()) + ":" + path);
+        qputenv("LANG", "es_ES.UTF-8");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", path); qputenv("LANG", lang); });
+        HelperClient client(QDBusConnection::sessionBus());
+        QCOMPARE(client.candidate("roninos-nvidia"), QStringLiteral("620.70.10+4"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstHelperClient)

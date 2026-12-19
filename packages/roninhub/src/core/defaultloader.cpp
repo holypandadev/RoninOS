@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -47,6 +48,17 @@ struct LocalMachine : IMachine {
     {
         QFile f(env("RONINHUB_NVIDIA_VERSION", QStringLiteral("/sys/module/nvidia/version")));
         return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.read(64)).trimmed() : QString();
+    }
+    bool installedThisBoot(const QString &package) override
+    {
+        const QFileInfo list(env("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info")) + QLatin1Char('/') + package + QStringLiteral(".list"));
+        QFile stat(env("RONINHUB_PROC_STAT", QStringLiteral("/proc/stat")));
+        if (!list.exists() || !stat.open(QIODevice::ReadOnly))
+            return false;
+        for (const QByteArray &line : stat.readAll().split('\n'))
+            if (line.startsWith("btime "))
+                return list.lastModified().toSecsSinceEpoch() >= line.mid(6).trimmed().toLongLong();
+        return false;
     }
 };
 } // namespace
