@@ -303,10 +303,11 @@ JS
   grep -q 'layer("softBurst", 0.842, 0.45, 1.5, 0, "primaryContainer"), layer("sunny"' "$q/DCommon/Common/MaterialWallpaper.js"
 }
 
-@test "Settings > Displays: the screens' area grows with their arrangement, so one goes under another easily (owner 18 Dec)" {
+@test "Settings > Displays leaves room above and below the screens to drop one under or over another (owner 18-19 Dec)" {
   c="$x/usr/share/quickshell/dms/Modules/Settings/DisplayConfig/MonitorCanvas.qml"
-  grep -q '^    height: filteredBounds.width > 0 ? Math.max(280, Math.min(640, ' "$c"
-  ! grep -q '^    height: 280$' "$c" || false
+  grep -q '^    height: 480$' "$c"
+  grep -q 'return { minX: b.minX, minY: b.minY - tall, width: b.width, height: b.height + 2 \* tall };' "$c"
+  ! grep -q 'property var bounds: root.filteredBounds$' "$c" || false
 }
 
 @test "Settings > Displays has one Main screen choice: bars, dock, notifications, lock and Hyprland follow it (owner 18 Dec)" {
