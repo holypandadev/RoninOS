@@ -1,5 +1,14 @@
 roninhub (0.1.23) trixie; urgency=medium
 
+  * An NVIDIA driver installed before this boot that still doesn't run says
+    so and can be installed again, instead of asking for a restart for ever;
+    one installed during this boot (by any user, or the installer) asks for
+    the restart.
+  * Open starts apps through GLib's launcher (gio launch), which reads their
+    launcher as the desktop entry rules say: an Exec line with quotes or
+    commas made Open do nothing.
+  * The Drivers page reads apt's versions in any language: on a PC in
+    Spanish it showed no version and no other driver to switch to.
   * Moving a PC from the 620 driver to 580 takes out 620's tile compiler
     (libnvidia-tileiras, which now comes with nvidia-smi) too: it kept apt
     from taking the rest down to 580.

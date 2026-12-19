@@ -1277,7 +1277,7 @@ private slots:
         QCOMPARE(driverRow().value("willInstall").toString(), QString());
         // installed, waiting for the restart: what runs now, nothing more to install
         debs->installedList.insert("roninos-nvidia", "620.70.10+4");
-        machine(rtx3080("nouveau"));
+        machine(rtx3080("nouveau"))->newThisBoot.insert("roninos-nvidia");
         hub->load();
         QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
@@ -1352,6 +1352,53 @@ private slots:
     }
     // The owner 2026-12-19: Open showed nothing while the app started. The app opening says so until
     // its window takes the focus from RoninHub, or for 10 s at most.
+    // audit 19 Dec: Open read the launcher with QSettings, which takes an Exec line with quotes or
+    // commas apart, and split it itself: such an app never opened, silently. GLib's launcher reads
+    // it as the desktop entry rules say (field codes, quoting, Terminal=true).
+    void open_starts_a_deb_app_through_its_launcher_with_gio()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("info/tool.list", "/usr/share/applications/tool.desktop\n");
+        write("data/applications/tool.desktop", "[Desktop Entry]\nType=Application\nName=Tool\nExec=sh -c \"echo a, b\" %U\n");
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        wireRestart();
+        hub->load();
+        QVERIFY(hub->open("tool", "deb"));
+        QVERIFY2(commands->calls.contains("gio launch " + dir.filePath("data/applications/tool.desktop")), qPrintable(commands->calls.join(", ")));
+        QCOMPARE(hub->opening(), QStringLiteral("tool"));
+        // gio could not start it: no "Opening"
+        hub->setWindowActive(false);   // its window came
+        hub->setWindowActive(true);
+        commands->exitCode = 1;
+        QVERIFY(!hub->open("tool", "deb"));
+        QCOMPARE(hub->opening(), QString());
+    }
+    // gio launch leaves the app it starts with gio's output: a pipe RoninHub closed once gio was done,
+    // so an app that wrote a line died of SIGPIPE (seen in a VM, 19 Dec). Output nobody reads goes nowhere.
+    void a_program_a_command_starts_outlives_the_command()
+    {
+        QTemporaryDir dir;
+        const QString done = dir.filePath("done");
+        ProcessCommands commands;
+        QCOMPARE(commands.run("sh", {"-c", "(sleep 0.3; echo talk; echo talk >&2; touch \"$0\") &", done}), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(done), 3000);
+        // what a caller reads is still read
+        QString out;
+        QCOMPARE(commands.run("sh", {"-c", "echo hello"}, &out), 0);
+        QCOMPARE(out.trimmed(), QStringLiteral("hello"));
+    }
     void open_says_the_app_is_opening_until_its_window_comes()
     {
         files->images << InstalledAppImage{"tool", "Tool", "/bin/true", {}, {}, false};
@@ -1391,6 +1438,13 @@ private slots:
         finish(debs->jobs.last());
         QTRY_COMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Restart your PC to finish installing it"));
+        // restarted, and the card still runs on the basic driver: never "restart" again for ever
+        // (audit 19 Dec); it can be installed again
+        hub->setRestartState(restartFile(), QStringLiteral("a-later-boot"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("It's installed but didn't start. Install it again, then restart."));
+        QVERIFY(driverRow().value("failed").toBool());
     }
     // The restart notice (spec 2026-12-11-roninhub-desktop-settings).
     void staged_system_update_asks_for_a_restart()
@@ -1583,7 +1637,7 @@ private slots:
         QFile::remove(restartFile());
         wireRestart();
         hub->setDriverFailedFile(failedFile);
-        machine(rtx3080("nouveau"));
+        machine(rtx3080("nouveau"))->newThisBoot.insert("roninos-nvidia");   // the other user's install, this boot
         debs->installedList.insert("roninos-nvidia", "1");
         hub->load();
         QCOMPARE(driverRow().value("failed").toBool(), true);

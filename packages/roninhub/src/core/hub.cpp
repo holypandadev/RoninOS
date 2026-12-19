@@ -330,6 +330,10 @@ void Hub::useCatalog(Catalog catalog, bool ok)
         m_gpus = parseLspci(m_machine->lspci());
         m_secureBoot = secureBootOn(m_machine->secureBootVariable());
         m_nvidiaVersion = m_machine->nvidiaVersion();
+        m_driverThisBoot.clear();
+        for (const QString &p : {QStringLiteral("roninos-nvidia"), QStringLiteral("roninos-nvidia-legacy")})
+            if (m_machine->installedThisBoot(p))
+                m_driverThisBoot.insert(p);
         m_driverAvailable.clear();
         m_driverVersion.clear();
         for (const Gpu &g : std::as_const(m_gpus))
@@ -803,19 +807,14 @@ void Hub::setWindowActive(bool active)
         setOpening({});
 }
 
+// GLib's launcher reads the entry as the desktop entry rules say (field codes, quoting, Terminal=true,
+// D-Bus activation): QSettings took an Exec line with quotes or commas apart (audit 19 Dec). gio
+// returns once the app is started.
 bool Hub::launchDesktopFile(const QString &file) const
 {
-    if (file.isEmpty())
+    if (file.isEmpty() || !m_commands)
         return false;
-    QSettings desktop(file, QSettings::IniFormat);
-    QString exec = desktop.value(QStringLiteral("Desktop Entry/Exec")).toString();
-    for (const char *code : {"%f", "%F", "%u", "%U", "%i", "%c", "%k"})
-        exec.remove(QLatin1String(code));
-    QStringList args = QProcess::splitCommand(exec.trimmed());
-    if (args.isEmpty())
-        return false;
-    const QString program = args.takeFirst();
-    return QProcess::startDetached(program, args);
+    return m_commands->run(QStringLiteral("gio"), {QStringLiteral("launch"), file}) == 0;
 }
 
 void Hub::checkUpdates()
@@ -1417,9 +1416,14 @@ QVariantList Hub::drivers() const
                 // the install failed: never "restart to finish"; it can be tried again
                 state = QStringLiteral("install");
                 detail = QStringLiteral("Couldn't install it. Try again.");
-            } else if (there) {
+            } else if (there && (!m_restartReason.isEmpty() || m_driverThisBoot.contains(driverPackage(installed)))) {
                 state = QStringLiteral("restart");
                 detail = QStringLiteral("Restart your PC to finish installing it");
+            } else if (there) {
+                // installed before this boot (by RoninHub, another user, or the installer), and the card still
+                // runs on the basic driver: asking for a restart again would never end (audit 19 Dec)
+                state = QStringLiteral("install");
+                detail = QStringLiteral("It's installed but didn't start. Install it again, then restart.");
             } else {
                 state = QStringLiteral("install");
                 detail = QStringLiteral("For your %1 · better games and video").arg(g.name);
@@ -1465,7 +1469,8 @@ QVariantList Hub::drivers() const
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
                            {QStringLiteral("percent"), job.second},  {QStringLiteral("choices"), choiceList},
-                           {QStringLiteral("failed"), !g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour))}};
+                           {QStringLiteral("failed"), (!g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour)))
+                                                          || detail.startsWith(QStringLiteral("It's installed but didn't start"))}};
     }
     return out;
 }
