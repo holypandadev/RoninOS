@@ -51,6 +51,12 @@ all_at() { # list: each package at the version the list gives
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
   [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
   [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
+  # nvidia-smi (owner 19 Dec: missing), and NVDEC and NVENC: nothing in Nvidia's repository pulls
+  # them in, and nvidia-vaapi-driver, Steam's recording and OBS use them
+  for p in nvidia-smi libnvcuvid1 libnvidia-encode1; do
+    [[ "$d" == *"$p (= $v)"* ]] || { echo "620 lacks $p"; false; }
+    [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)" == *"$p (= $lv)"* ]] || { echo "580 lacks $p"; false; }
+  done
   l=$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)
   [[ "$l" == *"nvidia-kernel-dkms (= $lv)"* ]]; [[ "$l" == *"nvidia-vulkan-icd:i386 (= $lv)"* ]]
   [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Conflicts)" == *roninos-nvidia-legacy* ]]
@@ -100,6 +106,7 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
+  command -v nvidia-smi
 }
 
 @test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
@@ -114,6 +121,7 @@ all_at() { # list: each package at the version the list gives
   k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+  command -v nvidia-smi
   # the suspend services NVreg_PreserveVideoMemoryAllocations needs are on
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-suspend.service /etc/systemd/system/systemd-hibernate.service.wants/nvidia-hibernate.service
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-resume.service

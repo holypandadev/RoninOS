@@ -9,6 +9,7 @@ https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libgles
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libgles-nvidia2_620.70.10-1_i386.deb a7c06295fe72440311103531d05f734dc1354edd414387d2a1310e3109b27a69 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libglx-nvidia0_620.70.10-1_amd64.deb f92733466e380ddfd4a99b24f7dfa1d849ae73e1444c90420621aba97a08d68c 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libglx-nvidia0_620.70.10-1_i386.deb b1856e15857d0cae9796c1bfc58b1bbb6b96ff7e7eab9f54e2732de6c281289a 620.70.10-1
+https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvcuvid1_620.70.10-1_amd64.deb e38a89d78a66d3ab5b8a17b2e2d246855bf6dac80d48a5210b9c83d109cfd6e9 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-allocator1_620.70.10-1_amd64.deb 89be12fee35c15aab5370c231f15db7380756011a78a16ad2464674bf2b28724 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-allocator1_620.70.10-1_i386.deb ee41b2937af1e5d57afa1f0faf66267f806e0513ffabf035ec341405eccb49cc 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-api1_620.70.10-1_amd64.deb ad2d183b1144654d81fab332c3c73ece90d68c59fafe601b0bda5c9f3c5472e6 620.70.10-1
@@ -23,6 +24,7 @@ https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvid
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-egl-xlib1_1.0.6-1_i386.deb 34353500e65ddc01bb81af2a05cc9d882ebe72907737f2db8905f52ea66f52bf 1:1.0.6-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-eglcore_620.70.10-1_amd64.deb 3f9dcd1c3a3aa83151c8170a54331fcb55f423be51ffdbd891073d03d536489f 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-eglcore_620.70.10-1_i386.deb 3abebabe6bf6b2f6da1ea2278e263566a0abf639c850d447a086fc9efb0b97eb 620.70.10-1
+https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-encode1_620.70.10-1_amd64.deb f87d03f56463891f0a39bd3230a5a4a0189876f5a3ca47e700e0cf730adaf1d3 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-glcore_620.70.10-1_amd64.deb b2b278465a6d2254b86b5260ea785c6130646ee13775a324f67abd2c58757e8e 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-glcore_620.70.10-1_i386.deb b63fbf7631edffaf5d1d784cc04b92c5cd0374c22e035915334ac808cb0576d7 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/libnvidia-glvkspirv_620.70.10-1_amd64.deb 9b0203740aa9e683f249370ef4885493292d0b6eb69c5ed0acc785722f52e106 620.70.10-1
@@ -50,6 +52,7 @@ https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-persistenced_620.70.10-1_amd64.deb 0f97e4923d5c2f368e9b5d6c8c2149035c9f6b69f9b444b829a0d65959fe3312 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-powerd_620.70.10-1_amd64.deb 061f8fcfe3f1f53c9445db44ee3564549ff11d871635ee664ee44fa553c521ea 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-settings_620.70.10-1_amd64.deb 8a2126330d12a880f83deeeebe62b672d1087245910467a837bfc3892a2009eb 620.70.10-1
+https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-smi_620.70.10-1_amd64.deb f65dffbbe3dbd1b1d4467753fee3040881e432b6b1b49658d6c9996d4c2c6332 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-vdpau-driver_620.70.10-1_amd64.deb 4073539fcb6794d193e01337bd8fcb36da2c81aa34f0761a4c50083199ea3f81 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-vulkan-icd_620.70.10-1_amd64.deb 1e3e60c7fa0f20aae0d382ddcdc7307249cea9b049821467b84ed5f0f50020fc 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-vulkan-icd_620.70.10-1_i386.deb 6b095294c004f854b58621ba409caa929f039657ae4d1ac0c1a7c957112bdf23 620.70.10-1
