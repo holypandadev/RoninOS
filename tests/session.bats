@@ -241,6 +241,11 @@ EOL
   [ "$status" -eq 0 ]; [ "$output" = ok ]
 }
 
+@test "Zed does not update itself: RoninOS updates it with the system (a VM showed 'Failed to Update', 19 Dec)" {
+  setup_home
+  [ "$(jq -r .auto_update "$home/.config/zed/settings.json")" = false ]
+}
+
 @test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
