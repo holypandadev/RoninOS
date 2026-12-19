@@ -15,7 +15,7 @@ KEYS = ["text:spanish spain", "enter",                 # language
         "text:tester", "tab", "tab", f"text:{PASSWORD}", "tab", f"text:{PASSWORD}", "enter",   # account (Tab passes the computer name)
         "enter",                                       # summary: yes, it looks right
         "wait:disks", "enter",                         # disk: the first one
-        "tab", "enter"]                                # confirm: Go back has the focus; Tab to Erase and install
+        "enter"]                                       # confirm: Enter is Erase and install (owner 19 Dec: it went Back)
 
 
 async def send(pilot, app, key):
