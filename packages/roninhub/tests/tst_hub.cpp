@@ -1209,8 +1209,11 @@ private slots:
         hub->load();
         QVERIFY(discoverIds().contains("nvidia-settings"));
     }
+    // The owner's PC 2026-12-18: the card said "Recommended" but neither which driver ran (nouveau)
+    // nor which one Install puts in.
     void drivers_recommend_the_nvidia_driver()
     {
+        debs->candidates["roninos-nvidia"] = "620.70.10+4";
         machine(rtx3080("nouveau"));
         hub->load();
         QCOMPARE(hub->drivers().size(), 1);
@@ -1218,6 +1221,34 @@ private slots:
         QCOMPARE(driverRow().value("title").toString(), QStringLiteral("NVIDIA driver"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("For your GeForce RTX 3080 · better games and video"));
         QVERIFY(driverRow().value("recommended").toBool());
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QStringLiteral("NVIDIA 620.70.10 (open kernel modules)"));
+    }
+    void the_older_driver_says_its_version_and_modules()
+    {
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+2";
+        machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
+                "\tKernel driver in use: nouveau\n");
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+    }
+    // Once the NVIDIA driver runs, the card names its version and offers nothing to install.
+    void the_nvidia_driver_in_use_says_its_version()
+    {
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("NVIDIA 620.70.10"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QString());
+        // installed, waiting for the restart: what runs now, nothing more to install
+        debs->installedList.insert("roninos-nvidia", "620.70.10+4");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("restart"));
+        QCOMPARE(driverRow().value("inUse").toString(), QStringLiteral("nouveau (open source, basic)"));
+        QCOMPARE(driverRow().value("willInstall").toString(), QString());
     }
     void drivers_ask_to_turn_off_secure_boot_first()
     {

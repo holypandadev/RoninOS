@@ -67,6 +67,7 @@ struct IMachine {
     virtual ~IMachine() = default;
     virtual QString lspci() = 0;                  // `lspci -nnk`
     virtual QByteArray secureBootVariable() = 0;  // the SecureBoot EFI variable; empty when missing
+    virtual QString nvidiaVersion() = 0;          // /sys/module/nvidia/version; empty when it isn't loaded
 };
 
 struct InstalledAppImage {
