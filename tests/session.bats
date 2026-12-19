@@ -223,6 +223,24 @@ EOL
   grep -qx 'focus HDMI-A-1' <<<"$out"
 }
 
+@test "the login screen's Hyprland sets the screens up like the session: own resolution, best refresh, scale (owner 18 Dec)" {
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  m=$(sed -n 's/.*dofile("\([^"]*monitors\.lua\)").*/\1/p' "$g")
+  [ "$m" = /usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua ]
+  [ -f "$x$m" ]
+  # it runs at the login screen too: no account there, so no file of the account is needed
+  cat > "$home/g.lua" <<'EOL'
+local rules = {}
+hl = { monitor = function(r) rules[#rules + 1] = r end, on = function() end, get_monitors = function() return {} end,
+       workspace_rule = function() error("no main screen at the login screen") end }
+dofile(arg[1])
+print("ok")
+EOL
+  HOME=/nonexistent run lua5.4 "$home/g.lua" "$x$m"
+  [ "$status" -eq 0 ]; [ "$output" = ok ]
+}
+
 @test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
