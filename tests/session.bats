@@ -231,6 +231,9 @@ local pc = {
     available_modes = modes({ { 1920, 1080, 60.01, true }, { 1920, 1080, 165 } }) },
   { name = "eDP-2", description = "LG laptop", width = 2560, height = 1600, physical_width = 286, physical_height = 179,
     available_modes = modes({ { 2560, 1600, 120, true } }) },
+  -- a 14" 2560x1600 laptop: 1.5 would give 1706.67 pixels, which Hyprland refuses with a red warning
+  { name = "eDP-3", description = "AUO laptop", width = 2560, height = 1600, physical_width = 301, physical_height = 188,
+    available_modes = modes({ { 2560, 1600, 165, true } }) },
   -- a TV with no size; and a virtual machine's screen, now at a huge mode it also offers
   { name = "HDMI-A-2", description = "Some TV", width = 3840, height = 2160, physical_width = 0, physical_height = 0,
     available_modes = modes({ { 4096, 2160, 60 }, { 3840, 2160, 60, true }, { 3840, 2160, 30 } }) },
@@ -260,10 +263,11 @@ EOL
   grep -qx 'HDMI-A-1 1920x1080@60.00 auto 1' <<<"$out"
   grep -qx 'eDP-1 1920x1080@165.00 auto 1.25' <<<"$out"
   grep -qx 'eDP-2 2560x1600@120.00 auto 2' <<<"$out"
+  grep -qx 'eDP-3 2560x1600@165.00 auto 1.6' <<<"$out"   # whole pixels: 1600x1000 (audit 19 Dec)
   grep -qx 'HDMI-A-2 3840x2160@60.00 auto 1' <<<"$out"
   grep -qx 'Virtual-1 1920x1080@75.00 auto 1' <<<"$out"   # not 5120x2160 (seen in a VM, 19 Dec)
   # a config reload keeps them (the rules made at "monitor.added" go with the old config)
-  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 6 ]
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 7 ]
   # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
   printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
   out=$(monitor_harness); echo "$out"
