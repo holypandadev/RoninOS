@@ -90,8 +90,17 @@ teardown() { rm -rf "$OUT"; }
   for f in logo.png piece-1.png piece-2.png glow.png edge-0.png edge-59.png roninos.script; do [ -s "$t/$f" ]; done
   # The prompt and boot messages are text: the label plugin must be there.
   dpkg -s plymouth-label >/dev/null
+  # Owner's PC 19 Dec: no splash. Plymouth waited 8 s (DeviceTimeout) for a graphics driver; the
+  # NVIDIA one came 2.6 s in, the greeter 0.5 s after. It draws on the EFI framebuffer after half a
+  # second, and moves to the driver's screen when it comes.
+  [ "$(sed -n '/^\[Daemon\]/,/^\[/p' /etc/plymouth/plymouthd.conf | grep -c '^DeviceTimeout=0.5$')" = 1 ]
+  # a reinstall adds no second line
+  dpkg-reconfigure roninos-branding >/dev/null 2>&1 || dpkg --configure -a
+  apt-get install -y -qq --reinstall "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  [ "$(grep -c '^DeviceTimeout=' /etc/plymouth/plymouthd.conf)" = 1 ]
   dpkg --purge roninos-branding
   [ "$(plymouth-set-default-theme)" = "$before" ]
+  ! grep -q '^DeviceTimeout=0.5$' /etc/plymouth/plymouthd.conf || false
 }
 
 @test "a source whose sha256 does not match is refused" {
