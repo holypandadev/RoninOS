@@ -99,6 +99,16 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^TIMESTAMP_NSEC=' "$W/u/var/.updated"
 }
 
+@test "Python's bytecode and the icon caches are in the ISO: live-build's reproducible hooks drop them (owner 18 Dec: slow installer and apps)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  # the installer's own modules and what it imports, from the read-only stick: compiled at every start
+  grep -qE '^squashfs-root/usr/lib/python3/dist-packages/textual/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
+  grep -qE '^squashfs-root/usr/lib/roninos-installer/tui/roninos_installer_tui/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
+  grep -qE '^squashfs-root/usr/lib/python3\.[0-9]+/__pycache__/os\.cpython-[0-9]+\.pyc$' "$W/list"
+  for t in hicolor Adwaita; do grep -qx "squashfs-root/usr/share/icons/$t/icon-theme.cache" "$W/list"; done
+}
+
 @test "nothing private is in the live system" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
