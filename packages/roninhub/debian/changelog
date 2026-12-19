@@ -1,3 +1,18 @@
+roninhub (0.1.23) trixie; urgency=medium
+
+  * Library offers no Remove for a part of RoninOS (RoninHub itself): it says
+    "Part of RoninOS", and Hub and roninhub --cli remove refuse it too.
+  * Library lists the apps RoninOS preinstalls (Firefox, Zed, Showtime,
+    Loupe, Decibels, Papers, Flatseal, Disks, PeaZip) so they can be kept or
+    removed; the helper takes them out with apt remove, never a protected
+    package. Removing Firefox says it is the default web browser.
+  * Drivers say which driver runs now and which NVIDIA driver Install puts
+    in, with its version and kernel modules.
+  * RoninHub turns light with the desktop's light mode, live, and switching
+    the mode also sets GTK's theme and colour scheme.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 21:11:49 -0400
+
 roninhub (0.1.22) trixie; urgency=medium
 
   * At shutdown (SIGTERM) the helper stops once an install or removal running is
