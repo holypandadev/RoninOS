@@ -1,3 +1,11 @@
+roninos-tuning (0.1.8) trixie; urgency=medium
+
+  * RoninOS makes its boot entry again at the next start when the firmware
+    lost it (owner's PC after a hang: RoninOS was missing from the boot
+    picker). A firmware that refuses the entry is asked once only.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 18 Dec 2026 23:00:58 -0400
+
 roninos-tuning (0.1.7) trixie; urgency=medium
 
   * A program earlyoom closes because memory ran out is told on the desktop
