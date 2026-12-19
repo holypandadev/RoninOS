@@ -93,8 +93,10 @@ struct FakeDebs : IDebs {
 struct FakeMachine : IMachine {
     QString lspciText;
     bool secureBoot = false;
+    QString nvidia;   // the loaded NVIDIA module's version
     QString lspci() override { return lspciText; }
     QByteArray secureBootVariable() override { return secureBoot ? QByteArray("\x06\x00\x00\x00\x01", 5) : QByteArray(); }
+    QString nvidiaVersion() override { return nvidia; }
 };
 
 struct FakeFiles : IFiles {

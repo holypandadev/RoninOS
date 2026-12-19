@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStorageInfo>
 #include <QtConcurrent/QtConcurrentRun>
@@ -274,6 +275,14 @@ void Hub::loadInBackground()
 
 namespace {
 QString driverPackage(const QString &flavour) { return flavour == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy"); }
+// The NVIDIA version a RoninOS driver package installs: its own version without the epoch and the
+// packaging suffix ("620.70.10+4" -> "620.70.10").
+QString nvidiaVersionOf(const QString &candidate)
+{
+    QString v = candidate.section(QLatin1Char(':'), -1);
+    const qsizetype end = v.indexOf(QRegularExpression(QStringLiteral("[+~-]")));
+    return end < 0 ? v : v.left(end);
+}
 }  // namespace
 
 void Hub::useCatalog(Catalog catalog, bool ok)
@@ -288,10 +297,15 @@ void Hub::useCatalog(Catalog catalog, bool ok)
     if (m_machine) {
         m_gpus = parseLspci(m_machine->lspci());
         m_secureBoot = secureBootOn(m_machine->secureBootVariable());
+        m_nvidiaVersion = m_machine->nvidiaVersion();
         m_driverAvailable.clear();
+        m_driverVersion.clear();
         for (const Gpu &g : std::as_const(m_gpus))
-            if (!g.flavour.isEmpty() && !m_driverAvailable.contains(driverPackage(g.flavour)))
-                m_driverAvailable.insert(driverPackage(g.flavour), !m_debs->candidate(driverPackage(g.flavour)).isEmpty());
+            if (!g.flavour.isEmpty() && !m_driverAvailable.contains(driverPackage(g.flavour))) {
+                const QString candidate = m_debs->candidate(driverPackage(g.flavour));
+                m_driverAvailable.insert(driverPackage(g.flavour), !candidate.isEmpty());
+                m_driverVersion.insert(driverPackage(g.flavour), nvidiaVersionOf(candidate));
+            }
     }
     refreshInstalled();
     if (!m_searchText.isEmpty())
@@ -1339,8 +1353,22 @@ QVariantList Hub::drivers() const
         } else {
             detail = g.driver.isEmpty() ? QStringLiteral("Built-in driver") : QStringLiteral("Built-in driver (%1)").arg(g.driver);
         }
+        // which driver runs now, and (with Install) which one goes in
+        QString inUse, willInstall;
+        if (g.vendor == QLatin1String("nvidia")) {
+            if (g.driver == QLatin1String("nouveau"))
+                inUse = QStringLiteral("nouveau (open source, basic)");
+            else if (g.driver == QLatin1String("nvidia"))
+                inUse = m_nvidiaVersion.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + m_nvidiaVersion;
+        }
+        if (state == QLatin1String("install")) {
+            const QString version = m_driverVersion.value(driverPackage(g.flavour));
+            willInstall = (version.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + version)
+                          + (g.flavour == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)"));
+        }
         const auto job = m_jobs.value(driverJobKey(i));
         out << QVariantMap{{QStringLiteral("title"), title},         {QStringLiteral("detail"), detail},
+                           {QStringLiteral("inUse"), inUse},         {QStringLiteral("willInstall"), willInstall},
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
                            {QStringLiteral("percent"), job.second},

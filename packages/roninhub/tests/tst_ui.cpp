@@ -109,6 +109,14 @@ class TstUi : public QObject
                 out << item->property("text").toString();
         return out;
     }
+    // The Accessible.name an item sets (its attached Accessible object), or empty.
+    static QString accessibleName(QObject *item)
+    {
+        for (QObject *child : item->children())
+            if (QByteArray(child->metaObject()->className()).contains("AccessibleAttached"))
+                return child->property("name").toString();
+        return {};
+    }
     static bool shown(QQuickItem *item)
     {
         for (QQuickItem *i = item; i; i = i->parentItem())
@@ -759,8 +767,23 @@ private slots:
         QVERIFY(card && shown(card));
         const QStringList texts = shownTexts();
         for (const char *t : {"Drivers", "For this PC's graphics card", "NVIDIA driver", "Recommended",
-                              "For your GeForce RTX 3080 · better games and video"})
+                              "For your GeForce RTX 3080 · better games and video", "In use: nouveau (open source, basic)",
+                              "Will install: NVIDIA 1 (open kernel modules)"})
             QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        // read out by a screen reader as shown
+        QQuickItem *willInstall = find("driverWillInstall0");
+        QVERIFY(willInstall && shown(willInstall));
+        QCOMPARE(accessibleName(willInstall), QStringLiteral("Will install: NVIDIA 1 (open kernel modules)"));
+        QQuickItem *inUse = find("driverInUse0");
+        QVERIFY(inUse && shown(inUse));
+        QCOMPARE(accessibleName(inUse), QStringLiteral("In use: nouveau (open source, basic)"));
+        // the two lines stay inside their row, above the next one
+        QQuickItem *row = willInstall;
+        while (row && row->parentItem() && row->parentItem()->objectName() != "driverRow0")
+            row = row->parentItem();
+        QVERIFY(row && row->parentItem());
+        const QRectF inRow = willInstall->mapRectToItem(row->parentItem(), willInstall->boundingRect());
+        QVERIFY2(inRow.bottom() <= row->parentItem()->height(), qPrintable(QString::number(inRow.bottom()) + " > " + QString::number(row->parentItem()->height())));
         QQuickItem *install = find("driverInstall0");
         QVERIFY(install && shown(install));
         QCOMPARE(install->property("text").toString(), QStringLiteral("Install"));

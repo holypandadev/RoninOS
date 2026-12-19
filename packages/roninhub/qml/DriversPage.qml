@@ -48,8 +48,10 @@ Flickable {
                     delegate: Item {
                         required property var modelData
                         required property int index
+                        objectName: "driverRow" + index
                         width: driverRows.width
-                        height: 70
+                        // taller with the lines on which driver runs and which one goes in
+                        height: Math.max(70, driverText.implicitHeight + 28)
                         Rectangle { width: parent.width; height: 1; color: Theme.line }
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
@@ -67,6 +69,7 @@ Flickable {
                                 }
                             }
                             Column {
+                                id: driverText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: driverRows.width - 60 - 110
                                 spacing: 3
@@ -88,6 +91,26 @@ Flickable {
                                     text: modelData.detail
                                     color: modelData.state === "secure-boot" || modelData.state === "restart" || modelData.failed ? Theme.warn : Theme.muted
                                     font.family: Theme.font; font.pixelSize: 13
+                                }
+                                Text {
+                                    objectName: "driverInUse" + index
+                                    textFormat: Text.PlainText
+                                    visible: (modelData.inUse || "") !== ""
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: "In use: " + modelData.inUse
+                                    Accessible.name: text
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                                }
+                                Text {
+                                    objectName: "driverWillInstall" + index
+                                    textFormat: Text.PlainText
+                                    visible: (modelData.willInstall || "") !== ""
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: "Will install: " + modelData.willInstall
+                                    Accessible.name: text
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
                                 }
                             }
                         }
