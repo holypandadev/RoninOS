@@ -35,3 +35,22 @@ setup() {
 @test "no stale icon cache is shipped" {
   ! dpkg-deb -c "$THEMES_DEB" | grep -q 'icon-theme.cache' || false
 }
+
+@test "Bibata is the system's default cursor, for X11 apps that skip XCURSOR_THEME (owner 19 Dec: another cursor over Steam)" {
+  [ "$(id -u)" = 0 ] || skip "installs the package: run as root in a container"
+  # Debian's own default (adwaita-icon-theme) is registered at 90
+  mkdir -p /usr/share/icons/Adwaita /usr/share/icons/default
+  [ -e /usr/share/icons/Adwaita/cursor.theme ] || printf '[Icon Theme]\nInherits=Adwaita\n' > /usr/share/icons/Adwaita/cursor.theme
+  update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme /usr/share/icons/Adwaita/cursor.theme 90 >/dev/null
+  dpkg -i "$THEMES_DEB" >/dev/null
+  [ "$(readlink -f /etc/alternatives/x-cursor-theme)" = /usr/share/icons/Bibata-Modern-Classic/cursor.theme ]
+  grep -qx 'Inherits="Bibata-Modern-Classic"' /usr/share/icons/default/index.theme
+  # a choice made by hand is kept on upgrade
+  update-alternatives --set x-cursor-theme /usr/share/icons/Adwaita/cursor.theme >/dev/null
+  dpkg -i "$THEMES_DEB" >/dev/null
+  [ "$(readlink -f /etc/alternatives/x-cursor-theme)" = /usr/share/icons/Adwaita/cursor.theme ]
+  update-alternatives --auto x-cursor-theme >/dev/null
+  # removed with the package
+  dpkg -r roninos-themes >/dev/null
+  [ "$(readlink -f /etc/alternatives/x-cursor-theme)" = /usr/share/icons/Adwaita/cursor.theme ]
+}
