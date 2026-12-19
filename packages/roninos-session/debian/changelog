@@ -1,5 +1,14 @@
 roninos-session (0.1.17) trixie; urgency=medium
 
+  * Games take the main screen as X11's primary one, so they offer its
+    resolutions (Deadlock offered the second screen's 1920x1080 at 60 Hz).
+  * Games get no title bar and keep the size and place they ask for; they
+    were shrunk to 90% and centred, and the mouse missed what they drew.
+  * Steam keeps only its own title bar, which now moves it; its menus and
+    dialogs open where Steam puts them, not centred.
+  * Panels and pop-ups start at 80% opacity with a 48 px background blur.
+  * A game's dock icon is its own, not a letter: the session also looks in
+    Steam's (Flathub) folder of game icons.
   * Each screen at its own resolution and its highest refresh rate there, at
     a scale from its pixel density, unless set in Settings > Displays
     (owner's PC: 144 Hz came up at 60, a 15.6" 1080p screen at 1.5).
