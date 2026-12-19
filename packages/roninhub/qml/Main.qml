@@ -34,6 +34,7 @@ ApplicationWindow {
         removeAsk.kind = kind
         removeAsk.name = name
         removeAsk.keeps = info.keeps || ""
+        removeAsk.warning = info.warning || ""
         removeAsk.isOpen = info.open === true
         removeAsk.open()
     }
@@ -179,6 +180,7 @@ ApplicationWindow {
         property string kind: ""
         property string name: ""
         property string keeps: ""
+        property string warning: ""   // what removing it changes (Firefox: the default browser)
         property bool isOpen: false
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -199,6 +201,14 @@ ApplicationWindow {
                 visible: removeAsk.isOpen
                 width: parent.width; wrapMode: Text.WordWrap
                 text: removeAsk.name + " is open. RoninHub closes it first."
+                color: Theme.warn; font.family: Theme.font; font.pixelSize: 13
+            }
+            Text {
+                objectName: "removeWarning"
+                textFormat: Text.PlainText
+                visible: removeAsk.warning !== ""
+                width: parent.width; wrapMode: Text.WordWrap
+                text: removeAsk.warning
                 color: Theme.warn; font.family: Theme.font; font.pixelSize: 13
             }
             Text {

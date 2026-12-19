@@ -639,6 +639,34 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // An app RoninOS preinstalls (data/removable-apps, the helper's own copy) can be removed when
+    // apt removes only it; the file manager, not on that list and no store app, is refused.
+    void remove_deb_takes_a_preinstalled_app_and_refuses_the_rest()
+    {
+        fakeApt("Remv firefox [146.0]");
+        polkit.allowNow = {"org.roninos.hub.remove"};
+        QSignalSpy finished(service, &HubService::Finished);
+        QDBusMessage call = callHelper("RemoveDeb");
+        call << QStringLiteral("firefox");
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QVERIFY2(!w.isError(), qPrintable(w.error().name() + ": " + w.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        const QString log = text(state.path() + "/apt.log");
+        QVERIFY2(log.contains(QRegularExpression("^-q -o .* -y remove -- firefox$", QRegularExpression::MultilineOption)), qPrintable(log));
+        QVERIFY2(!log.contains("purge") && !log.contains("autoremove"), qPrintable(log));
+        fakeApt("Remv nautilus [48.0]");
+        QDBusMessage other = callHelper("RemoveDeb");
+        other << QStringLiteral("nautilus");
+        QDBusPendingCallWatcher refused(QDBusConnection::sessionBus().asyncCall(other, 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(refused.isFinished(), 20000);
+        polkit.allowNow.clear();
+        QCOMPARE(refused.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
+        QVERIFY2(!text(state.path() + "/apt.log").contains("remove"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // Some updates chosen: apt says what they really need, with nothing installed or removed.
     void plan_lists_what_a_selection_really_installs()
     {

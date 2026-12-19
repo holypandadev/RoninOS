@@ -1038,6 +1038,63 @@ private slots:
         QCOMPARE(debs->calls, QStringList{"remove krita"});
     }
 
+    // The owner's PC 2026-12-18: the apps RoninOS preinstalls (Firefox, Loupe...) were nowhere in
+    // Library, so they could be neither kept knowingly nor removed. Installed ones get a row, named
+    // and drawn from their launcher, and remove() takes them out with apt (through the helper).
+    void library_lists_the_apps_roninos_preinstalls()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("removable-apps", "# preinstalled\nfirefox\nloupe\nroninhub\n");
+        write("protected-packages", "roninhub\n");
+        write("info/firefox.list", "/usr/lib/firefox\n/usr/share/applications/firefox.desktop\n");
+        write("data/applications/firefox.desktop", "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\n");
+        write("data/icons/hicolor/scalable/apps/firefox.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        qputenv("RONINHUB_REMOVABLE_APPS", QFile::encodeName(dir.filePath("removable-apps")));
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(dir.filePath("protected-packages")));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_REMOVABLE_APPS");
+            qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        make();
+        debs->installedList.insert("firefox", "146.0-1");
+        debs->installedList.insert("roninhub", "0.5");   // on both lists: the protected one wins
+        debs->installedList.insert("nautilus", "48.0");  // on neither
+        hub->load();
+        const auto rows = rowsOf(hub->library());
+        QCOMPARE(rows.keys(), QStringList{"firefox"});   // loupe is not installed
+        const auto ff = rows.value("firefox");
+        QCOMPARE(ff.name, QStringLiteral("Firefox"));
+        QCOMPARE(ff.icon, dir.filePath("data/icons/hicolor/scalable/apps/firefox.svg"));
+        QCOMPARE(ff.kind, QStringLiteral("deb"));
+        QCOMPARE(ff.version, QStringLiteral("146.0-1"));
+        QCOMPARE(ff.detail, QStringLiteral(".deb · preinstalled"));
+        QVERIFY(ff.removable);
+        QVERIFY(hub->removable("firefox", "deb"));
+        // the question says Firefox is the default browser
+        QVERIFY2(hub->removeInfo("firefox", "deb").value("warning").toString().contains("default web browser"),
+                 qPrintable(hub->removeInfo("firefox", "deb").value("warning").toString()));
+        QVERIFY(hub->removeInfo("org.kde.krita", "deb").value("warning").toString().isEmpty());
+        hub->remove("roninhub", "deb");
+        hub->remove("nautilus", "deb");
+        QVERIFY2(debs->calls.isEmpty(), qPrintable(debs->calls.join(", ")));
+        hub->remove("firefox", "deb");
+        QCOMPARE(debs->calls, QStringList{"remove firefox"});
+        debs->installedList.remove("firefox");
+        finish(debs->jobs.last());
+        QVERIFY(rowsOf(hub->library()).isEmpty());
+    }
+
     // --- updates for apps installed from files ---
     QHash<QString, AppListModel::Row> rowsOf(AppListModel *m)
     {

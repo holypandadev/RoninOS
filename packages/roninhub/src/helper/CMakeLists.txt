@@ -4,6 +4,10 @@
 set(protected_list ${PROJECT_SOURCE_DIR}/data/protected-packages)
 file(READ ${protected_list} RONINHUB_PROTECTED)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${protected_list})
+# The apps RoninOS preinstalls that may be removed: the helper's own copy, never the client's word
+set(removable_list ${PROJECT_SOURCE_DIR}/data/removable-apps)
+file(READ ${removable_list} RONINHUB_REMOVABLE)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${removable_list})
 configure_file(protected.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/protected.cpp @ONLY)
 add_library(roninhub-helperlib STATIC rules.cpp ${CMAKE_CURRENT_BINARY_DIR}/protected.cpp)
 target_include_directories(roninhub-helperlib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

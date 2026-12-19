@@ -339,6 +339,7 @@ private:
     QString m_message, m_category, m_searchText;
     QStringList m_featured;
     QSet<QString> m_protected;   // /usr/share/roninhub/protected-packages: never removed
+    QSet<QString> m_preinstalled;   // /usr/share/roninhub/removable-apps: listed in Library, may be removed
     QString debPackage(const QString &id) const;   // a Library .deb row's package
     QList<Pending> m_queue;
     QString m_running;

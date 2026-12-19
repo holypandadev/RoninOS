@@ -788,7 +788,8 @@ QString HubService::RemoveDeb(const QString &name)
         return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
     loadCatalog();
     const bool fromFile = QFileInfo::exists(filesDir() + QLatin1Char('/') + name);
-    if (!m_catalog.debAppPackages().contains(name) && !fromFile)
+    // a store app, a .deb installed from a file, or an app RoninOS preinstalls (the helper's own list)
+    if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name))
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (Busy())
