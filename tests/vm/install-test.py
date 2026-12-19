@@ -23,6 +23,10 @@ Phase 1 runs the live system from the ISO's kernel (the installer's backend is d
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
 Exit 0 and "RONINOS-INSTALL-TEST: PASS" only when every check passed. Needs qemu, ovmf, xorriso.
 
+INSTALL_TEST_NVIDIA=1 installs as on a PC with a recent NVIDIA card (RONINOS_NVIDIA_FLAVOUR=nvidia,
+Secure Boot off for that step): the driver is downloaded from the RoninOS repository and built, and
+its modules must be in the new system with an initramfs made for them. Needs internet.
+
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
 the keyboard as a person would, from the language to "Erase and install", and checks that the USB
 stick opened the installer first and that it restarts the PC when done.
@@ -425,7 +429,8 @@ else:
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
-    out = sh.run("/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 1800, again=False)
+    nv = "RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 " if os.environ.get("INSTALL_TEST_NVIDIA") == "1" else ""
+    out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
     log(f"install took {took:.0f} s")
@@ -458,6 +463,15 @@ check(sh.run(f"ls -d /mnt/t/home/{USER}").endswith(f"/home/{USER}"), "the accoun
 check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage foot python3-textual-image "
              "2>/dev/null | grep -c '^ii' || true").strip() == "0",
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
+if os.environ.get("INSTALL_TEST_NVIDIA") == "1":
+    LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia nvidia-kernel-open-dkms | tail -n 2") + "\n")
+    check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
+          "the NVIDIA driver's modules were built into the new system")
+    check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia 2>/dev/null | grep -c '^ii' || true").strip() == "1", "roninos-nvidia is installed")
+    check(sh.run("test -e /mnt/t/var/lib/roninos/nvidia-pending && echo yes || echo no").strip() == "no", "nothing left pending")
+    marks = sh.run("grep -a '^--- [0-9]*s initramfs' /var/log/roninos-install.log")
+    LOG.write(marks + "\n")
+    check("initramfs" in marks and "ready-made" not in marks, "the initramfs was made again for the driver, not copied ready-made")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 if MODE == "alongside":
