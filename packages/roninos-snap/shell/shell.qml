@@ -264,7 +264,9 @@ ShellRoot {
         blockAllReads: true
         printErrors: false
     }
-    function snapOff() { snapOffFile.reload(); tilingFile.reload(); return snapOffFile.loaded || tilingFile.loaded; }
+    // reload() reads in the background and "loaded" would still be the previous answer (owner 19 Dec: no
+    // Snap Assist for a while after turning dynamic tiling off): text() waits for the read (blockAllReads)
+    function snapOff() { snapOffFile.reload(); tilingFile.reload(); snapOffFile.text(); tilingFile.text(); return snapOffFile.loaded || tilingFile.loaded; }
 
     function handle(data) {
             const a = data.split(",");

@@ -1,3 +1,10 @@
+roninos-snap (0.2.1) trixie; urgency=medium
+
+  * Snap Assist comes back at once when dynamic tiling is turned off: the
+    switch was read one drag late (owner 19 Dec).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 19 Dec 2026 11:11:39 -0400
+
 roninos-snap (0.2.0) trixie; urgency=medium
 
   * The overlay ships only as a user service, not also as a system unit.
