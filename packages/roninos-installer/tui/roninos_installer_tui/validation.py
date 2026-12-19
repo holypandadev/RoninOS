@@ -31,8 +31,16 @@ def password_problem(password: str) -> str:
         return "Choose a password."
     if _has_line_break(password):
         return "The password can't contain a line break."
-    if len(password) < 6:
-        return "Use at least 6 characters."
+    return ""
+
+
+# A short password is allowed (owner 18 Dec: recommend a long one, never force it).
+PASSWORD_COMFORT = 12
+
+
+def password_hint(password: str) -> str:
+    if 0 < len(password) < PASSWORD_COMFORT:
+        return f"A longer password is safer: {PASSWORD_COMFORT} characters or more."
     return ""
 
 
