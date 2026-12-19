@@ -20,9 +20,9 @@ Rectangle {
     border.color: Theme.line
     gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: "#1c0c0e" }
-        GradientStop { position: 0.6; color: "#141416" }
-        GradientStop { position: 1.0; color: "#0e0e10" }
+        GradientStop { position: 0.0; color: Theme.heroFrom }
+        GradientStop { position: 0.6; color: Theme.heroMid }
+        GradientStop { position: 1.0; color: Theme.heroTo }
     }
     onCountChanged: if (current >= count) current = 0
 
@@ -47,7 +47,7 @@ Rectangle {
         width: parent.width * 0.52
         height: width * 9 / 16
         radius: 12
-        color: "#000000"
+        color: Theme.shotBg
         border.color: Theme.line2
         clip: true
         Image {

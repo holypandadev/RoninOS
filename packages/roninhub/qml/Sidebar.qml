@@ -42,7 +42,7 @@ Rectangle {
         onClicked: root.navigate(modelData.page)
         background: Rectangle {
             radius: 10
-            color: nav.current ? Theme.hover : nav.hovered ? "#181818" : "transparent"
+            color: nav.current ? Theme.hover : nav.hovered ? Theme.navHover : "transparent"
             border.width: nav.visualFocus ? 1 : 0
             border.color: Theme.accentText
             Behavior on color { ColorAnimation { duration: 120 } }
@@ -79,7 +79,7 @@ Rectangle {
                 height: root.compact ? 9 : 20
                 radius: height / 2
                 color: Theme.accent
-                Text { textFormat: Text.PlainText; id: badge; visible: !root.compact; anchors.centerIn: parent; text: Hub.updateCount; color: "#ffffff"; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
+                Text { textFormat: Text.PlainText; id: badge; visible: !root.compact; anchors.centerIn: parent; text: Hub.updateCount; color: Theme.textOnAccent; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
             }
         }
     }
@@ -204,7 +204,7 @@ Rectangle {
         height: pcColumn.height + 26
         radius: 14
         color: Theme.card
-        border.color: Hub.restartReason !== "" ? "#5a4512" : Theme.line
+        border.color: Hub.restartReason !== "" ? Theme.warnLine : Theme.line
         Column {
             id: pcColumn
             x: 14; y: 13

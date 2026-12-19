@@ -66,7 +66,7 @@ ComboBox {
     }
     background: Rectangle {
         radius: 10
-        color: control.pressed ? Theme.hover : control.hovered ? "#202020" : Theme.inner
+        color: control.pressed ? Theme.hover : control.hovered ? Theme.controlHover : Theme.inner
         border.color: control.visualFocus || control.popup.visible ? Theme.accent : Theme.line2
         Behavior on color { ColorAnimation { duration: 120 } }
     }
