@@ -1,5 +1,9 @@
 roninhub (0.1.23) trixie; urgency=medium
 
+  * Drivers names the kernel modules of the NVIDIA driver in use and lists
+    the branches the card runs (620 open or 580 proprietary for Turing to
+    Ada) with Switch; a switch asks for a restart until it runs.
+  * Open says "Opening…" until the app's window comes, or for 10 s.
   * Library offers no Remove for a part of RoninOS (RoninHub itself): it says
     "Part of RoninOS", and Hub and roninhub --cli remove refuse it too.
   * Library lists the apps RoninOS preinstalls (Firefox, Zed, Showtime,
