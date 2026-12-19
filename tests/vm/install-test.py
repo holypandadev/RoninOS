@@ -628,7 +628,7 @@ sh.run(f"efibootmgr -q -b {other} -B; efibootmgr -q -o {order}")
 check(sh.run("efibootmgr | sed -n 's/^BootOrder: //p'") == order, "the boot order is as the install left it")
 # A firmware that loses RoninOS's entry (owner's PC after a hang, 18 Dec) gets it back at the next
 # start: roninos-boot-entry ran at this one and left the entry alone, and makes it again once gone.
-check(sh.run("systemctl is-enabled roninos-boot-entry; systemctl show -p Result --value roninos-boot-entry") == "enabled\nsuccess",
+check(sh.run("systemctl is-enabled roninos-boot-entry; systemctl show -p Result --value roninos-boot-entry").split() == ["enabled", "success"],
       "the boot entry check runs at every start")
 sh.run(f"efibootmgr -q -b {current} -B; systemctl start roninos-boot-entry")
 again = re.search(r"^Boot([0-9A-F]{4})\*? +RoninOS\b", sh.run("efibootmgr"), re.M)
