@@ -322,6 +322,8 @@ private:
     QString m_welcomeFile;
     bool m_welcomeSeen = true;
     QHash<QString, bool> m_driverAvailable;  // driver package -> some apt source has it
+    QHash<QString, QString> m_driverVersion; // driver package -> the NVIDIA version it installs ("620.70.10")
+    QString m_nvidiaVersion;                 // the NVIDIA module loaded now; empty: none
     bool m_systemStaged = false;
     QString m_updatesState;  // "", "checking", "updating", "done"
     QString m_updatesError;
