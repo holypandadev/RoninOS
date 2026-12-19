@@ -1228,8 +1228,9 @@ EOS
   fake_sign_file "$T/sign-file"
   # the ISO's: signed with the build's key, which did not ship
   openssl req -new -x509 -nodes -days 1 -subj "/CN=ISO build key/" -newkey rsa:2048 -keyout "$T/old.key" -outform DER -out "$T/old.pub" 2>/dev/null
-  printf 'int roninos_test_%s(void) { return %s; }\n' a 1 > "$T/a.c"; gcc -c -o "$d/one.ko" "$T/a.c"
-  printf 'int roninos_test_%s(void) { return %s; }\n' b 2 > "$T/b.c"; gcc -c -o "$T/two.ko" "$T/b.c"
+  # two small ELF files (objcopy wraps bytes in one; no compiler in the CI image)
+  printf 'module one' > "$T/a.bin"; objcopy -I binary -O elf64-x86-64 -B i386:x86-64 "$T/a.bin" "$d/one.ko"
+  printf 'module two' > "$T/b.bin"; objcopy -I binary -O elf64-x86-64 -B i386:x86-64 "$T/b.bin" "$T/two.ko"
   "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$d/one.ko"; "$T/sign-file" sha512 "$T/old.key" "$T/old.pub" "$T/two.ko"
   xz --check=crc32 -c "$T/two.ko" > "$d/two.ko.xz"; chmod 600 "$d/two.ko.xz"
   # this PC's
