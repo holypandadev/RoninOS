@@ -51,9 +51,10 @@ all_at() { # list: each package at the version the list gives
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
   [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
   [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
-  # nvidia-smi (owner 19 Dec: missing), and NVDEC and NVENC: nothing in Nvidia's repository pulls
-  # them in, and nvidia-vaapi-driver, Steam's recording and OBS use them
-  for p in nvidia-smi libnvcuvid1 libnvidia-encode1; do
+  # nvidia-smi (owner 19 Dec: missing; Nvidia's package of that name is an empty one, the command is in
+  # nvidia-driver-cuda), and NVDEC and NVENC: nothing in Nvidia's repository pulls them in, and
+  # nvidia-vaapi-driver, Steam's recording and OBS use them
+  for p in nvidia-driver-cuda libnvcuvid1 libnvidia-encode1; do
     [[ "$d" == *"$p (= $v)"* ]] || { echo "620 lacks $p"; false; }
     [[ "$(dpkg-deb -f "$DEBS"/roninos-nvidia-legacy_*_all.deb Depends)" == *"$p (= $lv)"* ]] || { echo "580 lacks $p"; false; }
   done
@@ -160,7 +161,7 @@ all_at() { # list: each package at the version the list gives
   dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
   ls /var/cache/apt/archives/nvidia-driver_580*.deb
   # with the pin in, removing 620 takes the X driver down to 580, from the download just made
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }

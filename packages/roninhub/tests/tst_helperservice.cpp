@@ -354,7 +354,7 @@ private slots:
         QVERIFY2(runs[0].endsWith("install --no-remove -- roninos-nvidia-legacy-pin"), qPrintable(runs[0]));
         // 580 is downloaded while 620 is still in: a download that fails has removed nothing
         QVERIFY2(runs[1].contains(" -d ") && runs[1].endsWith("install --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[1]));
-        QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd"), qPrintable(runs[2]));
+        QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras"), qPrintable(runs[2]));
         QVERIFY2(runs[3].endsWith("install --no-remove --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[3]));
         // apt open in a terminal, or a check running: wait for the lock instead of failing
         QVERIFY2(runs[0].contains("DPkg::Lock::Timeout=120"), qPrintable(runs[0]));

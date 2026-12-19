@@ -154,7 +154,7 @@ private slots:
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
             {"-y", "-d", "install", "--allow-downgrades", "--", "roninos-nvidia-legacy"},
             // with the pin in, removing 620 makes apt take its 580 packages back down (CI 2026-12-15)
-            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd"},
+            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd", "libnvidia-tileiras"},
             {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());

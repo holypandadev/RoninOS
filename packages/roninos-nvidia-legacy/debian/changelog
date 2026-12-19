@@ -1,6 +1,7 @@
 roninos-nvidia-legacy (580.196.11+5) trixie; urgency=medium
 
-  * nvidia-smi, NVDEC (libnvcuvid1) and NVENC (libnvidia-encode1) are
+  * nvidia-smi (in nvidia-driver-cuda: Nvidia's nvidia-smi package is an
+    empty one), NVDEC (libnvcuvid1) and NVENC (libnvidia-encode1) are
     installed with the driver: nothing in Nvidia's repository pulled them
     in, so nvidia-smi was missing and hardware video decoding in browsers
     and recording in Steam or OBS had no library to use.
