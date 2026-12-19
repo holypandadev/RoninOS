@@ -281,9 +281,9 @@ teardown() { rm -rf "${W:-}"; }
   [ -n "$k" ]
   [ "$(wc -l <<<"$k")" -eq 1 ]
   grep -q "^$n/nvidia-620[.0-9]*-$k\.dkms\.tar\.gz$" "$W/list"
-  # only the installer puts it in: the live system runs on the basic driver, with no compiler left over
+  # only the installer puts it in: the live system runs on the basic driver, and the driver's source
+  # is not left behind (the image already carries a compiler for its other DKMS drivers)
   ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
-  ! grep -q '^squashfs-root/usr/bin/g++$' "$W/list" || false
   ! grep -q '^squashfs-root/usr/src/nvidia-' "$W/list" || false
   unsquashfs -d "$W/x" "$W/fs.squashfs" "${n#squashfs-root/}" >/dev/null
   tar -tzf "$W/x/${n#squashfs-root/}"/nvidia-620*.dkms.tar.gz | grep -q "/$k/x86_64/module/nvidia\.ko"
