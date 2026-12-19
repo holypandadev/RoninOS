@@ -31,3 +31,6 @@ hl.config({
 	-- NumLock on, as in the session: a password with digits typed on the number pad (audit 18 Dec)
 	input = { kb_layout = layout, kb_variant = variant, kb_options = options, numlock_by_default = true },
 })
+-- The screens as in the session (owner 18 Dec): each at its own resolution and best refresh rate, at a
+-- scale for its size, and the focus on the best one (no account here, so no main screen chosen).
+pcall(function() dofile("/usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua") end)
