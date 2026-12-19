@@ -70,6 +70,15 @@ def check(ok, what):
     return ok
 
 
+def login_screen_up(t=180):
+    """Waits for the login screen before its password is typed: typed blind 25 s after the start, the
+    keys once went to the text console (CI 19 Dec, phase 4), and the desktop never came."""
+    start = time.time()
+    up = settles("pgrep -c -f '^/usr/bin/dms-greeter ' || true", "1", t)
+    log(f"login screen {'up' if up else 'NOT up'} after {time.time() - start:.0f} s")
+    time.sleep(10)  # its window drawn and the password field taking keys
+    return up
+
 def settles(cmd, want, t=90):
     """Asks again until the answer is want (or t seconds pass): for questions that change nothing.
     The serial console now and then loses part of an answer (daily checks 2026-12-14: "r" for
@@ -854,7 +863,7 @@ if MODE == "whole":
     check("disk" in sh.run("cat /sys/power/state").split(), "the kernel offers hibernation (DMS shows Hibernate)")
     check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "yes"'),
           "logind says the PC can hibernate")
-    time.sleep(25)
+    check(login_screen_up(), "the login screen is up with Secure Boot off")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
     hypr_pid = sh.run(f"pgrep -o -u {USER} -x Hyprland")
     check(hypr_pid.isdigit(), "the desktop is up before hibernating")
