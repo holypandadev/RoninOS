@@ -1192,6 +1192,29 @@ private slots:
         QCOMPARE(fp->calls.filter("remove"), QStringList{"remove app/org.example.Gone/x86_64/stable"});
     }
 
+    // A package that is part of RoninOS (RoninHub itself) has no Remove button, only a word that says so.
+    void library_keeps_part_of_roninos_without_remove()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("protected-packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("blender\n");
+        list.close();
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(list.fileName()));
+        open(false);
+        qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+        debs->installedList.insert("blender", "5.0-1");
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(shownTexts().contains("Part of RoninOS"));
+        QQuickItem *rm = find("libraryRemove");
+        QVERIFY(rm);
+        QVERIFY(!shown(rm));
+        QQuickItem *label = find("libraryPartOfRoninOS");
+        QVERIFY(label && shown(label));
+    }
+
     void no_sources_filter_without_sources()
     {
         open(false);
