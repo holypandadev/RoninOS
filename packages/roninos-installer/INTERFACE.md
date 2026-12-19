@@ -33,6 +33,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
     }
   ],
   "nvidia": true,
+  "nvidiaDriver": "nvidia",
   "broadcomWl": false,
   "secureBoot": true
 }
@@ -40,6 +41,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 
 - `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids). Like Nvidia's, that driver needs Secure Boot off, so it is asked about too.
 - `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
+- `nvidiaDriver`: the Nvidia driver the install puts in from the internet (roninos-install-nvidia; owner 18 Dec): `nvidia` (620, Turing and newer, PCI device id 0x1e00 on), `nvidia-legacy` (580, Maxwell to Volta, 0x1340 to 0x1dff) or "" (older cards keep nouveau). Not with Secure Boot on. Without internet the install goes on with the basic driver and leaves /var/lib/roninos/nvidia-pending; RoninHub offers the driver.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
 - `contents`: what is on the disk, from its partitions' kinds (mounted or not): any of "Windows", "Linux", "encrypted data", "BitLocker", "data". EFI, Microsoft reserved and Windows recovery partitions are not counted. Empty only when the disk has no other partition; the card then says "empty".

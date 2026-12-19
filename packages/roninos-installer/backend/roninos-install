@@ -397,6 +397,17 @@ if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
     while read -r m v k; do dkms build --force -m "$m" -v "$v" -k "$k" >/dev/null && dkms install --force -m "$m" -v "$v" -k "$k" >/dev/null; done' ||
     echo "roninos-install: could not sign the kernel modules with a new key" >&2
 fi
+# Nvidia's driver for this PC's card, from the internet (owner 18 Dec: the RTX 3080 hung on nouveau).
+# Never fails the install: without it RoninOS starts with the basic driver and RoninHub offers it.
+nvidia_in=""
+if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null)" ] ||
+   [ -n "${RONINOS_NVIDIA_FLAVOUR:-}" ]; then
+  progress 82 "Installing the NVIDIA driver"
+  mark nvidia
+  if "$(dirname "$0")/roninos-install-nvidia" "$T"; then
+    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko >/dev/null 2>&1 && nvidia_in=1
+  fi
+fi
 progress 84 "Setting your language, keyboard and time zone"
 sed -i "s/^# *\($(sed 's/[.]/\\./g' <<<"$locale") UTF-8\)/\1/; s/^# *\(en_US\.UTF-8 UTF-8\)/\1/" "$T/etc/locale.gen"
 mark locale-gen
@@ -519,7 +530,8 @@ fi
 sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"
 for k in "$T"/boot/vmlinuz-*; do
   v=${k#"$T"/boot/vmlinuz-}
-  if [ -f "$INITRAMFS_DIR/initrd.img-$v" ]; then
+  # the ready-made one has nouveau in it and not Nvidia's settings: made again when the driver went in
+  if [ -f "$INITRAMFS_DIR/initrd.img-$v" ] && [ -z "$nvidia_in" ]; then
     mark "initramfs $v (ready-made)"; cp "$INITRAMFS_DIR/initrd.img-$v" "$T/boot/initrd.img-$v"
   else
     mark "initramfs $v"; inroot update-initramfs -c -k "$v" >/dev/null 2>&1 || inroot update-initramfs -u -k "$v"

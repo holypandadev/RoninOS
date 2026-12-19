@@ -1,0 +1,53 @@
+#!/bin/bash
+# roninos-install-nvidia TARGET: puts Nvidia's driver for this PC's card into the new system, from
+# RoninOS's own package repository (owner 18 Dec: the RTX 3080's desktop hung on nouveau, and the
+# installer only detected the card). What RoninHub's Drivers page installs, the same packages:
+# roninos-nvidia (620) for Turing and newer, roninos-nvidia-legacy (580, its version pin first) for
+# Maxwell to Volta. Exits 0 when it is in or there is nothing to do, 1 when it could not be put in:
+# the install goes on with the basic driver, and /var/lib/roninos/nvidia-pending says which one is
+# still to come (RoninHub offers it).
+# Tests: RONINOS_NVIDIA_FLAVOUR (the card's driver), RONINOS_SECURE_BOOT (0/1),
+# RONINOS_LIVE_RESOLV (the live system's DNS file).
+set -u
+T=${1:?target}
+here=$(dirname "$0")
+if [ "${RONINOS_NVIDIA_FLAVOUR+set}" = set ]; then flavour=$RONINOS_NVIDIA_FLAVOUR
+else flavour=$(RONINOS_PROBE_NO_SUDO=1 "$here/roninos-install-probe" --nvidia 2>/dev/null || true); fi
+case $flavour in
+  nvidia) pkgs=(roninos-nvidia) ;;
+  nvidia-legacy) pkgs=(roninos-nvidia-legacy-pin roninos-nvidia-legacy) ;;
+  *) exit 0 ;;
+esac
+sb=${RONINOS_SECURE_BOOT:-}
+if [ -z "$sb" ]; then
+  sb=0; v=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+  [ -r "$v" ] && [ "$(od -An -tu1 -j4 -N1 "$v" | tr -d ' ')" = 1 ] && sb=1
+fi
+if [ "$sb" = 1 ]; then
+  echo "roninos-install-nvidia: Secure Boot is on, so Nvidia's driver would not start: the basic driver stays (RoninHub offers Nvidia's once it is off)"
+  exit 0
+fi
+pending() { mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"; echo "roninos-install-nvidia: $1" >&2; restore; exit 1; }
+inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
+# the live system's DNS while it downloads, the new system's own file back after
+resolv="$T/etc/resolv.conf"; saved=$(mktemp -d)
+had=0; if [ -e "$resolv" ] || [ -L "$resolv" ]; then had=1; cp -P --preserve=all "$resolv" "$saved/r"; fi
+restore() {
+  rm -f "$resolv"; [ "$had" = 0 ] || cp -P --preserve=all "$saved/r" "$resolv"; rm -rf "$saved"
+}
+rm -f "$resolv"; cat "${RONINOS_LIVE_RESOLV:-/etc/resolv.conf}" > "$resolv" 2>/dev/null || true
+apt=(apt-get -y -q --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+     -o Acquire::Retries=2 -o Acquire::http::Timeout=20)
+timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1 ||
+  pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
+for p in "${pkgs[@]}"; do
+  extra=(); [ "$p" = roninos-nvidia-legacy ] && extra=(--allow-downgrades)
+  timeout 1500 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" "${extra[@]}" install -- "$p" ||
+    pending "the download or the install of $p failed: Nvidia's driver was not put in"
+done
+# DKMS built the kernel modules for the new system's kernel, or it is not done
+ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko >/dev/null 2>&1 ||
+  pending "DKMS built no Nvidia kernel module: Nvidia's driver was not put in"
+inroot apt-get clean >/dev/null 2>&1 || true
+restore
+echo "roninos-install-nvidia: Nvidia's driver is in ($flavour)"
