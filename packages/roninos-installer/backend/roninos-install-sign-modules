@@ -1,0 +1,31 @@
+#!/bin/bash
+# The DKMS modules the ISO carries (Wi-Fi, Xbox controllers, the virtual camera), signed with this PC's
+# own key without building them again: the ISO's build key did not ship (8055-remove-dkms-signing-key),
+# and building them all again took 38 of the install's 99 s (owner 18 Dec: a slow install). The old
+# signature lies after the ELF file and objcopy leaves it out; the kernel's own sign-file signs.
+# Fails on anything it cannot do, and the install then builds the modules again instead.
+#   roninos-install-sign-modules TARGET     (TARGET/var/lib/dkms/mok.key and mok.pub made already)
+set -euo pipefail
+T=$1
+key=$T/var/lib/dkms/mok.key; pub=$T/var/lib/dkms/mok.pub
+sf=${RONINOS_SIGN_FILE:-$(ls "$T"/usr/lib/linux-kbuild-*/scripts/sign-file 2>/dev/null | sort -V | tail -n 1)}
+[ -n "$sf" ] && [ -x "$sf" ] && [ -s "$key" ] && [ -s "$pub" ] || { echo "no sign-file or no key" >&2; exit 1; }
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+signed() { [ "$(tail -c 28 "$1")" = "~Module signature appended~" ] || [ "$(tail -c 28 "$1" | head -c 27)" = "~Module signature appended~" ]; }
+shopt -s nullglob
+for f in "$T"/lib/modules/*/updates/dkms/*.ko*; do
+    case $f in
+        *.ko) cp "$f" "$w/m" ;;
+        *.ko.xz) xz -dc "$f" > "$w/m" ;;
+        *) echo "a module this cannot sign: $f" >&2; exit 1 ;;
+    esac
+    objcopy "$w/m" "$w/s"
+    ! signed "$w/s" || { echo "the old signature is still there: $f" >&2; exit 1; }
+    "$sf" sha512 "$key" "$pub" "$w/s"
+    signed "$w/s" || { echo "not signed: $f" >&2; exit 1; }
+    case $f in
+        *.ko.xz) xz -c --check=crc32 --lzma2=dict=1MiB "$w/s" > "$w/n" ;;
+        *) cp "$w/s" "$w/n" ;;
+    esac
+    cat "$w/n" > "$f"      # in place: the file keeps its owner and mode
+done
