@@ -75,25 +75,44 @@ QString fileKindName(FileKind k)
     }
 }
 
-// The .desktop file a package installed, from dpkg's list of its files.
+// A launcher the app menu hides (NoDisplay=true), such as Papers' print previewer.
+static bool hiddenLauncher(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    for (const QByteArray &line : f.readAll().split('\n'))
+        if (line.trimmed() == "NoDisplay=true")
+            return true;
+    return false;
+}
+
+// The .desktop file a package installed, from dpkg's list of its files: the first one the app
+// menu shows (a package such as gnome-disk-utility also installs a hidden one, listed first).
 QString debDesktopFile(const QString &package)
 {
     const QString info = qEnvironmentVariable("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info"));
+    QString first;
     for (const QString &name : {package + QStringLiteral(".list"), package + QStringLiteral(":amd64.list")}) {
         QFile f(info + QLatin1Char('/') + name);
         if (!f.open(QIODevice::ReadOnly))
             continue;
         for (const QByteArray &line : f.readAll().split('\n'))
             if (line.startsWith("/usr/share/applications/") && line.endsWith(".desktop")) {
-                const QString path = QString::fromUtf8(line);
-                if (QFileInfo::exists(path))
+                QString path = QString::fromUtf8(line);
+                if (!QFileInfo::exists(path)) {
+                    // the same launcher in the data dirs (XDG_DATA_DIRS)
+                    const QString found = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, QFileInfo(path).fileName());
+                    if (!found.isEmpty())
+                        path = found;
+                }
+                if (first.isEmpty())
+                    first = path;
+                if (!hiddenLauncher(path))
                     return path;
-                // the same launcher in the data dirs (XDG_DATA_DIRS)
-                const QString found = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, QFileInfo(path).fileName());
-                return found.isEmpty() ? path : found;
             }
     }
-    return {};
+    return first;
 }
 
 // Apps installed from downloaded files: the name and icon their file showed, kept for the Library.
