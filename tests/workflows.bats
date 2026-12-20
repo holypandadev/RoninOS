@@ -267,3 +267,18 @@ ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitH
 @test "CI runs the kernel TLS block against a real kernel (CVE-2026-145930)" {
   grep -q 'run: sudo tests/ktls-block.sh packages/roninos-tuning/files/no-ktls.conf' .github/workflows/ci.yml
 }
+
+@test "the nvidia-udev step keeps git's history and hooks read-only, as tools/build/run.sh does, and its file's header says the same command (audit of PR 74)" {
+  # run with a docker that only notes its arguments: the privileged container gets the checkout,
+  # but .git and the hooks git runs from it (core.hooksPath) only read-only
+  f=$(mktemp -d); printf '#!/bin/sh\nfor a; do echo "$a"; done > %s/docker.args\n' "$f" > "$f/docker"; chmod +x "$f/docker"
+  PATH="$f:$PATH" bash --noprofile --norc -eo pipefail -c "$(ci_step_run "The Nvidia persistence daemon's udev rule, through udevadm test on a simulated driver and card")"
+  cat "$f/docker.args"
+  grep -qx -- "$PWD:/src" "$f/docker.args"
+  grep -qx -- "$PWD/.git:/src/.git:ro" "$f/docker.args"
+  grep -qx -- "$PWD/tools/hooks:/src/tools/hooks:ro" "$f/docker.args"
+  grep -qx -- --privileged "$f/docker.args"
+  mv "$f/docker.args" "$f/ci.args"
+  PATH="$f:$PATH" bash --noprofile --norc -eo pipefail -c "$(sed -n 's/^#   \(docker run .*nvidia-udev\.bats\)$/\1/p' tests/nvidia-udev.bats)"
+  diff "$f/ci.args" "$f/docker.args"
+}

@@ -80,16 +80,28 @@ all_at() { # list: each package at the version the list gives
 }
 
 # the udev rules in force (the first of /etc, /run, /usr/lib, /lib for each name; a link to /dev/null
-# turns a name off) that ask for nvidia-persistenced.service: only RoninOS's must be left
+# turns a name off) that name nvidia-persistenced, with .service or without: only RoninOS's must be left
 persistenced_rules_in_force() {
   local dirs="/etc/udev/rules.d /run/udev/rules.d /usr/lib/udev/rules.d /lib/udev/rules.d" n d f
   for n in $(for d in $dirs; do ls "$d" 2>/dev/null; done | grep '\.rules$' | sort -u); do
     for d in $dirs; do
       f=$d/$n; [ -e "$f" ] || [ -L "$f" ] || continue
-      [ "$(readlink -f "$f")" = /dev/null ] || ! grep -qE '^[^#]*nvidia-persistenced\.service' "$f" || echo "$f"
+      [ "$(readlink -f "$f")" = /dev/null ] || ! grep -qE '^[^#]*nvidia-persistenced' "$f" || echo "$f"
       break
     done
   done
+}
+
+@test "the check for other rules finds any active one asking for the daemon, with .service or without, and skips a masked one (audit of PR 74)" {
+  d=/run/udev/rules.d; mkdir -p $d /etc/udev/rules.d
+  echo 'ACTION=="add", ENV{SYSTEMD_WANTS}+="nvidia-persistenced"' > $d/71-plain.rules
+  echo 'ACTION=="add", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"' > $d/72-unit.rules
+  echo '# nvidia-persistenced, in a comment only' > $d/73-comment.rules
+  echo 'ACTION=="add", ENV{SYSTEMD_WANTS}+="nvidia-persistenced"' > $d/74-masked.rules; ln -s /dev/null /etc/udev/rules.d/74-masked.rules
+  run persistenced_rules_in_force
+  rm -f $d/7[1-4]-*.rules /etc/udev/rules.d/74-masked.rules
+  echo "$output"
+  [ "$output" = "$(printf '%s\n' $d/71-plain.rules $d/72-unit.rules)" ]
 }
 
 @test "the driver's settings: modesetting with a framebuffer, video memory kept across suspend, session variables" {
