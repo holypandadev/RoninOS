@@ -38,17 +38,33 @@ local ok, M = pcall(dofile, "/usr/share/roninos/session/home/.config/hypr/ronino
 -- this account's ~/.config/roninos/primary-screen). dms-greeter draws it on the first screen Qt
 -- lists, the first output Hyprland announced, and reads no setting for it (audit 20 Dec: the box
 -- stayed on the first connector). So the other screens are off until Hyprland has started and on
--- again then: their outputs come after the main one's. A main screen not plugged in changes nothing.
+-- again then: their outputs come after the main one's. Only once the main screen is there: one not
+-- plugged in turns nothing off. hl.monitor merges into the rule an output has, so they are turned on
+-- again by name, then set up as in the session (review 20 Dec: they stayed off).
 if ok and type(M) == "table" and M.primary then
-	local started, held = false, {}
-	hl.on("monitor.added", function(m)
-		if started or not (m and m.name) or m.name == M.primary then return end
+	local started, main_there, waiting, held = false, false, {}, {}
+	local function hold(m)
 		held[#held + 1] = m
 		hl.monitor({ output = m.name, disabled = true })
+	end
+	hl.on("monitor.added", function(m)
+		if started or not (m and m.name) then return end
+		if m.name == M.primary then
+			main_there = true
+			for _, w in ipairs(waiting) do hold(w) end
+			waiting = {}
+		elseif main_there then
+			hold(m)
+		else
+			waiting[#waiting + 1] = m
+		end
 	end)
 	hl.on("hyprland.start", function()
 		started = true
-		for _, m in ipairs(held) do M.apply(m) end
-		held = {}
+		for _, m in ipairs(held) do
+			hl.monitor({ output = m.name, disabled = false })
+			M.apply(m)
+		end
+		held, waiting = {}, {}
 	end)
 end

@@ -85,9 +85,11 @@ hl.on("window.open", function(w)
     -- it, saves "maximized" and takes the size it is given, which for a floating window is its
     -- smallest (owner 19 Dec: Firefox opened at 296 pixels). A main window of it (not a dialog) that
     -- small gets 75% x 80% of the free area, centred. Not by its title (audit 20 Dec: a private
-    -- window's, or another language's, differs).
+    -- window's, or another language's, differs). That smallest size is narrow and taller than wide;
+    -- Picture-in-Picture, a window of its own too, is video-shaped: wider than tall, left as it is
+    -- (review 20 Dec).
     local c = w.class or ""
-    if (c == "firefox" or c == "org.mozilla.firefox") and not w.suggests_float and (w.size.x < 500 or w.size.y < 400) then
+    if (c == "firefox" or c == "org.mozilla.firefox") and not w.suggests_float and w.size.x < 500 and w.size.y >= w.size.x then
         local width, height = math.floor(free_w * 0.75), math.floor(free_h * 0.8)
         hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
         hl.dispatch(hl.dsp.window.move({

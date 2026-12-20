@@ -353,7 +353,9 @@ JS
   grep -qx 'notifications: \[{"name":"HDMI-A-1","model":"B"}\]' <<<"$output"
   grep -qx 'wallpaper: \["all"\]' <<<"$output"
   grep -qx 'after All screens: All screens \["all"\] \["all"\] \["all"\]' <<<"$output"
-  # the command it starts: Hyprland's and the login screen's main screen, and back to none
+  # the command it starts: Hyprland's and the login screen's main screen, and back to none (never
+  # where the real login screen's file can be written: it would change it)
+  [ ! -w /var/lib/roninos/login-screen ] || skip "this machine's /var/lib/roninos/login-screen is writable"
   cmd=$(sed -n 's/^command: //p' <<<"$output" | head -n 1)
   h=$(mktemp -d); mkdir -p "$h/bin"; printf '#!/bin/sh\necho reload > "$HOME/reloaded"\n' > "$h/bin/hyprctl"; chmod +x "$h/bin/hyprctl"
   HOME="$h" PATH="$h/bin:$PATH" python3 -c 'import json,sys,subprocess; sys.exit(subprocess.call(json.loads(sys.argv[1])))' "$cmd"

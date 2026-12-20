@@ -655,7 +655,11 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         // (audit 20 Dec: offline, that download failed too, RoninHub said it couldn't put the driver back
         // and the pin stayed)
         if (!ok && !puttingBack && built && step > 0 && step < driverFirstChangeStep(driver)) {
-            const QStringList undo = driverUndoEarly(driver);
+            // only what this change put in: a pin the PC had before (580 installed again) stays, or apt
+            // takes roninos-nvidia-legacy with it (review 20 Dec)
+            QStringList undo = driverUndoEarly(driver);
+            if (!undo.isEmpty() && m_driverBefore.contains(undo.last()))
+                undo.clear();
             if (!undo.isEmpty()) {
                 QTimer::singleShot(0, this, [=, this] {
                     disconnect(&m_apt, &AptRunner::finished, this, nullptr);

@@ -253,7 +253,7 @@ for bad in ([], {'error': 'x'}, [{'libadwaita-1': {'stable': {'1.8.rc1-1': {}, '
   grep -q 'ref: ${{ needs.detect.outputs.branch }}' "$BATS_TEST_TMPDIR/tests-job"
   grep -q 'needs: \[detect, iso, tests\]' $w
   grep -q '^  install-test:' .github/workflows/iso.yml
-  grep -q 'mode: \[whole, alongside, free, free-new-esp, nvidia-offline\]' .github/workflows/iso.yml
+  grep -q 'mode: \[whole, alongside, free, free-new-esp, nvidia-offline, nvidia-internet, nvidia-580\]' .github/workflows/iso.yml
 }
 
 fake_gh_issues() { # <open issue number or empty>
