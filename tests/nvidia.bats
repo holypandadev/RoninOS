@@ -99,6 +99,24 @@ all_at() { # list: each package at the version the list gives
   done
 }
 
+@test "580's persistence daemon is started by udev when an Nvidia card is added, as 620's is (audit 20 Dec)" {
+  x=$(mktemp -d); dpkg-deb -x "$DEBS"/roninos-nvidia-legacy_*_all.deb "$x"
+  r=$x/usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules
+  grep -q 'SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000|0x030200"' "$r"
+  grep -q 'TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"' "$r"
+  # no start condition: the rule is what starts it, whenever the card is added
+  [ ! -e "$x/usr/lib/systemd/system/nvidia-persistenced.service.d" ]
+  # its own name, next to 620's 60-nvidia-persistenced.rules: a driver change never overwrites either
+  [ "$(ls "$x/usr/lib/udev/rules.d")" = 61-roninos-nvidia-persistenced.rules ]
+  # udev reads it as written; and a broken copy is refused, so this check can fail
+  command -v udevadm >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends udev >/dev/null; }
+  run udevadm verify --resolve-names=never "$r"; echo "$output"; [ "$status" -eq 0 ]
+  sed 's/SUBSYSTEM==/SUBSYTEM==/' "$r" > "$x/broken.rules"
+  run udevadm verify --resolve-names=never "$x/broken.rules"; [ "$status" -ne 0 ]
+  sed 's/persistenced.service"$/persistenced.service/' "$r" > "$x/broken.rules"
+  run udevadm verify --resolve-names=never "$x/broken.rules"; [ "$status" -ne 0 ]
+}
+
 @test "apt-get install roninos-nvidia installs 620 whole and builds its modules for the RoninOS kernel" {
   repo
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
@@ -123,6 +141,9 @@ all_at() { # list: each package at the version the list gives
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
   command -v nvidia-smi
+  # the persistence daemon is not started at every boot (it fails with no card): udev starts it, as 620's
+  [ ! -e /etc/systemd/system/multi-user.target.wants/nvidia-persistenced.service ]
+  ! deb-systemd-helper --quiet was-enabled nvidia-persistenced.service || false
   # the suspend services NVreg_PreserveVideoMemoryAllocations needs are on
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-suspend.service /etc/systemd/system/systemd-hibernate.service.wants/nvidia-hibernate.service
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-resume.service

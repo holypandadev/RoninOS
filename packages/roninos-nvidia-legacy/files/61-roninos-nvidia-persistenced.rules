@@ -1,0 +1,3 @@
+# RoninOS, as 620's nvidia-persistenced: the daemon is not enabled for every boot; it starts when an
+# Nvidia display or 3D controller is added (at boot, or later)
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000|0x030200", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"

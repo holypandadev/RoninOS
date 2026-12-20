@@ -123,13 +123,23 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # the Nvidia cases from the internet get the published packages: this build's roninos-nvidia*
+      # replace them in the installed system, so a change to them is what runs (audit 20 Dec)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.mode == 'nvidia-internet' || matrix.mode == 'nvidia-580'
+        with:
+          name: iso-debs
+          path: out/debs
       - name: Install RoninOS (${{ matrix.mode }}) and start the installed system
         env:
           TEST: ${{ matrix.mode }}
         run: |
-          mode=$TEST nv=""
+          mode=$TEST nv="" nvdebs=""
           case $TEST in nvidia-*) mode=whole; nv=${TEST#nvidia-} ;; esac
-          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src -e INSTALL_TEST_NVIDIA="$nv" -e MODE="$mode" -e TEST="$TEST" "$(tools/pull-base)" \
+          case $TEST in nvidia-internet|nvidia-580)
+            mkdir -p out/nvdebs && cp out/debs/roninos-nvidia*.deb out/nvdebs/ && nvdebs=/src/out/nvdebs ;;
+          esac
+          docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src -e INSTALL_TEST_NVIDIA="$nv" -e INSTALL_TEST_NVIDIA_DEBS="$nvdebs" -e MODE="$mode" -e TEST="$TEST" "$(tools/pull-base)" \
             bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso python3 python3-pil python3-virt-firmware >/dev/null && python3 tests/vm/install-test.py out/roninos-release-amd64.iso "$MODE" --out "out/install-test-$TEST"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
