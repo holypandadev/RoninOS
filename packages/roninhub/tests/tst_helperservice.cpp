@@ -1031,19 +1031,24 @@ private slots:
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }
 
-    // 580's download fails after its pin went in: the pin comes out again, 620 untouched.
+    // 580's download fails after its pin went in: the pin comes out again, 620 untouched. Offline
+    // (every download fails), 620 was put back by downloading it again, which failed too: RoninHub
+    // said it couldn't put it back and left the pin in (audit 20 Dec). Nothing of 620 changed by then.
     void a_failed_580_download_takes_its_pin_back_out()
     {
         bool ok = true;
         QString message;
         polkit.asked.clear();
-        const QStringList runs = driverRuns(QStringLiteral("*\\ -d\\ *--allow-downgrades*"), QStringLiteral("nvidia-legacy"), &ok, &message,
+        const QStringList runs = driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia-legacy"), &ok, &message,
                                            QStringLiteral("roninos-nvidia"));
-        QCOMPARE(runs.size(), 5);   // pin, download (fails); then 620's download, purge (with the pin), install
+        QCOMPARE(runs.size(), 3);   // pin, download (fails); then the pin alone comes out
         for (int i = 0; i < 2; ++i)
             QVERIFY2(!runs[i].contains("purge"), qPrintable(runs[i]));
-        QVERIFY2(runs[3].endsWith("purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms"), qPrintable(runs[3]));
+        QVERIFY2(runs[2].endsWith("purge -- roninos-nvidia-legacy-pin"), qPrintable(runs[2]));
+        for (const QString &r : runs)
+            QVERIFY2(!r.contains("roninos-nvidia nvidia-kernel-open-dkms"), qPrintable(r));   // 620 never touched
         QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }
 
     void a_driver_change_asks_its_own_polkit_action()

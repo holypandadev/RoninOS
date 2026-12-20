@@ -91,7 +91,17 @@ Flickable {
                         visible: !info.status && root.installedChosen
                         spacing: 8
                         PillButton { objectName: "openButton"; kind: "primary"; text: Hub.opening === root.appId ? "Opening…" : "Open"; enabled: Hub.opening !== root.appId; onClicked: Hub.open(root.appId, root.kind) }
-                        PillButton { objectName: "removeButton"; kind: "ghost"; text: "Remove"; onClicked: window.askRemove(root.appId, root.kind, root.info.name || root.appId) }
+                        PillButton { objectName: "removeButton"; kind: "ghost"; text: "Remove"; visible: Hub.removable(root.appId, root.kind); onClicked: window.askRemove(root.appId, root.kind, root.info.name || root.appId) }
+                        // part of RoninOS (RoninHub itself): kept, never removed from here, as in the Library
+                        // (audit 20 Dec: its Remove did nothing and said nothing)
+                        Text {
+                            objectName: "partOfRoninOS"
+                            textFormat: Text.PlainText
+                            visible: !Hub.removable(root.appId, root.kind)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Part of RoninOS"
+                            color: Theme.meta; font.family: Theme.font; font.pixelSize: 13
+                        }
                     }
                 }
             }

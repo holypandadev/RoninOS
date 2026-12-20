@@ -437,5 +437,5 @@ void PcSettings::setAutologin(bool on)
 
 void PcSettings::openSystemSettings()
 {
-    m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("settings"), QStringLiteral("open")});
+    m_cmd->start(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("settings"), QStringLiteral("open")});
 }

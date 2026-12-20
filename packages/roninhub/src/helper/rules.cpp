@@ -173,6 +173,18 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
     return {};
 }
 
+int driverFirstChangeStep(const QString &driver)
+{
+    return driver == QLatin1String("nvidia-legacy") ? 2 : 1;
+}
+
+QStringList driverUndoEarly(const QString &driver)
+{
+    if (driver == QLatin1String("nvidia-legacy"))
+        return {QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy-pin")};
+    return {};
+}
+
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir)
 {
     QDir(outDir).removeRecursively();

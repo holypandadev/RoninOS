@@ -48,6 +48,11 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode);
 // The apt runs that move this PC to a driver ("nvidia", "nvidia-legacy"); empty for any other name.
 // prefsWithout580: apt's preference files without the 580 pin (preferencesWithout580Pin).
 QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithout580);
+// The first of driverSteps(driver) that changes the driver the PC has (the purge); a run before it that
+// fails has changed nothing of it. driverUndoEarly(driver): what takes out what the runs before it put
+// in (580's pin), or nothing.
+int driverFirstChangeStep(const QString &driver);
+QStringList driverUndoEarly(const QString &driver);
 // Copies apt's preference files (etcDir) to outDir, made fresh, leaving out the 580 pin.
 bool preferencesWithout580Pin(const QString &etcDir, const QString &outDir);
 // dkmsConfDir/no-autoinstall: DKMS's postinst builds no module (InstallDriver refuses then).

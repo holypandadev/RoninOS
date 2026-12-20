@@ -34,6 +34,7 @@ Button {
             Text {
                 textFormat: Text.PlainText
                 id: label
+                objectName: "pillLabel"
                 text: control.text
                 font: control.font
                 color: !control.enabled ? Theme.meta : control.kind === "primary" ? Theme.textOnAccent : Theme.text
@@ -43,12 +44,14 @@ Button {
     }
     background: Rectangle {
         radius: height / 2
-        color: control.kind === "primary" ? (control.down ? Theme.accentDown : Theme.accent)
+        // disabled: a plain surface under the muted label, never a faded colour (audit 20 Dec: "Opening..."
+        // on a faded red was 1.8:1 in light mode)
+        color: !control.enabled ? (control.kind === "ghost" ? "transparent" : Theme.inner)
+             : control.kind === "primary" ? (control.down ? Theme.accentDown : Theme.accent)
              : control.kind === "ghost" ? (control.hovered ? Theme.hover : "transparent")
              : (control.hovered ? Theme.buttonHover : Theme.hover)
         border.width: 1
-        border.color: control.kind === "primary" ? Theme.accent : Theme.line2
-        opacity: control.enabled ? 1 : 0.6
+        border.color: control.kind === "primary" && control.enabled ? Theme.accent : Theme.line2
         Behavior on color { ColorAnimation { duration: 120 } }
     }
 }

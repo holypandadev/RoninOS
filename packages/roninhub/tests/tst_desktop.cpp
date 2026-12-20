@@ -606,6 +606,33 @@ private slots:
         QVERIFY2(t.elapsed() < 2000, qPrintable(QString::number(t.elapsed())));
     }
 
+    // audit 20 Dec: RoninHub waited on the window's thread for commands whose answer it does not use:
+    // a slow hyprctl (Hyprland busy) or dms froze the window. Those are started, not waited for.
+    void a_switch_does_not_wait_for_hyprland_or_the_shell()
+    {
+        QTemporaryDir bin;
+        for (const char *name : {"hyprctl", "dms", "gsettings"}) {
+            QFile f(bin.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\nsleep 3\n");
+            f.close();
+            f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(bin.path()) + ":" + path);
+        ProcessCommands p;
+        DesktopSettings d(&p, looks(), home.path());
+        QElapsedTimer t;
+        t.start();
+        d.setDynamicTiling(true);
+        d.setAnimations(false);
+        d.openAdvanced();
+        const qint64 took = t.elapsed();
+        qputenv("PATH", path);
+        QVERIFY2(took < 1000, qPrintable(QString::number(took)));
+        QVERIFY(d.dynamicTiling());
+    }
+
     void reset_to_default_turns_everything_back_on_and_ronin()
     {
         DesktopSettings d(&cmd, looks(), home.path());

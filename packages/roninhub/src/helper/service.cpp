@@ -650,6 +650,27 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         }
         if (!ok && !puttingBack)
             m_driverNotBuilt = !built;   // why the change failed, for the message after a put back
+        // failed before the purge (a download, offline): the driver the PC has is untouched. Only what
+        // came before goes (580's pin), and nothing is downloaded to "put back" what is still there
+        // (audit 20 Dec: offline, that download failed too, RoninHub said it couldn't put the driver back
+        // and the pin stayed)
+        if (!ok && !puttingBack && built && step > 0 && step < driverFirstChangeStep(driver)) {
+            const QStringList undo = driverUndoEarly(driver);
+            if (!undo.isEmpty()) {
+                QTimer::singleShot(0, this, [=, this] {
+                    disconnect(&m_apt, &AptRunner::finished, this, nullptr);
+                    connect(&m_apt, &AptRunner::finished, this, [=, this](bool undone, const QString &out) {
+                        if (!undone)
+                            qWarning("apt couldn't take 580's pin out again:\n%s", qPrintable(out.right(2000)));
+                        finishDriverJob(id, false, undone ? QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again.")
+                                                          : QStringLiteral("Couldn't install the NVIDIA driver, nor take its setting for the 580 "
+                                                                           "branch out again. Check your internet connection and try the change again."));
+                    });
+                    m_apt.start(undo, AptMode::Remove);
+                });
+                return;
+            }
+        }
         if (!ok && !puttingBack && canPutBack && step > 0) {
             const QString old = driver == QLatin1String("nvidia") ? QStringLiteral("nvidia-legacy") : QStringLiteral("nvidia");
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, old, driverSteps(old, prefsWithout580Dir()), 0, true, false); });
