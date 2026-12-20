@@ -1,3 +1,17 @@
+roninos-session (0.1.19) trixie; urgency=medium
+
+  * The main screen is the one with the highest refresh rate, then the most
+    pixels, when none was chosen; an unplugged main screen hands over to the
+    best one left.
+  * The login screen turns the other screens off until it has started, so
+    its password box opens on the main screen.
+  * A 4:3 or 5:4 projector that gives its size is not scaled 2x.
+  * Games from Lutris, Heroic and native ones get no bar and are not shrunk;
+    a Wine program asking for the whole screen gets it.
+  * Firefox opens big by its size, not its title; dialogs are never tiled.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 07:23:10 -0400
+
 roninos-session (0.1.18) trixie; urgency=medium
 
   * Settings' Main screen reaches X11 apps at once, and the newest choice

@@ -1,3 +1,10 @@
+roninos-themes (0.1.2) trixie; urgency=medium
+
+  * Bibata works as the system cursor: its Inherits line has no quotes,
+    which libXcursor does not strip.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 07:23:10 -0400
+
 roninos-themes (0.1.1) trixie; urgency=medium
 
   * Bibata is the system's default cursor (x-cursor-theme, priority 100):
