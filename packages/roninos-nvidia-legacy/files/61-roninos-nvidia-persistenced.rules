@@ -1,3 +1,8 @@
-# RoninOS, as 620's nvidia-persistenced: the daemon is not enabled for every boot; it starts when an
-# Nvidia display or 3D controller is added (at boot, or later)
-ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000|0x030200", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"
+# RoninOS, 580 and 620 alike: NVIDIA's persistence daemon starts when the nvidia driver comes up
+# (its module loaded and its PCI driver registered; the kernel loads it for a card it lists), not
+# when a card is found. A card whose module is refused (a Secure Boot key not accepted yet) starts
+# nothing, so nothing is left failed.
+# The driver's add event is a device that appears then, so systemd acts on SYSTEMD_WANTS: it does
+# only when a device first becomes active, and a card may be active before its driver binds.
+# 620's own 60-nvidia-persistenced.rules (on the card, driver or not) is turned off by roninos-nvidia.
+ACTION=="add", SUBSYSTEM=="drivers", DEVPATH=="/bus/pci/drivers/nvidia", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"

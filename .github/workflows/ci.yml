@@ -120,6 +120,10 @@ jobs:
       - name: A PC on the published packages updates to these (before they can be published)
         if: github.event_name != 'pull_request'
         run: tools/build/run.sh env DEBS=out/debs bats tests/upgrade.bats
+      # every change: udev's own test of the persistence daemon's rule needs a container that may mount
+      # (a simulated sysfs); it fails, never skips, without one (audit 20 Dec)
+      - name: The Nvidia persistence daemon's udev rule, through udevadm test on a simulated driver and card
+        run: docker run --rm --privileged -v "$PWD:/src" -w /src roninos-build env DEBS=out/debs NVDEBS=out/debs bats tests/nvidia-udev.bats
       - name: Test both Nvidia drivers when a change touches them or RoninHub (the daily check runs them every day)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
