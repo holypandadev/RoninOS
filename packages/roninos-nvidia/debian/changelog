@@ -1,3 +1,12 @@
+roninos-nvidia (620.70.10+6) trixie; urgency=medium
+
+  * nvidia-persistenced starts when the nvidia driver comes up, not when a
+    card is found: a card whose module was refused (Secure Boot key not
+    accepted) no longer leaves it failed. Nvidia's 60-nvidia-persistenced.rules
+    is turned off by a link to /dev/null in /etc/udev/rules.d.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 11:38:13 -0400
+
 roninos-nvidia (620.70.10+5) trixie; urgency=medium
 
   * nvidia-smi (in nvidia-driver-cuda: Nvidia's nvidia-smi package is an

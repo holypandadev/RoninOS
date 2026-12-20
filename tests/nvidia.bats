@@ -79,6 +79,19 @@ all_at() { # list: each package at the version the list gives
   done
 }
 
+# the udev rules in force (the first of /etc, /run, /usr/lib, /lib for each name; a link to /dev/null
+# turns a name off) that ask for nvidia-persistenced.service: only RoninOS's must be left
+persistenced_rules_in_force() {
+  local dirs="/etc/udev/rules.d /run/udev/rules.d /usr/lib/udev/rules.d /lib/udev/rules.d" n d f
+  for n in $(for d in $dirs; do ls "$d" 2>/dev/null; done | grep '\.rules$' | sort -u); do
+    for d in $dirs; do
+      f=$d/$n; [ -e "$f" ] || [ -L "$f" ] || continue
+      [ "$(readlink -f "$f")" = /dev/null ] || ! grep -qE '^[^#]*nvidia-persistenced\.service' "$f" || echo "$f"
+      break
+    done
+  done
+}
+
 @test "the driver's settings: modesetting with a framebuffer, video memory kept across suspend, session variables" {
   for p in roninos-nvidia roninos-nvidia-legacy; do
     x=$(mktemp -d); dpkg-deb -x "$DEBS"/${p}_*_all.deb "$x"
@@ -99,21 +112,33 @@ all_at() { # list: each package at the version the list gives
   done
 }
 
-@test "580's persistence daemon is started by udev when an Nvidia card is added, as 620's is (audit 20 Dec)" {
-  x=$(mktemp -d); dpkg-deb -x "$DEBS"/roninos-nvidia-legacy_*_all.deb "$x"
-  r=$x/usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules
-  grep -q 'SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000|0x030200"' "$r"
-  grep -q 'TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"' "$r"
-  # no start condition: the rule is what starts it, whenever the card is added
-  [ ! -e "$x/usr/lib/systemd/system/nvidia-persistenced.service.d" ]
-  # its own name, next to 620's 60-nvidia-persistenced.rules: a driver change never overwrites either
-  [ "$(ls "$x/usr/lib/udev/rules.d")" = 61-roninos-nvidia-persistenced.rules ]
-  # udev reads it as written; and a broken copy is refused, so this check can fail
+@test "580 and 620: one rule starts the persistence daemon when the nvidia driver comes up, and 620's card rule is off (audit 20 Dec)" {
   command -v udevadm >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends udev >/dev/null; }
-  run udevadm verify --resolve-names=never "$r"; echo "$output"; [ "$status" -eq 0 ]
-  sed 's/SUBSYSTEM==/SUBSYTEM==/' "$r" > "$x/broken.rules"
+  for p in roninos-nvidia roninos-nvidia-legacy; do
+    x=$(mktemp -d); dpkg-deb -x "$DEBS"/${p}_*_all.deb "$x"
+    r=$x/usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules
+    [ "$(ls "$x/usr/lib/udev/rules.d")" = 61-roninos-nvidia-persistenced.rules ]
+    # the event of the driver, not of the card: a card whose module is refused starts nothing
+    grep -qx 'ACTION=="add", SUBSYSTEM=="drivers", DEVPATH=="/bus/pci/drivers/nvidia", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-persistenced.service"' "$r"
+    ! grep -v '^#' "$r" | grep -q 'SUBSYSTEM=="pci"' || false
+    run udevadm verify --resolve-names=never "$r"; echo "$output"; [ "$status" -eq 0 ]
+    eval "rule_$(echo $p | tr - _)=\$r"
+    case $p in
+      roninos-nvidia)
+        # 620's own rule, on the card: a link to /dev/null of the same name in /etc turns it off (udev(7));
+        # Nvidia's updates write only their copy in /usr/lib
+        l=$x/etc/udev/rules.d/60-nvidia-persistenced.rules
+        [ -L "$l" ]; t=$(readlink "$l"); case $t in /*) ;; *) t=$(realpath -m "${l%/*}/$t"); t=${t#"$x"} ;; esac
+        [ "$t" = /dev/null ] ;;
+      *) [ ! -e "$x/etc/udev" ] ;;
+    esac
+  done
+  # one rule: the same in both packages
+  cmp "$rule_roninos_nvidia" "$rule_roninos_nvidia_legacy"
+  # udevadm verify can fail: two broken copies are refused
+  sed 's/SUBSYSTEM==/SUBSYTEM==/' "$rule_roninos_nvidia" > "$x/broken.rules"
   run udevadm verify --resolve-names=never "$x/broken.rules"; [ "$status" -ne 0 ]
-  sed 's/persistenced.service"$/persistenced.service/' "$r" > "$x/broken.rules"
+  sed 's/persistenced.service"$/persistenced.service/' "$rule_roninos_nvidia" > "$x/broken.rules"
   run udevadm verify --resolve-names=never "$x/broken.rules"; [ "$status" -ne 0 ]
 }
 
@@ -126,6 +151,9 @@ all_at() { # list: each package at the version the list gives
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
   command -v nvidia-smi
+  # the persistence daemon: not enabled for every boot, and only RoninOS's rule asks for it (on the driver)
+  [ ! -e /etc/systemd/system/multi-user.target.wants/nvidia-persistenced.service ]
+  run persistenced_rules_in_force; echo "$output"; [ "$output" = /usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules ]
 }
 
 @test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
@@ -144,6 +172,7 @@ all_at() { # list: each package at the version the list gives
   # the persistence daemon is not started at every boot (it fails with no card): udev starts it, as 620's
   [ ! -e /etc/systemd/system/multi-user.target.wants/nvidia-persistenced.service ]
   ! deb-systemd-helper --quiet was-enabled nvidia-persistenced.service || false
+  run persistenced_rules_in_force; echo "$output"; [ "$output" = /usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules ]
   # the suspend services NVreg_PreserveVideoMemoryAllocations needs are on
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-suspend.service /etc/systemd/system/systemd-hibernate.service.wants/nvidia-hibernate.service
   ls /etc/systemd/system/systemd-suspend.service.wants/nvidia-resume.service

@@ -740,8 +740,12 @@ if NVDEBS and NVIDIA in ("internet", "580"):
     log("Nvidia packages in the started system: " + running.replace("\n", " "))
     check(bool(NV_BUILT) and all(f"{p}={v}" in running.split() for p, v in NV_BUILT),
           "the started system runs this build's roninos-nvidia packages")
-    if NVIDIA == "580":
-        LOG.write(sh.run("systemctl is-enabled nvidia-persistenced.service 2>&1; systemctl is-active nvidia-persistenced.service 2>&1") + "\n")
+if NVIDIA:
+    # no Nvidia card in this VM, so no nvidia driver: the persistence daemon is not started, and not
+    # failed (it starts when the driver comes up; audit 20 Dec)
+    state = sh.run("systemctl is-enabled nvidia-persistenced.service 2>&1; systemctl is-active nvidia-persistenced.service 2>&1").split()
+    log("nvidia-persistenced: " + " ".join(state))
+    check(state[-1:] == ["inactive"] and "enabled" not in state, "with no Nvidia card the persistence daemon is neither started nor failed")
 no_failed_services("no service failed during start-up")
 # Debian's security fixes reach the installed PC: the source automatic updates take them from (audit
 # 18 Dec: no test looked at it)

@@ -1,3 +1,11 @@
+roninos-nvidia-legacy (580.196.11+7) trixie; urgency=medium
+
+  * nvidia-persistenced starts when the nvidia driver comes up, not when a
+    card is found, with the same rule as 620: a card whose module was refused
+    no longer leaves it failed.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 11:38:13 -0400
+
 roninos-nvidia-legacy (580.196.11+6) trixie; urgency=medium
 
   * nvidia-persistenced is no longer enabled for every boot: a udev rule
