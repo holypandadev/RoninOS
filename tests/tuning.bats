@@ -411,23 +411,30 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   modprobe -c 2>/dev/null | grep -qx 'blacklist tls'
 }
 
-# a fake firmware: efibootmgr prints $W/entries; -c adds an entry unless $W/refuse exists
+# a fake firmware: efibootmgr prints $W/entries (and $W/order as BootOrder); -c adds an entry unless
+# $W/refuse exists and puts it first in the order, as the real one; -o sets the order. This PC is
+# $W/dmi/product_uuid; boot_seen records that RoninOS's entry was seen on it (first or later in the order).
 boot_rig() {
-  W=$(mktemp -d); mkdir -p "$W/bin" "$W/esp/EFI/RoninOS" "$W/efi" "$W/state"; touch "$W/esp/EFI/RoninOS/shimx64.efi" "$W/entries"
+  W=$(mktemp -d); mkdir -p "$W/bin" "$W/esp/EFI/RoninOS" "$W/efi" "$W/state" "$W/dmi"; touch "$W/esp/EFI/RoninOS/shimx64.efi" "$W/entries" "$W/order"
+  echo 4c4c4544-0000-1111-2222-b1c04f4e3232 > "$W/dmi/product_uuid"
   cat > "$W/bin/efibootmgr" <<'EOS'
 #!/bin/bash
 echo "$*" >> "$W/calls"
 case " $* " in
   *" -c "*) [ ! -e "$W/refuse" ] || exit 5
             [ ! -e "$W/drop" ] || exit 0     # takes it, and has lost it again by the next start
-            printf 'Boot0009* RoninOS\tHD(1,GPT,%s,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n' 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc >> "$W/entries" ;;
-  *) cat "$W/entries" 2>/dev/null ;;
+            printf 'Boot0009* RoninOS\tHD(1,GPT,%s,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n' 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc >> "$W/entries"
+            o=$(cat "$W/order"); echo "0009${o:+,$o}" > "$W/order" ;;
+  *" -o "*) shift $(( $# - 1 )); echo "$1" > "$W/order" ;;
+  *) [ ! -s "$W/order" ] || echo "BootOrder: $(cat "$W/order")"; cat "$W/entries" 2>/dev/null ;;
 esac
 EOS
   chmod +x "$W/bin/efibootmgr"; export W
-  export PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_EFI_DIR="$W/efi" RONINOS_STATE="$W/state" \
+  export PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_EFI_DIR="$W/efi" RONINOS_STATE="$W/state" RONINOS_DMI="$W/dmi" \
     RONINOS_ESP_PART="sdb 1 0F2B8C1E-AAAA-4BBB-8CCC-123456789ABC"
+  boot_seen first
 }
+boot_seen() { echo "$(cat "$W/dmi/product_uuid") $1" > "$W/state/boot-entry-seen"; }
 check_entry() { "$X/usr/lib/roninos/boot-entry"; }
 
 @test "a firmware that lost RoninOS's boot entry gets it back at the next start (owner's PC, 18 Dec)" {
@@ -487,6 +494,41 @@ EOS
   run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
   : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; ! grep -q -- '-c' "$W/calls" || false
   : > "$W/entries"; : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
+}
+
+@test "an external disk started on another PC writes nothing to that PC's firmware (audit 20 Dec)" {
+  # the entry is made again only on a PC whose firmware had it: RoninOS on a USB disk, started on a
+  # friend's PC from its boot menu, wrote an entry into every PC it started on
+  boot_rig
+  printf 'Boot0000* Windows Boot Manager\tHD(1,GPT,11111111-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n' > "$W/entries"
+  echo 03000200-0400-0500-0006-000700080009 > "$W/dmi/product_uuid"
+  run check_entry; [ "$status" -eq 0 ]
+  ! grep -q -- ' -c ' "$W/calls" || false
+  ! grep -q -- ' -o ' "$W/calls" || false
+}
+
+@test "the entry comes back where it was in the boot order: first only if it was first (audit 20 Dec)" {
+  # made again, it was always put first, even on a PC where it had been moved down on purpose
+  boot_rig; rm "$W/state/boot-entry-seen"
+  ronin='Boot0003* RoninOS\tHD(1,GPT,0f2b8c1e-aaaa-4bbb-8ccc-123456789abc,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n'
+  kub='Boot0000* Kubuntu\tHD(1,GPT,11111111-2222-4333-8444-555555555555,0x800,0x100000)/File(\\EFI\\ubuntu\\shimx64.efi)\n'
+  # seen second in the order: recorded so
+  printf "$kub$ronin" > "$W/entries"; echo 0000,0003 > "$W/order"
+  run check_entry; [ "$status" -eq 0 ]
+  grep -q ' later$' "$W/state/boot-entry-seen"
+  # lost: made again, and put back after the others
+  printf "$kub" > "$W/entries"; echo 0000 > "$W/order"; : > "$W/calls"
+  run check_entry; [ "$status" -eq 0 ]
+  grep -q -- ' -c ' "$W/calls"
+  [ "$(cat "$W/order")" = 0000,0009 ]
+  # seen first: made again first
+  printf "$ronin$kub" > "$W/entries"; echo 0003,0000 > "$W/order"
+  run check_entry; [ "$status" -eq 0 ]
+  grep -q ' first$' "$W/state/boot-entry-seen"
+  printf "$kub" > "$W/entries"; echo 0000 > "$W/order"; : > "$W/calls"
+  run check_entry; [ "$status" -eq 0 ]
+  [ "$(cat "$W/order")" = 0009,0000 ]
+  ! grep -q -- ' -o ' "$W/calls" || false
 }
 
 @test "the boot entry check does nothing without UEFI, without RoninOS's boot loader, or on the USB stick" {

@@ -5,10 +5,17 @@
 # to the firmware when no entry starts RoninOS from this EFI partition. A firmware that refuses the
 # entry is asked once a week at most (some fill up or misbehave with writes, CachyOS issue 98): RoninOS
 # then starts from the default path, which its GRUB and shim updates keep current.
+# Only on a PC whose firmware had the entry, and back where it was in the boot order (audit 20 Dec):
+# RoninOS on an external disk wrote an entry into every PC it started on, and one moved down the order
+# on purpose came back first.
 set -u
 esp=${RONINOS_ESP:-/boot/efi}
 refused=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-refused
 made=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-made
+seen=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-seen   # "<PC> first|later": the PCs it was on, and where
+# this PC: its board's UUID (root reads it), the same for every system on it
+pc=$(tr -cd '0-9A-Za-z-' < "${RONINOS_DMI:-/sys/class/dmi/id}/product_uuid" 2>/dev/null)
+pc=${pc:-unknown}
 [ -d "${RONINOS_EFI_DIR:-/sys/firmware/efi}" ] || exit 0
 loader='\EFI\RoninOS\shimx64.efi'
 [ -e "$esp/EFI/RoninOS/shimx64.efi" ] || { loader='\EFI\RoninOS\grubx64.efi'; [ -e "$esp/EFI/RoninOS/grubx64.efi" ] || exit 0; }
@@ -31,10 +38,20 @@ fi
 [ -n "${disk:-}" ] && [ -n "${part:-}" ] && [ -n "${uuid:-}" ] || exit 0
 entries=$(efibootmgr -v 2>/dev/null) || exit 0
 uuid=${uuid,,}
+order=$(sed -n 's/^BootOrder: *//p' <<<"$entries" | head -n 1)
 while IFS= read -r line; do
     line=${line,,}
-    [[ $line == *"gpt,$uuid,"* && $line == *'\efi\roninos\'* ]] && { rm -f "$made"; exit 0; }
+    if [[ $line =~ ^boot([0-9a-f]{4}) && $line == *"gpt,$uuid,"* && $line == *'\efi\roninos\'* ]]; then
+        # there: remember this PC had it, and whether it started first
+        place=later; [ "${order%%,*}" = "${BASH_REMATCH[1]^^}" ] || [ "${order%%,*}" = "${BASH_REMATCH[1]}" ] && place=first
+        mkdir -p "${seen%/*}"
+        { grep -v "^$pc " "$seen" 2>/dev/null; echo "$pc $place"; } > "$seen.new" && mv -f "$seen.new" "$seen"
+        rm -f "$made"; exit 0
+    fi
 done <<<"$entries"
+# never had it here: another PC, started from an external disk (or from its boot menu)
+place=$(sed -n "s/^$pc //p" "$seen" 2>/dev/null | head -n 1)
+[ -n "$place" ] || exit 0
 # made at the last start and gone again: this firmware drops the entries it takes (some HP and Lenovo
 # boards); writing it at every start would wear and fill its memory (review 20 Dec)
 if [ -e "$made" ]; then
@@ -44,6 +61,11 @@ if [ -e "$made" ]; then
 fi
 if efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
     mkdir -p "${made%/*}"; touch "$made"
+    # efibootmgr puts the new entry first: after the others again, where it was
+    if [ "$place" = later ] && [ -n "$order" ]; then
+        new=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p' | head -n 1)
+        [ -z "${new%%,*}" ] || efibootmgr -q -o "$order,${new%%,*}" || true
+    fi
     echo "RoninOS's boot entry was missing from the firmware: made again"
 else
     mkdir -p "${refused%/*}"; touch "$refused"

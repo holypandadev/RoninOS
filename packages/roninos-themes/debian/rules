@@ -14,6 +14,10 @@ override_dh_auto_install:
 	cp -a $(HATTER)/Hatter/scalable/apps/*.svg $(T)/Hatter-kde/apps/scalable/
 	for d in places places@2x; do [ -d $(T)/Hatter-kde/$$d/scalable ] && cp -a $(HATTER)/Hatter/scalable/places/folder-*.svg $(T)/Hatter-kde/$$d/scalable/; done; true
 	cp -a fetched/bibata $(T)/Bibata-Modern-Classic
+	# Bibata writes Inherits="..." with quotes, which X11's cursor library takes as part of the name:
+	# as the system's default cursor (cursor.theme, via x-cursor-theme) it found nothing (audit 20 Dec)
+	sed -i 's/^Inherits="\(.*\)"$$/Inherits=\1/' $(T)/Bibata-Modern-Classic/cursor.theme $(T)/Bibata-Modern-Classic/index.theme
+	! grep -q '^Inherits=.*"' $(T)/Bibata-Modern-Classic/cursor.theme $(T)/Bibata-Modern-Classic/index.theme
 	install -m644 $(HATTER)/COPYING $(DOC)/COPYING.Hatter
 	install -m644 $(HATTER)/AUTHORS $(DOC)/AUTHORS.Hatter
 	install -m644 fetched/Bibata-LICENSE $(DOC)/COPYING.Bibata
