@@ -44,7 +44,15 @@ setup() {
   update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme /usr/share/icons/Adwaita/cursor.theme 90 >/dev/null
   dpkg -i "$THEMES_DEB" >/dev/null
   [ "$(readlink -f /etc/alternatives/x-cursor-theme)" = /usr/share/icons/Bibata-Modern-Classic/cursor.theme ]
-  grep -qx 'Inherits="Bibata-Modern-Classic"' /usr/share/icons/default/index.theme
+  # and X11's cursor library finds it there: Bibata's own file has Inherits="Bibata-Modern-Classic",
+  # quoted, and libXcursor takes the quotes as part of the name, so it found nothing (audit 20 Dec)
+  [ -e /usr/lib/x86_64-linux-gnu/libXcursor.so.1 ] || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libxcursor1 python3 >/dev/null; }
+  grep -qx 'Inherits=Bibata-Modern-Classic' /usr/share/icons/default/index.theme
+  run env XCURSOR_PATH=/usr/share/icons python3 -c '
+import ctypes
+x = ctypes.CDLL("libXcursor.so.1"); x.XcursorLibraryLoadImage.restype = ctypes.c_void_p
+print("found" if x.XcursorLibraryLoadImage(b"left_ptr", b"default", 24) else "missing")'
+  [ "$output" = found ]
   # a choice made by hand is kept on upgrade
   update-alternatives --set x-cursor-theme /usr/share/icons/Adwaita/cursor.theme >/dev/null
   dpkg -i "$THEMES_DEB" >/dev/null
