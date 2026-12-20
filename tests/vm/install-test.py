@@ -541,6 +541,9 @@ if NVIDIA:
     marks = sh.run("grep -a '^--- [0-9]*s initramfs' /var/log/roninos-install.log")
     LOG.write(marks + "\n")
     check("initramfs" in marks and "ready-made" not in marks, "the initramfs was made again for the driver, not copied ready-made")
+# the installed system makes the boot entry again on this PC if the firmware loses it (audit 20 Dec)
+check(re.fullmatch(r"\S+ first", sh.run("cat /mnt/t/var/lib/roninos/boot-entry-seen 2>&1").strip()) is not None,
+      "this PC is recorded for RoninOS's boot entry")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 if MODE == "alongside":

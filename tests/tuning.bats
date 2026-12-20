@@ -507,6 +507,20 @@ EOS
   ! grep -q -- ' -o ' "$W/calls" || false
 }
 
+@test "the installer records the PC it installed on: an entry the firmware refused or lost before the first start is still made again (audit 20 Dec)" {
+  # only PCs seen with the entry got it back: one whose firmware refused it at the install, or lost it
+  # before the first start, was never recorded, and RoninOS stopped asking it (before: once a week)
+  boot_rig; rm "$W/state/boot-entry-seen"
+  run "$X/usr/lib/roninos/boot-entry" --record first; [ "$status" -eq 0 ]
+  [ "$(cat "$W/state/boot-entry-seen")" = "$(cat "$W/dmi/product_uuid") first" ]
+  ! grep -q . "$W/calls" 2>/dev/null || false          # recording writes nothing to the firmware
+  run check_entry; [ "$status" -eq 0 ]
+  grep -q -- ' -c ' "$W/calls"
+  # recorded once: a second record keeps one line
+  "$X/usr/lib/roninos/boot-entry" --record first
+  [ "$(wc -l < "$W/state/boot-entry-seen")" -eq 1 ]
+}
+
 @test "boards that all share one placeholder UUID are told apart by their serial number (review 20 Dec)" {
   # 03000200-0400-0500-0006-000700080009 and the like are on many boards: two PCs with it looked
   # like one, so an external disk wrote its entry into the second one too

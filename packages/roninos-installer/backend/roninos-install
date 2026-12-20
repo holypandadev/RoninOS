@@ -513,6 +513,11 @@ entry_ok=1
 # shellcheck disable=SC2086 # one argument per wiped partition
 mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wiped || entry_ok=""
 [ -n "$entry_ok" ] || echo "--- the firmware did not take RoninOS's boot entry: RoninOS starts from the default path"
+# this PC is recorded as RoninOS's, its entry first, taken or not: the installed system makes it again
+# when the firmware refused or lost it (roninos-tuning's boot-entry; audit 20 Dec: one never recorded
+# was never asked again). Read from this PC's board, as the installed system will.
+[ ! -x "$T/usr/lib/roninos/boot-entry" ] || RONINOS_STATE="$T/var/lib/roninos" "$T/usr/lib/roninos/boot-entry" --record first ||
+  echo "roninos-install: could not record this PC for RoninOS's boot entry" >&2
 # Firmware that ignores boot entries starts the default path; a whole disk is ours to set it.
 # So is an EFI partition RoninOS made itself (next to another system that had none on this disk).
 # Another system's EFI partition: its default path only when nobody uses it (taken away again if the
