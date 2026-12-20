@@ -516,11 +516,18 @@ if NVIDIA:
         # The internet gives the published RoninOS packages; the change under test may be in its own
         # roninos-nvidia* packages (audit 20 Dec: a fix to 580's was never what this test ran). Each
         # one the install put in is replaced by the build's, before the new system first starts.
+        # /mnt/t is mounted read-only above; it is writable only for this, with /dev, /proc and /sys
+        # for the packages' scripts. A copy or dpkg that fails prints NOT, whatever the version says
+        # (the first run of this, on 9ca0e04, failed to copy and a same-version 620 passed anyway).
         out = sh.run("mkdir -p /mnt/x; mountpoint -q /mnt/x || mount -t 9p -o trans=virtio xfer /mnt/x; "
+                     "mount -o remount,rw /mnt/t || echo 'NOT writable /mnt/t'; "
+                     "for d in dev proc sys; do mount --bind /$d /mnt/t/$d; done; "
                      "for f in /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "
                      "chroot /mnt/t dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'install ok installed' || continue; "
-                     "cp $f /mnt/t/tmp/nv.deb && chroot /mnt/t dpkg -i /tmp/nv.deb >/dev/null 2>&1; rm -f /mnt/t/tmp/nv.deb; "
-                     "[ \"$(chroot /mnt/t dpkg-query -W -f='${Version}' $p)\" = \"$v\" ] && echo \"$p=$v\" || echo \"NOT $p=$v\"; done", 600)
+                     "if cp $f /mnt/t/tmp/nv.deb && chroot /mnt/t dpkg -i /tmp/nv.deb >/tmp/nv-dpkg.log 2>&1; then "
+                     "[ \"$(chroot /mnt/t dpkg-query -W -f='${Version}' $p)\" = \"$v\" ] && echo \"$p=$v\" || echo \"NOT $p=$v\"; "
+                     "else echo \"NOT $p=$v (install failed)\"; tail -n 5 /tmp/nv-dpkg.log; fi; rm -f /mnt/t/tmp/nv.deb; done; "
+                     "for d in sys proc dev; do umount /mnt/t/$d; done; mount -o remount,ro /mnt/t || echo 'NOT read-only again /mnt/t'", 600)
         log("this build's Nvidia packages: " + out.replace("\n", " "))
         NV_BUILT = re.findall(r"^(roninos-nvidia\S*)=(\S+)$", out, re.M)
         check(re.search(re.escape(NV_PKG) + "=", out) is not None and "NOT " not in out,
