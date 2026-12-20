@@ -527,9 +527,23 @@ hyprdump() {
 @test "minimize hides a window, from its own button, its title bar or the dock, and the dock brings it back" {
   setup_home
   out=$(hyprdump); echo "$out"
-  grep -q '^events=.*window\.minimize' <<<"$out"
-  grep -q '^events=.*window\.active' <<<"$out"
   grep -q 'button=.*special:minimized' <<<"$out"
+  # what the events do, run (audit 20 Dec: this test only looked for their names)
+  w="{ class = 'org.gnome.Nautilus', workspace = { name = '1' } }"
+  hidden="{ class = 'org.gnome.Nautilus', workspace = { name = 'special:minimized' } }"
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.minimize HL_ARG="$w" HL_ARG2=true hyprdump); echo "$f"
+  grep -qx 'move special:minimized follow=false' <<<"$f"
+  # the app asks to be shown again, or the dock focuses it: back on the desktop on screen
+  for ev in window.minimize window.active; do
+    f=$(HL_SHOW_ARGS=1 HL_RUN=$ev HL_ARG="$hidden" HL_ARG2=false hyprdump); echo "$f"
+    grep -qx 'move active follow=true' <<<"$f"
+    grep -qx 'dispatch focus' <<<"$f"
+  done
+  # a window on screen that is focused, or un-minimized, stays where it is
+  for ev in window.minimize window.active; do
+    f=$(HL_SHOW_ARGS=1 HL_RUN=$ev HL_ARG="$w" HL_ARG2=false hyprdump)
+    ! grep -q '^move \|^dispatch ' <<<"$f" || false
+  done
 }
 
 @test "apps that ask for a terminal (fish, Python) open in GNOME Terminal" {
@@ -543,8 +557,17 @@ hyprdump() {
 
 @test "a window bigger than the screen opens shrunk to fit, title bar on screen" {
   setup_home
-  out=$(hyprdump); echo "$out"
-  grep -q '^events=.*window\.open' <<<"$out"
+  # run (audit 20 Dec: this test only looked for the event's name). A 2560x1600 window on a
+  # 1920x1080 screen with a 40 px bar on top: shrunk inside the free area, moved below the bar
+  screen="{ x = 0, y = 0, width = 1920, height = 1080, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'org.gnome.Nautilus', floating = true, monitor = $screen, at = { x = 0, y = 0 }, size = { x = 2560, y = 1600 } }" hyprdump); echo "$f"
+  read -r _ w h <<<"$(grep '^resize ' <<<"$f" | head -n 1)"
+  [ "$w" -le 1920 ]
+  [ "$h" -le 1040 ]
+  grep -qx 'dispatch window.move' <<<"$f"
+  # one that fits is left as it is
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'org.gnome.Nautilus', floating = true, monitor = $screen, at = { x = 100, y = 100 }, size = { x = 800, y = 600 } }" hyprdump)
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
 }
 
 @test "the screen behind the desktop is black, not Hyprland's grey" {

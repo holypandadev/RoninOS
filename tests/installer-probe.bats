@@ -1390,15 +1390,33 @@ EOS
 
 @test "the install signs the modules without building them, and builds them again only when that fails" {
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
-  grep -q 'inroot dkms generate_mok' "$f"
-  grep -q '"$(dirname "$0")/roninos-install-sign-modules" "$T"' "$f"
-  # whether to sign is decided before Nvidia's driver goes in: from the internet, DKMS makes the key as
-  # it builds, and the ISO's modules still need signing with it (review 20 Dec)
-  k=$(grep -n '^ownkey=""; \[ -e "$T/var/lib/dkms/mok.key" \] || ownkey=1$' "$f" | cut -d: -f1)
-  n=$(grep -n 'roninos-install-nvidia" "$T"' "$f" | head -n 1 | cut -d: -f1)
-  [ -n "$k" ]
-  [ -n "$n" ]
-  [ "$k" -lt "$n" ]
-  grep -q '^if \[ -x "$T/usr/sbin/dkms" \] && \[ -n "$ownkey" \]; then$' "$f"
   grep -q 'roninos-install-sign-modules' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
+  # the install's own lines, from the Nvidia step to the signing, run with stand-ins (audit 20 Dec:
+  # this test only looked for the lines)
+  fake=$(mktemp -d); T=$(mktemp -d); mkdir -p "$T/usr/sbin" "$T/var/lib/dkms"; printf '#!/bin/sh\n' > "$T/usr/sbin/dkms"; chmod +x "$T/usr/sbin/dkms"
+  export CALLS="$fake/calls" T
+  { echo 'say() { :; }; mark() { :; }; progress() { :; }'
+    echo 'inroot() { echo "inroot $*" >> "$CALLS"; case "$*" in "dkms generate_mok") touch "$T/var/lib/dkms/mok.key" ;; esac; }'
+    sed -n '/^nvidia_in=""$/,/could not sign the kernel modules with a new key/p' "$f"; echo fi; } > "$fake/run.sh"
+  grep -q 'roninos-install-nvidia" "$T"' "$fake/run.sh"
+  printf '#!/bin/sh\necho "${FLAVOUR:-}"\n' > "$fake/roninos-install-probe"
+  # Nvidia's driver from the internet: DKMS makes this PC's key as it builds
+  printf '#!/bin/sh\necho nvidia >> "$CALLS"\n[ -z "${NV_MAKES_KEY:-}" ] || echo key > "$T/var/lib/dkms/mok.key"\n' > "$fake/roninos-install-nvidia"
+  printf '#!/bin/sh\necho "sign $1" >> "$CALLS"\nexit ${SIGN_RC:-0}\n' > "$fake/roninos-install-sign-modules"
+  chmod +x "$fake"/roninos-install-*
+  # no Nvidia: the key is made, the modules signed, nothing built
+  run env FLAVOUR= RONINOS_NVIDIA_FLAVOUR= bash "$fake/run.sh"; [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "$(printf 'inroot dkms generate_mok\nsign %s' "$T")" ]
+  # the driver from the internet made the key: the ISO's modules are still signed with it, no new key
+  rm -f "$CALLS" "$T/var/lib/dkms/mok.key"
+  run env FLAVOUR=nvidia NV_MAKES_KEY=1 bash "$fake/run.sh"; [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "$(printf 'nvidia\nsign %s' "$T")" ]
+  # signing fails: every module is built again
+  rm -f "$CALLS" "$T/var/lib/dkms/mok.key"
+  run env FLAVOUR= SIGN_RC=1 bash "$fake/run.sh"; [ "$status" -eq 0 ]
+  grep -q '^inroot sh -c ' "$CALLS"; grep -q 'dkms build --force' "$CALLS"
+  # a key there before the install (an image that had one): nothing signed or built
+  rm -f "$CALLS"; touch "$T/var/lib/dkms/mok.key"
+  run env FLAVOUR= bash "$fake/run.sh"; [ "$status" -eq 0 ]; [ ! -e "$CALLS" ]
+  rm -rf "$fake" "$T"
 }

@@ -28,6 +28,9 @@ Secure Boot off for that step): the driver comes from the USB stick, or from the
 when the stick's copy cannot be used, and its modules must be in the new system with an initramfs
 made for them. INSTALL_TEST_NVIDIA=offline does the same with the VM cut off from the internet, and
 the driver must have come from the USB stick (review 20 Dec: with internet either way passed).
+INSTALL_TEST_NVIDIA=internet hides the stick's copy, so the 620 driver must come from the RoninOS
+repository; INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580
+branch, its version pin first, from the internet (audit 20 Dec: neither path was tested end to end).
 
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
 the keyboard as a person would, from the language to "Erase and install", and checks that the USB
@@ -39,8 +42,9 @@ INSTALL_TEST_LIVE_SETUP=<shell command> runs there first (to try a new backend o
 import json, os, re, shutil, socket, subprocess, sys, time
 
 NVIDIA = os.environ.get("INSTALL_TEST_NVIDIA", "")
-if NVIDIA not in ("", "1", "offline"):
-    sys.exit("INSTALL_TEST_NVIDIA is 1 or offline")
+if NVIDIA not in ("", "1", "offline", "internet", "580"):
+    sys.exit("INSTALL_TEST_NVIDIA is 1, offline, internet or 580")
+NV_PKG = "roninos-nvidia-legacy" if NVIDIA == "580" else "roninos-nvidia"
 
 ISO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 2 else sys.exit(__doc__)
 MODE = sys.argv[2]
@@ -446,7 +450,10 @@ else:
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
-    nv = "RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 " if NVIDIA else ""
+    nv = ""
+    if NVIDIA:
+        nv = ("RONINOS_NVIDIA_FLAVOUR=" + ("nvidia-legacy" if NVIDIA == "580" else "nvidia") + " RONINOS_SECURE_BOOT=0 "
+              + ("RONINOS_NVIDIA_OFFLINE=/nonexistent " if NVIDIA in ("internet", "580") else ""))
     out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
@@ -484,10 +491,19 @@ if NVIDIA:
     if NVIDIA == "offline":
         check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() not in ("", "0"),
               "with no internet, the NVIDIA driver came from the USB stick")
-    LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia nvidia-kernel-open-dkms | tail -n 2") + "\n")
+    if NVIDIA in ("internet", "580"):
+        check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
+              "the NVIDIA driver came from the internet, not the USB stick")
+    LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia roninos-nvidia-legacy "
+                     "roninos-nvidia-legacy-pin nvidia-kernel-open-dkms nvidia-kernel-dkms 2>/dev/null | tail -n 5") + "\n")
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
           "the NVIDIA driver's modules were built into the new system")
-    check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia 2>/dev/null | grep -c '^ii' || true").strip() == "1", "roninos-nvidia is installed")
+    check(sh.run(f"chroot /mnt/t dpkg -l {NV_PKG} 2>/dev/null | grep -c '^ii' || true").strip() == "1", f"{NV_PKG} is installed")
+    if NVIDIA == "580":
+        check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia-legacy-pin roninos-nvidia nvidia-kernel-open-dkms 2>/dev/null | grep '^ii' | awk '{print $2}' | tr '\\n' ' '").strip()
+              == "roninos-nvidia-legacy-pin", "580's version pin is in, and nothing of 620")
+        check(sh.run("chroot /mnt/t dpkg-query -W -f='${Version}' nvidia-kernel-dkms 2>/dev/null").startswith("580."),
+              "the kernel module is the 580 branch's")
     check(sh.run("test -e /mnt/t/var/lib/roninos/nvidia-pending && echo yes || echo no").strip() == "no", "nothing left pending")
     marks = sh.run("grep -a '^--- [0-9]*s initramfs' /var/log/roninos-install.log")
     LOG.write(marks + "\n")

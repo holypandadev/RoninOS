@@ -3,6 +3,7 @@
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
 local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local handlers, nocenter, execs, dispatched, sized = {}, {}, {}, {}, {}
+local running = false   -- true while HL_RUN's handlers run
 -- HL_MONITORS: the screens hl.get_monitors() gives, as a Lua table expression
 local monitors = os.getenv("HL_MONITORS") and load("return " .. os.getenv("HL_MONITORS"))() or {}
 -- HL_WINDOWS: the windows hl.get_windows() gives, the same way
@@ -31,7 +32,12 @@ hl = setmetatable({
     return setmetatable({}, { __index = function(_, b) return function(t)
       local name = a .. "." .. b
       -- HL_SHOW_ARGS: a resize also prints "resize <x> <y>"
-      if os.getenv("HL_SHOW_ARGS") and name == "window.resize" and type(t) == "table" then print("resize " .. tostring(t.x) .. " " .. tostring(t.y)) end
+      if os.getenv("HL_SHOW_ARGS") and running and name == "window.resize" and type(t) == "table" then print("resize " .. tostring(t.x) .. " " .. tostring(t.y)) end
+      -- and a move "move <workspace>" (the active one shows as "active")
+      -- (only those the event's handlers make, not the key bindings')
+      if os.getenv("HL_SHOW_ARGS") and running and name == "window.move" and type(t) == "table" then
+        print("move " .. (type(t.workspace) == "table" and "active" or tostring(t.workspace)) .. " follow=" .. tostring(t.follow))
+      end
       if type(t) == "table" and type(t.window) == "table" then
         return setmetatable({ name = name, class = t.window.class }, { __tostring = function(d) return d.name end })
       end
@@ -83,7 +89,10 @@ for _, x in ipairs(sized) do print("size_rule=" .. x) end
 local run = os.getenv("HL_RUN")
 if run then
   local arg_ = os.getenv("HL_ARG") and load("return " .. os.getenv("HL_ARG"))() or nil
-  for _, fn in ipairs(handlers[run] or {}) do if type(fn) == "function" then fn(arg_) end end
+  -- HL_ARG2: the event's second value (window.minimize's true or false)
+  local arg2 = os.getenv("HL_ARG2") and load("return " .. os.getenv("HL_ARG2"))() or nil
+  running = true
+  for _, fn in ipairs(handlers[run] or {}) do if type(fn) == "function" then fn(arg_, arg2) end end
   for _, d in ipairs(dispatched) do print("dispatch " .. tostring(d)) end
   for _, d in ipairs(dispatched) do if type(d) == "table" then print("target " .. d.name .. " " .. tostring(d.class)) end end
   for _, c in ipairs(execs) do print("exec " .. c) end
