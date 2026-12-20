@@ -1,3 +1,15 @@
+roninhub (0.1.24) trixie; urgency=medium
+
+  * "Install again" puts the kernel module's package in again too, so a
+    driver that did not start is rebuilt; a card with a driver in keeps it.
+  * Choices show only once a driver is in; a failed switch no longer shows
+    a driver as installed; a restart for something else is not the driver's.
+  * Apps open without holding the window; apt and gio are read in English
+    even with LANGUAGE set; removing Firefox warns only if it is the default
+    browser; light and dark follow the shell even when its folder came later.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
+
 roninhub (0.1.23) trixie; urgency=medium
 
   * An NVIDIA driver installed before this boot that still doesn't run says

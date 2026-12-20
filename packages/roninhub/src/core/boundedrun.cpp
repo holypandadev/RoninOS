@@ -12,6 +12,7 @@ void prepare(QProcess &p)
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));  // messages are parsed
+    env.remove(QStringLiteral("LANGUAGE"));  // gettext reads it before C.UTF-8 (review 20 Dec)
     p.setProcessEnvironment(env);
     // a group of its own: what it starts (dpkg-deb runs tar and a decompressor) goes with it
     p.setChildProcessModifier([] { ::setpgid(0, 0); });

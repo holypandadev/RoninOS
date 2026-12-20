@@ -9,6 +9,15 @@ gen=${RONINOS_GENERATOR_DEFAULT:-/run/systemd/generator.early/default.target}
 if [ -L "${RONINOS_SYSTEM_UPDATE:-/system-update}" ] || [ "$(basename "$(readlink "$gen" 2>/dev/null)")" = system-update.target ]; then
     exec grub-editenv "$env" set roninos_boot=ok
 fi
+# Good: marked so, and only then the tidy-up after "Keep this version" (it deletes the system that was
+# replaced): this unit is exec, so an After= on it would not wait for these 10 s (review 20 Dec)
+good() {
+    grub-editenv "$env" set roninos_boot=ok || exit 1
+    if [ -e "${RONINOS_RESTORED:-/var/lib/roninos-snapshots/restored}" ]; then
+        systemctl start --no-block roninos-after-restore.service
+    fi
+    exit 0
+}
 up=0
 for i in $(seq 120); do
     if pgrep -u greeter >/dev/null 2>&1 || loginctl list-sessions --no-legend 2>/dev/null | grep -q .; then
@@ -17,7 +26,7 @@ for i in $(seq 120); do
         up=0
     fi
     if [ "$up" -ge 10 ]; then
-        exec grub-editenv "$env" set roninos_boot=ok
+        good
     fi
     sleep 1
 done

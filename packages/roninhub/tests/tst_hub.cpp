@@ -1085,6 +1085,17 @@ private slots:
         QVERIFY2(hub->removeInfo("firefox", "deb").value("warning").toString().contains("default web browser"),
                  qPrintable(hub->removeInfo("firefox", "deb").value("warning").toString()));
         QVERIFY(hub->removeInfo("org.kde.krita", "deb").value("warning").toString().isEmpty());
+        // another browser made the default (Chrome): nothing to warn about (review 20 Dec)
+        commands = new FakeCommands;   // this test's own: the member may be an earlier test's, freed
+        hub->setCommands(commands);
+        commands->outputs["gio mime x-scheme-handler/https"] =
+            QStringLiteral("Default application for \u201cx-scheme-handler/https\u201d: google-chrome.desktop\n"
+                           "Registered applications:\n\tfirefox.desktop\n\tgoogle-chrome.desktop\n");
+        QCOMPARE(hub->removeInfo("firefox", "deb").value("warning").toString(), QString());
+        // Firefox the default, in any language gio speaks: the warning stays
+        commands->outputs["gio mime x-scheme-handler/https"] =
+            QStringLiteral("Aplicaci\u00f3n predeterminada para \u00abx-scheme-handler/https\u00bb: firefox.desktop\n");
+        QVERIFY(hub->removeInfo("firefox", "deb").value("warning").toString().contains("default web browser"));
         hub->remove("roninhub", "deb");
         hub->remove("nautilus", "deb");
         QVERIFY2(debs->calls.isEmpty(), qPrintable(debs->calls.join(", ")));
@@ -1335,7 +1346,8 @@ private slots:
     {
         debs->candidates["roninos-nvidia"] = "620.70.10+5";
         debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
-        // Blackwell runs only the open modules
+        // Blackwell runs only the open modules (choices show once a branch is in)
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
         machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB202 [GeForce RTX 5090] [10de:2b85] (rev a1)\n"
                 "\tKernel driver in use: nouveau\n");
         hub->load();
@@ -1343,6 +1355,8 @@ private slots:
         hub->switchDriver(0, "nvidia-legacy");
         QVERIFY(!debs->calls.contains("driver nvidia-legacy"));
         // a Pascal card runs only 580
+        debs->installedList.remove("roninos-nvidia");
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
         machine("01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)\n"
                 "\tKernel driver in use: nouveau\n");
         hub->load();
@@ -1384,6 +1398,22 @@ private slots:
         commands->exitCode = 1;
         QVERIFY(!hub->open("tool", "deb"));
         QCOMPARE(hub->opening(), QString());
+    }
+    // review 20 Dec: Open waited for gio on the window's own thread, for up to 5 s with a slow app
+    // (D-Bus activated) or a slow session bus: RoninHub froze. Started now without waiting.
+    void a_command_started_does_not_hold_the_window()
+    {
+        ProcessCommands commands;
+        int code = -2;
+        QElapsedTimer t;
+        t.start();
+        commands.start("sh", {"-c", "sleep 1; exit 3"}, [&code](int c) { code = c; });
+        QVERIFY2(t.elapsed() < 500, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(code, -2);
+        QTRY_COMPARE_WITH_TIMEOUT(code, 3, 5000);
+        code = -2;
+        commands.start("/nonexistent/program", {}, [&code](int c) { code = c; });
+        QTRY_COMPARE_WITH_TIMEOUT(code, -1, 5000);
     }
     // gio launch leaves the app it starts with gio's output: a pipe RoninHub closed once gio was done,
     // so an app that wrote a line died of SIGPIPE (seen in a VM, 19 Dec). Output nobody reads goes nowhere.
@@ -1445,6 +1475,83 @@ private slots:
         QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
         QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("It's installed but didn't start. Install it again, then restart."));
         QVERIFY(driverRow().value("failed").toBool());
+    }
+    // review 20 Dec: a driver that didn't start is put in again as it is, the branch that is
+    // installed (580 here, on a card that runs either), never swapped for the other one
+    void a_driver_that_did_not_start_is_put_in_again_as_it_is()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("It's installed but didn't start. Install it again, then restart."));
+        QCOMPARE(driverRow().value("willInstall").toString(), QStringLiteral("NVIDIA 580.196.11 (proprietary kernel modules)"));
+        hub->installDriver(0);
+        QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
+        QVERIFY(!debs->calls.contains("driver nvidia"));
+    }
+    // review 20 Dec: a restart asked for by something else (an app's update) is not the driver's
+    void a_restart_for_something_else_is_not_the_drivers()
+    {
+        {
+            QFile f(restartFile());   // as RoninHub left it this boot, after an app's update
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("boot-1\nRestart your PC to finish installing Firefox\n");
+        }
+        wireRestart();
+        QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing Firefox"));
+        debs->installedList.insert("roninos-nvidia", "1");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("It's installed but didn't start. Install it again, then restart."));
+    }
+    // review 20 Dec: on the basic driver with none installed, Install is the one way in: no Switch
+    // beside it doing the same
+    void a_card_with_no_driver_installed_offers_install_alone()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        machine(rtx3080("nouveau"));
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QVERIFY(driverRow().value("choices").toList().isEmpty());
+    }
+    // review 20 Dec: a switch to 580 that failed and could not put 620 back leaves neither installed:
+    // 620's module still runs until the restart, but nothing shows it as installed, and it is a failure
+    void a_failed_switch_shows_no_driver_as_installed()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        machine(rtx3080("nvidia"))->nvidia = "620.70.10";
+        hub->load();
+        hub->switchDriver(0, "nvidia-legacy");
+        debs->installedList.remove("roninos-nvidia");
+        finish(debs->jobs.last(), false, "Couldn't install the NVIDIA driver.");
+        QTRY_COMPARE(driverRow().value("failed").toBool(), true);
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(driverRow().value("detail").toString(), QStringLiteral("Couldn't install it. Try again."));
+        for (const QVariant &c : driverRow().value("choices").toList())
+            QVERIFY(!c.toMap().value("current").toBool());
+    }
+    // review 20 Dec: an old 620 failure does not mark 580 working fine as failed
+    void a_working_driver_clears_the_other_branchs_old_failure()
+    {
+        const QString failedFile = stateDir.path() + "/driver-failed-other";
+        QFile f(failedFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("roninos-nvidia\n");
+        f.close();
+        hub->setDriverFailedFile(failedFile);
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";
+        debs->candidates["roninos-nvidia-legacy"] = "580.196.11+5";
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
+        machine(rtx3080("nvidia"))->nvidia = "580.196.11";
+        hub->load();
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("in-use"));
+        QCOMPARE(driverRow().value("failed").toBool(), false);
     }
     // The restart notice (spec 2026-12-11-roninhub-desktop-settings).
     void staged_system_update_asks_for_a_restart()

@@ -146,16 +146,18 @@ private slots:
         // picks 580 only once its pin is in: pin first. Before anything is removed, the new branch is
         // downloaded (audit 2026-12-15); for 620 that run plans without the 580 pin.
         using Steps = QList<QStringList>;
+        // the kernel module's package is put in again even when it is in (review 20 Dec): "Install it
+        // again" for a driver that didn't start rebuilds its module, it does not change nothing
         QCOMPARE(driverSteps("nvidia", "/s/prefs"), (Steps{
-            {"-y", "-d", "-o", "Dir::Etc::PreferencesParts=/s/prefs", "install", "--", "roninos-nvidia"},
+            {"-y", "-d", "-o", "Dir::Etc::PreferencesParts=/s/prefs", "install", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"},
             {"-y", "purge", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin", "nvidia-kernel-dkms"},
-            {"-y", "install", "--no-remove", "--", "roninos-nvidia"}}));
+            {"-y", "install", "--no-remove", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"}}));
         QCOMPARE(driverSteps("nvidia-legacy", "/s/prefs"), (Steps{
             {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
-            {"-y", "-d", "install", "--allow-downgrades", "--", "roninos-nvidia-legacy"},
+            {"-y", "-d", "install", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"},
             // with the pin in, removing 620 makes apt take its 580 packages back down (CI 2026-12-15)
             {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd", "libnvidia-tileiras"},
-            {"-y", "install", "--no-remove", "--allow-downgrades", "--", "roninos-nvidia-legacy"}}));
+            {"-y", "install", "--no-remove", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"}}));
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());
     }

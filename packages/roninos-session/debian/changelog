@@ -1,3 +1,13 @@
+roninos-session (0.1.18) trixie; urgency=medium
+
+  * Settings' Main screen reaches X11 apps at once, and the newest choice
+    wins over an older try still waiting for Xwayland.
+  * A TV that gives its shape (16:9) for its size is not scaled to 2.
+  * The tiling switch leaves games and full-screen windows as they are.
+  * Firefox's private windows open big too.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
+
 roninos-session (0.1.17) trixie; urgency=medium
 
   * Games take the main screen as X11's primary one, so they offer its

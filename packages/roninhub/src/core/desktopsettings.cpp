@@ -23,17 +23,28 @@ DesktopSettings::DesktopSettings(ICommands *cmd, const QString &looksDir, const 
 // The shell keeps light/dark in its session file and writes it when the mode is switched in its own
 // panel: RoninHub's window follows at once. Its folder is watched too, as the file is replaced
 // (written by rename) or made later.
+// A folder the shell has not made yet (a first login): the nearest one there is watched instead, down
+// to the shell's own as each comes (review 20 Dec: nothing was watched, and a switch went unseen).
 void DesktopSettings::watchSession()
 {
     m_sessionWatch = new QFileSystemWatcher(this);
-    const QString dir = QFileInfo(sessionPath()).path();
-    if (QFileInfo(dir).isDir())   // made by the shell; never by RoninHub just to watch it
-        m_sessionWatch->addPath(dir);
-    if (QFileInfo::exists(sessionPath()))
-        m_sessionWatch->addPath(sessionPath());
-    auto follow = [this] {
+    auto arm = [this] {
+        // made by the shell; never by RoninHub just to watch it
+        for (QString dir = QFileInfo(sessionPath()).path(); dir.startsWith(m_home); dir = QFileInfo(dir).path()) {
+            if (QFileInfo(dir).isDir()) {
+                if (!m_sessionWatch->directories().contains(dir))
+                    m_sessionWatch->addPath(dir);
+                break;
+            }
+            if (dir == m_home)
+                break;
+        }
         if (QFileInfo::exists(sessionPath()) && !m_sessionWatch->files().contains(sessionPath()))
             m_sessionWatch->addPath(sessionPath());
+    };
+    arm();
+    auto follow = [this, arm] {
+        arm();
         followSessionMode();
     };
     connect(m_sessionWatch, &QFileSystemWatcher::directoryChanged, this, follow);

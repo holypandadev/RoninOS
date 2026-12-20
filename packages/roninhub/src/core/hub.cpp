@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSettings>
@@ -414,9 +415,19 @@ void Hub::refreshInstalled()
     // a kept failure ends once the driver is installed and in use, however it got there (review of
     // audit 2026-12-16, sixth)
     readDriverFailed();   // the helper's mark, also from another user's RoninHub
-    for (const Gpu &g : std::as_const(m_gpus))
-        if (g.driver == QLatin1String("nvidia") && !g.flavour.isEmpty() && m_driverPackages.contains(driverPackage(g.flavour)))
-            m_driverFailed.remove(driverPackage(g.flavour));
+    // either branch of the card installed and in use: an old failure of the other one is over too
+    // (review 20 Dec: 580 working showed 620's old failure)
+    for (const Gpu &g : std::as_const(m_gpus)) {
+        if (g.driver != QLatin1String("nvidia") || g.flavour.isEmpty())
+            continue;
+        const QStringList choices = driverChoices(g);
+        bool in = false;
+        for (const QString &f : choices)
+            in = in || m_driverPackages.contains(driverPackage(f));
+        if (in)
+            for (const QString &f : choices)
+                m_driverFailed.remove(driverPackage(f));
+    }
     for (auto it = all.cbegin(); it != all.cend(); ++it)
         if (appDebs.contains(it.key()) || m_fileDebs.contains(it.key()) || m_preinstalled.contains(it.key()))
             m_installedDebs.insert(it.key(), it.value());
@@ -745,10 +756,24 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
     }
     // Firefox comes as RoninOS's web browser: without it, links open nowhere until another one is in
     QString warning;
-    if (kind == QLatin1String("deb") && id == QLatin1String("firefox") && m_preinstalled.contains(id))
+    if (kind == QLatin1String("deb") && id == QLatin1String("firefox") && m_preinstalled.contains(id) && firefoxIsDefaultBrowser())
         warning = QStringLiteral("Firefox is your default web browser. Install another browser first, or links won't open.");
     return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("warning"), warning},
             {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
+}
+
+// The web browser links open in: gio's first line ends in its launcher's name, in whatever language gio
+// speaks. Not known: taken to be Firefox, so the warning is never left out (review 20 Dec: it was said
+// to someone whose default was Chrome).
+bool Hub::firefoxIsDefaultBrowser() const
+{
+    QString out;
+    if (!m_commands || m_commands->run(QStringLiteral("gio"), {QStringLiteral("mime"), QStringLiteral("x-scheme-handler/https")}, &out) != 0)
+        return true;
+    const QString first = out.section(QLatin1Char('\n'), 0, 0).trimmed();
+    if (!first.endsWith(QLatin1String(".desktop")))
+        return true;
+    return first.section(QLatin1Char(' '), -1).startsWith(QLatin1String("firefox"));
 }
 
 // `flatpak ps` lists the apps running right now.
@@ -775,8 +800,8 @@ bool Hub::open(const QString &id, const QString &kind)
     } else {
         const AppEntry *e = m_catalog.find(id);
         started = e ? launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
-                                                               e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId))
-                    : launchDesktopFile(debDesktopFile(id));  // a .deb installed from a file
+                                                               e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId), id)
+                    : launchDesktopFile(debDesktopFile(id), id);  // a .deb installed from a file
     }
     if (started)
         setOpening(id);
@@ -809,12 +834,26 @@ void Hub::setWindowActive(bool active)
 
 // GLib's launcher reads the entry as the desktop entry rules say (field codes, quoting, Terminal=true,
 // D-Bus activation): QSettings took an Exec line with quotes or commas apart (audit 19 Dec). gio
-// returns once the app is started.
-bool Hub::launchDesktopFile(const QString &file) const
+// returns once the app is started; RoninHub does not wait for it (review 20 Dec: a slow app froze the
+// window for up to 5 s). An answer that comes at once counts here; a failure later ends "Opening".
+bool Hub::launchDesktopFile(const QString &file, const QString &id)
 {
     if (file.isEmpty() || !m_commands)
         return false;
-    return m_commands->run(QStringLiteral("gio"), {QStringLiteral("launch"), file}) == 0;
+    auto code = std::make_shared<int>(-2);   // -2: no answer yet; -3: answered later
+    QPointer<Hub> self(this);
+    m_commands->start(QStringLiteral("gio"), {QStringLiteral("launch"), file}, [self, id, code](int c) {
+        if (*code != -3) {
+            *code = c;
+            return;
+        }
+        if (c != 0 && self && self->m_opening == id)
+            self->setOpening({});
+    });
+    if (*code != -2)
+        return *code == 0;
+    *code = -3;
+    return true;
 }
 
 void Hub::checkUpdates()
@@ -1390,7 +1429,11 @@ QVariantList Hub::drivers() const
             if (g.driver == QLatin1String("nvidia") && !runningMajor.isEmpty() && v.section(QLatin1Char('.'), 0, 0) == runningMajor)
                 running = f;
         }
-        if (g.vendor == QLatin1String("nvidia") && g.driver == QLatin1String("nvidia")) {
+        // a failure of either branch: a failed switch counts as much as a failed first install (review 20 Dec)
+        bool failedBranch = false;
+        for (const QString &f : choices)
+            failedBranch = failedBranch || m_driverFailed.contains(driverPackage(f));
+        if (g.vendor == QLatin1String("nvidia") && g.driver == QLatin1String("nvidia") && !(failedBranch && installed.isEmpty())) {
             title = QStringLiteral("NVIDIA driver");
             detail = QStringLiteral("For your %1").arg(g.name);
             // another branch is installed than the one that runs: a switch waits for the restart
@@ -1403,6 +1446,8 @@ QVariantList Hub::drivers() const
             recommended = true;
             // there: this card's branch, or the other one it was switched to
             const bool there = !installed.isEmpty(), available = m_driverAvailable.value(driverPackage(g.flavour));
+            // the restart RoninHub asked for after a driver install, not one for an app (review 20 Dec)
+            const bool driverRestart = m_restartReason.contains(QLatin1String("NVIDIA driver"));
             // Secure Boot before a failed or a half installed driver: with it on the module can't
             // load, so "Try again" would install one that doesn't load and "Restart" would be asked
             // for ever (independent audit of main 2026-12-16)
@@ -1412,11 +1457,11 @@ QVariantList Hub::drivers() const
             } else if (m_secureBoot) {
                 state = QStringLiteral("secure-boot");
                 detail = QStringLiteral("Turn off Secure Boot in your PC's settings to use it");
-            } else if (m_driverFailed.contains(driverPackage(g.flavour)) && available) {
+            } else if (failedBranch && available) {
                 // the install failed: never "restart to finish"; it can be tried again
                 state = QStringLiteral("install");
                 detail = QStringLiteral("Couldn't install it. Try again.");
-            } else if (there && (!m_restartReason.isEmpty() || m_driverThisBoot.contains(driverPackage(installed)))) {
+            } else if (there && (driverRestart || m_driverThisBoot.contains(driverPackage(installed)))) {
                 state = QStringLiteral("restart");
                 detail = QStringLiteral("Restart your PC to finish installing it");
             } else if (there) {
@@ -1445,7 +1490,8 @@ QVariantList Hub::drivers() const
         }
         // the branches to choose from, when the card runs more than one (owner 19 Dec)
         QVariantList choiceList;
-        if (choices.size() > 1 && !m_secureBoot)
+        // only once a branch is installed: before that Install is the one way in (review 20 Dec)
+        if (choices.size() > 1 && !m_secureBoot && !installed.isEmpty())
             for (const QString &f : choices) {
                 if (!m_driverAvailable.value(driverPackage(f)))
                     continue;
@@ -1455,13 +1501,14 @@ QVariantList Hub::drivers() const
                     {QStringLiteral("label"), (v.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + v) + modulesOf(f)},
                     {QStringLiteral("detail"), f == g.flavour ? QStringLiteral("The newest, made for this card")
                                                                : QStringLiteral("An older branch, for a game or app that has trouble with the newest")},
-                    {QStringLiteral("current"), installed.isEmpty() ? f == running : f == installed},
+                    {QStringLiteral("current"), f == installed},
                     {QStringLiteral("recommended"), f == g.flavour}};
             }
         if (state == QLatin1String("install")) {
-            const QString version = m_driverVersion.value(driverPackage(g.flavour));
+            const QString f = driverToInstall(g);
+            const QString version = m_driverVersion.value(driverPackage(f));
             willInstall = (version.isEmpty() ? QStringLiteral("NVIDIA") : QStringLiteral("NVIDIA ") + version)
-                          + (g.flavour == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)"));
+                          + (f == QLatin1String("nvidia") ? QStringLiteral(" (open kernel modules)") : QStringLiteral(" (proprietary kernel modules)"));
         }
         const auto job = m_jobs.value(driverJobKey(i));
         out << QVariantMap{{QStringLiteral("title"), title},         {QStringLiteral("detail"), detail},
@@ -1469,7 +1516,7 @@ QVariantList Hub::drivers() const
                            {QStringLiteral("state"), state},         {QStringLiteral("recommended"), recommended},
                            {QStringLiteral("vendor"), g.vendor},     {QStringLiteral("status"), job.first},
                            {QStringLiteral("percent"), job.second},  {QStringLiteral("choices"), choiceList},
-                           {QStringLiteral("failed"), (!g.flavour.isEmpty() && m_driverFailed.contains(driverPackage(g.flavour)))
+                           {QStringLiteral("failed"), (!g.flavour.isEmpty() && failedBranch)
                                                           || detail.startsWith(QStringLiteral("It's installed but didn't start"))}};
     }
     return out;
@@ -1479,7 +1526,17 @@ void Hub::installDriver(int index)
 {
     if (index < 0 || index >= m_gpus.size() || drivers().value(index).toMap().value(QStringLiteral("state")) != QLatin1String("install"))
         return;
-    startDriver(index, m_gpus[index].flavour);
+    startDriver(index, driverToInstall(m_gpus[index]));
+}
+
+// what Install puts in: the branch installed already when it didn't start (put in again as it is,
+// review 20 Dec), otherwise the one made for the card
+QString Hub::driverToInstall(const Gpu &g) const
+{
+    for (const QString &f : driverChoices(g))
+        if (m_driverPackages.contains(driverPackage(f)))
+            return f;
+    return g.flavour;
 }
 
 void Hub::switchDriver(int index, const QString &flavour)

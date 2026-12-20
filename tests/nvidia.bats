@@ -169,6 +169,18 @@ all_at() { # list: each package at the version the list gives
   built_for_kernel NVIDIA
 }
 
+# review 20 Dec: "It's installed but didn't start. Install it again": RoninHub's last step puts the
+# kernel module's package in again, so DKMS builds the module again; a plain install of the installed
+# meta package changed nothing.
+@test "a driver that didn't start is put in again: its module is built again (RoninHub's last step)" {
+  repo   # 580 is in, from the test before
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  rm -f /lib/modules/$k/updates/dkms/nvidia*.ko*
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  built_for_kernel NVIDIA
+}
+
 # audit 2026-12-15 (fifth): a removal that fails, for real, through RoninHub's helper. dpkg stops
 # while it takes 580 out (its DKMS package's prerm fails), part of 580 may be gone already; the
 # helper puts 580 back whole, and the PC keeps the driver it had.

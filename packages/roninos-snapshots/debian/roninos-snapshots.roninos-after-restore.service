@@ -1,12 +1,9 @@
 [Unit]
 Description=RoninOS: tidy up after keeping an earlier version
-Requires=roninos-boot-ok.service
-After=roninos-boot-ok.service
+# started by roninos-boot-ok once this start reached the login screen, never before: it deletes the
+# system that was replaced (review 20 Dec: an After= on an exec unit does not wait for its check)
 ConditionPathExists=/var/lib/roninos-snapshots/restored
 
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/roninos-snapshots/after-restore
-
-[Install]
-WantedBy=graphical.target

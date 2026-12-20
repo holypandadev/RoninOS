@@ -419,6 +419,7 @@ boot_rig() {
 echo "$*" >> "$W/calls"
 case " $* " in
   *" -c "*) [ ! -e "$W/refuse" ] || exit 5
+            [ ! -e "$W/drop" ] || exit 0     # takes it, and has lost it again by the next start
             printf 'Boot0009* RoninOS\tHD(1,GPT,%s,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n' 0f2b8c1e-aaaa-4bbb-8ccc-123456789abc >> "$W/entries" ;;
   *) cat "$W/entries" 2>/dev/null ;;
 esac
@@ -468,6 +469,20 @@ EOS
   boot_rig; touch "$W/refuse"
   run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
   : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; [ ! -s "$W/calls" ]
+}
+
+@test "a firmware that takes the entry and drops it again is written to once more at most, never at every start (review 20 Dec)" {
+  boot_rig; touch "$W/drop"
+  run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
+  # gone again at the next start: the firmware does not keep it; RoninOS starts from the default path
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]
+  ! grep -q -- '-c' "$W/calls" || false
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; [ ! -s "$W/calls" ]
+  # a firmware that keeps it: lost once later (a hang), it is made again
+  boot_rig
+  run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; ! grep -q -- '-c' "$W/calls" || false
+  : > "$W/entries"; : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
 }
 
 @test "the boot entry check does nothing without UEFI, without RoninOS's boot loader, or on the USB stick" {

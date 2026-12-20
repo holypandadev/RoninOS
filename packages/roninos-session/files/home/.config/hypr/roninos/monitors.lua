@@ -31,9 +31,19 @@ function M.scale(m)
     local pw, ph = M.native(m)
     pw, ph = tonumber(pw or m.width) or 0, tonumber(ph or m.height) or 0
     if w <= 0 or h <= 0 or pw <= 0 or ph <= 0 then return 1 end  -- no size given (TVs, projectors)
+    if M.shape_only(w, h) then return 1 end
     local ppi = math.sqrt(pw * pw + ph * ph) / (math.sqrt(w * w + h * h) / 25.4)
     local want = ppi >= 220 and 2 or ppi >= 170 and 1.5 or ppi >= 150 and 1.25 or 1
     return M.whole(pw, ph, want)
+end
+
+-- Some TVs and projectors give their shape for their size: 16:9 or 16:10, in centimetres or
+-- millimetres (160x90 mm would be a 7" screen, at scale 2). Taken as no size (review 20 Dec).
+function M.shape_only(w, h)
+    for _, s in ipairs({ { 16, 9 }, { 16, 10 }, { 160, 90 }, { 160, 100 }, { 1600, 900 }, { 1600, 1000 } }) do
+        if w == s[1] and h == s[2] then return true end
+    end
+    return false
 end
 
 -- Hyprland takes a scale in 1/120 steps that leaves whole pixels, and warns in red otherwise
@@ -107,14 +117,19 @@ end
 -- X11 apps and games (Wine/Proton) take Xwayland's primary output as the main screen: its
 -- resolutions are the ones a game offers. It was the other screen (owner 19 Dec: Deadlock offered
 -- 1920x1080 at 60 Hz on the 2560x1440 one). Set when Hyprland starts (Xwayland may still be coming
--- up: tried for 10 s) and again when a screen is plugged in.
+-- up: tried for 10 s), when a screen is plugged in and when the config is reloaded (Settings'
+-- Main screen does that). One try at a time: an older one stops when a newer one starts, so the
+-- screen asked for last wins (review 20 Dec).
 function M.x11_primary()
     -- read again: Settings may have changed the main screen since the session started
     local target = read_primary() or M.best(hl.get_monitors and hl.get_monitors())
     if not (target and target:match("^[%w%-_.]+$")) then return end
     -- (the name is checked above: nothing in it the shell would read)
-    hl.exec_cmd("sh -c 'for i in $(seq 40); do xrandr --output " .. target .. " --primary 2>/dev/null && exit 0; sleep 0.25; done'")
+    hl.exec_cmd("sh -c 'f=${XDG_RUNTIME_DIR:-/tmp}/roninos-x11-primary; echo $$ > \"$f\"; " ..
+        "for i in $(seq 40); do [ \"$(cat \"$f\" 2>/dev/null)\" = $$ ] || exit 0; " ..
+        "xrandr --output " .. target .. " --primary 2>/dev/null && exit 0; sleep 0.25; done'")
 end
+hl.on("config.reloaded", function() M.x11_primary() end)
 hl.on("hyprland.start", function()
     local target = M.primary or M.best(hl.get_monitors and hl.get_monitors())
     if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end

@@ -401,6 +401,32 @@ SH
   [ -L /etc/systemd/system/system-update.target.wants/roninos-boot-ok.service ]
 }
 
+@test "after Keep this version, the tidy-up waits until this start is proved good (review 20 Dec)" {
+  # boot-ok is exec: an After= on it waits only for it to start, not for its 10 s check, and the
+  # tidy-up deletes the system that was replaced. boot-ok starts it, once the start is good.
+  u=/usr/lib/systemd/system/roninos-after-restore.service
+  ! grep -q '^WantedBy=' "$u" || false
+  ! grep -q '^After=roninos-boot-ok' "$u" || false
+  [ ! -e /etc/systemd/system/graphical.target.wants/roninos-after-restore.service ]
+  mkdir -p "$W/bin"
+  printf '#!/bin/sh\necho "editenv $*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"
+  printf '#!/bin/sh\necho "systemctl $*" >> %s/calls\n' "$W" > "$W/bin/systemctl"
+  printf '#!/bin/sh\nexit 0\n' > "$W/bin/pgrep"
+  chmod 755 "$W/bin/grub-editenv" "$W/bin/systemctl" "$W/bin/pgrep"
+  touch "$W/restored"
+  run timeout 30 env PATH="$W/bin:$PATH" RONINOS_SYSTEM_UPDATE="$W/no-such-link" RONINOS_GENERATOR_DEFAULT="$W/no-gen" \
+    RONINOS_BOOT_ENV="$W/env" RONINOS_RESTORED="$W/restored" /usr/lib/roninos-snapshots/boot-ok
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$W/calls")" = "editenv $W/env set roninos_boot=ok" ]
+  [ "$(sed -n 2p "$W/calls")" = "systemctl start --no-block roninos-after-restore.service" ]
+  # no Keep this version: nothing to tidy
+  rm -f "$W/restored" "$W/calls"
+  run timeout 30 env PATH="$W/bin:$PATH" RONINOS_SYSTEM_UPDATE="$W/no-such-link" RONINOS_GENERATOR_DEFAULT="$W/no-gen" \
+    RONINOS_BOOT_ENV="$W/env" RONINOS_RESTORED="$W/restored" /usr/lib/roninos-snapshots/boot-ok
+  [ "$status" -eq 0 ]
+  [ "$(cat "$W/calls")" = "editenv $W/env set roninos_boot=ok" ]
+}
+
 @test "an update's start counts as good even after RoninHub took /system-update away" {
   # review 2026-12-15: roninhub-offline-update removes /system-update first thing; boot-ok may start
   # after that. systemd's generator pointed this start at system-update.target, and that stays.

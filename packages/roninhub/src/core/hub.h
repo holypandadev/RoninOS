@@ -292,11 +292,13 @@ private:
     bool m_retryIfEmpty = false;
     AppListModel::Row rowFor(const AppEntry &e) const;
 
-    bool launchDesktopFile(const QString &file) const;
+    bool launchDesktopFile(const QString &file, const QString &id);
+    bool firefoxIsDefaultBrowser() const;
     IFiles *m_files = nullptr;
     IMachine *m_machine = nullptr;
     QList<Gpu> m_gpus;          // read once per load()
     void startDriver(int index, const QString &flavour);
+    QString driverToInstall(const Gpu &g) const;
     bool m_secureBoot = false;
     QSet<QString> m_driverPackages;  // RoninOS driver packages installed
     QSet<QString> m_driverFailed;    // driver packages whose install failed: the row offers it again

@@ -298,7 +298,8 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
 
 @test "the apps RoninOS comes with can be removed alone: recommended by roninos-desktop, in the ISO's list (owner 18 Dec)" {
   for p in firefox zed showtime loupe decibels papers flatseal gnome-disk-utility peazip; do
-    ! dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p" || false
+    # also with a version or an alternative after it (review 20 Dec: "firefox (>= 1)" got past -x)
+    ! dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',|' '\n\n' | grep -qE "^ *$p( |$)" || false
     dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Recommends | tr ',' '\n' | grep -qx " *$p"
     grep -qx "$p" "$BATS_TEST_DIRNAME/../live/config/package-lists/roninos.list.chroot"
   done

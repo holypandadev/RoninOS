@@ -86,14 +86,26 @@ private slots:
         QFile apt(bin.filePath("apt-cache"));
         QVERIFY(apt.open(QIODevice::WriteOnly));
         apt.write("#!/bin/sh\n"
+                  // gettext reads LANGUAGE before the locale unless that is exactly C (review 20 Dec)
                   "case \"${LC_ALL:-${LC_MESSAGES:-$LANG}}\" in C|C.*|POSIX) c=Candidate i=Installed ;; *) c=Candidato i=Instalados ;; esac\n"
+                  "[ -z \"$LANGUAGE\" ] || [ \"$LC_ALL\" = C ] || { c=Candidato; i=Instalados; }\n"
                   "echo \"$4:\"; echo \"  $i: (none)\"; echo \"  $c: 620.70.10+4\"\n");
         apt.close();
         QVERIFY(apt.setPermissions(apt.permissions() | QFileDevice::ExeOwner));
-        const QByteArray path = qgetenv("PATH"), lang = qgetenv("LANG");
+        const QByteArray path = qgetenv("PATH"), lang = qgetenv("LANG"), language = qgetenv("LANGUAGE"),
+                         all = qgetenv("LC_ALL"), messages = qgetenv("LC_MESSAGES");
         qputenv("PATH", QFile::encodeName(bin.path()) + ":" + path);
+        // the session's, as on the owner's PC: nothing here may already say C (review 20 Dec)
         qputenv("LANG", "es_ES.UTF-8");
-        const auto restore = qScopeGuard([&] { qputenv("PATH", path); qputenv("LANG", lang); });
+        qputenv("LANGUAGE", "es_ES:es");
+        qunsetenv("LC_ALL");
+        qunsetenv("LC_MESSAGES");
+        const auto restore = qScopeGuard([&] {
+            qputenv("PATH", path);
+            qputenv("LANG", lang);
+            for (const auto &[name, value] : {std::pair{"LANGUAGE", language}, std::pair{"LC_ALL", all}, std::pair{"LC_MESSAGES", messages}})
+                value.isNull() ? qunsetenv(name) : qputenv(name, value);
+        });
         HelperClient client(QDBusConnection::sessionBus());
         QCOMPARE(client.candidate("roninos-nvidia"), QStringLiteral("620.70.10+4"));
     }

@@ -158,6 +158,7 @@ QString HelperClient::candidate(const QString &package) const
     // apt translates "Candidate:" (a PC in Spanish lost every driver version, 19 Dec)
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    env.remove(QStringLiteral("LANGUAGE"));  // gettext reads it before C.UTF-8 (review 20 Dec)
     p.setProcessEnvironment(env);
     p.start(QStringLiteral("apt-cache"), {QStringLiteral("policy"), QStringLiteral("--"), package});
     if (!p.waitForFinished(5000))

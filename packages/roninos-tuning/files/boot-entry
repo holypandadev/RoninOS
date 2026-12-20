@@ -8,6 +8,7 @@
 set -u
 esp=${RONINOS_ESP:-/boot/efi}
 refused=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-refused
+made=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-made
 [ -d "${RONINOS_EFI_DIR:-/sys/firmware/efi}" ] || exit 0
 loader='\EFI\RoninOS\shimx64.efi'
 [ -e "$esp/EFI/RoninOS/shimx64.efi" ] || { loader='\EFI\RoninOS\grubx64.efi'; [ -e "$esp/EFI/RoninOS/grubx64.efi" ] || exit 0; }
@@ -27,9 +28,17 @@ entries=$(efibootmgr -v 2>/dev/null) || exit 0
 uuid=${uuid,,}
 while IFS= read -r line; do
     line=${line,,}
-    [[ $line == *"gpt,$uuid,"* && $line == *'\efi\roninos\'* ]] && exit 0
+    [[ $line == *"gpt,$uuid,"* && $line == *'\efi\roninos\'* ]] && { rm -f "$made"; exit 0; }
 done <<<"$entries"
+# made at the last start and gone again: this firmware drops the entries it takes (some HP and Lenovo
+# boards); writing it at every start would wear and fill its memory (review 20 Dec)
+if [ -e "$made" ]; then
+    rm -f "$made"; touch "$refused"
+    echo "the firmware does not keep RoninOS's boot entry: RoninOS starts from the default path"
+    exit 0
+fi
 if efibootmgr -q -c -d "/dev/$disk" -p "$part" -L RoninOS -l "$loader"; then
+    mkdir -p "${made%/*}"; touch "$made"
     echo "RoninOS's boot entry was missing from the firmware: made again"
 else
     mkdir -p "${refused%/*}"; touch "$refused"
