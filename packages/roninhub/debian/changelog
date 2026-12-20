@@ -1,3 +1,16 @@
+roninhub (0.1.25) trixie; urgency=medium
+
+  * An app's page shows "Part of RoninOS" instead of a Remove that did
+    nothing.
+  * A disabled button stays readable in light mode.
+  * Apps opened from RoninHub keep running when it closes.
+  * Reloading Hyprland, gsettings, opening the shell's settings and the
+    restart no longer freeze the window.
+  * A change to the 580 driver whose download fails takes only its pin out
+    again, and says so.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 07:23:10 -0400
+
 roninhub (0.1.24) trixie; urgency=medium
 
   * "Install again" puts the kernel module's package in again too, so a

@@ -1,3 +1,11 @@
+roninos-tuning (0.1.10) trixie; urgency=medium
+
+  * The boot entry is only written back on a PC that had it, at the place it
+    had in the boot order: an external disk no longer adds itself to every
+    PC, and an entry removed on purpose stays removed.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 07:23:10 -0400
+
 roninos-tuning (0.1.9) trixie; urgency=medium
 
   * A firmware that drops RoninOS's boot entry is written to once more,
