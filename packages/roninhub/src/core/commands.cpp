@@ -3,6 +3,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <memory>
+#include <unistd.h>
 
 int ProcessCommands::run(const QString &program, const QStringList &args, QString *out)
 {
@@ -31,13 +32,13 @@ void ProcessCommands::start(const QString &program, const QStringList &args, std
     p->setStandardInputFile(QProcess::nullDevice());
     p->setStandardErrorFile(QProcess::nullDevice());   // as run(): never a pipe the app could die on
     p->setStandardOutputFile(QProcess::nullDevice());
-    auto finish = [p, done = std::move(done)](int code) mutable {
-        if (!done)
+    auto finish = [p, done = std::move(done), fired = false](int code) mutable {
+        if (fired)
             return;   // once only: an error can come after finished
-        auto d = std::move(done);
-        done = nullptr;
+        fired = true;
         p->deleteLater();
-        d(code);
+        if (auto d = std::move(done))
+            d(code);
     };
     auto shared = std::make_shared<decltype(finish)>(std::move(finish));
     QObject::connect(p, &QProcess::finished, p, [p, shared](int code, QProcess::ExitStatus status) {
@@ -48,5 +49,8 @@ void ProcessCommands::start(const QString &program, const QStringList &args, std
             (*shared)(-1);
     });
     QTimer::singleShot(15000, p, [p] { p->kill(); });   // finished then says -1
+    // a session of its own, as startDetached gives: an app opened from RoninHub stays open when
+    // RoninHub is closed from a terminal (Ctrl+C reaches the whole process group; audit 20 Dec)
+    p->setChildProcessModifier([] { ::setsid(); });
     p->start(program, args);
 }

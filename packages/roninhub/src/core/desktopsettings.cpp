@@ -153,7 +153,7 @@ void DesktopSettings::applyLook(const QString &id)
             } else if (QFile::exists(lua)) {
                 emit failed(kNotSaved);
             }
-            m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+            m_cmd->start(QStringLiteral("hyprctl"), {QStringLiteral("reload")});   // not waited for (audit 20 Dec)
         }
         emit changed();
         return;
@@ -181,17 +181,17 @@ void DesktopSettings::setMode(const QString &mode)
     // GTK apps follow too, whatever the shell did with them (a safety net: the owner's PC stayed dark)
     const bool light = mode == QLatin1String("light");
     const QString iface = QStringLiteral("org.gnome.desktop.interface");
-    m_cmd->run(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("gtk-theme"),
+    m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("gtk-theme"),
                                              light ? QStringLiteral("adw-gtk3") : QStringLiteral("adw-gtk3-dark")});
-    m_cmd->run(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("color-scheme"),
+    m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("color-scheme"),
                                              light ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
     emit changed();
 }
 
 void DesktopSettings::openAdvanced()
 {
-    m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("settings"),
-                                       QStringLiteral("openWith"), QStringLiteral("personalization")});
+    m_cmd->start(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("settings"),
+                                         QStringLiteral("openWith"), QStringLiteral("personalization")});
 }
 
 void DesktopSettings::refresh()
@@ -242,7 +242,7 @@ void DesktopSettings::setDynamicTiling(bool on)
         emit failed(kNotSaved);
         return;
     }
-    m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+    m_cmd->start(QStringLiteral("hyprctl"), {QStringLiteral("reload")});   // not waited for (audit 20 Dec)
     emit changed();
 }
 
@@ -280,7 +280,7 @@ void DesktopSettings::writeUserLua(bool seeThrough, bool animations)
         emit failed(kNotSaved);
         return;
     }
-    m_cmd->run(QStringLiteral("hyprctl"), {QStringLiteral("reload")});
+    m_cmd->start(QStringLiteral("hyprctl"), {QStringLiteral("reload")});   // not waited for (audit 20 Dec)
     emit changed();
 }
 

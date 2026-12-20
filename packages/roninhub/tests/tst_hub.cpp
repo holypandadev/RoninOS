@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include <QElapsedTimer>
 #include <QDateTime>
 #include <QJsonObject>
@@ -1414,6 +1415,22 @@ private slots:
         code = -2;
         commands.start("/nonexistent/program", {}, [&code](int c) { code = c; });
         QTRY_COMPARE_WITH_TIMEOUT(code, -1, 5000);
+    }
+    // audit 20 Dec: an app opened from RoninHub shared its session and process group: closing RoninHub
+    // from a terminal (Ctrl+C) closed the app too. What start() runs gets a session of its own.
+    void a_command_started_runs_in_a_session_of_its_own()
+    {
+        QTemporaryDir dir;
+        const QString out = dir.filePath("sid");
+        ProcessCommands commands;
+        int code = -2;
+        commands.start("sh", {"-c", "cut -d' ' -f6 /proc/$$/stat > \"$0\"", out}, [&code](int c) { code = c; });
+        QTRY_COMPARE_WITH_TIMEOUT(code, 0, 5000);
+        QFile f(out);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString sid = QString::fromLatin1(f.readAll()).trimmed();
+        QVERIFY(!sid.isEmpty());
+        QVERIFY2(sid != QString::number(getsid(0)), qPrintable(sid));
     }
     // gio launch leaves the app it starts with gio's output: a pipe RoninHub closed once gio was done,
     // so an app that wrote a line died of SIGPIPE (seen in a VM, 19 Dec). Output nobody reads goes nowhere.

@@ -1835,7 +1835,7 @@ void Hub::restartNow()
         return;
     }
     if (m_commands)
-        m_commands->run(QStringLiteral("systemctl"), {QStringLiteral("reboot")});
+        m_commands->start(QStringLiteral("systemctl"), {QStringLiteral("reboot")});
 }
 
 // "ok" / "failed\t<why>" / "skipped\t<why>", then "kept-kernel\t<version>\t<why>" lines.

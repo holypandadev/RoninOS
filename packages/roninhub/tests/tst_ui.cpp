@@ -1275,6 +1275,59 @@ private slots:
         QVERIFY(label && shown(label));
     }
 
+    // audit 20 Dec: RoninHub's own page (a package RoninOS keeps) offered Remove, which did nothing and
+    // said nothing. Its page says "Part of RoninOS" instead, as the Library does.
+    void app_page_keeps_part_of_roninos_without_remove()
+    {
+        QTemporaryDir dir;
+        QFile list(dir.filePath("protected-packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("blender\n");
+        list.close();
+        qputenv("RONINHUB_PROTECTED_PACKAGES", QFile::encodeName(list.fileName()));
+        open(false);
+        qunsetenv("RONINHUB_PROTECTED_PACKAGES");
+        debs->installedList.insert("blender", "5.0-1");
+        hub->load();
+        showApp("org.blender.Blender");
+        QTRY_VERIFY(shown(find("openButton")));
+        QQuickItem *rm = find("removeButton");
+        QVERIFY(rm);
+        QVERIFY(!shown(rm));
+        QQuickItem *label = find("partOfRoninOS");
+        QVERIFY(label && shown(label));
+    }
+
+    // audit 20 Dec: "Opening..." on the disabled Open button was 1.8:1 in light mode. A disabled
+    // button's label stays readable, 4.5:1 on what it is drawn on, in both modes and every kind.
+    void a_disabled_button_stays_readable()
+    {
+        open(false);
+        for (const QString &mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
+            desktop->setMode(mode);
+            QCoreApplication::processEvents();
+            for (const char *kind : {"primary", "secondary", "ghost"}) {
+                QQuickItem *b = make(QByteArray("PillButton { kind: \"") + kind + "\"; text: \"Opening\u2026\"; enabled: false }");
+                QVERIFY(b);
+                QCoreApplication::processEvents();
+                QQuickItem *label = findIn(b, "pillLabel");
+                auto *bg = qvariant_cast<QQuickItem *>(b->property("background"));
+                QVERIFY(label && bg);
+                QColor under = bg->property("color").value<QColor>();
+                // drawn faded, or not at all: what shows is the window's colour mixed in
+                const double a = under.alphaF() * bg->opacity();
+                const QColor win = window->color();
+                const QColor seen = QColor::fromRgbF(under.redF() * a + win.redF() * (1 - a), under.greenF() * a + win.greenF() * (1 - a),
+                                                     under.blueF() * a + win.blueF() * (1 - a));
+                const QColor text = label->property("color").value<QColor>();
+                QVERIFY2(contrast(text, seen) >= 4.5 && label->opacity() == 1 && b->opacity() == 1,
+                         qPrintable(QString("%1 %2: %3 on %4, %5").arg(mode, kind, text.name(), seen.name()).arg(contrast(text, seen))));
+                delete b;
+            }
+        }
+        desktop->setMode("dark");
+    }
+
     // Removing Firefox, the browser RoninOS preinstalls, says it is the default web browser.
     void removing_firefox_says_it_is_the_default_browser()
     {
