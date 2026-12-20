@@ -104,8 +104,10 @@ jobs:
       fail-fast: false
       matrix:
         # nvidia-offline: a whole-disk install as on a PC with a recent NVIDIA card, the VM cut off
-        # from the internet; the driver must come from the USB stick (review 20 Dec)
-        mode: [whole, alongside, free, free-new-esp, nvidia-offline]
+        # from the internet; the driver must come from the USB stick (review 20 Dec). nvidia-internet:
+        # the same with the stick's copy hidden, from the RoninOS repository; nvidia-580: an older card's
+        # 580 branch, from the internet (audit 20 Dec)
+        mode: [whole, alongside, free, free-new-esp, nvidia-offline, nvidia-internet, nvidia-580]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,7 +128,7 @@ jobs:
           TEST: ${{ matrix.mode }}
         run: |
           mode=$TEST nv=""
-          [ "$TEST" != nvidia-offline ] || { mode=whole; nv=offline; }
+          case $TEST in nvidia-*) mode=whole; nv=${TEST#nvidia-} ;; esac
           docker run --rm --device /dev/kvm -v "$PWD:/src" -w /src -e INSTALL_TEST_NVIDIA="$nv" -e MODE="$mode" -e TEST="$TEST" "$(tools/pull-base)" \
             bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso python3 python3-pil python3-virt-firmware >/dev/null && python3 tests/vm/install-test.py out/roninos-release-amd64.iso "$MODE" --out "out/install-test-$TEST"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

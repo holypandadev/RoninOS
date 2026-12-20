@@ -335,13 +335,31 @@ JS
   q="$x/usr/share/quickshell/dms/Modules/Settings"
   grep -q '^ *RoninPrimaryScreenRow {}$' "$q/DisplayConfigTab.qml"
   r="$q/RoninPrimaryScreenRow.qml"
-  grep -q 'SettingsData.updateBarConfig(bar.id' "$r"
-  grep -q 'SettingsData.updateDockConfig(dock.id' "$r"
-  grep -q '"notifications", "osd", "toast", "lockScreen", "notepad"' "$r"
-  grep -q '.config/roninos/primary-screen' "$r"
   # the names it calls exist in this DMS
   c="$x/usr/share/quickshell/dms/Common/SettingsData.qml"
   for f in getPrimaryBarConfig isScreenInPreferences getScreenDisplayName getScreenModelIndex updateBarConfig updateDockConfig; do
     grep -q "function $f(" "$c"
   done
+  # what it does, run (audit 20 Dec: this test only looked for the lines)
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/primary-screen-row-test.js" "$r"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'shown at first: All screens' <<<"$output"
+  grep -qx 'shown: HDMI-A-1 (B)' <<<"$output"
+  grep -qx 'bars: \[{"name":"HDMI-A-1","model":"B"}\] \[{"name":"HDMI-A-1","model":"B"}\]' <<<"$output"
+  grep -qx 'dock: \[{"name":"HDMI-A-1","model":"B"}\]' <<<"$output"
+  grep -qx 'lock screen: \[{"name":"HDMI-A-1","model":"B"}\]' <<<"$output"
+  grep -qx 'notifications: \[{"name":"HDMI-A-1","model":"B"}\]' <<<"$output"
+  grep -qx 'wallpaper: \["all"\]' <<<"$output"
+  grep -qx 'after All screens: All screens \["all"\] \["all"\] \["all"\]' <<<"$output"
+  # the command it starts: Hyprland's and the login screen's main screen, and back to none
+  cmd=$(sed -n 's/^command: //p' <<<"$output" | head -n 1)
+  h=$(mktemp -d); mkdir -p "$h/bin"; printf '#!/bin/sh\necho reload > "$HOME/reloaded"\n' > "$h/bin/hyprctl"; chmod +x "$h/bin/hyprctl"
+  HOME="$h" PATH="$h/bin:$PATH" python3 -c 'import json,sys,subprocess; sys.exit(subprocess.call(json.loads(sys.argv[1])))' "$cmd"
+  [ "$(cat "$h/.config/roninos/primary-screen")" = HDMI-A-1 ]
+  [ -e "$h/reloaded" ]
+  HOME="$h" PATH="$h/bin:$PATH" python3 -c 'import json,sys,subprocess; sys.exit(subprocess.call(json.loads(sys.argv[1])))' "$(sed -n 's/^command: //p' <<<"$output" | tail -n 1)"
+  [ ! -e "$h/.config/roninos/primary-screen" ]
+  rm -rf "$h"
 }
