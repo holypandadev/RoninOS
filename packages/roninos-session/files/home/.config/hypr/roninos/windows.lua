@@ -38,9 +38,9 @@ hl.on("config.reloaded", function()
     if was == want then return end
     local list = hl.get_windows and hl.get_windows() or {}
     for _, w in pairs(type(list) == "table" and list or {}) do
-        -- a game or a full-screen window keeps its place and size (review 20 Dec: tiled, a game
+        -- a game or a full-screen window (2; 1 is maximized) keeps its place and size (review 20 Dec: tiled, a game
         -- asking for the whole screen was squeezed into half of it)
-        if not always_floats(w.class) and not is_game(w.class) and (w.fullscreen or 0) == 0 then
+        if not always_floats(w.class) and not is_game(w.class) and (w.fullscreen or 0) < 2 then
             if want == "on" and w.floating then
                 hl.dispatch(hl.dsp.window.float({ action = "disable", window = w }))
             elseif want == "off" and not w.floating then

@@ -408,6 +408,10 @@ SH
   ! grep -q '^WantedBy=' "$u" || false
   ! grep -q '^After=roninos-boot-ok' "$u" || false
   [ ! -e /etc/systemd/system/graphical.target.wants/roninos-after-restore.service ]
+  # nor does installing or updating the package start it (second review 20 Dec: debhelper's
+  # postinst started it, so an update through RoninHub could run it before the start was proved)
+  dpkg-deb -e "$(ls "$DEBS"/roninos-snapshots_*_all.deb)" "$W/ctl"
+  ! grep -q 'roninos-after-restore' "$W/ctl/postinst" || false
   mkdir -p "$W/bin"
   printf '#!/bin/sh\necho "editenv $*" >> %s/calls\n' "$W" > "$W/bin/grub-editenv"
   printf '#!/bin/sh\necho "systemctl $*" >> %s/calls\n' "$W" > "$W/bin/systemctl"

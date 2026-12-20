@@ -406,6 +406,8 @@ EOS
   ! grep -q 'dpkg --purge' "$CALLS" || false
   ! grep -q ' install ' "$CALLS" || false
   [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  # and RoninHub offers the driver afterwards, as after any other failure (second review 20 Dec)
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
   # stopped while the stick's driver goes in (DKMS's build turned off then): turned on again, DNS back
   rm -f "$CALLS" "$T/after"
   sed -i 's/exit 100 ;; esac/exit 0 ;; esac/' "$fake/chroot"

@@ -1807,6 +1807,39 @@ private slots:
         QTRY_COMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
         QCOMPARE(notifier->titles.size(), 1);
     }
+    // second review 20 Dec: a later restart for something else (a staged update) took the reason's
+    // place, and the driver just put in showed as one that didn't start
+    void a_driver_put_in_this_session_waits_for_the_restart_whatever_asks_for_it_next()
+    {
+        QFile::remove(restartFile());
+        wireRestart();
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        debs->installedList.insert("roninos-nvidia", "620.70.10+5");
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
+        {
+            QFile f(restartFile());   // the reason a staged update then left, as RoninHub writes it
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("boot-1\nRestart your PC to finish updating RoninOS\n");
+        }
+        hub->setRestartState(restartFile(), "boot-1");
+        QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish updating RoninOS"));
+        QVERIFY2(!driverRow().value("detail").toString().contains("didn't start"), qPrintable(driverRow().value("detail").toString()));
+        QVERIFY(!driverRow().value("failed").toBool());
+    }
+    // second review 20 Dec: Install goes to the branch already in only when apt still has it
+    void install_goes_to_a_branch_apt_still_has()
+    {
+        debs->candidates["roninos-nvidia"] = "620.70.10+5";   // 580 is in, and gone from apt
+        debs->candidates.remove("roninos-nvidia-legacy");
+        debs->installedList.insert("roninos-nvidia-legacy", "580.196.11+5");
+        machine(rtx3080("nouveau"));
+        hub->load();
+        hub->installDriver(0);
+        QVERIFY2(debs->calls.contains("driver nvidia"), qPrintable(debs->calls.join(", ")));
+    }
     void deb_install_asks_only_when_reboot_required_exists()
     {
         QFile::remove(restartFile());

@@ -33,7 +33,9 @@ inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 installed() { inroot dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | sort; }
 before=$(installed)
 # nothing listed (dpkg failed): every package would count as the driver's in undo (review 20 Dec)
-[ -n "$before" ] || { echo "roninos-install-nvidia: could not list the new system's packages: Nvidia's driver was not put in" >&2; exit 1; }
+# (marked pending, so RoninHub offers the driver, as after any other failure: second review 20 Dec)
+[ -n "$before" ] || { mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"
+  echo "roninos-install-nvidia: could not list the new system's packages: Nvidia's driver was not put in" >&2; exit 1; }
 # Whatever went in of the driver comes out again: an apt cut off (by the time limit, a lost
 # connection) leaves dpkg half done, and Nvidia's libraries without its kernel module.
 undo() {

@@ -1,7 +1,8 @@
 dms (2.2.0+roninos3) trixie; urgency=medium
 
-  * A main screen that is unplugged leaves the bar, dock, notifications
-    and lock screen on the screens left, not on none.
+  * A main screen that is unplugged leaves the main bar, the dock and the
+    lock screen on the screens left, not on none, and notifications on one.
+    A bar or dock turned off stays off.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
 

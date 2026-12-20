@@ -7,6 +7,8 @@ roninhub (0.1.24) trixie; urgency=medium
   * Apps open without holding the window; apt and gio are read in English
     even with LANGUAGE set; removing Firefox warns only if it is the default
     browser; light and dark follow the shell even when its folder came later.
+  * A driver put in waits for the restart whatever asks for one next, and
+    Install goes to the branch already in only while apt still has it.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
 
