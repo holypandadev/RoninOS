@@ -33,4 +33,22 @@ hl.config({
 })
 -- The screens as in the session (owner 18 Dec): each at its own resolution and best refresh rate, at a
 -- scale for its size, and the focus on the best one (no account here, so no main screen chosen).
-pcall(function() dofile("/usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua") end)
+local ok, M = pcall(dofile, "/usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua")
+-- The password box goes to the main screen chosen in Settings > Displays (greeter-start writes it to
+-- this account's ~/.config/roninos/primary-screen). dms-greeter draws it on the first screen Qt
+-- lists, the first output Hyprland announced, and reads no setting for it (audit 20 Dec: the box
+-- stayed on the first connector). So the other screens are off until Hyprland has started and on
+-- again then: their outputs come after the main one's. A main screen not plugged in changes nothing.
+if ok and type(M) == "table" and M.primary then
+	local started, held = false, {}
+	hl.on("monitor.added", function(m)
+		if started or not (m and m.name) or m.name == M.primary then return end
+		held[#held + 1] = m
+		hl.monitor({ output = m.name, disabled = true })
+	end)
+	hl.on("hyprland.start", function()
+		started = true
+		for _, m in ipairs(held) do M.apply(m) end
+		held = {}
+	end)
+end

@@ -253,7 +253,7 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   grep -qx 'TimeoutStopSec=30min' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
   # SIGTERM to the helper alone, which waits for apt; apt and dpkg are not stopped halfway (audit 18 Dec)
   grep -qx 'KillMode=mixed' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
-  # stopped before the network at shutdown (Fable 18 Dec); the running system's view of both is checked
+  # stopped before the network at shutdown (audit 18 Dec); the running system's view of both is checked
   # in the VM install test (systemctl show)
   grep -qx 'After=network.target' "$X/usr/lib/systemd/system/roninhub-helper.service.d/20-roninos-timeouts.conf"
 }
@@ -386,7 +386,7 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   su nobody -s /bin/sh -c "PATH=$W/bin:\$PATH timeout 6 $X/usr/lib/roninos/oom-notice" 3>&- 4>&- &
   sleep 2
   su nobody -s /bin/sh -c 'dbus-send --system / net.nuetzlich.SystemNotifications.Notify string:earlyoom "string:Low memory! Killing process 1234 firefox-esr"'
-  # a program's name is any text: the notification's markup is escaped (Fable 18 Dec)
+  # a program's name is any text: the notification's markup is escaped (audit 18 Dec)
   su nobody -s /bin/sh -c 'dbus-send --system / net.nuetzlich.SystemNotifications.Notify string:earlyoom "string:Low memory! Killing process 99 <b>x&y</b>"'
   wait || true
   [ ! -s "$W/dbus.pid" ] || kill "$(cat "$W/dbus.pid")" 2>/dev/null || true

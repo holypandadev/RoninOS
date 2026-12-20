@@ -15,7 +15,7 @@ dir=${XDG_RUNTIME_DIR:-/tmp}/roninos-installer
 rm -rf "$dir"; mkdir -p -m 700 "$dir"
 export RONINOS_INSTALLER_RESTART_DIR="$dir"
 # created by the installer at the first key or mouse use: until then the one-screen helper tries each
-# screen in turn (Fable 18 Dec)
+# screen in turn (audit 18 Dec)
 export RONINOS_INSTALLER_INPUT="$XDG_RUNTIME_DIR/roninos-installer-input"
 # A keyboard that cannot type Latin letters runs with English (US) beside it (roninos-keyboard-xkb).
 xkb=${RONINOS_KEYBOARD_XKB:-/usr/lib/roninos-installer/roninos-keyboard-xkb}
@@ -58,7 +58,7 @@ if [ -n "$text" ]; then
     # the kernel's messages go to this console and would print over the installer (review 18 Dec)
     sudo -n dmesg -n 1 </dev/null 2>/dev/null || true
     # a font with Greek and Cyrillic letters (the kernel's has neither); names in other scripts are
-    # given in English (regional.py, Fable 18 Dec)
+    # given in English (regional.py, audit 18 Dec)
     sudo -n setfont Uni2-VGA16 </dev/null 2>/dev/null || true
     runs=0 failed=0
     while :; do

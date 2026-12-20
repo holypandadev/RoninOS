@@ -3,7 +3,7 @@
 
 The installed system reads the clock as local time next to Windows (/etc/adjtime LOCAL), but the live
 session kept it in UTC: while its clock is synchronised the kernel writes UTC to it every 11 minutes,
-so both systems would start hours off until synchronised (Fable 18 Dec). So: stop the live session's
+so both systems would start hours off until synchronised (audit 18 Dec). So: stop the live session's
 time sync (systemd-timesyncd: stopped, not "timedatectl set-ntp false", which makes systemd reload
 itself under the installer; CI 18 Dec), mark the kernel's clock unsynchronised (or it writes UTC
 again before the restart), then write local time with hwclock (util-linux-extra). Each step that

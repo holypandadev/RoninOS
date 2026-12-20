@@ -12,6 +12,8 @@ local function proxy() return setmetatable({}, { __index = function() return pro
 hl = setmetatable({
   config = function(t) merge(cfg, t) end,
   window_rule = function(r)
+    -- a rule on the content type, not a class, shows as content:<type>
+    if r.match and not r.match.class and r.match.content then r.match.class = "content:" .. r.match.content end
     if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") end
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
     if r.tile then tiles[#tiles + 1] = r.match.class end
@@ -28,6 +30,8 @@ hl = setmetatable({
     -- one given a window also prints "target <name> <class>"
     return setmetatable({}, { __index = function(_, b) return function(t)
       local name = a .. "." .. b
+      -- HL_SHOW_ARGS: a resize also prints "resize <x> <y>"
+      if os.getenv("HL_SHOW_ARGS") and name == "window.resize" and type(t) == "table" then print("resize " .. tostring(t.x) .. " " .. tostring(t.y)) end
       if type(t) == "table" and type(t.window) == "table" then
         return setmetatable({ name = name, class = t.window.class }, { __tostring = function(d) return d.name end })
       end

@@ -11,7 +11,7 @@ left out while its lid is closed. When the screens cannot be listed or changed, 
 all the same. When the laptop's own screen was chosen (its lid open) and nobody is at it (no key or
 mouse used yet: RONINOS_INSTALLER_INPUT, which the installer creates, does not exist), it tries the
 next screen every RONINOS_SCREEN_ROTATE seconds, all of them in turn: a broken panel must not hide the
-installer (Fable 18 Dec). A monitor chosen stays: someone reading the first screen keeps it.
+installer (audit 18 Dec). A monitor chosen stays: someone reading the first screen keeps it.
 """
 import glob, json, os, subprocess, sys, time
 

@@ -37,10 +37,12 @@ function M.scale(m)
     return M.whole(pw, ph, want)
 end
 
--- Some TVs and projectors give their shape for their size: 16:9 or 16:10, in centimetres or
--- millimetres (160x90 mm would be a 7" screen, at scale 2). Taken as no size (review 20 Dec).
+-- Some TVs and projectors give their shape for their size: 16:9, 16:10, 4:3 or 5:4, in centimetres
+-- or millimetres (160x90 mm would be a 7" screen, at scale 2). Taken as no size (review 20 Dec; 4:3
+-- and 5:4, audit 20 Dec). A real screen that size is big enough to be at 1 anyway.
 function M.shape_only(w, h)
-    for _, s in ipairs({ { 16, 9 }, { 16, 10 }, { 160, 90 }, { 160, 100 }, { 1600, 900 }, { 1600, 1000 } }) do
+    for _, s in ipairs({ { 16, 9 }, { 16, 10 }, { 160, 90 }, { 160, 100 }, { 1600, 900 }, { 1600, 1000 },
+                         { 4, 3 }, { 5, 4 }, { 40, 30 }, { 50, 40 }, { 400, 300 }, { 500, 400 } }) do
         if w == s[1] and h == s[2] then return true end
     end
     return false
@@ -88,8 +90,9 @@ if type(list) == "table" then
 end
 
 -- The main screen (Settings > Displays > Main screen writes its name here): desktops 1-3 live on it
--- and the focus starts there, so apps open on it. None chosen: the focus starts on the best screen,
--- the one with the most pixels and then the highest refresh rate.
+-- and the focus starts there, so apps open on it. None chosen, or the chosen one not plugged in: the
+-- focus starts on the best screen, the one with the highest refresh rate and then the most pixels
+-- (owner 20 Dec: a 1440p monitor at 144 Hz over a 4K TV at 60 Hz).
 local function read_primary()
     local f = io.open((os.getenv("HOME") or "") .. "/.config/roninos/primary-screen")
     if not f then return nil end
@@ -108,10 +111,21 @@ function M.best(list)
     local best, key
     for _, m in pairs(list or {}) do
         local w, h, r = M.native(m)
-        local k = { (tonumber(w or m.width) or 0) * (tonumber(h or m.height) or 0), tonumber(r or m.refresh_rate) or 0 }
+        -- whole hertz: 143.91 and 144 are the same rate
+        local k = { math.floor((tonumber(r or m.refresh_rate) or 0) + 0.5), (tonumber(w or m.width) or 0) * (tonumber(h or m.height) or 0) }
         if not key or k[1] > key[1] or (k[1] == key[1] and k[2] > key[2]) then best, key = m, k end
     end
     return best and best.name
+end
+
+-- the main screen if it is plugged in, else the best one (audit 20 Dec: an unplugged main screen kept
+-- the focus and Xwayland's primary output pointing at nothing)
+function M.main_or_best(list)
+    local want = read_primary()
+    for _, m in pairs(list or {}) do
+        if want and m.name == want then return want end
+    end
+    return M.best(list)
 end
 
 -- X11 apps and games (Wine/Proton) take Xwayland's primary output as the main screen: its
@@ -122,7 +136,7 @@ end
 -- screen asked for last wins (review 20 Dec).
 function M.x11_primary()
     -- read again: Settings may have changed the main screen since the session started
-    local target = read_primary() or M.best(hl.get_monitors and hl.get_monitors())
+    local target = M.main_or_best(hl.get_monitors and hl.get_monitors())
     if not (target and target:match("^[%w%-_.]+$")) then return end
     -- (the name is checked above: nothing in it the shell would read)
     hl.exec_cmd("sh -c 'f=${XDG_RUNTIME_DIR:-/tmp}/roninos-x11-primary; echo $$ > \"$f\"; " ..
@@ -130,8 +144,9 @@ function M.x11_primary()
         "xrandr --output " .. target .. " --primary 2>/dev/null && exit 0; sleep 0.25; done'")
 end
 hl.on("config.reloaded", function() M.x11_primary() end)
+hl.on("monitor.removed", function() M.x11_primary() end)
 hl.on("hyprland.start", function()
-    local target = M.primary or M.best(hl.get_monitors and hl.get_monitors())
+    local target = M.main_or_best(hl.get_monitors and hl.get_monitors())
     if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end
     M.x11_primary()
 end)

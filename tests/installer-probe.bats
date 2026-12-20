@@ -1184,7 +1184,7 @@ EOF2
 }
 
 @test "the install itself refuses the live system's disks with the same helper (audit 18 Dec)" {
-  # the install's own check runs (Fable 18 Dec: this was a grep), with the helper beside it as in the
+  # the install's own check runs (audit 18 Dec: this was a grep), with the helper beside it as in the
   # package; a whole install needs a real block device, which this container has none of
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   check=$(sed -n '/^while read -r live_disk; do$/,/roninos-live-disks")$/p' "$b")
@@ -1210,7 +1210,7 @@ echo accepted'
   [ "$(jq -c '.tooSmall' <<<"$output")" = "[{\"path\":\"/dev/vdc\",\"model\":\"Small\",\"size\":$((20*G))}]" ]
 }
 
-@test "a USB stick is never the disk blamed for being too small: the PC's own disk may just be unseen (Fable 18 Dec)" {
+@test "a USB stick is never the disk blamed for being too small: the PC's own disk may just be unseen (audit 18 Dec)" {
   # the internal NVMe hidden (Intel RST/VMD), an 8 GB stick and a small USB disk that says it is not
   # removable: "Your disk is too small" pointed at the stick
   cat > "$fake/lsblk.json" <<'EOF2'
@@ -1265,7 +1265,7 @@ EOF2
   [ "$(grep -n 'mount "$esp" "$T/boot/efi"' "$b" | cut -d: -f1)" -lt "$(grep -n '^windows_on_pc() {' "$b" | cut -d: -f1)" ]
 }
 
-@test "with Windows on the PC, the PC's clock itself is put on local time at the end, the live session's sync stopped first (Fable 18 Dec)" {
+@test "with Windows on the PC, the PC's clock itself is put on local time at the end, the live session's sync stopped first (audit 18 Dec)" {
   h="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-rtc-local"
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   bin=$(mktemp -d)

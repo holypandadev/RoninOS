@@ -145,6 +145,9 @@ source = "dsc"
 # Broadcom's wl WiFi driver (non-free, Broadcom's own object file + GPL glue), DKMS; sid's builds for kernel 7.x
 dsc = "https://deb.debian.org/debian/pool/non-free/b/broadcom-sta/broadcom-sta_6.30.223.271-33.dsc"
 sha256 = "3dc04b0560451de37f44a92c4e2440750e557e620cc85e54976c7921ed412002"
+# sha256 of packages/broadcom-sta/patches/*.patch (name order); a change to them needs rev raised
+patches = "94f3803e914a51014b285676a41c08a00872ebf6c302cd9e860c921c830ab8b8"
+rev = 1
 
 [deb.v4l2loopback]
 dsc = "https://deb.debian.org/debian/pool/main/v/v4l2loopback/v4l2loopback_0.15.4-2.dsc"
@@ -157,6 +160,9 @@ source = "dsc"
 # Xbox Wireless Adapter driver (GPL-2+), DKMS; trixie has no xone-dkms
 dsc = "https://deb.debian.org/debian/pool/main/x/xone-dkms/xone-dkms_0.5.8-2.dsc"
 sha256 = "c8e409b8374b6e981a48f2f1b1b983df600cde9a9527d0811f85bce8c21f3ffc"
+# sha256 of packages/xone-dkms/patches/*.patch (name order); a change to them needs rev raised
+patches = "4aaba57bc135b7105a4f502a93b4065523a44e9f629b18d9dbe526d12bda1751"
+rev = 1
 # its Debian source package (the .dsc and the files it lists), published next to the packages
 # (tools/publish-sources.sh): GPL-2+
 source = "dsc"
@@ -168,6 +174,9 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 [deb.hyprland]
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
+# sha256 of packages/hyprland/patches/*.patch (name order); a change to them needs rev raised
+patches = "98ff00c170bbe59a117ec44123cdf980062467112981a7ce8ad708f8d05e04b9"
+rev = 2
 # its Debian source package (the .dsc and the files it lists), published next to the packages
 # (tools/publish-sources.sh): an LGPL-2.1+ protocol is built in
 source = "dsc"

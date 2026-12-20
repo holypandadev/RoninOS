@@ -353,11 +353,55 @@ cache_pkg() {
   src=$(mktemp -d); echo one > "$src/one.txt"
   s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
   sd=$(make_dsc "$src")
-  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-patched]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd" > "$OUT/versions.toml"
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-patched]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\npatches = "%s"\n' "$src" "$s1" "$src" "$sd" "$(cat tests/fixtures/deb-patched/patches/*.patch | sha256sum | cut -d' ' -f1)" > "$OUT/versions.toml"
   VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
   VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
   [ "$status" -eq 0 ]
   [ "$(dpkg-deb -f "$OUT/deb-dummy_2.0~roninos13+1_all.deb" Description | head -n 1)" = "test, patched by RoninOS" ]
+}
+
+@test "[deb.*] a change to its patches needs a new version: the build stops until rev is raised (audit 20 Dec)" {
+  # every rebuild was <version>~roninos13+1: a new patch (Hyprland's) kept the version, so apt on an
+  # installed PC saw nothing to update
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
+  sd=$(make_dsc "$src")
+  sum=$(cat tests/fixtures/deb-patched/patches/*.patch | sha256sum | cut -d' ' -f1)
+  base=$(printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-patched]\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd")
+  printf '%s\n' "$base" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  # no sum recorded for its patches: refused, saying what to do
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"patches of deb-patched changed"* ]]
+  [[ "$output" == *"$sum"* ]]
+  # a sum that is not theirs: refused too
+  printf '%s\npatches = "%064d"\nrev = 2\n' "$base" 0 > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"patches of deb-patched changed"* ]]
+  # their sum, with rev raised: built as +2
+  printf '%s\npatches = "%s"\nrev = 2\n' "$base" "$sum" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  [ "$status" -eq 0 ]
+  [ -f "$OUT/deb-dummy_2.0~roninos13+2_all.deb" ]
+}
+
+@test "every [deb.*] package with patches records their sum in versions.toml" {
+  python3 - <<'PY'
+import tomllib, glob, hashlib, os, sys
+d = tomllib.load(open("versions.toml", "rb")).get("deb", {})
+bad = []
+for name, e in d.items():
+    ps = sorted(glob.glob(f"packages/{name}/patches/*.patch"))
+    if not ps:
+        if "patches" in e: bad.append(f"{name}: patches recorded but none in packages/{name}/patches")
+        continue
+    s = hashlib.sha256(b"".join(open(p, "rb").read() for p in ps)).hexdigest()
+    if e.get("patches") != s: bad.append(f"{name}: patches = {e.get('patches')}, the files give {s}")
+    if not isinstance(e.get("rev", 1), int) or e.get("rev", 1) < 1: bad.append(f"{name}: bad rev")
+print("\n".join(bad)); sys.exit(1 if bad else 0)
+PY
 }
 
 @test "[deb.*] refuses a .dsc whose sha256 does not match" {

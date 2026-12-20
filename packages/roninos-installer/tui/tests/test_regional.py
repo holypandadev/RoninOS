@@ -81,7 +81,7 @@ def _locale(d, name, lang_name, country_name, language, territory):
 
 def test_on_the_text_console_names_it_cannot_draw_are_in_english(tmp_path):
     # the console's font has Latin, Greek and Cyrillic letters only: "日本語" or "العربية" were
-    # drawn as boxes (Fable 18 Dec); search still finds the native name
+    # drawn as boxes (audit 18 Dec); search still finds the native name
     loc = tmp_path / "locales"
     loc.mkdir()
     _locale(loc, "ja_JP", "日本語", "日本", "Japanese", "Japan")

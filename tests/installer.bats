@@ -149,7 +149,7 @@ sized() { # <name> <width> <height> <mm wide> <mm tall>
   [ ! -s "$d/log" ]
 }
 
-@test "a TV that gives its shape instead of its size (160 x 90 mm) is still a TV (Fable 18 Dec)" {
+@test "a TV that gives its shape instead of its size (160 x 90 mm) is still a TV (audit 18 Dec)" {
   one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
   d=$(mktemp -d); fake_randr "$d"
   for shape in "160 90" "16 9" "160 100" "16 10"; do
@@ -159,7 +159,7 @@ sized() { # <name> <width> <height> <mm wide> <mm tall>
   done
 }
 
-@test "a laptop's own screen chosen and nobody at it: after a while the installer tries the next one, until a key or the mouse is used (Fable 18 Dec)" {
+@test "a laptop's own screen chosen and nobody at it: after a while the installer tries the next one, until a key or the mouse is used (audit 18 Dec)" {
   # a laptop with its lid open whose panel is broken, a monitor beside it: the panel is chosen first
   one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
   d=$(mktemp -d); fake_randr "$d"; mkdir -p "$d/lid/LID0"; echo "state:      open" > "$d/lid/LID0/state"
@@ -308,7 +308,7 @@ print(len(got))'
   [ ! -s "$BATS_TEST_TMPDIR/bad" ]
 }
 
-@test "a language written in Latin letters never preselects a keyboard that cannot type them (Fable 18 Dec: Malay got Jawi)" {
+@test "a language written in Latin letters never preselects a keyboard that cannot type them (audit 18 Dec: Malay got Jawi)" {
   command -v xkbcli >/dev/null || { apt-get update -qq; apt-get install -y -qq --no-install-recommends libxkbcommon-tools xkb-data >/dev/null; }
   [ -s /usr/share/i18n/SUPPORTED ] || { apt-get update -qq; apt-get install -y -qq --no-install-recommends locales >/dev/null; }
   run python3 - "$BATS_TEST_DIRNAME/../packages/roninos-installer/tui" <<'PY'
@@ -370,7 +370,7 @@ SH
 @test "the installed system keeps English (US) beside a non-Latin keyboard: /etc/default/keyboard from the same rule (audit 18 Dec)" {
   b="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   k="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-keyboard-xkb"
-  # the install's own lines run (Fable 18 Dec: this was a grep): the keyboard rule, then the file
+  # the install's own lines run (audit 18 Dec: this was a grep): the keyboard rule, then the file
   rule=$(sed -n '/^xkbout=\$(/,/^xkb_layout=/p' "$b")
   write=$(sed -n '/^cat > "\$T\/etc\/default\/keyboard" <<EOF$/,/^EOF$/p' "$b")
   [ "$(wc -l <<<"$rule")" -eq 2 ]
@@ -413,7 +413,7 @@ SH
   echo "$output"
   # the kernel's messages would print over the installer (review 18 Dec): errors only
   [ "${lines[0]}" = "sudo -n dmesg -n 1: " ]
-  # a font with Greek and Cyrillic letters (Fable 18 Dec: "Русский" was not drawn)
+  # a font with Greek and Cyrillic letters (audit 18 Dec: "Русский" was not drawn)
   [ "${lines[1]}" = "sudo -n setfont Uni2-VGA16: " ]
   [ "${lines[2]}" = "installer 1 TERM=linux text=1 layout=us" ]
   # the keyboard chosen: the console types on it too (Russian with English beside it)
@@ -440,7 +440,7 @@ SH
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
     RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=3 sh "$s"
   [[ $output == *"The installer could not start."* ]]
-  # "Close" after a failed install, three times: not an installer that could not start (Fable 18 Dec)
+  # "Close" after a failed install, three times: not an installer that could not start (audit 18 Dec)
   printf '#!/bin/sh\nexit 3\n' > "$bin/roninos-installer"
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live roninos.text" RONINOS_DRI="$dri" \
     RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" RONINOS_INSTALLER_TEXT_RUNS=4 sh "$s"
