@@ -10,4 +10,12 @@ if [ "$1" = configure ] && { [ -z "$2" ] || [ -e /var/lib/roninos-nvidia-legacy/
     nvidia-suspend-then-hibernate.service >/dev/null
   rm -f /var/lib/roninos-nvidia-legacy/suspend-units-off
 fi
+# 580's nvidia-persistenced enables itself for every boot, and fails there with no Nvidia card or
+# driver. 620's package never enables it: its udev rule starts it when an Nvidia card shows up, at
+# boot or later. 580 the same way (61-roninos-nvidia-persistenced.rules): turned off here once, on
+# the first install or from a version that left it on; Nvidia's upgrades then keep it off
+# (deb-systemd-helper's was-enabled).
+if [ "$1" = configure ] && { [ -z "$2" ] || dpkg --compare-versions "$2" lt 580.196.11+6; }; then
+  deb-systemd-helper disable nvidia-persistenced.service >/dev/null 2>&1 || true
+fi
 #DEBHELPER#

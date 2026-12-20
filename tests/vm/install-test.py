@@ -31,6 +31,8 @@ the driver must have come from the USB stick (review 20 Dec: with internet eithe
 INSTALL_TEST_NVIDIA=internet hides the stick's copy, so the 620 driver must come from the RoninOS
 repository; INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580
 branch, its version pin first, from the internet (audit 20 Dec: neither path was tested end to end).
+INSTALL_TEST_NVIDIA_DEBS=<dir> (internet and 580): the build's roninos-nvidia* packages in <dir>
+replace the published ones the install took, so the test runs the change under test.
 
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
 the keyboard as a person would, from the language to "Erase and install", and checks that the USB
@@ -78,6 +80,12 @@ def check(ok, what):
     log(("ok   " if ok else "FAIL ") + what)
     if not ok: failures.append(what)
     return ok
+
+
+def no_failed_services(what):
+    """Checks that no systemd unit failed, naming each one that did in the check and the log."""
+    names = sh.run("systemctl --failed --no-legend --plain | awk '{print $1}'").split()
+    check(not names, what + (" (failed: " + " ".join(names) + ")" if names else ""))
 
 
 def login_screen_up(t=180):
@@ -219,7 +227,12 @@ def stop(q, sh=None):
     except subprocess.TimeoutExpired: q.kill(); q.wait()
 
 
-XFER = ["-virtfs", f"local,path={os.environ['INSTALL_TEST_XFER']},mount_tag=xfer,security_model=none"] if os.environ.get("INSTALL_TEST_XFER") else []
+NVDEBS = os.environ.get("INSTALL_TEST_NVIDIA_DEBS", "")
+NV_BUILT = []   # (package, version) of the build's Nvidia packages put in the installed system
+if NVDEBS and os.environ.get("INSTALL_TEST_XFER"):
+    sys.exit("INSTALL_TEST_NVIDIA_DEBS and INSTALL_TEST_XFER both share /mnt/x: set one")
+_xfer = os.environ.get("INSTALL_TEST_XFER") or NVDEBS
+XFER = ["-virtfs", f"local,path={_xfer},mount_tag=xfer,security_model=none"] if _xfer else []
 OVMF = "/usr/share/OVMF"
 subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", DISK, {"whole": "64G", "alongside": "160G"}.get(MODE, "100G")], check=True)
 vars1 = f"{OUT}/vars-install.fd"; shutil.copy(f"{OVMF}/OVMF_VARS_4M.fd", vars1)
@@ -499,6 +512,19 @@ if NVIDIA:
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
           "the NVIDIA driver's modules were built into the new system")
     check(sh.run(f"chroot /mnt/t dpkg -l {NV_PKG} 2>/dev/null | grep -c '^ii' || true").strip() == "1", f"{NV_PKG} is installed")
+    if NVDEBS:
+        # The internet gives the published RoninOS packages; the change under test may be in its own
+        # roninos-nvidia* packages (audit 20 Dec: a fix to 580's was never what this test ran). Each
+        # one the install put in is replaced by the build's, before the new system first starts.
+        out = sh.run("mkdir -p /mnt/x; mountpoint -q /mnt/x || mount -t 9p -o trans=virtio xfer /mnt/x; "
+                     "for f in /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "
+                     "chroot /mnt/t dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'install ok installed' || continue; "
+                     "cp $f /mnt/t/tmp/nv.deb && chroot /mnt/t dpkg -i /tmp/nv.deb >/dev/null 2>&1; rm -f /mnt/t/tmp/nv.deb; "
+                     "[ \"$(chroot /mnt/t dpkg-query -W -f='${Version}' $p)\" = \"$v\" ] && echo \"$p=$v\" || echo \"NOT $p=$v\"; done", 600)
+        log("this build's Nvidia packages: " + out.replace("\n", " "))
+        NV_BUILT = re.findall(r"^(roninos-nvidia\S*)=(\S+)$", out, re.M)
+        check(re.search(re.escape(NV_PKG) + "=", out) is not None and "NOT " not in out,
+              "this build's own roninos-nvidia packages replace the published ones")
     if NVIDIA == "580":
         check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia-legacy-pin roninos-nvidia nvidia-kernel-open-dkms 2>/dev/null | grep '^ii' | awk '{print $2}' | tr '\\n' ' '").strip()
               == "roninos-nvidia-legacy-pin", "580's version pin is in, and nothing of 620")
@@ -701,7 +727,15 @@ log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))
 LOG.write(sh.run("systemctl --failed --no-legend --plain 2>&1; journalctl -b -p err --no-pager 2>&1 | tail -n 30") + "\n")
-check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "no service failed during start-up")
+if NVDEBS and NVIDIA in ("internet", "580"):
+    # the count below is of this start, the first one with this build's Nvidia packages in
+    running = sh.run("dpkg-query -W -f='${Package}=${Version}\\n' 'roninos-nvidia*' 2>/dev/null")
+    log("Nvidia packages in the started system: " + running.replace("\n", " "))
+    check(bool(NV_BUILT) and all(f"{p}={v}" in running.split() for p, v in NV_BUILT),
+          "the started system runs this build's roninos-nvidia packages")
+    if NVIDIA == "580":
+        LOG.write(sh.run("systemctl is-enabled nvidia-persistenced.service 2>&1; systemctl is-active nvidia-persistenced.service 2>&1") + "\n")
+no_failed_services("no service failed during start-up")
 # Debian's security fixes reach the installed PC: the source automatic updates take them from (audit
 # 18 Dec: no test looked at it)
 srcs = sh.run("cat /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null")
@@ -844,7 +878,7 @@ if MODE == "whole":
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are as they were left")
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
     check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
-    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed starting the earlier version")
+    no_failed_services("nothing failed starting the earlier version")
     check(login_screen_up(), "the login screen is up on the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
@@ -866,7 +900,7 @@ if MODE == "whole":
         time.sleep(5)
     check("@previous" not in sh.run("btrfs subvolume list / 2>&1"), "the replaced system is deleted after a good start")
     check("roninos_boot=ok" in sh.run(f"grub-editenv {env_file} list"), "this start is marked good")
-    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed after keeping the earlier version")
+    no_failed_services("nothing failed after keeping the earlier version")
     qmp.shot("19-after-keep")
 stop(q, sh)
 
@@ -923,7 +957,7 @@ if MODE == "whole":
     # was before (ok): read what is on the disk
     check(settles("sync; echo 3 > /proc/sys/vm/drop_caches; " + env_list, "roninos_boot=ok"),
           "the wake-up counts as a good start: no failure menu next time")
-    check(sh.run("systemctl --failed --no-legend --plain | wc -l") == "0", "nothing failed after waking up")
+    no_failed_services("nothing failed after waking up")
     time.sleep(5); qmp.shot("21-after-resume")
     stop(q, sh)
 
