@@ -4,7 +4,7 @@
 # driver, the driver going away, and a card found with no driver (620's own rule turned off) do not.
 # Needs DEBS=<built .debs>, NVDEBS=<the mirrored Nvidia .debs> and a container that may mount
 # (a private mount namespace over /sys and the rules folders):
-#   docker run --rm --privileged -v "$PWD:/src" -w /src roninos-build env DEBS=out/debs NVDEBS=out/debs bats tests/nvidia-udev.bats
+#   docker run --rm --privileged -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -v "$PWD/tools/hooks:/src/tools/hooks:ro" -w /src roninos-build env DEBS=out/debs NVDEBS=out/debs bats tests/nvidia-udev.bats
 # Without those it fails, never skips: CI runs it on every change (audit 20 Dec).
 
 setup() {
