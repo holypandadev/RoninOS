@@ -366,10 +366,13 @@ EOL
   setup_home
   mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
   wins="{ { class = 'org.gnome.Nautilus', floating = true }, { class = 'steam_app_1422450', floating = true },
-          { class = 'mpv', floating = true, fullscreen = 2 }, { class = 'org.gnome.Calculator', floating = true } }"
+          { class = 'mpv', floating = true, fullscreen = 2 }, { class = 'org.gnome.Calculator', floating = true },
+          { class = 'org.gnome.TextEditor', floating = true, fullscreen = 1 } }"
   out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"
   grep -qx 'target window.float org.gnome.Nautilus' <<<"$out"
-  [ "$(grep -c '^target ' <<<"$out")" = 1 ]
+  # a maximized window (fullscreen 1, the title bar's button) is tiled like the rest (second review)
+  grep -qx 'target window.float org.gnome.TextEditor' <<<"$out"
+  [ "$(grep -c '^target ' <<<"$out")" = 2 ]
   [ "$(cat "$home/.cache/roninos/tiling.applied")" = on ]
   # a reload with the switch as it was (DMS reloads too): nothing moves
   out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"

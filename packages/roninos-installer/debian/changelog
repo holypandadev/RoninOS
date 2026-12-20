@@ -2,7 +2,8 @@ roninos-installer (0.1.17) trixie; urgency=medium
 
   * Modules are signed with the system's key only when the install made it,
     and DKMS's own copies are signed too, so a rebuild does not undo it.
-  * The Nvidia step never removes packages when it cannot list them, and a
+  * The Nvidia step never removes packages when it cannot list them (the
+    driver is then left for RoninHub to offer), and a
     stop half way puts DKMS and the DNS file back as they were.
   * A disk started from its fallback path keeps that path current on updates.
 

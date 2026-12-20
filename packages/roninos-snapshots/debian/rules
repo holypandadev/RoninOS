@@ -34,4 +34,6 @@ override_dh_auto_install:
 
 override_dh_installsystemd:
 	dh_installsystemd --name=roninos-boot-ok
-	dh_installsystemd --name=roninos-after-restore
+	# started only by boot-ok once the start is proved good: never by installing or updating this
+	# package (second review 20 Dec)
+	dh_installsystemd --no-start --no-enable --name=roninos-after-restore

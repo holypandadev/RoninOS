@@ -478,6 +478,10 @@ EOS
   : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]
   ! grep -q -- '-c' "$W/calls" || false
   : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; [ ! -s "$W/calls" ]
+  # never for good (second review 20 Dec: a firmware that lost it after two hangs in a row, or a
+  # RoninOS started from another system's boot menu, was left without it): asked again a week later
+  rm "$W/drop"; touch -d '8 days ago' "$W/state/boot-entry-refused"
+  : > "$W/calls"; run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"
   # a firmware that keeps it: lost once later (a hang), it is made again
   boot_rig
   run check_entry; [ "$status" -eq 0 ]; grep -q -- '-c' "$W/calls"

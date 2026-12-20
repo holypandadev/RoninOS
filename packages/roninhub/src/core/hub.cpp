@@ -1533,8 +1533,9 @@ void Hub::installDriver(int index)
 // review 20 Dec), otherwise the one made for the card
 QString Hub::driverToInstall(const Gpu &g) const
 {
+    // the branch already in, while apt still has it (second review 20 Dec)
     for (const QString &f : driverChoices(g))
-        if (m_driverPackages.contains(driverPackage(f)))
+        if (m_driverPackages.contains(driverPackage(f)) && m_driverAvailable.value(driverPackage(f)))
             return f;
     return g.flavour;
 }
@@ -1555,9 +1556,12 @@ void Hub::startDriver(int index, const QString &flavour)
     enqueue({driverJobKey(index), [this, flavour]() -> Job * { return m_debs->installDriver(flavour); }, [this, flavour](bool ok) {
         // the helper has already written or cleared the system's mark; this is what shows now. Turned
         // away because DKMS builds nothing: nothing was tried, so no failed install (audit of main 16d13ae)
-        if (ok)
+        if (ok) {
             m_driverFailed.remove(driverPackage(flavour));
-        else if (m_doneRefusal != QLatin1String("DkmsAutoinstallOff"))
+            // put in since this boot: it waits for the restart whatever asks for one next (second
+            // review 20 Dec: a staged update's reason took the place of the driver's)
+            m_driverThisBoot.insert(driverPackage(flavour));
+        } else if (m_doneRefusal != QLatin1String("DkmsAutoinstallOff"))
             m_driverFailed.insert(driverPackage(flavour));
         refreshInstalled();
         if (ok)
