@@ -1,3 +1,10 @@
+roninos-installer (0.1.19) trixie; urgency=medium
+
+  * The PC RoninOS is installed on is recorded for its boot entry, taken by
+    the firmware or not.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 09:12:58 -0400
+
 roninos-installer (0.1.18) trixie; urgency=medium
 
   * The Nvidia driver from the internet is downloaded first (10 minutes at

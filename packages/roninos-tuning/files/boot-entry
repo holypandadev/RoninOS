@@ -23,6 +23,15 @@ case ${pc,,} in
         pc=${pc:+board-$pc} ;;
 esac
 pc=${pc:-unknown}
+# --record first|later: the installer says this PC is RoninOS's and where its entry goes, whether the
+# firmware took the entry or not (audit 20 Dec: one refused at the install, or lost before the first
+# start, was never asked again). Writes nothing to the firmware.
+if [ "${1:-}" = --record ]; then
+    case ${2:-} in first|later) ;; *) echo "boot-entry: --record first|later" >&2; exit 2 ;; esac
+    mkdir -p "${seen%/*}" || exit 1
+    { grep -v "^$pc " "$seen" 2>/dev/null; echo "$pc $2"; } > "$seen.new" && mv -f "$seen.new" "$seen"
+    exit
+fi
 [ -d "${RONINOS_EFI_DIR:-/sys/firmware/efi}" ] || exit 0
 loader='\EFI\RoninOS\shimx64.efi'
 [ -e "$esp/EFI/RoninOS/shimx64.efi" ] || { loader='\EFI\RoninOS\grubx64.efi'; [ -e "$esp/EFI/RoninOS/grubx64.efi" ] || exit 0; }
