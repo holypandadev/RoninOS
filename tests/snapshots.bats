@@ -492,7 +492,7 @@ SH
   run env PATH="$W/bin:$PATH" RONINOS_ESP="$W/esp" RONINOS_RUN="$W/run" "$h" pre hibernate
   [ "$status" -eq 0 ]
   [[ $output == *"is in use and stays mounted"* ]]
-  # it waits a little for whatever uses it first (Fable 18 Dec: one try only)
+  # it waits a little for whatever uses it first (audit 18 Dec: one try only)
   [ "$(wc -l < "$W/umounts")" -eq 5 ]
   # and on waking, it is not written from the old copy: let go first, or the boot mark waits
   rm -f "$W/calls"; touch "$W/env"

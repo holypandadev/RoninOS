@@ -250,7 +250,7 @@ def disks():
         if int(d["size"]) < MIN_RONINOS:
             # said by name, so a PC with only a small disk is not told "no disk found" (audit 18 Dec);
             # an empty card reader (0 bytes) is no disk. A USB stick or disk is never the one blamed: the
-            # PC's own disk may be unseen (Intel RST/VMD) while a stick is plugged in (Fable 18 Dec)
+            # PC's own disk may be unseen (Intel RST/VMD) while a stick is plugged in (audit 18 Dec)
             if int(d["size"]) > 0 and not d.get("rm") and d.get("tran") != "usb":
                 too_small.append({"path": d["path"], "model": (d.get("model") or "Disk").strip(), "size": int(d["size"])})
             continue

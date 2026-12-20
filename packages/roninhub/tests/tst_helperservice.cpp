@@ -518,7 +518,7 @@ private slots:
     }
 
     // At shutdown only installs are waited for: a download (an update staged for the restart) is
-    // cut off at once, and the next try downloads again (Fable 18 Dec)
+    // cut off at once, and the next try downloads again (audit 18 Dec)
     void a_shutdown_does_not_wait_for_a_download()
     {
         const QString apt = fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");

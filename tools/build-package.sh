@@ -12,7 +12,9 @@
 #                                           dropping its single top directory if it has one)
 #   [deb.<name>]  dsc, sha256            -> a Debian source package (normally from sid), the .dsc
 #                                           checksum-verified (it pins its own files), rebuilt for
-#                                           trixie as <version>~roninos13+1 against trixie-backports;
+#                                           trixie as <version>~roninos13+<rev> against trixie-backports;
+#                                           rev (default 1) is raised when its patches change: patches
+#                                           records their sha256 (the files in name order, one stream)
 #                                           the directory needs no debian/ (it holds a README)
 # [pkg.*], [git.*] and [deb.*] sources get the directory's patches/*.patch (-p1) before the build.
 #   no entry                             -> the directory itself is the whole source (native package)
@@ -64,7 +66,7 @@ if name in data.get("pkg", {}):
 elif name in data.get("git", {}):
     e = data["git"][name]; print("git", e["repo"], e["commit"], "-", sep="\t")
 elif name in data.get("deb", {}):
-    e = data["deb"][name]; print("deb", e["dsc"], e["sha256"], "-", sep="\t")
+    e = data["deb"][name]; print("deb", e["dsc"], e["sha256"], f'{e.get("rev", 1)}|{e.get("patches", "")}', sep="\t")
 elif name in data.get("files", {}):
     print("files", "-", "-", "-", sep="\t")
     for f in data["files"][name]["fetch"]:
@@ -113,9 +115,19 @@ case $kind in
     # No --no-check: that would skip the sums. The .dsc's own signature is not needed, its sha256 is pinned.
     dpkg-source --require-strong-checksums -x "$dsc" "$src" >/dev/null 2>"$work/dpkg-source.err" \
       || { cat "$work/dpkg-source.err" >&2; die "cannot unpack $a"; }
+    # The rebuild is <version>~roninos13+<rev>. Its patches are recorded by their sum: a change to
+    # them stops the build until rev is raised, or an installed PC would see no new version and keep
+    # the old build (audit 20 Dec: Hyprland's new patch stayed ~roninos13+1).
+    rev=${c%%|*}; want=${c#*|}
+    [[ $rev =~ ^[1-9][0-9]*$ ]] || die "bad rev '$rev' for $name in versions.toml"
+    have=
+    if compgen -G "$dir/patches/*.patch" >/dev/null; then
+      have=$(LC_ALL=C; cat "$dir"/patches/*.patch | sha256sum | cut -d' ' -f1)
+    fi
+    [ "$have" = "$want" ] || die "the patches of $name changed: raise rev (now $rev) in its [deb.$name] entry in versions.toml and set patches = \"$have\""
     v=$(dpkg-parsechangelog -l "$src/debian/changelog" -S Version)
     (cd "$src" && DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com \
-      dch -b -v "${v}~roninos13+1" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
+      dch -b -v "${v}~roninos13+${rev}" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
       || die "cannot add the RoninOS changelog entry to $name"
     # The entry takes the date of Debian's own, not the time of this build: the date sets
     # SOURCE_DATE_EPOCH, so the same pinned source gives the same .deb in every job (audit 9, 16 Dec:

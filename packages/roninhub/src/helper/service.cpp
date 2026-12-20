@@ -352,7 +352,7 @@ void HubService::checkStop()
 {
     // a password still being typed is not waited for: nothing has started yet. Only installs are
     // waited for: a download (a job of apt-get -d or update alone) is cut off, as the next try
-    // downloads again (Fable 18 Dec)
+    // downloads again (audit 18 Dec)
     if (!m_stop || repairing())
         return;
     const bool downloading = m_currentDownloadOnly && m_apt.isRunning() && m_apt.mode() == AptMode::DownloadOnly;

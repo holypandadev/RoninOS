@@ -1,6 +1,6 @@
 #!/bin/sh
 # The real roninhub-helper binary and a real SIGTERM (what systemd sends at shutdown, KillMode=mixed):
-# idle, it stops at once and cleanly (Fable 18 Dec: only the service's stopWhenIdle was tested, never
+# idle, it stops at once and cleanly (audit 18 Dec: only the service's stopWhenIdle was tested, never
 # the signal path in main.cpp). Run inside dbus-run-session; its bus stands in for the system bus.
 #   helper-sigterm.sh <roninhub-helper>
 set -eu

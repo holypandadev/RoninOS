@@ -272,7 +272,7 @@ async def test_failure_shows_message_and_log_then_try_again(fake_env, monkeypatc
 
 async def test_closing_after_a_failure_is_not_an_installer_that_could_not_start(fake_env, monkeypatch):
     # the text console's session counts exits other than 0 and CLOSED_AFTER_FAILURE as an installer
-    # that could not start: "Close" three times said so, and waited 30 s (Fable 18 Dec)
+    # that could not start: "Close" three times said so, and waited 30 s (audit 18 Dec)
     from roninos_installer_tui.app import CLOSED_AFTER_FAILURE
     assert CLOSED_AFTER_FAILURE not in (0, 1)
     monkeypatch.setenv("FAKE_MODE", "fail")
@@ -509,7 +509,7 @@ async def test_progress_news_while_the_next_screen_is_still_opening(fake_env):
 
 
 async def test_the_first_key_or_click_tells_the_screen_helper_someone_is_here(fake_env, monkeypatch, tmp_path):
-    # until then roninos-installer-one-screen tries each screen in turn (Fable 18 Dec)
+    # until then roninos-installer-one-screen tries each screen in turn (audit 18 Dec)
     flag = tmp_path / "input"
     monkeypatch.setenv("RONINOS_INSTALLER_INPUT", str(flag))
     app = make_app()

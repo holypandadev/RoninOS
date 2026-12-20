@@ -657,7 +657,7 @@ class InstallingScreen(StepScreen):
 
 
 # "Close" after a failed install: not an installer that could not start, which the text console's
-# session counts (roninos-installer-session: three of those say so and wait, Fable 18 Dec)
+# session counts (roninos-installer-session: three of those say so and wait, audit 18 Dec)
 CLOSED_AFTER_FAILURE = 3
 
 
@@ -753,7 +753,7 @@ class InstallerApp(App):
         self.rebooting = False
         self._installing = False
         # made at the first key or mouse use: someone is at this screen, so the one-screen helper stops
-        # trying the others (roninos-installer-one-screen, Fable 18 Dec)
+        # trying the others (roninos-installer-one-screen, audit 18 Dec)
         self._input_flag = os.environ.get("RONINOS_INSTALLER_INPUT", "")
 
     async def on_event(self, event):

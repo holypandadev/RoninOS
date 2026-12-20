@@ -1,0 +1,17 @@
+Description: tell the Lua config which windows Hyprland would float when tiling
+ window.suggests_float: a dialog, a child window or one of fixed size (the backend trait Hyprland
+ floats on its own when tiling). RoninOS's "Dynamic tiling" switch leaves those floating.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/config/lua/objects/LuaWindow.cpp
++++ b/src/config/lua/objects/LuaWindow.cpp
+@@ -118,6 +118,8 @@
+         lua_pushinteger(L, sc<lua_Integer>(w->backend().pid()));
+     else if (key == "xwayland")
+         lua_pushboolean(L, w->backend().isX11());
++    else if (key == "suggests_float") // RoninOS: a dialog, a child window or a fixed size (what floats it when tiling)
++        lua_pushboolean(L, w->backend().traits().suggestsFloat);
+     else if (key == "pinned")
+         lua_pushboolean(L, sc<bool>(w->m_state & Desktop::View::WINDOW_STATE_PINNED));
+     else if (key == "pin_fullscreened")

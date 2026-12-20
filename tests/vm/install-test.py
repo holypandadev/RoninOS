@@ -536,7 +536,7 @@ signing = sh.run("grep -a -A1 \"^--- [0-9]*s kernel modules signed\" /var/log/ro
 log(signing)
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 # the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
-# never Debian's root shell, which refuses with root locked (Fable 18 Dec: only the settings were tested)
+# never Debian's root shell, which refuses with root locked (audit 18 Dec: only the settings were tested)
 safe = re.findall(r"menuentry '[^']*\(safe graphics\)'.*?\n\s*linux\s+([^\n]*)", grubcfg, re.S)
 log("safe graphics entries: " + " | ".join(safe))
 check(bool(safe) and all(" nomodeset" in l and not re.search(r"(^|\s)(single|recovery)(\s|$)", l) for l in safe)

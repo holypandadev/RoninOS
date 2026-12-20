@@ -59,10 +59,13 @@ for _, class in ipairs({
     "^(zenity)$",  -- zenity's dialogs (winetricks)
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
     -- Steam draws its own header, which now moves it (RoninOS's Hyprland answers X11 move requests;
-    -- it showed two bars, owner 19 Dec); games (steam_app_<id>, gamescope) fill their own window
-    "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$",
+    -- it showed two bars, owner 19 Dec); games (steam_app_<id>, Proton through umu from Lutris or
+    -- Heroic as steam_app_default or steam_app_umu-<id>, gamescope) fill their own window
+    "^(steam|com\\.valvesoftware\\.Steam|steam_app_.+|gamescope)$",
 }) do
     hl.window_rule({ match = { class = class }, ["hyprbars:no_bar"] = true })
 end
+-- and any window that says it is a game (Wayland content type, as SDL sets it): audit 20 Dec
+hl.window_rule({ match = { content = "game" }, ["hyprbars:no_bar"] = true })
 -- Not Zed: it asks Hyprland to draw its bar, so without one it had no way to close, minimize or
 -- maximize (owner 18 Dec).

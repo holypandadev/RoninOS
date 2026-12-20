@@ -223,7 +223,7 @@ def read_zones(zone_tab: str, iso3166_tab: str = "") -> List[Zone]:
 
 _EXACT_KB = {"fr_CA": ("ca", ""), "fr_CH": ("ch", "fr"), "de_CH": ("ch", ""), "en_GB": ("gb", ""),
              "en_IE": ("ie", ""), "es_ES": ("es", ""), "pt_BR": ("br", ""), "pt_PT": ("pt", "")}
-# languages written in Latin letters whose country's own keyboard types another script (Fable 18 Dec:
+# languages written in Latin letters whose country's own keyboard types another script (audit 18 Dec:
 # Malay preselected Jawi); tests/installer.bats checks every language against xkb-data
 _EXACT_KB.update({"be_BY@latin": ("by", "latin"), "sr_RS@latin": ("rs", "latin"), "crh_UA": ("ua", "crh"),
                   "rif_MA": ("ma", "rif"), "sq_MK": ("al", ""), "tt_RU@iqtelif": ("us", ""),

@@ -264,7 +264,7 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   echo "$output"
   [[ $output == *"Secure Boot"* ]]
   [[ $output != *"plug it in again"* ]]
-  # the kernel's other refusal of an unsigned driver (ENOKEY, lockdown): the same advice (Fable 18 Dec)
+  # the kernel's other refusal of an unsigned driver (ENOKEY, lockdown): the same advice (audit 18 Dec)
   printf '#!/bin/sh\necho "modprobe: ERROR: could not insert '"'"'xone_dongle'"'"': Required key not available" >&2\nexit 1\n' > "$W/bin/modprobe"
   run env PATH="$W/bin:$PATH" RONINOS_SYSFS="$W/sys" RONINOS_FIRMWARE="$W/fw" RONINOS_XONE_LIST="$W/list" \
     RONINOS_XONE_TRIES=1 RONINOS_XONE_WAIT=0 RONINOS_XONE_SETTLE=0 RONINOS_SECUREBOOT_VAR="$v" sh "$x/usr/lib/roninos/xone-firmware"

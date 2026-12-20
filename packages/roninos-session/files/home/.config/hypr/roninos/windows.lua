@@ -7,18 +7,18 @@ if tiling then
     tiling:close()
 else
     hl.window_rule({ match = { class = ".*" }, float = true, center = true })
-    -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
-    -- it, saves "maximized" and takes the size it is given, which for a floating window is its
-    -- smallest (owner 19 Dec: Firefox opened at 296 pixels): it gets a size here, centred.
-    -- a private window's title ends "Mozilla Firefox Private Browsing" (review 20 Dec)
-    hl.window_rule({ match = { class = "^(firefox|org\\.mozilla\\.firefox)$", title = "Mozilla Firefox( Private Browsing)?$" }, size = { "monitor_w * 0.75", "monitor_h * 0.8" } })
 end
--- Steam's menus and dialogs open where Steam puts them, by the mouse, and games (steam_app_<id>,
--- gamescope) where they ask, not centred (owner 19 Dec: Steam opened windows away from the mouse)
-local function is_game(class)
-    return (class or ""):match("^steam_app_%d+$") ~= nil or class == "gamescope"
+-- Steam's menus and dialogs open where Steam puts them, by the mouse, and games where they ask, not
+-- centred (owner 19 Dec: Steam opened windows away from the mouse). A game: Steam's (steam_app_<id>),
+-- Proton through umu from Lutris or Heroic (steam_app_default, steam_app_umu-<id>), gamescope, or a
+-- window that says it is one (Wayland content type "game", as SDL sets it). audit 20 Dec: only
+-- steam_app_<number> and gamescope were known.
+local function is_game(w)
+    local class = w and w.class or ""
+    return class:match("^steam_app_.+$") ~= nil or class == "gamescope" or (w and w.content_type) == "game"
 end
-hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam|steam_app_[0-9]+|gamescope)$" }, center = false })
+hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam|steam_app_.+|gamescope)$" }, center = false })
+hl.window_rule({ match = { content = "game" }, center = false })
 
 -- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
 -- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
@@ -40,7 +40,9 @@ hl.on("config.reloaded", function()
     for _, w in pairs(type(list) == "table" and list or {}) do
         -- a game or a full-screen window (2; 1 is maximized) keeps its place and size (review 20 Dec: tiled, a game
         -- asking for the whole screen was squeezed into half of it)
-        if not always_floats(w.class) and not is_game(w.class) and (w.fullscreen or 0) < 2 then
+        -- nor a dialog, a child window or one of fixed size: Hyprland floats those itself when tiling
+        -- (audit 20 Dec: the switch tiled them too). suggests_float comes from RoninOS's Hyprland.
+        if not always_floats(w.class) and not is_game(w) and not w.suggests_float and (w.fullscreen or 0) < 2 then
             if want == "on" and w.floating then
                 hl.dispatch(hl.dsp.window.float({ action = "disable", window = w }))
             elseif want == "off" and not w.floating then
@@ -66,12 +68,33 @@ local TITLE_BAR = 30 -- bar_height in titlebars.lua
 hl.on("window.open", function(w)
     if not (w and w.floating and w.monitor and w.size) then return end
     -- a game asking for the whole screen keeps it: shrunk, the mouse missed what it drew (owner 19 Dec)
-    if is_game(w.class) then return end
+    if is_game(w) then return end
     local m, r = w.monitor, w.monitor.reserved or {}
     local scale = m.scale or 1
+    -- a Wine program (Lutris, Heroic: class <name>.exe) asking for the whole screen is a game in a
+    -- borderless window: it gets the whole screen, without a bar (audit 20 Dec); one in a window
+    -- keeps its bar, which moves it
+    if w.xwayland and (w.class or ""):match("%.exe$") and w.size.x >= m.width / scale and w.size.y >= m.height / scale then
+        hl.dispatch(hl.dsp.window.fullscreen({ action = "set", window = w }))
+        return
+    end
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)
     local free_w = m.width / scale - (r.left or 0) - (r.right or 0)
     local free_h = m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR
+    -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
+    -- it, saves "maximized" and takes the size it is given, which for a floating window is its
+    -- smallest (owner 19 Dec: Firefox opened at 296 pixels). A main window of it (not a dialog) that
+    -- small gets 75% x 80% of the free area, centred. Not by its title (audit 20 Dec: a private
+    -- window's, or another language's, differs).
+    local c = w.class or ""
+    if (c == "firefox" or c == "org.mozilla.firefox") and not w.suggests_float and (w.size.x < 500 or w.size.y < 400) then
+        local width, height = math.floor(free_w * 0.75), math.floor(free_h * 0.8)
+        hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
+        hl.dispatch(hl.dsp.window.move({
+            x = math.floor(left + (free_w - width) / 2), y = math.floor(top + TITLE_BAR + (free_h - height) / 2), window = w,
+        }))
+        return
+    end
     if w.size.x <= free_w and w.size.y <= free_h then return end
     local width = math.floor(math.min(w.size.x, free_w * 0.9))
     local height = math.floor(math.min(w.size.y, free_h * 0.9))

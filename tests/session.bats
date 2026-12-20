@@ -144,7 +144,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   out=$(hyprdump); echo "$out"
   nobar=$(sed -n 's/^no_bar=//p' <<<"$out")
   ! grep -qi 'zed' <<<"$nobar" || false
-  grep -qF '^(steam|com\.valvesoftware\.Steam|steam_app_[0-9]+|gamescope)$' <<<"$nobar"   # every Steam window, not only its pop-ups
+  grep -qF '^(steam|com\.valvesoftware\.Steam|steam_app_.+|gamescope)$' <<<"$nobar"   # every Steam window, not only its pop-ups
   grep -q 'zenity' <<<"$nobar"
 }
 
@@ -165,25 +165,63 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -qx 'dispatch window.resize' <<<"$app"
 }
 
+@test "games from Lutris, Heroic and native ones are games too: no bar, not shrunk (audit 20 Dec)" {
+  # only steam_app_<number> and gamescope were known: a game from Lutris or Heroic (Wine: class
+  # <name>.exe; Proton through umu: steam_app_default or steam_app_umu-<id>) or a native one got a bar
+  # and was shrunk when it asked for the whole screen
+  setup_home
+  out=$(hyprdump); echo "$out"
+  # a window that says it is a game (Wayland content type, as SDL and others set it)
+  grep -qx 'content:game' <<<"$(sed -n 's/^no_bar=//p' <<<"$out" | tr ' ' '\n')"
+  grep -qx 'content:game' <<<"$(sed -n 's/^no_center=//p' <<<"$out" | tr ' ' '\n')"
+  grep -qF 'steam_app_.+' <<<"$(sed -n 's/^no_bar=//p' <<<"$out")"
+  screen="{ x = 0, y = 0, width = 2560, height = 1440, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  for w in "class = 'Celeste', content_type = 'game'" "class = 'steam_app_default'" "class = 'steam_app_umu-1245620'"; do
+    g=$(HL_RUN=window.open HL_ARG="{ $w, floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump)
+    ! grep -q '^dispatch' <<<"$g" || false
+  done
+  # a Wine game asking for the whole screen fills it, without a bar; a Wine program in a window keeps its bar
+  g=$(HL_RUN=window.open HL_ARG="{ class = 'eldenring.exe', xwayland = true, floating = true, monitor = $screen, size = { x = 2560, y = 1440 } }" hyprdump); echo "$g"
+  grep -qx 'dispatch window.fullscreen' <<<"$g"
+  ! grep -q 'window.resize' <<<"$g" || false
+  g=$(HL_RUN=window.open HL_ARG="{ class = 'setup.exe', xwayland = true, floating = true, monitor = $screen, size = { x = 640, y = 480 } }" hyprdump); echo "$g"
+  ! grep -q '^dispatch' <<<"$g" || false
+}
+
 @test "Firefox opens big, not at 296 pixels (owner 19 Dec: Firefox opens small)" {
   # Hyprland tells every app it is maximized (so GTK draws no borders of its own): Firefox believes it,
   # saves "maximized" and takes the size it is given, which for a floating window is its smallest
   setup_home
   out=$(hyprdump); echo "$out"
-  # a private window too: its title ends "Mozilla Firefox Private Browsing" (review 20 Dec)
-  grep -qxF 'size_rule=^(firefox|org\.mozilla\.firefox)$@Mozilla Firefox( Private Browsing)?$ monitor_w * 0.75 monitor_h * 0.8' <<<"$out"
+  # not by its title (audit 20 Dec: a private window, or Firefox in another language, has another one):
+  # a main window (not a dialog) that opens that small gets 75% x 80% of the free area, centred
+  ! grep -q '^size_rule=' <<<"$out" || false
+  screen="{ x = 0, y = 0, width = 2560, height = 1440, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  for c in firefox org.mozilla.firefox; do
+    f=$(HL_RUN=window.open HL_ARG="{ class = '$c', title = 'Navegación privada de Mozilla Firefox', floating = true, monitor = $screen, size = { x = 296, y = 400 } }" hyprdump); echo "$f"
+    grep -qx 'dispatch window.resize' <<<"$f"
+    grep -qx 'dispatch window.move' <<<"$f"
+  done
+  grep -q '^resize 1920 1096$' <<<"$(HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = true, monitor = $screen, size = { x = 296, y = 400 } }" HL_SHOW_ARGS=1 hyprdump)"
+  # its dialogs, and a window at a size of its own, are left as they are
+  f=$(HL_RUN=window.open HL_ARG="{ class = 'firefox', suggests_float = true, floating = true, monitor = $screen, size = { x = 400, y = 300 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$f" || false
+  f=$(HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = true, monitor = $screen, size = { x = 1400, y = 900 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$f" || false
   # with dynamic tiling on, the layout sizes it
   mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
-  out=$(HOME="$home" hyprdump); echo "$out"
-  ! grep -q '^size_rule=^(firefox' <<<"$out" || false
+  f=$(HOME="$home" HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = false, monitor = $screen, size = { x = 296, y = 400 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$f" || false
 }
 
 @test "X11 apps and games take the main screen as their primary one (owner 19 Dec)" {
   # Deadlock opened on the main screen but listed the second one's resolution (1920x1080 at 60 Hz):
   # Xwayland's primary output was the other screen, and Wine/Proton reads the primary one
   setup_home
-  mons="{ { name = 'HDMI-A-1', width = 1920, height = 1080, refresh_rate = 60 }, { name = 'DP-1', width = 2560, height = 1440, refresh_rate = 144 } }"
+  mons="{ { name = 'HDMI-A-1', width = 1920, height = 1080, refresh_rate = 60 }, { name = 'DP-1', width = 2560, height = 1440, refresh_rate = 144 },
+          { name = 'HDMI-A-2', width = 3840, height = 2160, refresh_rate = 60 } }"
   out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump); echo "$out"
+  # the 144 Hz monitor, not the 4K TV at 60 Hz (owner 20 Dec)
   grep -q "^exec .*xrandr --output DP-1 --primary" <<<"$out"
   # chosen in Settings > Displays > Main screen
   mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
@@ -195,6 +233,12 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   # Main screen changed in Settings (it reloads Hyprland): Xwayland follows (review 20 Dec)
   out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=config.reloaded hyprdump); echo "$out"
   grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  # the main screen unplugged: the best one left takes over (audit 20 Dec: nothing handled it)
+  gone="{ { name = 'DP-1', width = 2560, height = 1440, refresh_rate = 144 }, { name = 'HDMI-A-2', width = 3840, height = 2160, refresh_rate = 60 } }"
+  out=$(HOME="$home" HL_MONITORS="$gone" HL_RUN=monitor.removed HL_ARG="{ name = 'HDMI-A-1' }" hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output DP-1 --primary" <<<"$out"
+  out=$(HOME="$home" HL_MONITORS="$gone" HL_RUN=hyprland.start hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output DP-1 --primary" <<<"$out"
   # one try at a time: an older one, still waiting for Xwayland, stops when a newer one starts, so
   # the last screen asked for wins (review 20 Dec: two loops ran on and the older could win)
   a=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep xrandr)
@@ -264,6 +308,9 @@ local pc = {
   -- a TV whose EDID gives its shape (16:9) for its size, 160x90 mm: not a 7" screen at 2 (review 20 Dec)
   { name = "HDMI-A-3", description = "Shape TV", width = 1920, height = 1080, physical_width = 160, physical_height = 90,
     available_modes = modes({ { 1920, 1080, 60, true } }) },
+  -- a projector whose EDID gives its 4:3 shape in centimetres for its size (audit 20 Dec: scale 2)
+  { name = "DP-3", description = "Shape projector", width = 1024, height = 768, physical_width = 40, physical_height = 30,
+    available_modes = modes({ { 1024, 768, 60, true } }) },
 }for _, m in ipairs(pc) do handlers["monitor.added"](m) end
 show()
 if handlers["hyprland.start"] then monitors = pc; handlers["hyprland.start"]() end
@@ -292,8 +339,9 @@ EOL
   grep -qx 'HDMI-A-2 3840x2160@60.00 auto 1' <<<"$out"
   grep -qx 'Virtual-1 1920x1080@75.00 auto 1' <<<"$out"   # not 5120x2160 (seen in a VM, 19 Dec)
   grep -qx 'HDMI-A-3 1920x1080@60.00 auto 1' <<<"$out"
+  grep -qx 'DP-3 1024x768@60.00 auto 1' <<<"$out"
   # a config reload keeps them (the rules made at "monitor.added" go with the old config)
-  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 8 ]
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 9 ]
   # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
   printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
   out=$(monitor_harness); echo "$out"
@@ -304,10 +352,16 @@ EOL
 @test "the main screen chosen in Settings gets the first desktops and the focus, so apps open there (owner 18 Dec)" {
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
-  # none chosen: the best screen (most pixels, then refresh) gets the focus at the start
+  # none chosen: the best screen gets the focus at the start: the highest refresh rate, then the most
+  # pixels (owner 20 Dec, the audit: a 4K TV at 60 Hz took the focus and the games from a 1440p
+  # monitor at 144 Hz)
   out=$(monitor_harness); echo "$out"
-  grep -qx 'focus HDMI-A-2' <<<"$out"   # most pixels in its own mode (4K), not the VM's 5120 one
+  grep -qx 'focus eDP-3' <<<"$out"   # 165 Hz, as eDP-1, with more pixels; not the 4K TV at 60
   ! grep -q '^workspace ' <<<"$out" || false
+  # chosen but not plugged in: the best screen gets the focus, as with none (audit 20 Dec)
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-9 > "$home/.config/roninos/primary-screen"
+  out=$(monitor_harness); echo "$out"
+  grep -qx 'focus eDP-3' <<<"$out"
   # chosen: desktops 1-3 live there, 1 first, and the focus starts there
   mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
   out=$(monitor_harness); echo "$out"
@@ -320,7 +374,7 @@ EOL
 @test "the login screen's Hyprland sets the screens up like the session: own resolution, best refresh, scale (owner 18 Dec)" {
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
   g="$x/usr/share/roninos/greeter/hyprland.lua"
-  m=$(sed -n 's/.*dofile("\([^"]*monitors\.lua\)").*/\1/p' "$g")
+  m=$(sed -n 's/.*dofile[(,] *"\([^"]*monitors\.lua\)").*/\1/p' "$g")
   [ "$m" = /usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua ]
   [ -f "$x$m" ]
   # it runs at the login screen too, in the greeter's own home (review 20 Dec: tested only with no
@@ -367,8 +421,12 @@ EOL
   mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
   wins="{ { class = 'org.gnome.Nautilus', floating = true }, { class = 'steam_app_1422450', floating = true },
           { class = 'mpv', floating = true, fullscreen = 2 }, { class = 'org.gnome.Calculator', floating = true },
-          { class = 'org.gnome.TextEditor', floating = true, fullscreen = 1 } }"
+          { class = 'org.gnome.TextEditor', floating = true, fullscreen = 1 },
+          { class = 'org.gnome.FileRoller', floating = true, suggests_float = true } }"
   out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"
+  # a dialog (or a child or fixed-size window: Hyprland floats those itself when tiling) stays
+  # floating (audit 20 Dec: the switch tiled the dialogs too)
+  ! grep -q 'FileRoller' <<<"$(grep '^target ' <<<"$out")" || false
   grep -qx 'target window.float org.gnome.Nautilus' <<<"$out"
   # a maximized window (fullscreen 1, the title bar's button) is tiled like the rest (second review)
   grep -qx 'target window.float org.gnome.TextEditor' <<<"$out"
@@ -871,6 +929,46 @@ PY
   [[ $output == *"The desktop could not start"* ]]
   [[ $output == *"sudo apt install roninos-nvidia"* ]]
   [[ $output == *"nmtui"* ]]
+}
+
+@test "the login box goes to the main screen: the others start a moment later, so it is the first screen the greeter sees (audit 20 Dec)" {
+  # dms-greeter draws the password box on the first screen Qt lists, the first output Hyprland
+  # announced: it never read the screen chosen in Settings. The other screens are turned off until
+  # Hyprland has started and then on again, so the main one comes first.
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  gh=$(mktemp -d)
+  cat > "$gh/g.lua" <<'EOL'
+local handlers, mons = {}, {}
+hl = { monitor = function(r) print("monitor " .. r.output .. (r.disabled and " off" or " on")) end,
+       on = function(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn) end,
+       get_monitors = function() return mons end, env = function() end, config = function() end,
+       workspace_rule = function() end, exec_cmd = function() end, dispatch = function() end,
+       dsp = { focus = function() return "focus" end } }
+local real = dofile
+dofile = function(p) return real((p:gsub("^/usr", os.getenv("X") .. "/usr"))) end
+dofile(arg[1])
+local function fire(ev, a) for _, f in ipairs(handlers[ev] or {}) do f(a) end end
+for _, n in ipairs({ "DP-1", "HDMI-A-1" }) do
+  local m = { name = n, width = 1920, height = 1080, refresh_rate = 60 }
+  mons[#mons + 1] = m; print("-- added " .. n); fire("monitor.added", m)
+end
+print("-- start"); fire("hyprland.start")
+EOL
+  # chosen and plugged in: the other screen is off until the start, then on again
+  mkdir -p "$gh/.config/roninos"; echo HDMI-A-1 > "$gh/.config/roninos/primary-screen"
+  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
+  [ "$(sed -n '/^-- added DP-1$/,/^-- added HDMI-A-1$/p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" = "monitor DP-1 off" ]
+  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" = "monitor DP-1 on" ]
+  ! grep -q '^monitor HDMI-A-1 off' <<<"$out" || false
+  # none chosen, or the chosen one not plugged in: no screen is turned off
+  echo HDMI-A-9 > "$gh/.config/roninos/primary-screen"
+  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
+  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" != "monitor DP-1 off" ]
+  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor HDMI-A-1' | tail -n 1)" != "monitor HDMI-A-1 off" ]
+  rm "$gh/.config/roninos/primary-screen"
+  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
+  ! grep -q ' off$' <<<"$out" || false
 }
 
 @test "the login screen shows on the main screen chosen in Settings > Displays (owner 18 Dec)" {
