@@ -277,23 +277,41 @@ fake_gpu() {  # fake_gpu SYSFS NAME DEVICE: an Nvidia graphics card with that PC
 #!/bin/sh
 shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
 echo "$* | $(cat "$T/etc/resolv.conf")" >> "$CALLS"
+case "$*" in *" -d install "*) [ -n "${DL_FAILS:-}" ] && exit 100; exit 0 ;; esac
 case "$*" in *" install "*roninos-nvidia*) [ -n "${APT_FAILS:-}" ] && exit 100; [ -n "${NO_MODULES:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
 case "$*" in *update*) [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
 case "$*" in "dpkg-query "*) echo bash ;; esac
 exit 0
 EOS
-  chmod +x "$fake/chroot"; export T
+  # timeout stand-in: logs its limit and what it runs
+  printf '#!/bin/sh\necho "timeout $1: $*" >> "$CALLS"\nshift\nexec "$@"\n' > "$fake/timeout"
+  chmod +x "$fake/chroot" "$fake/timeout"; export T
   run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
   [ "$status" -eq 0 ]
   grep -q ' update | nameserver 192.168.40.1' "$CALLS"            # the live system's DNS while it downloads
   grep -q 'apt-get .*install .*-- roninos-nvidia | ' "$CALLS"
   [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]               # and the new system's own after
   [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  # downloaded first, within 10 minutes; then put in (DKMS's build) with no network needed (audit 20 Dec:
+  # one run with a 25-minute limit kept the install at 82% for up to 28 minutes on a bad connection)
+  grep -q '^timeout 600: .* -d install .*-- roninos-nvidia$' "$CALLS"
+  grep -q '^timeout 1200: .*install .*-- roninos-nvidia$' "$CALLS"
+  ! grep -q '^timeout 1500' "$CALLS" || false
+  [ "$(grep -n -- ' -d install ' "$CALLS" | head -n 1 | cut -d: -f1)" -lt "$(grep -n -- '--no-remove .*[^d] install -- roninos-nvidia | ' "$CALLS" | grep -v -- ' -d ' | head -n 1 | cut -d: -f1)" ]
+  # a download that fails: nothing put in, the note left, and what it got of the packages not left behind
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/*
+  run env PATH="$fake:$PATH" DL_FAILS=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  grep -q 'apt-get clean' "$CALLS"
+  ! grep -q -- '[^d] install -- roninos-nvidia | ' <<<"$(grep -v -- ' -d ' "$CALLS")" || false
+  rm -f "$T/var/lib/roninos/nvidia-pending"
   # the 580 driver: its version pin first, then the driver
   rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/*
   run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
   [ "$status" -eq 0 ]
-  [ "$(grep -o -- '-- roninos-nvidia-legacy[a-z-]*' "$CALLS" | tr '\n' ' ')" = "-- roninos-nvidia-legacy-pin -- roninos-nvidia-legacy " ]
+  [ "$(grep -v '^timeout' "$CALLS" | grep -o -- '-- roninos-nvidia-legacy[a-z-]*' | tr '\n' ' ')" = "-- roninos-nvidia-legacy-pin -- roninos-nvidia-legacy-pin -- roninos-nvidia-legacy -- roninos-nvidia-legacy " ]   # each downloaded, then put in; the pin before 580's download
+  grep -q '^timeout 600: .* -d install .*--allow-downgrades .*-- roninos-nvidia-legacy$' "$CALLS"
   # no internet: nothing installed, the reason said, a note left for later
   rm -f "$CALLS"
   run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"

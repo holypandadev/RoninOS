@@ -43,7 +43,8 @@ undo() {
   local new; new=$(comm -13 <(echo "$before") <(installed) | tr '\n' ' ')
   [ -z "${new// }" ] || inroot dpkg --purge --force-depends --force-remove-reinstreq $new >/dev/null 2>&1
 }
-pending() { undo; mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"; echo "roninos-install-nvidia: $1" >&2; restore; exit 1; }
+# what apt downloaded is not left in the new system's cache (audit 20 Dec)
+pending() { undo; inroot apt-get clean >/dev/null 2>&1; mkdir -p "$T/var/lib/roninos"; echo "$flavour" > "$T/var/lib/roninos/nvidia-pending"; echo "roninos-install-nvidia: $1" >&2; restore; exit 1; }
 # the live system's DNS while it downloads, the new system's own file back after
 resolv="$T/etc/resolv.conf"; saved=$(mktemp -d)
 had=0; if [ -e "$resolv" ] || [ -L "$resolv" ]; then had=1; cp -P --preserve=all "$resolv" "$saved/r"; fi
@@ -94,10 +95,15 @@ if offline; then
 fi
 timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1 ||
   pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
+# Each package downloaded first, within 10 minutes, then put in, which needs no network (DKMS's build:
+# up to 20 minutes). One run with a 25-minute limit kept the install at 82% for up to 28 minutes on a
+# bad connection (audit 20 Dec). 580's pin goes in before its driver's download: it picks the version.
 for p in "${pkgs[@]}"; do
   extra=(); [ "$p" = roninos-nvidia-legacy ] && extra=(--allow-downgrades)
-  timeout 1500 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" "${extra[@]}" install -- "$p" ||
-    pending "the download or the install of $p failed: Nvidia's driver was not put in"
+  timeout 600 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" -d install "${extra[@]}" -- "$p" ||
+    pending "the download of $p failed or took over 10 minutes: Nvidia's driver was not put in"
+  timeout 1200 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" "${extra[@]}" install -- "$p" ||
+    pending "the install of $p failed: Nvidia's driver was not put in"
 done
 # DKMS built the kernel modules for the new system's kernel, or it is not done
 ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 ||

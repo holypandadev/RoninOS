@@ -7,7 +7,7 @@ RoninOS is a Linux distribution for people coming from Windows or macOS who want
 - **Base:** Debian 13 "trixie": stable underneath, with a newer kernel, Mesa and firmware from Debian backports.
 - **Desktop:** Hyprland with [Dux Modular Shell](https://github.com/duxlabs-dev/dux-shell) (bar, dock, launcher, notifications), Snap Assist and an Overview of open windows.
 - **RoninHub:** one app for software (Flathub), drivers, updates, the desktop's look and its settings.
-- **Graphics drivers:** AMD and Intel work out of the box; RoninHub installs the right Nvidia driver for the card (the newest open driver, or the 580 branch for older cards).
+- **Graphics drivers:** AMD and Intel work out of the box. The installer puts in the right Nvidia driver for the card: the newest open driver (from the USB stick, no internet needed), or the 580 branch for older cards (from the internet). RoninHub's Drivers page installs it later if it could not, and switches between the two.
 - **Ready to use:** codecs, gaming support (Wine, MangoHud, 32-bit graphics, controllers) and developer tools (Rust, Python, Node.js, Go) are set up, so apps work on the first launch.
 - **Tested updates:** a daily check builds and tests RoninOS with each new kernel, Mesa, firmware or Nvidia driver before anyone receives it. System updates will install on restart, so a power cut cannot leave the system half-updated (work in progress).
 - **No terminal needed** for everyday tasks (work in progress).
