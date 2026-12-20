@@ -13,8 +13,15 @@ esp=${RONINOS_ESP:-/boot/efi}
 refused=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-refused
 made=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-made
 seen=${RONINOS_STATE:-/var/lib/roninos}/boot-entry-seen   # "<PC> first|later": the PCs it was on, and where
-# this PC: its board's UUID (root reads it), the same for every system on it
-pc=$(tr -cd '0-9A-Za-z-' < "${RONINOS_DMI:-/sys/class/dmi/id}/product_uuid" 2>/dev/null)
+# this PC: its board's UUID (root reads it), the same for every system on it. Many boards share a
+# placeholder one (review 20 Dec): those are told apart by the board's name and serial number.
+dmi=${RONINOS_DMI:-/sys/class/dmi/id}
+pc=$(tr -cd '0-9A-Za-z-' < "$dmi/product_uuid" 2>/dev/null)
+case ${pc,,} in
+    ""|03000200-0400-0500-0006-000700080009|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff|00020003-0004-0005-0006-000700080009)
+        pc=$(cat "$dmi/board_vendor" "$dmi/board_name" "$dmi/board_serial" 2>/dev/null | tr -cd '0-9A-Za-z-')
+        pc=${pc:+board-$pc} ;;
+esac
 pc=${pc:-unknown}
 [ -d "${RONINOS_EFI_DIR:-/sys/firmware/efi}" ] || exit 0
 loader='\EFI\RoninOS\shimx64.efi'

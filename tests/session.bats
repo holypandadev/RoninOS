@@ -208,6 +208,12 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -q '^dispatch' <<<"$f" || false
   f=$(HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = true, monitor = $screen, size = { x = 1400, y = 900 } }" hyprdump)
   ! grep -q '^dispatch' <<<"$f" || false
+  # Picture-in-Picture (a window of its own, a quarter of the screen wide, video-shaped), in any
+  # language, on a big screen and a small one (review 20 Dec: it was blown up to 75% x 80%)
+  for pip in "x = 480, y = 270" "x = 640, y = 360" "x = 320, y = 180" "x = 300, y = 169"; do
+    f=$(HL_RUN=window.open HL_ARG="{ class = 'firefox', title = 'Imagen en imagen', floating = true, monitor = $screen, size = { $pip } }" hyprdump)
+    ! grep -q '^dispatch' <<<"$f" || false
+  done
   # with dynamic tiling on, the layout sizes it
   mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
   f=$(HOME="$home" HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = false, monitor = $screen, size = { x = 296, y = 400 } }" hyprdump)
@@ -961,9 +967,16 @@ PY
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
   g="$x/usr/share/roninos/greeter/hyprland.lua"
   gh=$(mktemp -d)
+  # hl.monitor as Hyprland 0.57's: a rule for an output already ruled is merged into it, so a field
+  # left out keeps its value (review 20 Dec: the screens turned off never came back)
   cat > "$gh/g.lua" <<'EOL'
-local handlers, mons = {}, {}
-hl = { monitor = function(r) print("monitor " .. r.output .. (r.disabled and " off" or " on")) end,
+local handlers, mons, rules = {}, {}, {}
+hl = { monitor = function(r)
+         local cur = rules[r.output] or {}
+         for k, v in pairs(r) do cur[k] = v end
+         rules[r.output] = cur
+         print("monitor " .. r.output .. (cur.disabled and " off" or " on"))
+       end,
        on = function(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn) end,
        get_monitors = function() return mons end, env = function() end, config = function() end,
        workspace_rule = function() end, exec_cmd = function() end, dispatch = function() end,
@@ -972,25 +985,33 @@ local real = dofile
 dofile = function(p) return real((p:gsub("^/usr", os.getenv("X") .. "/usr"))) end
 dofile(arg[1])
 local function fire(ev, a) for _, f in ipairs(handlers[ev] or {}) do f(a) end end
-for _, n in ipairs({ "DP-1", "HDMI-A-1" }) do
+for n in (os.getenv("SCREENS") or "DP-1 HDMI-A-1"):gmatch("%S+") do
   local m = { name = n, width = 1920, height = 1080, refresh_rate = 60 }
   mons[#mons + 1] = m; print("-- added " .. n); fire("monitor.added", m)
 end
 print("-- start"); fire("hyprland.start")
+for _, m in ipairs(mons) do print("final " .. m.name .. ((rules[m.name] or {}).disabled and " off" or " on")) end
 EOL
-  # chosen and plugged in: the other screen is off until the start, then on again
-  mkdir -p "$gh/.config/roninos"; echo HDMI-A-1 > "$gh/.config/roninos/primary-screen"
-  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
-  [ "$(sed -n '/^-- added DP-1$/,/^-- added HDMI-A-1$/p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" = "monitor DP-1 off" ]
-  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" = "monitor DP-1 on" ]
+  greet() { (cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); }
+  mkdir -p "$gh/.config/roninos"
+  # the main screen announced second: the first goes off once the main one is there, on again at the start
+  echo HDMI-A-1 > "$gh/.config/roninos/primary-screen"
+  out=$(greet); echo "$out"
+  [ "$(sed -n '/^-- added HDMI-A-1$/,/^-- start$/p' <<<"$out" | grep -c '^monitor DP-1 off$')" -ge 1 ]
   ! grep -q '^monitor HDMI-A-1 off' <<<"$out" || false
-  # none chosen, or the chosen one not plugged in: no screen is turned off
+  [ "$(grep '^final' <<<"$out" | tr '\n' ' ')" = "final DP-1 on final HDMI-A-1 on " ]
+  # announced first: the others go off as they come, and on again
+  echo DP-1 > "$gh/.config/roninos/primary-screen"
+  out=$(SCREENS="DP-1 HDMI-A-1 DP-2" greet); echo "$out"
+  [ "$(sed -n '/^-- added HDMI-A-1$/,/^-- added DP-2$/p' <<<"$out" | grep -c '^monitor HDMI-A-1 off$')" -ge 1 ]
+  [ "$(sed -n '/^-- added DP-2$/,/^-- start$/p' <<<"$out" | grep -c '^monitor DP-2 off$')" -ge 1 ]
+  [ "$(grep '^final' <<<"$out" | tr '\n' ' ')" = "final DP-1 on final HDMI-A-1 on final DP-2 on " ]
+  # the chosen one not plugged in, or none chosen: no screen is ever turned off
   echo HDMI-A-9 > "$gh/.config/roninos/primary-screen"
-  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
-  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor DP-1' | tail -n 1)" != "monitor DP-1 off" ]
-  [ "$(sed -n '/^-- start$/,$p' <<<"$out" | grep '^monitor HDMI-A-1' | tail -n 1)" != "monitor HDMI-A-1 off" ]
+  out=$(greet); echo "$out"
+  ! grep -q ' off$' <<<"$out" || false
   rm "$gh/.config/roninos/primary-screen"
-  out=$(cd "$gh" && HOME="$gh" X="$x" RONINOS_KEYBOARD_FILE=/dev/null RONINOS_LOCALE_FILE=/dev/null lua5.4 g.lua "$g"); echo "$out"
+  out=$(greet); echo "$out"
   ! grep -q ' off$' <<<"$out" || false
 }
 

@@ -1051,6 +1051,22 @@ private slots:
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }
 
+    // "Install it again" on a PC with 580 in, offline: its pin was there before and stays, or apt takes
+    // roninos-nvidia-legacy with it and the next update moves the card to 620 (review 20 Dec)
+    void installing_580_again_offline_keeps_its_pin()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        statusBefore = QStringLiteral("Package: roninos-nvidia-legacy-pin\nStatus: install ok installed\nVersion: 1\n\n");
+        const QStringList runs = driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia-legacy"), &ok, &message,
+                                           QStringLiteral("roninos-nvidia-legacy"));
+        for (const QString &r : runs)
+            QVERIFY2(!r.contains("purge"), qPrintable(runs.join('|')));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    }
+
     void a_driver_change_asks_its_own_polkit_action()
     {
         bool ok = true;

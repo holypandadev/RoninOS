@@ -507,6 +507,24 @@ EOS
   ! grep -q -- ' -o ' "$W/calls" || false
 }
 
+@test "boards that all share one placeholder UUID are told apart by their serial number (review 20 Dec)" {
+  # 03000200-0400-0500-0006-000700080009 and the like are on many boards: two PCs with it looked
+  # like one, so an external disk wrote its entry into the second one too
+  boot_rig; rm "$W/state/boot-entry-seen"
+  ronin='Boot0003* RoninOS\tHD(1,GPT,0f2b8c1e-aaaa-4bbb-8ccc-123456789abc,0x800,0x100000)/File(\\EFI\\RONINOS\\SHIMX64.EFI)\n'
+  echo 03000200-0400-0500-0006-000700080009 > "$W/dmi/product_uuid"; echo "Default string" > "$W/dmi/board_name"
+  echo SERIAL-A > "$W/dmi/board_serial"
+  printf "$ronin" > "$W/entries"; echo 0003 > "$W/order"
+  run check_entry; [ "$status" -eq 0 ]      # seen on PC A
+  [ -s "$W/state/boot-entry-seen" ]
+  echo SERIAL-B > "$W/dmi/board_serial"; : > "$W/entries"; : > "$W/order"; : > "$W/calls"
+  run check_entry; [ "$status" -eq 0 ]      # PC B, never had it: nothing written
+  ! grep -q -- ' -c ' "$W/calls" || false
+  echo SERIAL-A > "$W/dmi/board_serial"
+  run check_entry; [ "$status" -eq 0 ]      # PC A lost it: made again
+  grep -q -- ' -c ' "$W/calls"
+}
+
 @test "the entry comes back where it was in the boot order: first only if it was first (audit 20 Dec)" {
   # made again, it was always put first, even on a PC where it had been moved down on purpose
   boot_rig; rm "$W/state/boot-entry-seen"
