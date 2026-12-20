@@ -1,3 +1,10 @@
+roninos-tuning (0.1.9) trixie; urgency=medium
+
+  * A firmware that drops RoninOS's boot entry is written to once more at
+    most, not at every start.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
+
 roninos-tuning (0.1.8) trixie; urgency=medium
 
   * RoninOS makes its boot entry again at the next start when the firmware

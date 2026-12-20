@@ -13,7 +13,8 @@ sf=${RONINOS_SIGN_FILE:-$(ls "$T"/usr/lib/linux-kbuild-*/scripts/sign-file 2>/de
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 signed() { tail -c 28 "$1" | grep -aqx '~Module signature appended~'; }
 shopt -s nullglob
-for f in "$T"/lib/modules/*/updates/dkms/*.ko*; do
+# DKMS's own copies too: a later `dkms install` (a reinstall) puts them back in place (review 20 Dec)
+for f in "$T"/lib/modules/*/updates/dkms/*.ko* "$T"/var/lib/dkms/*/*/*/*/module/*.ko*; do
     case $f in
         *.ko) cp "$f" "$w/m" ;;
         *.ko.xz) xz -dc "$f" > "$w/m" ;;

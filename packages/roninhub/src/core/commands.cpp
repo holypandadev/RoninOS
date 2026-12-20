@@ -1,6 +1,8 @@
 #include "commands.h"
 
 #include <QProcess>
+#include <QTimer>
+#include <memory>
 
 int ProcessCommands::run(const QString &program, const QStringList &args, QString *out)
 {
@@ -20,4 +22,31 @@ int ProcessCommands::run(const QString &program, const QStringList &args, QStrin
     if (out)
         *out = QString::fromUtf8(p.readAllStandardOutput());
     return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+}
+
+// review 20 Dec: Open waited for gio on the window's thread, up to 5 s with a slow app: RoninHub froze
+void ProcessCommands::start(const QString &program, const QStringList &args, std::function<void(int)> done)
+{
+    auto *p = new QProcess;
+    p->setStandardInputFile(QProcess::nullDevice());
+    p->setStandardErrorFile(QProcess::nullDevice());   // as run(): never a pipe the app could die on
+    p->setStandardOutputFile(QProcess::nullDevice());
+    auto finish = [p, done = std::move(done)](int code) mutable {
+        if (!done)
+            return;   // once only: an error can come after finished
+        auto d = std::move(done);
+        done = nullptr;
+        p->deleteLater();
+        d(code);
+    };
+    auto shared = std::make_shared<decltype(finish)>(std::move(finish));
+    QObject::connect(p, &QProcess::finished, p, [p, shared](int code, QProcess::ExitStatus status) {
+        (*shared)(status == QProcess::NormalExit ? code : -1);
+    });
+    QObject::connect(p, &QProcess::errorOccurred, p, [shared](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            (*shared)(-1);
+    });
+    QTimer::singleShot(15000, p, [p] { p->kill(); });   // finished then says -1
+    p->start(program, args);
 }

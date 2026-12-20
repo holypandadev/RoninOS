@@ -9,6 +9,7 @@ QProcessEnvironment aptEnv()
     env.insert(QStringLiteral("DEBIAN_FRONTEND"), QStringLiteral("noninteractive"));
     env.insert(QStringLiteral("APT_LISTCHANGES_FRONTEND"), QStringLiteral("none"));
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    env.remove(QStringLiteral("LANGUAGE"));  // gettext reads it before C.UTF-8 (review 20 Dec)
     return env;
 }
 

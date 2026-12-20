@@ -46,6 +46,13 @@ override_dh_auto_install:
 	grep -q '^    height: 480$$' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
 	perl -0pi -e 's/\n        property var bounds: root\.filteredBounds\n/\n        property var bounds: {\n            const b = root.filteredBounds;\n            const all = DisplayConfigState.allOutputs || {};\n            let tall = 0;\n            for (const name of root.filteredOutputs) {\n                const o = all[name];\n                if (o?.logical)\n                    tall = Math.max(tall, DisplayConfigState.getLogicalSize(o).h || 1080);\n            }\n            return { minX: b.minX, minY: b.minY - tall, width: b.width, height: b.height + 2 * tall };\n        }\n/' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
 	grep -q 'return { minX: b.minX, minY: b.minY - tall, width: b.width, height: b.height + 2 \* tall };' $(Q)/Modules/Settings/DisplayConfig/MonitorCanvas.qml
+	# A screen chosen for the bars, dock, notifications or lock screen that is unplugged: they show on
+	# the screens left, not on none (review 20 Dec: with three screens and the main one gone, the
+	# lock screen had no password box; DMS fell back only on a last single screen).
+	sed -i 's/ || ((config?.showOnLastDisplay ?? false) \&\& screens.length === 1);$$/ || ((config?.showOnLastDisplay ?? false) \&\& screens.length === 1) || !screens.some(s => screenMatches(s, preferences, screens, displayNameMode));/' $(Q)/Common/LayoutResolver.js
+	grep -q ' || !screens.some(s => screenMatches(s, preferences, screens, displayNameMode));$$' $(Q)/Common/LayoutResolver.js
+	sed -i 's/^        if (filtered.length === 0 \&\& showOnLastDisplay \&\& showOnLastDisplay\[componentId\] \&\& ShellLayout.realScreens.length === 1) {$$/        if (filtered.length === 0) {/' $(Q)/Common/SettingsData.qml
+	grep -q '^        if (filtered.length === 0) {$$' $(Q)/Common/SettingsData.qml
 	# Settings > Displays: one "Main screen" choice under the arrangement (owner 18 Dec).
 	install -m644 debian/roninos-PrimaryScreenRow.qml $(Q)/Modules/Settings/RoninPrimaryScreenRow.qml
 	perl -0pi -e 's/(\n( *)MonitorCanvas \{\n *id: monitorCanvas\n *width: parent\.width\n *\}\n)/$$1\n$$2RoninPrimaryScreenRow {}\n/' $(Q)/Modules/Settings/DisplayConfigTab.qml

@@ -24,8 +24,10 @@ shell on the second serial port, as the app would run it). Phase 2 boots the dis
 Exit 0 and "RONINOS-INSTALL-TEST: PASS" only when every check passed. Needs qemu, ovmf, xorriso.
 
 INSTALL_TEST_NVIDIA=1 installs as on a PC with a recent NVIDIA card (RONINOS_NVIDIA_FLAVOUR=nvidia,
-Secure Boot off for that step): the driver is downloaded from the RoninOS repository and built, and
-its modules must be in the new system with an initramfs made for them. Needs internet.
+Secure Boot off for that step): the driver comes from the USB stick, or from the RoninOS repository
+when the stick's copy cannot be used, and its modules must be in the new system with an initramfs
+made for them. INSTALL_TEST_NVIDIA=offline does the same with the VM cut off from the internet, and
+the driver must have come from the USB stick (review 20 Dec: with internet either way passed).
 
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
 the keyboard as a person would, from the language to "Erase and install", and checks that the USB
@@ -35,6 +37,10 @@ Development only: INSTALL_TEST_XFER=<dir> shares a folder as /mnt/x in the live 
 INSTALL_TEST_LIVE_SETUP=<shell command> runs there first (to try a new backend on an older ISO).
 """
 import json, os, re, shutil, socket, subprocess, sys, time
+
+NVIDIA = os.environ.get("INSTALL_TEST_NVIDIA", "")
+if NVIDIA not in ("", "1", "offline"):
+    sys.exit("INSTALL_TEST_NVIDIA is 1 or offline")
 
 ISO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 2 else sys.exit(__doc__)
 MODE = sys.argv[2]
@@ -194,7 +200,7 @@ def qemu(name, code, vars_file, extra):
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_file}",
         "-m", "4096", "-smp", "4", "-drive", f"file={DISK},if=virtio,format=qcow2",
-        "-display", "none", "-device", "virtio-vga", "-nic", "user,model=virtio-net-pci",
+        "-display", "none", "-device", "virtio-vga", "-nic", "user,model=virtio-net-pci" + (",restrict=on" if NVIDIA == "offline" else ""),
         "-device", "qemu-xhci", "-device", "usb-tablet",
         "-serial", f"file:{OUT}/serial-{name}.log", "-serial", f"unix:{OUT}/shell.sock,server,nowait",
         "-qmp", f"unix:{OUT}/qmp.sock,server,nowait", *XFER, *extra],
@@ -440,7 +446,7 @@ else:
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
-    nv = "RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 " if os.environ.get("INSTALL_TEST_NVIDIA") == "1" else ""
+    nv = "RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 " if NVIDIA else ""
     out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
@@ -474,7 +480,10 @@ check(sh.run(f"ls -d /mnt/t/home/{USER}").endswith(f"/home/{USER}"), "the accoun
 check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage foot python3-textual-image "
              "2>/dev/null | grep -c '^ii' || true").strip() == "0",
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
-if os.environ.get("INSTALL_TEST_NVIDIA") == "1":
+if NVIDIA:
+    if NVIDIA == "offline":
+        check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() not in ("", "0"),
+              "with no internet, the NVIDIA driver came from the USB stick")
     LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia nvidia-kernel-open-dkms | tail -n 2") + "\n")
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
           "the NVIDIA driver's modules were built into the new system")

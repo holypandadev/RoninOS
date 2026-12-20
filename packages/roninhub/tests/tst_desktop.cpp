@@ -456,6 +456,22 @@ private slots:
         g.close();
         QTRY_COMPARE(d.mode(), QStringLiteral("dark"));
     }
+    // review 20 Dec: the shell's folder not made yet when RoninHub starts (a first login): a switch
+    // made later in the shell was never followed until RoninHub was opened again
+    void mode_follows_the_shell_when_its_folder_comes_later()
+    {
+        QTemporaryDir fresh;
+        DesktopSettings d(&cmd, looks(), fresh.path());
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        const QString session = fresh.path() + "/.local/state/dms/session.json";
+        QVERIFY(QDir().mkpath(QFileInfo(session).path()));
+        QFile f(session + ".new");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"isLightMode\": true}");
+        f.close();
+        QVERIFY(QFile::rename(f.fileName(), session));
+        QTRY_COMPARE(d.mode(), QStringLiteral("light"));
+    }
     void mode_without_dms_goes_to_the_session_file()
     {
         cmd.exitCode = 1;

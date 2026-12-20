@@ -5,6 +5,8 @@ local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {
 local handlers, nocenter, execs, dispatched, sized = {}, {}, {}, {}, {}
 -- HL_MONITORS: the screens hl.get_monitors() gives, as a Lua table expression
 local monitors = os.getenv("HL_MONITORS") and load("return " .. os.getenv("HL_MONITORS"))() or {}
+-- HL_WINDOWS: the windows hl.get_windows() gives, the same way
+local windows = os.getenv("HL_WINDOWS") and load("return " .. os.getenv("HL_WINDOWS"))() or {}
 local function merge(dst, src) for k, v in pairs(src) do if type(v) == "table" and type(dst[k]) == "table" then merge(dst[k], v) else dst[k] = v end end end
 local function proxy() return setmetatable({}, { __index = function() return proxy() end, __call = function() return proxy() end }) end
 hl = setmetatable({
@@ -23,9 +25,17 @@ hl = setmetatable({
   -- dispatchers record their name: hl.dsp.window.resize(...) -> "window.resize"
   dsp = setmetatable({}, { __index = function(_, a)
     local f = function() return a end
-    return setmetatable({}, { __index = function(_, b) return function() return a .. "." .. b end end, __call = f })
+    -- one given a window also prints "target <name> <class>"
+    return setmetatable({}, { __index = function(_, b) return function(t)
+      local name = a .. "." .. b
+      if type(t) == "table" and type(t.window) == "table" then
+        return setmetatable({ name = name, class = t.window.class }, { __tostring = function(d) return d.name end })
+      end
+      return name
+    end end, __call = f })
   end }),
   get_monitors = function() return monitors end,
+  get_windows = function() return windows end,
   env = function(k, v) env[#env + 1] = k .. "=" .. v end,
   bind = function(keys, _, opts) binds[#binds + 1] = keys .. ((opts and opts.release) and " release" or "") end,
   plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action end } }, { __index = function() return proxy() end }),
@@ -71,5 +81,6 @@ if run then
   local arg_ = os.getenv("HL_ARG") and load("return " .. os.getenv("HL_ARG"))() or nil
   for _, fn in ipairs(handlers[run] or {}) do if type(fn) == "function" then fn(arg_) end end
   for _, d in ipairs(dispatched) do print("dispatch " .. tostring(d)) end
+  for _, d in ipairs(dispatched) do if type(d) == "table" then print("target " .. d.name .. " " .. tostring(d.class)) end end
   for _, c in ipairs(execs) do print("exec " .. c) end
 end

@@ -170,7 +170,8 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   # saves "maximized" and takes the size it is given, which for a floating window is its smallest
   setup_home
   out=$(hyprdump); echo "$out"
-  grep -qxF 'size_rule=^(firefox|org\.mozilla\.firefox)$@Mozilla Firefox$ monitor_w * 0.75 monitor_h * 0.8' <<<"$out"
+  # a private window too: its title ends "Mozilla Firefox Private Browsing" (review 20 Dec)
+  grep -qxF 'size_rule=^(firefox|org\.mozilla\.firefox)$@Mozilla Firefox( Private Browsing)?$ monitor_w * 0.75 monitor_h * 0.8' <<<"$out"
   # with dynamic tiling on, the layout sizes it
   mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
   out=$(HOME="$home" hyprdump); echo "$out"
@@ -191,6 +192,27 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   # a screen plugged in later sets it again
   out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=monitor.added HL_ARG="{ name = 'DP-2' }" hyprdump); echo "$out"
   grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  # Main screen changed in Settings (it reloads Hyprland): Xwayland follows (review 20 Dec)
+  out=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=config.reloaded hyprdump); echo "$out"
+  grep -q "^exec .*xrandr --output HDMI-A-1 --primary" <<<"$out"
+  # one try at a time: an older one, still waiting for Xwayland, stops when a newer one starts, so
+  # the last screen asked for wins (review 20 Dec: two loops ran on and the older could win)
+  a=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep xrandr)
+  rm "$home/.config/roninos/primary-screen"
+  b=$(HOME="$home" HL_MONITORS="$mons" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep xrandr)
+  w=$(mktemp -d); mkdir "$w/bin"
+  printf '#!/bin/sh\necho "$2" >> "%s/log"\nexit 1\n' "$w" > "$w/bin/xrandr"; chmod +x "$w/bin/xrandr"
+  XDG_RUNTIME_DIR="$w" PATH="$w/bin:$PATH" bash -c "$a" & pa=$!
+  sleep 0.7
+  XDG_RUNTIME_DIR="$w" PATH="$w/bin:$PATH" bash -c "$b" & pb=$!
+  sleep 1.5
+  kill $pb 2>/dev/null || true
+  wait $pa || true
+  cat "$w/log"
+  grep -qx HDMI-A-1 "$w/log"
+  grep -qx DP-1 "$w/log"
+  [ "$(tail -n 1 "$w/log")" = DP-1 ]
+  [ "$(sed -n '/^DP-1$/,$p' "$w/log" | grep -cx HDMI-A-1)" = 0 ]
   grep -qw 'x11-xserver-utils' "$x/DEBIAN/control" 2>/dev/null || dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw x11-xserver-utils
 }
 
@@ -239,6 +261,9 @@ local pc = {
     available_modes = modes({ { 4096, 2160, 60 }, { 3840, 2160, 60, true }, { 3840, 2160, 30 } }) },
   { name = "Virtual-1", description = "QEMU", width = 5120, height = 2160, physical_width = 480, physical_height = 270,
     available_modes = modes({ { 1920, 1080, 75, true }, { 5120, 2160, 50 }, { 3840, 2160, 60 } }) },
+  -- a TV whose EDID gives its shape (16:9) for its size, 160x90 mm: not a 7" screen at 2 (review 20 Dec)
+  { name = "HDMI-A-3", description = "Shape TV", width = 1920, height = 1080, physical_width = 160, physical_height = 90,
+    available_modes = modes({ { 1920, 1080, 60, true } }) },
 }for _, m in ipairs(pc) do handlers["monitor.added"](m) end
 show()
 if handlers["hyprland.start"] then monitors = pc; handlers["hyprland.start"]() end
@@ -266,8 +291,9 @@ EOL
   grep -qx 'eDP-3 2560x1600@165.00 auto 1.6' <<<"$out"   # whole pixels: 1600x1000 (audit 19 Dec)
   grep -qx 'HDMI-A-2 3840x2160@60.00 auto 1' <<<"$out"
   grep -qx 'Virtual-1 1920x1080@75.00 auto 1' <<<"$out"   # not 5120x2160 (seen in a VM, 19 Dec)
+  grep -qx 'HDMI-A-3 1920x1080@60.00 auto 1' <<<"$out"
   # a config reload keeps them (the rules made at "monitor.added" go with the old config)
-  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 7 ]
+  [ "$(sed -n '/^-- reload$/,$p' <<<"$out" | grep -c ' auto ')" = 8 ]
   # a screen set in Settings > Displays (DMS writes it into dms/outputs.lua) is left as it was set
   printf 'hl.monitor({ output = "desc:Huion Kamvas Pro 16", mode = "1920x1080@60", position = "0x1440", scale = 1.25 })\n' >> "$home/.config/hypr/dms/outputs.lua"
   out=$(monitor_harness); echo "$out"
@@ -297,16 +323,25 @@ EOL
   m=$(sed -n 's/.*dofile("\([^"]*monitors\.lua\)").*/\1/p' "$g")
   [ "$m" = /usr/share/roninos/session/home/.config/hypr/roninos/monitors.lua ]
   [ -f "$x$m" ]
-  # it runs at the login screen too: no account there, so no file of the account is needed
+  # it runs at the login screen too, in the greeter's own home (review 20 Dec: tested only with no
+  # home at all): greeter-start writes the main screen there, and nothing else of an account is there
   cat > "$home/g.lua" <<'EOL'
 local rules = {}
 hl = { monitor = function(r) rules[#rules + 1] = r end, on = function() end, get_monitors = function() return {} end,
-       workspace_rule = function() error("no main screen at the login screen") end }
+       workspace_rule = function(r) print("workspace " .. r.workspace .. " on " .. r.monitor) end }
 dofile(arg[1])
 print("ok")
 EOL
   HOME=/nonexistent run lua5.4 "$home/g.lua" "$x$m"
   [ "$status" -eq 0 ]; [ "$output" = ok ]
+  gh=$(mktemp -d)
+  HOME="$gh" run lua5.4 "$home/g.lua" "$x$m"
+  [ "$status" -eq 0 ]; [ "$output" = ok ]
+  mkdir -p "$gh/.config/roninos"; echo DP-1 > "$gh/.config/roninos/primary-screen"
+  HOME="$gh" run lua5.4 "$home/g.lua" "$x$m"
+  [ "$status" -eq 0 ]
+  grep -qx 'workspace 1 on DP-1' <<<"$output"
+  [ "$(tail -n 1 <<<"$output")" = ok ]
 }
 
 @test "Zed does not update itself: RoninOS updates it with the system (a VM showed 'Failed to Update', 19 Dec)" {
@@ -326,11 +361,26 @@ EOL
 }
 
 @test "turning dynamic tiling on or off also moves the windows already open, not only new ones (owner 18 Dec)" {
+  # run for real (review 20 Dec: this was a grep), and a game or a full-screen window is left as it
+  # is: tiled, a game asking for the whole screen was squeezed into half of it
   setup_home
-  w="$home/.config/hypr/roninos/windows.lua"
-  grep -q 'hl.on("config.reloaded"' "$w"
-  grep -q 'hl.dsp.window.float' "$w"
-  grep -q 'tiling.applied' "$w"   # only when the switch changed, not at every reload (DMS reloads too)
+  mkdir -p "$home/.config/roninos"; touch "$home/.config/roninos/tiling.on"
+  wins="{ { class = 'org.gnome.Nautilus', floating = true }, { class = 'steam_app_1422450', floating = true },
+          { class = 'mpv', floating = true, fullscreen = 2 }, { class = 'org.gnome.Calculator', floating = true } }"
+  out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"
+  grep -qx 'target window.float org.gnome.Nautilus' <<<"$out"
+  [ "$(grep -c '^target ' <<<"$out")" = 1 ]
+  [ "$(cat "$home/.cache/roninos/tiling.applied")" = on ]
+  # a reload with the switch as it was (DMS reloads too): nothing moves
+  out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"
+  ! grep -q '^target ' <<<"$out" || false
+  # off: the tiled ones float again, centred; the game stays
+  rm "$home/.config/roninos/tiling.on"
+  wins="{ { class = 'org.gnome.Nautilus', floating = false }, { class = 'steam_app_1422450', floating = false } }"
+  out=$(HOME="$home" HL_WINDOWS="$wins" HL_RUN=config.reloaded hyprdump); echo "$out"
+  grep -qx 'target window.float org.gnome.Nautilus' <<<"$out"
+  grep -qx 'target window.center org.gnome.Nautilus' <<<"$out"
+  [ "$(grep -c '^target ' <<<"$out")" = 2 ]
 }
 
 @test "the Snap Assistant plugin loads when installed and Super+Z opens its layouts" {

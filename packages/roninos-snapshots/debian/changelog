@@ -1,3 +1,10 @@
+roninos-snapshots (0.1.10) trixie; urgency=medium
+
+  * After "Keep this version", the tidy-up of the restored snapshot waits
+    until this start is proved good, as boot-ok starts it; it could run first.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 20 Dec 2026 01:13:52 -0400
+
 roninos-snapshots (0.1.9) trixie; urgency=medium
 
   * The login-screen check no longer holds graphical.target back for its

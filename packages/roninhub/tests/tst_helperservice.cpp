@@ -353,9 +353,9 @@ private slots:
         QCOMPARE(runs.size(), 4);
         QVERIFY2(runs[0].endsWith("install --no-remove -- roninos-nvidia-legacy-pin"), qPrintable(runs[0]));
         // 580 is downloaded while 620 is still in: a download that fails has removed nothing
-        QVERIFY2(runs[1].contains(" -d ") && runs[1].endsWith("install --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[1]));
+        QVERIFY2(runs[1].contains(" -d ") && runs[1].endsWith("install --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms"), qPrintable(runs[1]));
         QVERIFY2(runs[2].endsWith("purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras"), qPrintable(runs[2]));
-        QVERIFY2(runs[3].endsWith("install --no-remove --allow-downgrades -- roninos-nvidia-legacy"), qPrintable(runs[3]));
+        QVERIFY2(runs[3].endsWith("install --no-remove --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms"), qPrintable(runs[3]));
         // apt open in a terminal, or a check running: wait for the lock instead of failing
         QVERIFY2(runs[0].contains("DPkg::Lock::Timeout=120"), qPrintable(runs[0]));
         qunsetenv("RONINHUB_APT_GET");
@@ -972,7 +972,7 @@ private slots:
                                            &message, QStringLiteral("roninos-nvidia"));
         QCOMPARE(runs.size(), 7);   // pin, download, purge, install (fails); then 620's download, purge, install
         QVERIFY2(runs[5].endsWith("purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms"), qPrintable(runs[5]));
-        QVERIFY2(runs[6].endsWith("install --no-remove -- roninos-nvidia"), qPrintable(runs[6]));
+        QVERIFY2(runs[6].endsWith("install --no-remove --reinstall -- roninos-nvidia nvidia-kernel-open-dkms"), qPrintable(runs[6]));
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. "
                                          "Check your internet connection and try again."));
@@ -983,7 +983,8 @@ private slots:
         bool ok = true;
         QString message;
         polkit.asked.clear();
-        const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove\\ --\\ roninos-nvidia*"), QStringLiteral("nvidia"), &ok,
+        // fails 620's install and the put back's first run, 580's pin
+        const QStringList runs = driverRuns(QStringLiteral("*install\\ --no-remove\\ *--\\ roninos-nvidia*"), QStringLiteral("nvidia"), &ok,
                                            &message, QStringLiteral("roninos-nvidia-legacy"));
         QCOMPARE(runs.size(), 4);   // download, purge, install (fails), then putting 580 back: its pin (fails)
         QVERIFY(!ok);
@@ -1001,7 +1002,7 @@ private slots:
         QFile::remove(mark);
         bool ok = true;
         QString message;
-        driverRuns(QStringLiteral("*install\\ --no-remove\\ --\\ roninos-nvidia*"), QStringLiteral("nvidia"), &ok, &message);
+        driverRuns(QStringLiteral("*install\\ --no-remove\\ --reinstall\\ --\\ roninos-nvidia*"), QStringLiteral("nvidia"), &ok, &message);
         QVERIFY(!ok);
         QFile f(mark);
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -1024,7 +1025,7 @@ private slots:
                                            QStringLiteral("roninos-nvidia-legacy"));
         QCOMPARE(runs.size(), 1);
         // the 580 pin would keep apt off 620: this one run plans without it
-        QVERIFY2(runs[0].contains(" -d ") && runs[0].contains("Dir::Etc::PreferencesParts=") && runs[0].endsWith("install -- roninos-nvidia"),
+        QVERIFY2(runs[0].contains(" -d ") && runs[0].contains("Dir::Etc::PreferencesParts=") && runs[0].endsWith("install --reinstall -- roninos-nvidia nvidia-kernel-open-dkms"),
                  qPrintable(runs[0]));
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
@@ -1078,7 +1079,7 @@ private slots:
         QCOMPARE(message, QStringLiteral("The NVIDIA driver couldn't be built for this system's kernel. Try again after the next update."));
         // from 580: 580 goes back in
         runs = driverRuns(QStringLiteral("nothing"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"), false);
-        QVERIFY2(runs.size() == 7 && runs[6].endsWith("roninos-nvidia-legacy"), qPrintable(runs.join('|')));
+        QVERIFY2(runs.size() == 7 && runs[6].endsWith("-- roninos-nvidia-legacy nvidia-kernel-dkms"), qPrintable(runs.join('|')));
         QVERIFY(!ok);
     }
 

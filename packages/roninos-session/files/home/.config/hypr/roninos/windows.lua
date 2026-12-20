@@ -10,7 +10,8 @@ else
     -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
     -- it, saves "maximized" and takes the size it is given, which for a floating window is its
     -- smallest (owner 19 Dec: Firefox opened at 296 pixels): it gets a size here, centred.
-    hl.window_rule({ match = { class = "^(firefox|org\\.mozilla\\.firefox)$", title = "Mozilla Firefox$" }, size = { "monitor_w * 0.75", "monitor_h * 0.8" } })
+    -- a private window's title ends "Mozilla Firefox Private Browsing" (review 20 Dec)
+    hl.window_rule({ match = { class = "^(firefox|org\\.mozilla\\.firefox)$", title = "Mozilla Firefox( Private Browsing)?$" }, size = { "monitor_w * 0.75", "monitor_h * 0.8" } })
 end
 -- Steam's menus and dialogs open where Steam puts them, by the mouse, and games (steam_app_<id>,
 -- gamescope) where they ask, not centred (owner 19 Dec: Steam opened windows away from the mouse)
@@ -37,7 +38,9 @@ hl.on("config.reloaded", function()
     if was == want then return end
     local list = hl.get_windows and hl.get_windows() or {}
     for _, w in pairs(type(list) == "table" and list or {}) do
-        if not always_floats(w.class) then
+        -- a game or a full-screen window keeps its place and size (review 20 Dec: tiled, a game
+        -- asking for the whole screen was squeezed into half of it)
+        if not always_floats(w.class) and not is_game(w.class) and (w.fullscreen or 0) == 0 then
             if want == "on" and w.floating then
                 hl.dispatch(hl.dsp.window.float({ action = "disable", window = w }))
             elseif want == "off" and not w.floating then

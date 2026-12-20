@@ -310,6 +310,21 @@ JS
   ! grep -q 'property var bounds: root.filteredBounds$' "$c" || false
 }
 
+@test "a Main screen that is unplugged leaves the bar, dock, notifications and lock screen on the others (review 20 Dec)" {
+  # three screens, the main one unplugged: DMS showed them on none of the two left (only on a last
+  # single screen), so the lock screen had no password box
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  q="$x/usr/share/quickshell/dms/Common"
+  run node "$BATS_TEST_DIRNAME/fixtures/covers-screen-test.js" "$q/LayoutResolver.js"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'main DP-1: DP-1' <<<"$output"
+  grep -qx 'main unplugged: DP-1 HDMI-A-1 DP-2' <<<"$output"
+  grep -qx 'all: DP-1 HDMI-A-1 DP-2' <<<"$output"
+  # notifications, messages and the lock screen: the same in SettingsData's own list
+  grep -q '^        if (filtered.length === 0) {$' "$q/SettingsData.qml"
+}
+
 @test "Settings > Displays has one Main screen choice: bars, dock, notifications, lock and Hyprland follow it (owner 18 Dec)" {
   q="$x/usr/share/quickshell/dms/Modules/Settings"
   grep -q '^ *RoninPrimaryScreenRow {}$' "$q/DisplayConfigTab.qml"

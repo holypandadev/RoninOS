@@ -393,6 +393,9 @@ printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
 # hung on nouveau). Before the signing below: the stick's driver gets this PC's key too.
 # Never fails the install: without it RoninOS starts with the basic driver and RoninHub offers it.
 nvidia_in=""
+# whether the ISO's image came with no DKMS key (it never does): the driver's install from the
+# internet makes one as DKMS builds, and the modules the ISO carries still need signing with it
+ownkey=""; [ -e "$T/var/lib/dkms/mok.key" ] || ownkey=1
 if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null)" ] ||
    [ -n "${RONINOS_NVIDIA_FLAVOUR:-}" ]; then
   progress 82 "Installing the NVIDIA driver"
@@ -405,11 +408,12 @@ if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvi
   fi
 fi
 # Kernel modules built by DKMS (the virtual camera's) are signed with a key of this PC's own: the ISO
-# carries none, since a shared one would be published with it. dkms makes the key.
-if [ -x "$T/usr/sbin/dkms" ] && [ ! -e "$T/var/lib/dkms/mok.key" ]; then
+# carries none, since a shared one would be published with it. dkms makes the key, or made it
+# already while it built Nvidia's driver from the internet (review 20 Dec): signed with it all the same.
+if [ -x "$T/usr/sbin/dkms" ] && [ -n "$ownkey" ]; then
   mark "kernel modules signed with this PC's own key"
   # signed as they are (1 s); built again (38 s) only when that cannot be done
-  { inroot dkms generate_mok >/dev/null 2>&1 && "$(dirname "$0")/roninos-install-sign-modules" "$T"; } ||
+  { { [ -s "$T/var/lib/dkms/mok.key" ] || inroot dkms generate_mok >/dev/null 2>&1; } && "$(dirname "$0")/roninos-install-sign-modules" "$T"; } ||
   inroot sh -c 'dkms status 2>/dev/null | sed -n "s|^\([^/]*\)/\([^,]*\), \([^,]*\),.*: installed.*|\1 \2 \3|p" |
     while read -r m v k; do dkms build --force -m "$m" -v "$v" -k "$k" >/dev/null && dkms install --force -m "$m" -v "$v" -k "$k" >/dev/null; done' ||
     echo "roninos-install: could not sign the kernel modules with a new key" >&2
@@ -524,9 +528,10 @@ case $boot_path in
   *) fail "RoninOS could not decide where its boot loader goes ($boot_path)." ;;
 esac
 # That default path is RoninOS's own: GRUB's and shim's updates write it again, or a firmware that
-# loses its entries (owner's PC after a hang, 18 Dec) would start an old shim and GRUB from it.
-[ "$boot_path" != removable ] ||
-  echo "grub-efi-amd64 grub2/force_efi_extra_removable boolean true" | inroot debconf-set-selections
+# loses its entries (owner's PC after a hang, 18 Dec) would start an old shim and GRUB from it. The
+# same once the firmware refused the entry: the default path is then the only way RoninOS starts.
+case $boot_path in removable|fallback) echo "grub-efi-amd64 grub2/force_efi_extra_removable boolean true" |
+  inroot debconf-set-selections ;; esac
 # A snapshot of the system before every update; earlier versions in the boot menu.
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
