@@ -1,0 +1,86 @@
+#!/bin/bash
+# Builds the RoninOS kernel packages into <out>: linux-image-X.Y.Z-roninos and linux-headers-X.Y.Z-roninos.
+#   tools/kernel/build.sh <out>
+# The same inputs give the same files, on any machine (the proposal, 7A): kernel.org's release and
+# CachyOS's tag, both checked against their signatures and pinned sha256, Debian's config with RoninOS's
+# changes (kernel/config.sh), compilers as Debian had them on a fixed date, the release
+# date as the build time, fixed user, host and folder, and no module signing key.
+# Outside its container it runs itself in one, from the pinned Debian image (tools/base-image).
+set -euo pipefail
+die() { echo "kernel-build: $*" >&2; exit 1; }
+out=${1:?usage: tools/kernel/build.sh <out>}
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if [ ! -e /.roninos-kernel ]; then
+  mkdir -p "$out"; out=$(realpath "$out")
+  # KERNEL_BUILD_DIR: a host folder for the build's 30 GB (CI: the runner's second disk); it is /build inside
+  work=(); [ -z "${KERNEL_BUILD_DIR:-}" ] || { mkdir -p "$KERNEL_BUILD_DIR"; work=(-v "$(realpath "$KERNEL_BUILD_DIR"):/build"); }
+  exec docker run --rm -v "$root:/src:ro" -v "$out:/out" "${work[@]}" -e KERNEL_CONFIG_ONLY -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+    "$(cat "$root/tools/base-image")" bash -c 'touch /.roninos-kernel && exec /src/tools/kernel/build.sh /out'
+fi
+
+k=/src/kernel
+# a value of kernel.toml (python3 is not in the base image yet: awk, for its plain key = value lines)
+toml() { awk -v t="[$1]" -v k="$2" '$0==t{s=1;next} /^\[/{s=0} s && $1==k {sub(/^[^=]*= */,""); gsub(/^"|"$/,""); print; exit}' "$k/kernel.toml"; }
+ver=$(toml linux version); rev=$(toml package revision); snap=$(toml package snapshot)
+[ -n "$ver" ] && [ -n "$rev" ] && [ -n "$snap" ] || die "kernel.toml lacks a version, revision or snapshot"
+
+# the compilers and tools as Debian had them on that date
+rm -f /etc/apt/sources.list.d/*
+cat > /etc/apt/sources.list <<EOS
+deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$snap trixie main
+deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$snap trixie-updates main
+deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/$snap trixie-security main
+EOS
+apt-get -o Acquire::Retries=5 update -qq
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends \
+  build-essential bc bison flex libssl-dev libelf-dev dwarves rsync cpio kmod python3 debhelper libdw-dev \
+  curl xz-utils ca-certificates zstd gpgv gnupg rustc rust-src bindgen >/dev/null
+
+w=/tmp/dl; rm -rf "$w"; mkdir -p "$w"
+get() { # <url> <file> <sha256>
+  curl -sSfL --retry 5 -o "$w/$2" "$1" || die "cannot download $1"
+  echo "$3  $w/$2" | sha256sum -c --quiet - || die "checksum mismatch for $1"
+}
+ring() { cat "$k"/keys/"$1"-*.asc | gpg --dearmor > "$w/$1.gpg"; }
+get "$(toml linux url)" linux.tar.xz "$(toml linux sha256)"
+curl -sSfL --retry 5 -o "$w/linux.tar.sign" "$(toml linux url | sed 's/\.xz$/.sign/')" || die "cannot download the kernel's signature"
+ring kernel; xz -dc "$w/linux.tar.xz" | gpgv --keyring "$w/kernel.gpg" "$w/linux.tar.sign" - || die "the kernel's signature does not verify"
+get "$(toml cachyos url)" cachyos.tar.gz "$(toml cachyos sha256)"
+curl -sSfL --retry 5 -o "$w/cachyos.tar.gz.asc" "$(toml cachyos url).asc" || die "cannot download CachyOS's signature"
+ring cachyos; gpgv --keyring "$w/cachyos.gpg" "$w/cachyos.tar.gz.asc" "$w/cachyos.tar.gz" || die "CachyOS's signature does not verify"
+get "$(toml config url)" config.deb "$(toml config sha256)"
+
+# always the same folder: paths end up in the packages
+b=/build; mkdir -p "$b"; find "$b" -mindepth 1 -delete; mkdir -p "$b/cachy" "$b/cfg"
+tar -C "$b" -xf "$w/linux.tar.xz"; tar -C "$b/cachy" -xzf "$w/cachyos.tar.gz" --strip-components=1
+src="$b/linux-$ver"; [ -d "$src" ] || die "the tarball has no linux-$ver"
+# CachyOS's changes: the difference between its tree and kernel.org's, applied without fuzz
+(cd "$b" && diff -urN --no-dereference "linux-$ver" cachy > cachy.patch) || [ $? -eq 1 ] || die "cannot compare with CachyOS's tree"
+(cd "$src" && patch -p1 -s -F0 < ../cachy.patch) || die "CachyOS's changes do not apply"
+rm -rf "$b/cachy"
+dpkg-deb -x "$w/config.deb" "$b/cfg"; cp "$b/cfg/$(toml config path)" "$src/.config" || die "no config in Debian's package"
+cd "$src"
+. "$k/config.sh"
+make -s olddefconfig
+! grep -q '^CONFIG_MODULE_SIG=y' .config || die "module signing is still on"
+grep -q '^CONFIG_CACHY=y' .config || die "CONFIG_CACHY is not on"
+# KERNEL_CONFIG_ONLY=1: stop here and give the config (tests check it without a 95-minute build)
+if [ -n "${KERNEL_CONFIG_ONLY:-}" ]; then cp .config /out/config; [ -z "${HOST_UID:-}" ] || chown "$HOST_UID:${HOST_GID:-$HOST_UID}" /out/config; exit 0; fi
+# pahole writes BTF in parallel: without reproducible_build its order changes from build to build
+sed -i 's/consistent_func$/consistent_func,reproducible_build/' scripts/Makefile.btf
+grep -q 'consistent_func,reproducible_build$' scripts/Makefile.btf || die "cannot make BTF reproducible"
+# the Debian changelog's date: mkdebian runs date -R, which knows no SOURCE_DATE_EPOCH
+export SOURCE_DATE_EPOCH=$(date -d "$(toml linux date)" +%s)
+mkdir -p "$b/bin"; printf '#!/bin/sh\n[ "$*" = -R ] && exec /bin/date -R -d @%s\nexec /bin/date "$@"\n' "$SOURCE_DATE_EPOCH" > "$b/bin/date"
+chmod 755 "$b/bin/date"; export PATH="$b/bin:$PATH"
+export KBUILD_BUILD_TIMESTAMP="$(toml linux date)" KBUILD_BUILD_USER=roninos KBUILD_BUILD_HOST=roninos KBUILD_BUILD_VERSION=1
+export KDEB_CHANGELOG_DIST=trixie DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com
+export DEB_BUILD_PROFILES=pkg.linux-upstream.nokerneldbg
+make -j"$(nproc)" bindeb-pkg KDEB_PKGVERSION="$ver-$rev" > "$b/build.log" 2>&1 || { tail -n 80 "$b/build.log"; die "the build failed"; }
+cd "$b"
+# linux-libc-dev is not published: it would replace Debian's (proposal 1)
+cp linux-image-"$ver"-roninos_*.deb linux-headers-"$ver"-roninos_*.deb /out/ || die "no kernel packages"
+cp build.log /out/build.log
+(cd /out && sha256sum -- *.deb > SHA256SUMS)
+[ -n "${HOST_UID:-}" ] && chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" /out
+cat /out/SHA256SUMS

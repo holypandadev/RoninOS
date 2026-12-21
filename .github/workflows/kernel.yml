@@ -1,0 +1,62 @@
+name: Kernel
+
+# The RoninOS kernel (tools/kernel/build.sh), built twice on two runners at once: the packages must be
+# the same files byte for byte, or nothing goes on (the proposal, 7A).
+on:
+  push:
+    branches: [lab/kernel-own]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        copy: [a, b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the kernel
+        env:
+          KERNEL_BUILD_DIR: /mnt/kernel-build
+        run: |
+          df -h / /mnt
+          sudo mkdir -p /mnt/kernel-build && sudo chown "$(id -u):$(id -g)" /mnt/kernel-build
+          tools/kernel/build.sh out/kernel
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kernel-${{ matrix.copy }}
+          path: out/kernel/
+
+  same:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-a
+          path: a
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-b
+          path: b
+      - name: The two builds are the same files
+        run: |
+          cat a/SHA256SUMS
+          if cmp a/SHA256SUMS b/SHA256SUMS; then echo "the same, byte for byte"; exit 0; fi
+          diff a/SHA256SUMS b/SHA256SUMS || true
+          # which files inside the packages differ
+          for d in a/*.deb; do
+            n=${d#a/}; cmp -s "$d" "b/$n" && continue
+            for c in a b; do mkdir -p "x/$c/$n"; dpkg-deb -R "$c/$n" "x/$c/$n"; done
+            (cd "x/a/$n" && find . -type f -exec sha256sum {} + | sort -k2) > sa
+            (cd "x/b/$n" && find . -type f -exec sha256sum {} + | sort -k2) > sb
+            echo "== $n: files that differ"; diff sa sb | grep '^[<>]' | head -n 60 || true
+          done
+          exit 1
