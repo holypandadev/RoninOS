@@ -167,11 +167,42 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
 
 @test "every container RoninOS builds in starts from tools/pull-base" {
   ! grep -n 'cat tools/base-image\|cat "$root/tools/base-image"' .github/workflows/*.yml tools/build/run.sh tools/dev/run.sh || false
-  [ "$(grep -c '"$(tools/pull-base)"' .github/workflows/iso.yml)" -eq 4 ]
+  [ "$(cat .github/workflows/iso.yml .github/workflows/iso-build.yml | grep -c '"$(tools/pull-base)"')" -eq 4 ]
   grep -q 'base=$("$root/tools/pull-base")' tools/build/run.sh
   grep -q 'base=$("$root/tools/pull-base")' tools/dev/run.sh
   # a change to it runs the ISO workflow too
   [ "$(grep -c '"tools/pull-base"' .github/workflows/iso.yml)" -eq 2 ]
+}
+
+@test "the install tests wait only for the release ISO, the boot tests only for the self-test one (audit 21 Dec)" {
+  w=.github/workflows/iso.yml
+  job() { sed -n "/^  $1:\$/,/^  [a-z-]*:\$/p" "$w" | sed '$d'; }
+  job install-test | grep -qx '    needs: iso-release'
+  sed -n '/^  boot-test:$/,$p' "$w" | grep -qx '    needs: iso-selftest'
+  for v in release selftest; do
+    job "iso-$v" | grep -qx '    needs: debs'
+    job "iso-$v" | grep -qx '    uses: ./.github/workflows/iso-build.yml'
+    job "iso-$v" | grep -qx "      variant: $v"
+    job "iso-$v" | grep -qx '      ref: ${{ inputs.ref }}'
+  done
+  ! grep -q '^  iso:$' "$w" || false
+  # a change to how the ISO is built runs the ISO workflow, on main and in pull requests
+  [ "$(grep -c '".github/workflows/iso-build.yml"' "$w")" -eq 2 ]
+  # the build runs only when called (from iso.yml), from the caller's commit
+  b=.github/workflows/iso-build.yml
+  grep -qx '  workflow_call:' "$b"
+  ! grep -qE '^  (push|pull_request|schedule|workflow_dispatch):' "$b" || false
+  grep -q 'ref: ${{ inputs.ref }}' "$b"
+}
+
+@test "the install tests work on the runner's second disk when it has room, and free the first one only when not (audit 21 Dec)" {
+  # freeing the first disk took 74 to 205 s of each install test
+  s=$(sed -n '/^  install-test:$/,/^  boot-test:$/p' .github/workflows/iso.yml)
+  grep -q 'df --output=avail -B1G /mnt' <<<"$s"
+  grep -q 'ln -s /mnt/out out' <<<"$s"
+  grep -q 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache' <<<"$s"
+  # the container sees the same folder as out/, wherever it is
+  grep -q -- '-v "$(realpath out):/src/out"' <<<"$s"
 }
 
 @test "the build cache CI saves keeps only the entries this build used, never a half-written one" {
