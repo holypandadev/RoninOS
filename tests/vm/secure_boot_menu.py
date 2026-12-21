@@ -92,8 +92,9 @@ class _Vm:
         self.q.wait()
 
 
-def run(out, vars_src, drive, log, check):
-    """Both starts; each finding goes to check(ok, what). Returns nothing: check keeps the verdict."""
+def run(out, vars_src, drive, log, check, others=()):
+    """Both starts; each finding goes to check(ok, what). Returns nothing: check keeps the verdict.
+    others: the names of the PC's other systems the menu must still offer (Windows, another Linux)."""
     os.makedirs(out, exist_ok=True)
     # -- first start: the notice, its steps, Esc, then Turn off the PC
     vm = _Vm(out, "sb-menu", vars_src, drive)
@@ -105,6 +106,10 @@ def run(out, vars_src, drive, log, check):
         log("the menu, as the firmware's serial copy shows it:\n" + text[text.find(NOTICE) - 200 if NOTICE in text else 0:][:1200])
         check(OFF in text, "the menu offers to turn off the PC")
         check(SETTINGS in text, "the menu offers to restart into the PC's settings (this firmware can open them)")
+        # the PC's other systems stay reachable: only RoninOS's own entries go (audit 21 Dec, PR 81)
+        for name in others:
+            check(name in text[text.find(NOTICE):] if NOTICE in text else False,
+                  f"with Secure Boot on, the menu still offers {name}")
         check(not re.search(r"Start RoninOS|RoninOS GNU/Linux|Advanced options|safe graphics", text),
               "no entry that starts RoninOS is in the menu (shim would refuse its kernel)")
         menus = text.count(OFF)

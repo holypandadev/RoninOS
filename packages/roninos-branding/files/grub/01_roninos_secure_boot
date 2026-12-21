@@ -1,14 +1,26 @@
 #!/bin/sh
-# RoninOS: with Secure Boot on (GRUB sets shim_lock=y), the boot menu is only the notice that says to
-# turn it off; shim would refuse RoninOS's kernel and drivers. Right after 00_header the notice's menu
-# opens, and opens again after Esc (which leaves a menu loaded with configfile), so nothing after it
-# runs: not the entries that fail, nor 05_roninos_bootcheck's boot mark. A wrapping if cannot do it:
-# Debian's 10_linux defines functions, which GRUB refuses inside one (audit 21 Dec).
+# RoninOS: with Secure Boot on (GRUB sets shim_lock=y), the boot menu is the notice that says to turn it
+# off, and the PC's other systems; shim would refuse RoninOS's kernel and drivers. Right after 00_header
+# the notice's menu opens, and opens again after Esc (which leaves a menu loaded with configfile), so
+# nothing after it runs: not the entries that fail, nor 05_roninos_bootcheck's boot mark. A wrapping if
+# cannot do it: Debian's 10_linux defines functions, which GRUB refuses inside one (audit 21 Dec).
+# The other systems (Windows, another Linux) stay in that menu, after the notice's entries: what
+# 30_os-prober offers, run here once more (audit 21 Dec, PR 81: Windows was gone with Secure Boot on).
 # The notice goes next to grub.cfg, where GRUB's $prefix finds it. Without it this fails, and so does
-# update-grub, rather than writing a menu whose entries fail at the next start.
+# update-grub, rather than writing a menu whose entries fail at the next start; but with roninos-branding
+# removed and not purged (this file is a conffile and stays) it does nothing.
 set -e
 cfg=${RONINOS_GRUB_SECURE_BOOT_CFG:-/usr/share/roninos/grub/secure-boot.cfg}
-cp "$cfg" "${RONINOS_GRUB_DIR:-/boot/grub}/roninos-secure-boot.cfg"
+dir=${RONINOS_GRUB_DIR:-/boot/grub}
+probe=${RONINOS_GRUB_OS_PROBER:-/etc/grub.d/30_os-prober}
+if [ ! -e "$cfg" ] && [ "$(dpkg-query -W -f='${db:Status-Status}' roninos-branding 2>/dev/null || true)" != installed ]; then
+  exit 0
+fi
+cp "$cfg" "$dir/roninos-secure-boot.cfg.new"
+if [ -x "$probe" ]; then
+  "$probe" >> "$dir/roninos-secure-boot.cfg.new"
+fi
+mv "$dir/roninos-secure-boot.cfg.new" "$dir/roninos-secure-boot.cfg"
 cat <<'GRUB'
 if [ "$shim_lock" = y ]; then
 	while [ -f "$prefix/roninos-secure-boot.cfg" ]; do

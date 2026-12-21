@@ -678,7 +678,8 @@ subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.ms.fd", "-o", vars_s
 log("phase 2: start from the disk with Secure Boot on")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import secure_boot_menu
-secure_boot_menu.run(OUT, vars_sb, ["-drive", f"file={DISK},if=virtio,format=qcow2,snapshot=on"], log, check)
+secure_boot_menu.run(OUT, vars_sb, ["-drive", f"file={DISK},if=virtio,format=qcow2,snapshot=on"], log, check,
+                     others=["Windows"] if MODE == "alongside" else ["Other Linux"] if FREE else [])
 # Then with Secure Boot off (the same firmware, no keys enrolled), as RoninOS runs, for every other check.
 code, vars2 = f"{OVMF}/OVMF_CODE_4M.secboot.fd", f"{OUT}/vars-nosb2.fd"
 subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.fd", "-o", vars2, "--set-json", f"{OUT}/vars-boot.json"],
