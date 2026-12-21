@@ -451,3 +451,76 @@ SH
     RONINOS_KEYBOARD_XKB="$k" XDG_RUNTIME_DIR="$run_dir" sh "$s"
   [ "${lines[0]}" = "cage ran" ]
 }
+
+# A real apt against a local batch site that publish-apt.sh fills: roninos-nvidia 1 in the first batch, a new
+# batch (with the package's next version) published by the stand-in chroot just before a download, as main's
+# "Publish packages" did while PR 76's ISO installed (21 Dec: 404 on the replaced roninos-nvidia_620.70.10+5).
+publish_race() {   # publish_race <once|always>: runs roninos-install-nvidia; leaves $WORK, $status, $output
+  WORK=$(mktemp -d); export GNUPGHOME=$(mktemp -d)
+  gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "RoninOS Test Key" ed25519 sign 1d
+  export APT_SIGNING_KEY=$(gpg --batch --armor --export-secret-keys)
+  gpg --batch --export > "$WORK/key.pgp"; chmod 755 "$WORK"; chmod 644 "$WORK/key.pgp"
+  mkpkg() {   # mkpkg <version> <dir>
+    local d; d=$(mktemp -d); mkdir -p "$d/DEBIAN"
+    printf 'Package: roninos-nvidia\nVersion: %s\nArchitecture: all\nMaintainer: test <t@t>\nDescription: test\n' "$1" > "$d/DEBIAN/control"
+    mkdir -p "$2"; dpkg-deb -b "$d" "$2/roninos-nvidia_$1_all.deb" >/dev/null; rm -rf "$d"
+  }
+  export SITE=$WORK/site PUBLISH="$PWD/tools/publish-apt.sh" MKDIR=$WORK; mkdir -p "$SITE"
+  mkpkg 1 "$WORK/b1"; APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/b1" batch-20261221-1 >/dev/null
+  for n in 2 3 4; do mkpkg "$n" "$WORK/b$n"; done
+  (cd "$SITE" && exec python3 -m http.server 8772 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/http.pid"
+  for _ in $(seq 50); do python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8772/latest/Release")' 2>/dev/null && break; sleep 0.2; done
+  echo "deb [signed-by=$WORK/key.pgp] http://127.0.0.1:8772/latest/ ./" > "$WORK/test.list"
+  mkdir -p "$WORK/lists/partial" "$WORK/archives/partial"
+  printf 'Dir::Etc::SourceList "%s";\nDir::Etc::SourceParts "/nonexistent";\nDir::State::Lists "%s";\nDir::Cache::Archives "%s";\n' \
+    "$WORK/test.list" "$WORK/lists" "$WORK/archives" > "$WORK/apt.conf"
+  T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"
+  fake=$(mktemp -d); export CALLS="$WORK/calls" T RACE=$1 APT_CONFIG=$WORK/apt.conf
+  # chroot stand-in: apt's list reading and downloads are real (this container's apt, the test site); a
+  # new batch goes out just before a download (each download with RACE=always); putting it in only logs
+  cat > "$fake/chroot" <<'EOS'
+#!/bin/bash
+shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
+echo "$*" >> "$CALLS"
+case "$*" in
+  "dpkg-query "*) echo bash; exit 0 ;;
+  *" update") "$@" >> "$CALLS.update" 2>&1 ;;
+  *" -d install "*)
+    n=$(( $(ls -d "$SITE"/batch-* | wc -l) + 1 ))
+    if [ "$RACE" = always ] || [ "$n" = 2 ]; then
+      # python's server says "not modified" for a newer InRelease written within the same second
+      sleep 1
+      APT_PUBLISH="local:$SITE" "$PUBLISH" "$MKDIR/b$n" "batch-20261221-$n" >/dev/null || exit 9
+    fi
+    exec "$@" ;;
+  *" install "*) touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz"; exit 0 ;;
+esac
+exit 0
+EOS
+  chmod +x "$fake/chroot"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE=/nonexistent RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV=/dev/null \
+    RONINOS_SECURE_BOOT=0 bash "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia" "$T"
+  kill "$(cat "$WORK/http.pid")" 2>/dev/null || true
+  echo "$output"; cat "$CALLS"; cat "$CALLS.update" 2>/dev/null
+}
+
+@test "a batch published between reading RoninOS's package list and the download: the list is read again and the download tried once more (21 Dec)" {
+  publish_race once
+  [ "$status" -eq 0 ]
+  [[ $output == *404* ]]                                                   # the first download did hit the old batch
+  [ "$(grep -c ' update$' "$CALLS")" -eq 2 ]
+  [ "$(grep -c ' -d install ' "$CALLS")" -eq 2 ]
+  ls "$WORK/archives/roninos-nvidia_2_all.deb"                             # the new batch's package
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  rm -rf "$WORK" "$T" "$GNUPGHOME"
+}
+
+@test "one retry only: a download that fails again leaves the driver pending (21 Dec)" {
+  publish_race always
+  [ "$status" -eq 1 ]
+  [ "$(grep -c ' update$' "$CALLS")" -eq 2 ]
+  [ "$(grep -c ' -d install ' "$CALLS")" -eq 2 ]
+  ! grep -q -- '[^d] install -- roninos-nvidia$' <<<"$(grep -v -- ' -d ' "$CALLS")" || false
+  [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  rm -rf "$WORK" "$T" "$GNUPGHOME"
+}

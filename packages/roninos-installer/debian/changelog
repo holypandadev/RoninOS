@@ -1,3 +1,10 @@
+roninos-installer (0.1.20) trixie; urgency=medium
+
+  * A Nvidia driver download that fails (a package batch published since the
+    list was read) reads the list again and tries once more.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 05:43:21 -0400
+
 roninos-installer (0.1.19) trixie; urgency=medium
 
   * The PC RoninOS is installed on is recorded for its boot entry, taken by
