@@ -662,7 +662,7 @@ carried() { cut -d' ' -f1,2 "$1/latest/carried.txt"; }
   rm -rf "$d"
 }
 
-@test "on GitHub the carried packages come from the batch before and go up before the new batch is marked latest" {
+@test "on GitHub the carried packages come from the batch marked latest and go up before the new batch is marked latest" {
   d=$(mktemp -d); s=$d/site; carry_pkg "$d/b1" 1; carry_pkg "$d/b2" 2
   carry_publish "$s" "$d/b1" batch-20261221-1 1766300000
   mkdir -p "$d/bin"; export CALLS=$d/calls SITE_DIR=$s
@@ -671,8 +671,9 @@ carried() { cut -d' ' -f1,2 "$1/latest/carried.txt"; }
 #!/bin/bash
 echo "$*" >> "$CALLS"
 case "$1 $2" in
-  "release list") printf '%s\n' sources batch-20261221-1 ;;
-  "release view") echo batch-20261221-1 ;;
+  # a newer batch by name that is not the latest (one whose publish stopped before marking it)
+  "release list") [ -z "$GH_DOWN" ] || exit 1; printf '%s\n' sources batch-20261221-1 batch-20261221-9 ;;
+  "release view") [ -z "$GH_DOWN" ] || exit 1; echo batch-20261221-1 ;;
   "release download")
     t=$3; shift 3; pats=(); dir=.
     while [ $# -gt 0 ]; do case $1 in -p) pats+=("$2"); shift 2 ;; -D) dir=$2; shift 2 ;; *) shift ;; esac; done
@@ -698,5 +699,12 @@ EOS
   echo "$output"; [ "$status" -eq 0 ]
   grep -q '^release edit batch-20261221-3 .*--latest' "$CALLS"
   [[ $output == *"not carrying roninos-carry-test_1_all.deb"* ]]
+  # GitHub not answering which batch is the latest: published all the same, carrying nothing, and said
+  carry_pkg "$d/b4" 4; : > "$CALLS"
+  PATH="$d/bin:$PATH" GH_DOWN=1 APT_PUBLISH=github APT_PUBLISH_NOW=1766300300 run tools/publish-apt.sh "$d/b4" batch-20261221-4
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -q '^release edit batch-20261221-4 .*--latest' "$CALLS"
+  [[ $output == *"could not tell which batch is the latest"* ]]
+  [[ $output == *"could not remove the older batches"* ]]            # GitHub's list down for the clean-up too
   rm -rf "$d"
 }
