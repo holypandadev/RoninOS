@@ -64,7 +64,7 @@ async def test_going_on_with_another_keyboard_reopens_the_installer_with_it(rest
 async def test_reopened_it_goes_on_from_the_next_step_with_every_answer_but_the_password(restart_dir, monkeypatch):
     (restart_dir / "state.json").write_text(json.dumps(
         {"step": "timezone", "locale": "es_ES.UTF-8", "layout": "es", "variant": "", "keyboard_chosen": True,
-         "secure_boot_seen": True, "username": "maria", "hostname": "maria-pc", "hostname_edited": False}))
+         "username": "maria", "hostname": "maria-pc", "hostname_edited": False}))
     monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "es")
     app = InstallerApp(Paths.from_environment(), start_jobs=False)
     async with app.run_test(size=SIZE) as pilot:
@@ -72,7 +72,7 @@ async def test_reopened_it_goes_on_from_the_next_step_with_every_answer_but_the_
         await pilot.pause(0.3)
         assert app.return_code is None
         m = app.model
-        assert (m.locale, m.layout, m.variant, m.secure_boot_seen) == ("es_ES.UTF-8", "es", "", True)
+        assert (m.locale, m.layout, m.variant) == ("es_ES.UTF-8", "es", "")
         assert (m.username, m.hostname) == ("maria", "maria-pc")
         assert m.timezone == "Europe/Madrid"            # the language's own guess, not the US default
         assert not (restart_dir / "state.json").exists()
@@ -115,3 +115,24 @@ async def test_a_keyboard_with_us_beside_it_is_read_as_the_one_chosen(monkeypatc
     monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "es")
     monkeypatch.setenv("XKB_DEFAULT_VARIANT", "nodeadkeys")
     assert Paths.from_environment().keyboard_now == ("es", "nodeadkeys")
+
+
+async def test_reopened_with_secure_boot_on_it_still_stops_before_the_disk(restart_dir, monkeypatch, tmp_path):
+    # nothing about Secure Boot is carried over the reopening: an older installer's "secure_boot_seen"
+    # never lets it through (owner 21 Dec)
+    (restart_dir / "state.json").write_text(json.dumps(
+        {"step": "summary", "locale": "es_ES.UTF-8", "layout": "es", "variant": "", "keyboard_chosen": True,
+         "secure_boot_seen": True, "username": "maria", "hostname": "maria-pc", "hostname_edited": False}))
+    probe = tmp_path / "probe.json"
+    probe.write_text(json.dumps({"minRoninOS": 1, "disks": [], "secureBoot": True}))
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
+    monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "es")
+    app = InstallerApp(Paths.from_environment(), start_jobs=False)
+    async with app.run_test(size=SIZE) as pilot:
+        m = app.model
+        await wait_for(pilot, lambda: m.step == "summary", what="the summary")
+        assert not hasattr(m, "secure_boot_seen")
+        m.apply_probe(probe.read_text())
+        m.password = m.confirm = "secret-pass-1"
+        app.go_next()
+        await wait_for(pilot, lambda: m.step == "secure-boot", what="the Secure Boot screen")

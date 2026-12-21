@@ -61,6 +61,16 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$cfg"
 rm -f -- "$cfg"
 
+# RoninOS installs only with Secure Boot off, on every PC (owner 21 Dec): its kernel and the drivers it
+# signs on the PC don't start with it on. The app stops at its own screen; this holds even if it didn't.
+# (tests: RONINOS_SECURE_BOOT 0/1, or RONINOS_SECURE_BOOT_VAR, the EFI variable to read)
+sb=${RONINOS_SECURE_BOOT:-}
+if [ -z "$sb" ]; then
+  sb=0; v=${RONINOS_SECURE_BOOT_VAR:-/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c}
+  [ -r "$v" ] && [ "$(od -An -tu1 -j4 -N1 "$v" | tr -d ' ')" = 1 ] && sb=1
+fi
+[ "$sb" != 1 ] || fail "Secure Boot is on. RoninOS needs it turned off to install: restart into your PC's settings (BIOS or UEFI), set Secure Boot to Disabled, and start from the USB stick again."
+
 disk=${A[DISK]:-}; mode=${A[MODE]:-}; user=${A[USERNAME]:-}; host=${A[HOSTNAME]:-}
 locale=${A[LOCALE]:-en_US.UTF-8}; kb=${A[KEYBOARD_LAYOUT]:-us}; kbv=${A[KEYBOARD_VARIANT]:-}
 tz=${A[TIMEZONE]:-UTC}

@@ -39,8 +39,9 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 }
 ```
 
-- `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids). Like Nvidia's, that driver needs Secure Boot off, so it is asked about too.
-- `nvidia`: a graphics card made by Nvidia is present. `secureBoot`: the firmware has Secure Boot on. When both are true the installer shows, before the disk step, that Nvidia's driver needs Secure Boot turned off (and kept off), with a button to restart into the PC's firmware settings.
+- `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids).
+- `nvidia`: a graphics card made by Nvidia is present.
+- `secureBoot`: the firmware has Secure Boot on. RoninOS installs only with Secure Boot off, on every PC (owner 21 Dec): its kernel and the drivers it signs on the PC don't start with it on. With it on the installer stops at one screen, the same for every PC, that says how to turn it off, with Back and a button to restart into the PC's firmware settings; there is no going past it. Each probe's answer counts: after the language, before the disk, and the disk step's own probe (the screen comes up by itself if it answers there); the install never starts with it on. `roninos-install` refuses too, before it touches anything (`FAILED Secure Boot is on. ...`).
 - `nvidiaDriver`: the Nvidia driver the install puts in (roninos-install-nvidia; owner 18 Dec): 620 from the USB stick, built for its kernel already (owner 19 Dec), else from the internet: `nvidia` (620, Turing and newer, PCI device id 0x1e00 on), `nvidia-legacy` (580, Maxwell to Volta, 0x1340 to 0x1dff) or "" (older cards keep nouveau). Not with Secure Boot on. When it cannot go in, what went in of it is taken out, the install goes on with the basic driver, says so on its last screen (`NOTE`) and leaves /var/lib/roninos/nvidia-pending; RoninHub's Drivers page offers the driver.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
