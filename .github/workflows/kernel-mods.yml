@@ -1,0 +1,61 @@
+# Check only (lab branch, deleted after): the five out-of-tree modules RoninOS installs (Nvidia 620 open,
+# Nvidia 580, Broadcom wl, xone, v4l2loopback) built by dkms against the headers package of a
+# kernel.org 7.3.10 + CachyOS 7.3.10-1 kernel with Debian's 7.3.4 config.
+name: Kernel modules check
+on:
+  push:
+    branches: [lab/kernel-mods]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Runner
+        run: nproc; free -g; df -h /
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          df -h /
+      - name: Build in Debian trixie
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w debian:trixie bash -c '
+          set -euo pipefail
+          t() { echo "TIME $(date +%s) $*"; }
+          t start
+          echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/bp.list
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential bc bison flex libssl-dev libelf-dev dwarves rsync cpio kmod \
+            python3 debhelper libdw-dev curl xz-utils ca-certificates zstd git >/dev/null
+          t tools
+          curl -sSfLO https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz
+          curl -sSfLO https://github.com/CachyOS/linux/releases/download/cachyos-7.3.10-1/cachyos-7.3.10-1.tar.gz
+          (cd /tmp && curl -sSfL -o img.deb "http://deb.debian.org/debian/pool/main/l/linux/linux-base-7.3.4%2bdeb13-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb" && echo "5663505495b5c90be94af42105c7b28629802516779102dac48d5a00cc00fccf  img.deb" | sha256sum -c - && dpkg-deb -x img.deb img)
+          t fetched
+          tar -xf linux-7.3.10.tar.xz; mkdir cachy; tar -xzf cachyos-7.3.10-1.tar.gz -C cachy --strip-components=1
+          diff -urN --no-dereference linux-7.3.10 cachy > cachy.patch || true
+          echo "patch: $(wc -l < cachy.patch) lines, $(grep -c "^+++ " cachy.patch) files"
+          cd linux-7.3.10; patch -p1 -s < ../cachy.patch
+          t patched
+          cp /tmp/img/usr/lib/modules/7.3.4+deb13-amd64/config .config
+          scripts/config --set-str SYSTEM_TRUSTED_KEYS "" --set-str MODULE_SIG_KEY "certs/signing_key.pem" --set-str BUILD_SALT "" -e CACHY
+          make olddefconfig >/dev/null
+          t configured
+          DEB_BUILD_PROFILES=pkg.linux-upstream.nokerneldbg make -j"$(nproc)" bindeb-pkg LOCALVERSION=-roninos KDEB_PKGVERSION=7.3.10-1 > ../build.log 2>&1 || { tail -n 60 ../build.log; exit 1; }
+          t built
+          cd ..; ls -la *.deb
+          '
+      - name: The five modules, through dkms, against its headers package
+        run: |
+          cp linux-headers-*.deb lab/kmods/headers.deb
+          curl -sSfL -o lab/kmods/Packages https://github.com/holypandadev/RoninOS/releases/latest/download/Packages
+          docker run --rm -e MODE=full -v "$PWD/lab/kmods:/w" debian:trixie /w/kmods.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: kmods-logs
+          path: lab/kmods/*.log
+      - name: Disk after
+        if: always()
+        run: df -h /
