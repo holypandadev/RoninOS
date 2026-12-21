@@ -1,0 +1,56 @@
+name: ISO build
+
+# One variant of the ISO, built and checked (tests/iso.bats), for iso.yml: each variant is its own job
+# there, so the install tests start when the release one is done and the boot tests when the self-test
+# one is, not when both are (audit 21 Dec: 4.5 minutes waiting for an ISO they do not use).
+on:
+  workflow_call:
+    inputs:
+      variant:
+        type: string
+        required: true
+      ref:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache && df -h /
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: iso-debs
+          path: out/debs
+      - name: Build the ISO
+        run: |
+          selftest=0; [ "${{ inputs.variant }}" = selftest ] && selftest=1
+          docker run --rm --privileged -v "$PWD:/src" -w /src/live \
+            -e RONINOS_REPO=/src/out/debs -e RONINOS_SELFTEST=$selftest -e RONINOS_BATCH=${{ inputs.variant }} \
+            "$(tools/pull-base)" bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends live-build ca-certificates >/dev/null && { ./build.sh >/dev/null || { tail -n 80 build.log; exit 1; }; } && tail -n 20 build.log'
+          sudo chown -R "$(id -u):$(id -g)" out
+          ls -l out/*.iso
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: build-log-${{ inputs.variant }}
+          path: live/build.log
+          retention-days: 14
+      - name: Test the ISO
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e ISO=out/roninos-${{ inputs.variant }}-amd64.iso "$(tools/pull-base)" \
+            bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends bats xorriso squashfs-tools sbsigntool initramfs-tools-core zstd >/dev/null && bats tests/iso.bats'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: roninos-${{ inputs.variant }}-iso
+          path: out/roninos-${{ inputs.variant }}-amd64.iso
+          retention-days: 90
+          compression-level: 0
