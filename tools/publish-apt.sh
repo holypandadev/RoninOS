@@ -170,8 +170,11 @@ carry_replaced() {
   case $target in
     local:*) prev=$(readlink "${target#local:}/latest" 2>/dev/null || true)
              [ -z "$prev" ] || { cp "${target#local:}/$prev/Packages" "$p/" 2>/dev/null || true; cp "${target#local:}/$prev/carried.txt" "$p/" 2>/dev/null || true; } ;;
-    github)  prev=$(gh release list -R "$gh_repo" --limit 200 --json tagName -q '.[].tagName' \
-               | { grep -E '^batch-[0-9]{8}-[0-9]+$' || true; } | { grep -vxF "$tag" || true; } | sort -t- -k2,2n -k3,3n | tail -n 1)
+    # the batch PCs read now: the one marked latest (not the newest by name: a publish that stopped
+    # before marking its batch leaves a newer one no PC has read)
+    github)  prev=$(gh release view -R "$gh_repo" --json tagName -q .tagName 2>/dev/null) \
+               || { warn "could not tell which batch is the latest: this batch carries nothing"; return 0; }
+             [[ $prev =~ ^batch-[0-9]{8}-[0-9]+$ ]] && [ "$prev" != "$tag" ] || prev=""
              # (the batches before this change have no carried.txt)
              [ -z "$prev" ] || { gh release download "$prev" -R "$gh_repo" -p Packages -D "$p" >/dev/null 2>&1 || true
                                  gh release download "$prev" -R "$gh_repo" -p carried.txt -D "$p" >/dev/null 2>&1 || true; } ;;
@@ -223,7 +226,8 @@ case $target in
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
       --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/* ${carry:+"$carry"/*}
     gh release edit "$tag" -R "$gh_repo" --latest
-    "$here/prune-batches.sh" "$gh_repo" "$tag"
+    # the batch is out by now: older ones left behind are removed by the next publish
+    "$here/prune-batches.sh" "$gh_repo" "$tag" || warn "could not remove the older batches; the next publish will"
     ;;
   *) die "unknown APT_PUBLISH target: $target" ;;
 esac

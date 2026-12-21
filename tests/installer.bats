@@ -455,7 +455,9 @@ SH
 # A real apt against a local batch site that publish-apt.sh fills: roninos-nvidia 1 in the first batch, a new
 # batch (with the package's next version) published by the stand-in chroot just before a download, as main's
 # "Publish packages" did while PR 76's ISO installed (21 Dec: 404 on the replaced roninos-nvidia_620.70.10+5).
-publish_race() {   # publish_race <once|always>: runs roninos-install-nvidia; leaves $WORK, $status, $output
+# A batch carries what it replaces, so the race only 404s when carrying could not cover the file: CARRY=no
+# publishes at a file limit that leaves no room to carry anything.
+publish_race() {   # publish_race <once|always> [CARRY=no]: runs roninos-install-nvidia; leaves $WORK, $status, $output
   WORK=$(mktemp -d); export GNUPGHOME=$(mktemp -d)
   gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "RoninOS Test Key" ed25519 sign 1d
   export APT_SIGNING_KEY=$(gpg --batch --armor --export-secret-keys)
@@ -475,7 +477,8 @@ publish_race() {   # publish_race <once|always>: runs roninos-install-nvidia; le
   printf 'Dir::Etc::SourceList "%s";\nDir::Etc::SourceParts "/nonexistent";\nDir::State::Lists "%s";\nDir::Cache::Archives "%s";\n' \
     "$WORK/test.list" "$WORK/lists" "$WORK/archives" > "$WORK/apt.conf"
   T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms"
-  fake=$(mktemp -d); export CALLS="$WORK/calls" T RACE=$1 APT_CONFIG=$WORK/apt.conf
+  fake=$(mktemp -d); export CALLS="$WORK/calls" T RACE=$1 APT_CONFIG=$WORK/apt.conf MAXF=""
+  [ "${2:-}" != CARRY=no ] || MAXF=1
   # chroot stand-in: apt's list reading and downloads are real (this container's apt, the test site); a
   # new batch goes out just before a download (each download with RACE=always); putting it in only logs
   cat > "$fake/chroot" <<'EOS'
@@ -490,7 +493,7 @@ case "$*" in
     if [ "$RACE" = always ] || [ "$n" = 2 ]; then
       # python's server says "not modified" for a newer InRelease written within the same second
       sleep 1
-      APT_PUBLISH="local:$SITE" "$PUBLISH" "$MKDIR/b$n" "batch-20261221-$n" >/dev/null || exit 9
+      APT_PUBLISH="local:$SITE" APT_PUBLISH_MAX_FILES=${MAXF:-950} "$PUBLISH" "$MKDIR/b$n" "batch-20261221-$n" >/dev/null 2>&1 || exit 9
     fi
     exec "$@" ;;
   *" install "*) touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz"; exit 0 ;;
@@ -504,8 +507,19 @@ EOS
   echo "$output"; cat "$CALLS"; cat "$CALLS.update" 2>/dev/null
 }
 
-@test "a batch published between reading RoninOS's package list and the download: the list is read again and the download tried once more (21 Dec)" {
+@test "a batch published between reading RoninOS's package list and the download: the replaced package is still there, carried (21 Dec)" {
   publish_race once
+  [ "$status" -eq 0 ]
+  [[ $output != *404* ]]
+  [ "$(grep -c ' update$' "$CALLS")" -eq 1 ]
+  [ "$(grep -c ' -d install ' "$CALLS")" -eq 1 ]
+  ls "$WORK/archives/roninos-nvidia_1_all.deb"                             # the old list's package, from the new batch
+  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+  rm -rf "$WORK" "$T" "$GNUPGHOME"
+}
+
+@test "a package a new batch no longer has, even carried: the list is read again and the download tried once more (21 Dec)" {
+  publish_race once CARRY=no
   [ "$status" -eq 0 ]
   [[ $output == *404* ]]                                                   # the first download did hit the old batch
   [ "$(grep -c ' update$' "$CALLS")" -eq 2 ]
@@ -516,7 +530,7 @@ EOS
 }
 
 @test "one retry only: a download that fails again leaves the driver pending (21 Dec)" {
-  publish_race always
+  publish_race always CARRY=no
   [ "$status" -eq 1 ]
   [ "$(grep -c ' update$' "$CALLS")" -eq 2 ]
   [ "$(grep -c ' -d install ' "$CALLS")" -eq 2 ]
