@@ -704,6 +704,7 @@ PY
 }
 
 @test "with Secure Boot on, the installed system's boot menu says to turn it off, in place of entries that fail (audit 21 Dec)" {
+  command -v grub-script-check >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends grub-common >/dev/null 2>&1; }
   run tools/build-package.sh packages/roninos-branding --out "$OUT"
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
@@ -727,6 +728,7 @@ PY
 }
 
 @test "the Secure Boot notice: its three entries, keys that do what it says, only commands Debian's signed GRUB has (audit 21 Dec)" {
+  command -v grub-script-check >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends grub-common >/dev/null 2>&1; }
   sb=packages/roninos-branding/files/grub/secure-boot.cfg
   grub-script-check "$sb"
   grep -qx 'menuentry "Secure Boot is on. Turn it off to start RoninOS." {' "$sb"
@@ -807,6 +809,7 @@ EOF
 }
 
 @test "with Secure Boot on, the USB stick's boot menu says to turn it off, in place of entries that fail (audit 21 Dec)" {
+  command -v grub-script-check >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends grub-common >/dev/null 2>&1; }
   d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g" "$d/chroot/usr/share/roninos/grub"
   cp packages/roninos-branding/files/grub/secure-boot.cfg "$d/chroot/usr/share/roninos/grub/"
   printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
