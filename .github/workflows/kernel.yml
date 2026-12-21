@@ -8,7 +8,7 @@ name: Kernel
 # here (tools/kernel/get.sh): the one that passed is uploaded as kernel-<key>.
 on:
   push:
-    branches: [main, lab/kernel-own]
+    branches: [main, "lab/kernel-*"]
     paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]
   pull_request:
     paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]

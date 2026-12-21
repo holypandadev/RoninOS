@@ -5,8 +5,9 @@
 version = "7.3.10"
 url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"
 sha256 = "42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1"
-# the release's own date (its last commit), as the build's timestamp: the same file every build
-date = "Sat Dec 19 13:51:56 2026 +0100"
+# the release's own date (its last commit), as the build's timestamp: the same file every build;
+# written as date -R writes it, which date -d and the kernel's build read (git's own form they do not)
+date = "Sat, 19 Dec 2026 13:51:56 +0100"
 
 [cachyos]
 tag = "cachyos-7.3.10-1"

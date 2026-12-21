@@ -70,7 +70,10 @@ if [ -n "${KERNEL_CONFIG_ONLY:-}" ]; then cp .config /out/config; [ -z "${HOST_U
 sed -i 's/consistent_func$/consistent_func,reproducible_build/' scripts/Makefile.btf
 grep -q 'consistent_func,reproducible_build$' scripts/Makefile.btf || die "cannot make BTF reproducible"
 # the Debian changelog's date: mkdebian runs date -R, which knows no SOURCE_DATE_EPOCH
-export SOURCE_DATE_EPOCH=$(date -d "$(toml linux date)" +%s)
+# (an unreadable date left it empty, and each build had its own time inside: run 50875885666)
+SOURCE_DATE_EPOCH=$(date -d "$(toml linux date)" +%s) || die "kernel.toml's date is not one date reads: $(toml linux date)"
+[[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || die "no build time from kernel.toml's date"
+export SOURCE_DATE_EPOCH
 mkdir -p "$b/bin"; printf '#!/bin/sh\n[ "$*" = -R ] && exec /bin/date -R -d @%s\nexec /bin/date "$@"\n' "$SOURCE_DATE_EPOCH" > "$b/bin/date"
 chmod 755 "$b/bin/date"; export PATH="$b/bin:$PATH"
 export KBUILD_BUILD_TIMESTAMP="$(toml linux date)" KBUILD_BUILD_USER=roninos KBUILD_BUILD_HOST=roninos KBUILD_BUILD_VERSION=1
@@ -78,6 +81,13 @@ export KDEB_CHANGELOG_DIST=trixie DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+h
 export DEB_BUILD_PROFILES=pkg.linux-upstream.nokerneldbg
 make -j"$(nproc)" bindeb-pkg KDEB_PKGVERSION="$ver-$rev" > "$b/build.log" 2>&1 || { tail -n 80 "$b/build.log"; die "the build failed"; }
 cd "$b"
+# no file in the packages is newer than the release date (dpkg-deb brings later ones back to it): a
+# build's own time inside would make every build differ
+rel=$(TZ=UTC date -d "@$SOURCE_DATE_EPOCH" '+%F %T')
+for d in linux-image-*.deb linux-headers-*.deb; do
+  late=$(dpkg-deb --fsys-tarfile "$d" | TZ=UTC tar --full-time -tv | awk -v r="$rel" '$4" "$5 > r {print $4" "$5" "$6; exit}')
+  [ -z "$late" ] || die "$d has a file newer than the release date: $late"
+done
 # linux-libc-dev is not published: it would replace Debian's (proposal 1)
 cp linux-image-"$ver"-roninos_*.deb linux-headers-"$ver"-roninos_*.deb /out/ || die "no kernel packages"
 cp build.log /out/build.log

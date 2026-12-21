@@ -106,3 +106,12 @@ clone() {
   grep -q "^Depends: \${misc:Depends}, linux-headers-$v-roninos (= $v-$r)$" "$c"
   [ "$(dpkg-parsechangelog -l packages/linux-roninos/debian/changelog -S Version)" = "$v-$r" ]
 }
+
+@test "the kernel's release date is one date reads: else every build has its own time inside (audit 21 Dec, run 50875885666)" {
+  d=$(awk -F' = ' '$1=="date"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
+  run date -d "$d" +%s
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^[0-9]+$ ]]
+  # and the build stops when it is not, instead of going on with the time of the build
+  grep -q 'date -d "$(toml linux date)" +%s) || die' tools/kernel/build.sh
+}
