@@ -546,7 +546,10 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         HelperJob &j = m_jobs[id];
         j.finished = true;
         j.ok = ok;
-        const QString why = !ok && failureFor ? failureFor(output) : QString();
+        QString why = !ok && failureFor ? failureFor(output) : QString();
+        // a package the list names that its server no longer has: what failed, then to check for updates
+        if (!ok && why.isEmpty() && downloadGoneFromServer(output))
+            why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged;
         j.message = ok ? QString() : (why.isEmpty() ? failure : why);
         m_current.clear();
         m_currentDownloadOnly = false;
@@ -616,6 +619,7 @@ QString HubService::InstallDriver(const QString &driver)
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
     m_driverBefore = presentDebs(statusFile());
     m_driverBrings.clear();
+    m_driverGone = false;
     m_driverJobPackage = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy");
     runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
@@ -631,6 +635,8 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
     disconnect(&m_apt, &AptRunner::finished, this, nullptr);
     connect(&m_apt, &AptRunner::finished, this, [=, this](bool aptOk, const QString &output) {
         bool ok = aptOk;
+        if (!aptOk && downloadGoneFromServer(output))
+            m_driverGone = true;
         if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, driver, steps, step + 1, puttingBack, canPutBack); });
@@ -770,6 +776,10 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     j.finished = true;
     j.ok = ok;
     j.message = message;
+    // a download its server no longer had: the packages changed, not the connection (21 Dec)
+    static const QRegularExpression network(QStringLiteral("Check your internet connection and try (?:the change )?again\\."));
+    if (!ok && std::exchange(m_driverGone, false))
+        j.message.replace(network, kPackagesChanged);
     m_current.clear();
     sendFinished(id);
     touch();

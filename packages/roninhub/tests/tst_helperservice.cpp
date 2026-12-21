@@ -1031,6 +1031,28 @@ private slots:
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }
 
+    // the download a 404 (a batch published since the list was read, 21 Dec): the packages changed, so
+    // RoninHub says to check for updates, never the internet connection
+    void a_driver_download_its_server_no_longer_has_says_to_check_for_updates()
+    {
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"), true, {}, {},
+                   QStringLiteral("E: Failed to fetch https://github.com/holypandadev/RoninOS/releases/download/batch-20261221-002654/"
+                                  "roninos-nvidia_620.70.10+5_all.deb  404  Not Found [IP: 140.82.114.3 443]\n"));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. ") + kPackagesChanged);
+        // 580's: its pin taken back out, the same words
+        driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia-legacy"), &ok, &message, QStringLiteral("roninos-nvidia"), true, {}, {},
+                   QStringLiteral("E: Failed to fetch https://x/roninos-nvidia-legacy_580.196.11+6_all.deb  404  Not Found [IP: 1.2.3.4 443]\n"));
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. ") + kPackagesChanged);
+        // and the next change, offline, says the connection again
+        driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"));
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    }
+
     // 580's download fails after its pin went in: the pin comes out again, 620 untouched. Offline
     // (every download fails), 620 was put back by downloading it again, which failed too: RoninHub
     // said it couldn't put it back and left the pin in (audit 20 Dec). Nothing of 620 changed by then.

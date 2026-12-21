@@ -1,3 +1,10 @@
+roninhub (0.1.26) trixie; urgency=medium
+
+  * A download its server no longer has (a package batch published since the
+    list was read) says to check for updates, not the internet connection.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 06:19:23 -0400
+
 roninhub (0.1.25) trixie; urgency=medium
 
   * An app's page shows "Part of RoninOS" instead of a Remove that did
