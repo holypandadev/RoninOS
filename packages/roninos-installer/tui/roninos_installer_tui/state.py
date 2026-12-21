@@ -12,7 +12,7 @@ from .paths import Paths
 LANGUAGE, KEYBOARD, TIMEZONE, ACCOUNT, SUMMARY = "language", "keyboard", "timezone", "account", "summary"
 DISK, HOW, SPLIT, CONFIRM = "disk", "how", "split", "confirm"
 INSTALLING, FAILED, DONE = "installing", "failed", "done"
-SECURE_BOOT = "secure-boot"   # Nvidia card + Secure Boot on: asked to turn it off (after the language, or before the disk)
+SECURE_BOOT = "secure-boot"   # Secure Boot on, any PC: no install until it is off (owner 21 Dec)
 
 # Steps shown as 7 dots under the logo; the disk questions share one dot.
 _DOT = {LANGUAGE: 1, KEYBOARD: 2, TIMEZONE: 3, ACCOUNT: 4, SUMMARY: 5, DISK: 6, HOW: 6, SPLIT: 6, CONFIRM: 7}
@@ -30,7 +30,6 @@ class Model:
         self.zones = sorted(zones, key=lambda z: (z.city.casefold(), z.country.casefold()))
         self.taken = validation.names_in_passwd(paths.passwd) + validation.names_in_passwd(paths.group)
 
-        self.secure_boot_seen = False
         self._secure_boot_from = LANGUAGE
 
         self.locale = "en_US.UTF-8"
@@ -301,13 +300,15 @@ class Model:
 
     @property
     def secure_boot_due(self) -> bool:
-        """Nvidia's driver and Broadcom's wl need Secure Boot off: ask once, as soon as the probe has said so."""
+        """RoninOS installs only with Secure Boot off, on every PC: its kernel and the drivers it signs on
+        the PC don't start with it on. Each probe's answer counts, the disk step's too (owner 21 Dec)."""
         r = self.probe_result
-        return r.ok and (r.nvidia or r.broadcom_wl) and r.secure_boot and not self.secure_boot_seen
+        return r.ok and r.secure_boot
 
-    def _secure_boot_or(self, step: str) -> str:
+    def secure_boot_or(self, step: str) -> str:
         if self.secure_boot_due:
-            self._secure_boot_from = self.step
+            # from the disk questions, Back goes to the summary (the disk step would only send it here again)
+            self._secure_boot_from = LANGUAGE if self.step == LANGUAGE else SUMMARY
             return SECURE_BOOT
         return step
 
@@ -315,10 +316,9 @@ class Model:
         s = self.step
         if s == LANGUAGE:
             self._preselect()
-            return self._secure_boot_or(KEYBOARD)
+            return self.secure_boot_or(KEYBOARD)
         if s == SECURE_BOOT:
-            self.secure_boot_seen = True
-            return KEYBOARD if self._secure_boot_from == LANGUAGE else DISK
+            return None                  # no going past it: Back, or restart and turn it off
         if s == KEYBOARD:
             return TIMEZONE
         if s == TIMEZONE:
@@ -326,7 +326,9 @@ class Model:
         if s == ACCOUNT:
             return SUMMARY if self.account_ready else None
         if s == SUMMARY:
-            return self._secure_boot_or(DISK)
+            return self.secure_boot_or(DISK)
+        if s in (DISK, HOW, SPLIT) and self.secure_boot_due:
+            return self.secure_boot_or(s)     # the disk step's own probe said so
         if s == DISK:
             if self.probing or not self.disk:
                 return None

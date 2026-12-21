@@ -1,4 +1,6 @@
-"""PCs with an Nvidia card and Secure Boot on are asked to turn Secure Boot off (Nvidia's driver needs it off)."""
+"""RoninOS installs only with Secure Boot off, on every PC (owner 21 Dec): its kernel and the drivers it
+signs on the PC don't start with it on. With it on, the installer stops at a screen that says how to turn
+it off, and there is no going past it; the backend refuses too."""
 import json
 import re
 
@@ -11,113 +13,151 @@ from roninos_installer_tui import state as st
 from roninos_installer_tui.app import InstallerApp
 from roninos_installer_tui.paths import Paths
 
+SIZE = (120, 36)
+DISK = {"path": "/dev/vda", "model": "QEMU disk", "size": 68719476736, "ssd": False, "used": 0,
+        "windows": None, "contents": []}
 
-def probe_json(nvidia, secure_boot, broadcom_wl=False):
-    return json.dumps({"minRoninOS": 40 << 30, "disks": [], "nvidia": nvidia, "broadcomWl": broadcom_wl,
+
+def probe_json(secure_boot, nvidia=False, broadcom_wl=False):
+    return json.dumps({"minRoninOS": 40 << 30, "disks": [DISK], "nvidia": nvidia, "broadcomWl": broadcom_wl,
                        "secureBoot": secure_boot})
 
 
-def model(nvidia=True, secure_boot=True, probed=True, broadcom_wl=False):
+def model(secure_boot=True, probed=True, **kw):
     m = st.Model(Paths.from_environment())
     if probed:
-        m.apply_probe(probe_json(nvidia, secure_boot, broadcom_wl))
+        m.apply_probe(probe_json(secure_boot, **kw))
     return m
 
 
-def test_the_probe_answer_says_nvidia_and_secure_boot():
-    r = pr.parse_probe(probe_json(True, True))
-    assert (r.nvidia, r.secure_boot) == (True, True)
-    r = pr.parse_probe(json.dumps({"minRoninOS": 1, "disks": []}))   # an older probe: nothing to ask
-    assert (r.nvidia, r.secure_boot) == (False, False)
+def test_the_probe_answer_says_secure_boot():
+    assert pr.parse_probe(probe_json(True)).secure_boot is True
+    assert pr.parse_probe(json.dumps({"minRoninOS": 1, "disks": []})).secure_boot is False
 
 
-def test_asked_right_after_the_language_then_never_again(fake_env):
-    m = model()
+@pytest.mark.parametrize("nvidia, broadcom_wl", [(False, False), (True, False), (False, True), (True, True)])
+def test_any_pc_with_secure_boot_on_is_stopped_right_after_the_language(fake_env, nvidia, broadcom_wl):
+    m = model(nvidia=nvidia, broadcom_wl=broadcom_wl)
     assert m.next_step() == st.SECURE_BOOT
+
+
+def test_there_is_no_going_past_the_screen(fake_env):
+    m = model()
     m.step = st.SECURE_BOOT
+    assert m.next_step() is None
     assert m.back_step() == st.LANGUAGE
+    m.step = st.LANGUAGE
+    assert m.next_step() == st.SECURE_BOOT          # again: it was never "seen" and let through
+    for step in (st.SUMMARY, st.DISK, st.HOW, st.SPLIT):
+        m.step = step
+        assert m.next_step() == st.SECURE_BOOT, step
+
+
+def test_with_secure_boot_off_it_never_shows(fake_env):
+    m = model(secure_boot=False, nvidia=True, broadcom_wl=True)
     assert m.next_step() == st.KEYBOARD
     m.step = st.SUMMARY
     assert m.next_step() == st.DISK
 
 
-def test_asked_before_the_disk_when_the_probe_was_still_running_after_the_language(fake_env):
+def test_a_probe_still_running_after_the_language_stops_it_before_the_disk(fake_env):
     m = model(probed=False)
     assert m.next_step() == st.KEYBOARD
-    m.apply_probe(probe_json(True, True))
+    m.apply_probe(probe_json(True))
     m.step = st.SUMMARY
     assert m.next_step() == st.SECURE_BOOT
     m.step = st.SECURE_BOOT
     assert m.back_step() == st.SUMMARY
-    assert m.next_step() == st.DISK
+    assert m.next_step() is None
 
 
-@pytest.mark.parametrize("nvidia, secure_boot", [(True, False), (False, True), (False, False)])
-def test_not_asked_without_both_nvidia_and_secure_boot_on(fake_env, nvidia, secure_boot):
-    m = model(nvidia, secure_boot)
-    assert m.next_step() == st.KEYBOARD
+def test_a_probe_that_answers_only_on_the_disk_step_still_stops_it(fake_env):
+    # the gap (owner 21 Dec): language and summary went by before any answer; the disk step's own probe
+    # said Secure Boot is on, and nothing looked at it again
+    m = model(probed=False)
     m.step = st.SUMMARY
     assert m.next_step() == st.DISK
+    m.step = st.DISK
+    m.apply_probe(probe_json(True))
+    m.disk_index = 0
+    assert m.next_step() == st.SECURE_BOOT
+    m.step = st.SECURE_BOOT
+    assert m.back_step() == st.SUMMARY
 
 
 @pytest.mark.asyncio
-async def test_the_screen_explains_it_and_can_restart_into_the_pc_settings(fake_env, monkeypatch, tmp_path):
+async def test_on_the_disk_step_the_late_answer_brings_the_screen_up_by_itself(fake_env, monkeypatch, tmp_path):
     probe = tmp_path / "probe.json"
-    probe.write_text(probe_json(True, True))
+    probe.write_text(probe_json(True))
+    monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
+    monkeypatch.setenv("FAKE_PROBE_DELAY", "1")
+    app = InstallerApp(Paths.from_environment(), start_jobs=False)
+    async with app.run_test(size=SIZE) as pilot:
+        m = app.model
+        m.username, m.password, m.confirm, m.hostname = "maria", "secret-pass-1", "secret-pass-1", "maria-pc"
+        await app.go(st.SUMMARY)
+        app.go_next()
+        await pilot.pause()
+        assert m.step == st.DISK and m.probing
+        await wait_for(pilot, lambda: m.step == st.SECURE_BOOT, what="the Secure Boot screen", timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_the_install_never_starts_with_secure_boot_on(fake_env, monkeypatch, tmp_path):
+    app = InstallerApp(Paths.from_environment(), start_jobs=False)
+    async with app.run_test(size=SIZE) as pilot:
+        m = app.model
+        m.apply_probe(probe_json(True))
+        m.disk_index, m.mode = 0, "whole"
+        await app.go(st.CONFIRM)
+        app.install()
+        await wait_for(pilot, lambda: m.step == st.SECURE_BOOT, what="the Secure Boot screen")
+        await pilot.pause(0.3)
+        assert "backend " not in fake_env["calls"].read_text()
+
+
+async def secure_boot_screen(pilot, app):
+    await wait_for(pilot, lambda: app.model.probe_result.ok, what="probe")
+    await pilot.press("enter")                      # language: Next
+    await wait_for(pilot, lambda: app.model.step == st.SECURE_BOOT, what="Secure Boot step")
+    return " ".join(re.sub("[│╭╮╰╯─]", " ", screen_text(app)).split())   # the box wraps its lines
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("nvidia, broadcom_wl", [(False, False), (True, True)])
+async def test_one_text_for_every_pc_back_and_restart_only(fake_env, monkeypatch, tmp_path, nvidia, broadcom_wl):
+    probe = tmp_path / "probe.json"
+    probe.write_text(probe_json(True, nvidia=nvidia, broadcom_wl=broadcom_wl))
     monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
     monkeypatch.setenv("RONINOS_FIRMWARE_SETUP_COMMAND", f"{APP_FAKES / 'fake-reboot'} --firmware-setup")
     app = InstallerApp(Paths.from_environment())
-    async with app.run_test(size=(120, 36)) as pilot:
-        await wait_for(pilot, lambda: app.model.probe_result.ok, what="probe")
-        await pilot.press("enter")                      # language: Next
-        await wait_for(pilot, lambda: app.model.step == st.SECURE_BOOT, what="Secure Boot step")
-        text = screen_text(app)
-        for words in ("Nvidia", "Secure Boot", "Disabled", "kept off"):
+    async with app.run_test(size=SIZE) as pilot:
+        text = await secure_boot_screen(pilot, app)
+        for words in ("Turn off Secure Boot to install RoninOS", "RoninOS needs Secure Boot turned off",
+                      "Restart PC", "Secure Boot", "Disabled", "start from this USB stick again"):
             assert words in text
-        firmware, back, cont = (app.screen.query_one(f"#{i}") for i in ("firmware", "back", "next"))
-        assert str(firmware.label) == "Restart PC" and "Restart PC" in text
-        middle = firmware.region.x + firmware.region.width / 2
-        page = app.screen.query_one("#footer").region
-        assert abs(middle - (page.x + page.width / 2)) <= 1          # centred between Back and Continue
-        await pilot.click("#firmware")
+        for words in ("Nvidia", "Broadcom", "WiFi", "continue", "Continue", "later"):
+            assert words not in text
+        assert not app.screen.query("#next")
+        assert {b.id for b in app.screen.query("Button")} == {"back", "firmware"}
+        await pilot.press("enter")                  # Enter restarts into the settings, never goes on
         await wait_for(pilot, lambda: "reboot --firmware-setup" in fake_env["calls"].read_text(),
                        what="restart into the firmware settings")
+        assert app.model.step == st.SECURE_BOOT
+        await pilot.click("#back")
+        await wait_for(pilot, lambda: app.model.step == st.LANGUAGE, what="back to the language")
 
 
-def test_the_probe_answer_says_broadcom_wl():
-    assert pr.parse_probe(probe_json(False, True, broadcom_wl=True)).broadcom_wl is True
-    assert pr.parse_probe(json.dumps({"minRoninOS": 1, "disks": []})).broadcom_wl is False
-
-
-def test_a_broadcom_wifi_card_with_secure_boot_on_is_asked_too(fake_env):
-    m = model(nvidia=False, broadcom_wl=True)
-    assert m.next_step() == st.SECURE_BOOT
-    m = model(nvidia=False, secure_boot=False, broadcom_wl=True)
-    assert m.next_step() == st.KEYBOARD
-
-
-async def secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia, broadcom_wl):
+@pytest.mark.asyncio
+async def test_a_pc_that_cant_open_its_settings_from_here_is_told_how(fake_env, monkeypatch, tmp_path):
     probe = tmp_path / "probe.json"
-    probe.write_text(probe_json(nvidia, True, broadcom_wl))
+    probe.write_text(probe_json(True))
     monkeypatch.setenv("FAKE_PROBE_JSON", str(probe))
+    monkeypatch.setenv("RONINOS_FIRMWARE_SETUP_COMMAND", "false")
     app = InstallerApp(Paths.from_environment())
-    async with app.run_test(size=(120, 36)) as pilot:
-        await wait_for(pilot, lambda: app.model.probe_result.ok, what="probe")
-        await pilot.press("enter")                      # language: Next
-        await wait_for(pilot, lambda: app.model.step == st.SECURE_BOOT, what="Secure Boot step")
-        return " ".join(re.sub("[│╭╮╰╯─]", " ", screen_text(app)).split())   # the box wraps its lines
-
-
-@pytest.mark.asyncio
-async def test_the_screen_speaks_of_the_wifi_for_a_broadcom_card(fake_env, monkeypatch, tmp_path):
-    text = await secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia=False, broadcom_wl=True)
-    for words in ("Turn off Secure Boot for your WiFi", "Broadcom", "WiFi does not work", "Restart PC"):
-        assert words in text
-    assert "Nvidia" not in text
-
-
-@pytest.mark.asyncio
-async def test_the_screen_names_both_when_both_need_it(fake_env, monkeypatch, tmp_path):
-    text = await secure_boot_screen_text(fake_env, monkeypatch, tmp_path, nvidia=True, broadcom_wl=True)
-    for words in ("Turn off Secure Boot for your drivers", "Nvidia", "Broadcom", "WiFi does not work", "games run slowly"):
-        assert words in text
+    async with app.run_test(size=SIZE) as pilot:
+        await secure_boot_screen(pilot, app)
+        await pilot.click("#firmware")
+        await wait_for(pilot, lambda: any("press the settings key" in n.message for n in app._notifications),
+                       what="the notice")
+        assert app.model.step == st.SECURE_BOOT

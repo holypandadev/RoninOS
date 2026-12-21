@@ -52,6 +52,7 @@ class StepScreen(Screen):
     show_footer = True
     centered = False
     extra_buttons = ()            # (id, label) pairs shown left of Next
+    show_next = True              # False: no Next; the extra buttons take its place, on the right
 
     BINDINGS = [Binding("escape", "back", show=False)]
     # With nothing else to focus (the disks still being looked for), Enter is Next, never Back (owner
@@ -87,11 +88,15 @@ class StepScreen(Screen):
                             back.visible = False    # keeps its room
                         yield back
                         yield Static(classes="spacer")
-                        if self.extra_buttons:    # centred between Back and Next
+                        if self.extra_buttons and self.show_next:    # centred between Back and Next
                             for button_id, label in self.extra_buttons:
                                 yield Button(label, id=button_id, classes="ghost extra")
                             yield Static(classes="spacer")
-                    yield Button(self.next_label, id="next", classes="primary")
+                    if self.show_next:
+                        yield Button(self.next_label, id="next", classes="primary")
+                    else:
+                        for button_id, label in self.extra_buttons:
+                            yield Button(label, id=button_id, classes="primary")
 
     def content(self) -> ComposeResult:
         return iter(())
@@ -408,40 +413,25 @@ class SummaryScreen(StepScreen):
 
 
 class SecureBootScreen(StepScreen):
-    """Only for PCs with an Nvidia card or a Broadcom WiFi card that needs wl, and Secure Boot on."""
-    next_label = "Continue"
+    """Any PC with Secure Boot on: RoninOS doesn't install until it is off (owner 21 Dec). No going past it."""
+    title_text = "Turn off Secure Boot to install RoninOS"
+    show_next = False
     extra_buttons = (("firmware", "Restart PC"),)
-
-    def compose(self) -> ComposeResult:
-        r = self.model.probe_result
-        self.nvidia, self.wifi = r.nvidia, r.broadcom_wl
-        self.title_text = ("Turn off Secure Boot for your drivers" if self.nvidia and self.wifi else
-                           "Turn off Secure Boot for your WiFi" if self.wifi else
-                           "Turn off Secure Boot for your Nvidia card")
-        yield from super().compose()
+    AUTO_FOCUS = "#firmware"
 
     def content(self):
-        what = ("an Nvidia graphics card and a Broadcom WiFi card" if self.nvidia and self.wifi else
-                "a Broadcom WiFi card" if self.wifi else "an Nvidia graphics card")
-        driver = ("their drivers" if self.nvidia and self.wifi else
-                  "Broadcom's WiFi driver" if self.wifi else "Nvidia's driver")
-        until = ("the WiFi does not work and games run slowly" if self.nvidia and self.wifi else
-                 "the WiFi does not work (a network cable does)" if self.wifi else
-                 "games run slowly")
         steps = Text.assemble(
-            f"Your PC has {what} and Secure Boot is on. RoninOS installs {driver} "
-            "for you, and it only works with Secure Boot turned off, and kept off.\n\n",
+            "Secure Boot is on. RoninOS needs Secure Boot turned off to install, and kept off.\n\n",
             ("How to turn it off\n", f"bold {WHITE}"),
             "1. Choose ", ("Restart PC", "bold"), ". Your PC restarts into its settings (BIOS or UEFI).\n",
             "2. Find ", ("Secure Boot", "bold"), ", often under Boot or Security, and set it to ",
             ("Disabled", "bold"), ".\n",
-            "3. Save, exit, and start from this USB stick again.\n\n",
-            (f"You can also continue and turn it off later. Until then RoninOS works, but {until}.", GREY))
+            "3. Save, exit, and start from this USB stick again.")
         steps.stylize(WHITE, 0, steps.plain.index("How to"))
         yield Static(steps, id="secure-boot-box", classes="box")
 
-    def on_mount(self):
-        self.query_one("#firmware", Button).focus()
+    def action_next(self):
+        pass                             # Enter on nothing else: never past this step
 
     @on(Button.Pressed, "#firmware")
     def _firmware_pressed(self):
@@ -832,7 +822,10 @@ class InstallerApp(App):
                 self.model.apply_probe(out.decode("utf-8", "replace"))
             else:
                 self.model.probe_failed()
-        if self.model.step == st.DISK:
+        m = self.model
+        if m.step in (st.DISK, st.HOW, st.SPLIT, st.CONFIRM) and m.secure_boot_due:
+            self.go(m.secure_boot_or(m.step))   # the disk step's own probe: Secure Boot is on
+        elif m.step == st.DISK:
             self.sync_screen()
 
     # ---- the keyboard on the USB stick ----
@@ -840,7 +833,7 @@ class InstallerApp(App):
     # keyboard, the installer leaves its answers and the keyboard in restart_dir and closes;
     # roninos-installer-session opens cage again with that keyboard and the installer goes on from
     # the next step. Never the password: typed on the old keyboard, it is typed again.
-    RESUMED = {"locale": str, "layout": str, "variant": str, "keyboard_chosen": bool, "secure_boot_seen": bool,
+    RESUMED = {"locale": str, "layout": str, "variant": str, "keyboard_chosen": bool,
                "timezone": str, "timezone_chosen": bool,
                "username": str, "hostname": str, "hostname_edited": bool}
     RESUME_STEPS = (st.TIMEZONE, st.ACCOUNT, st.SUMMARY)
@@ -906,6 +899,9 @@ class InstallerApp(App):
     async def install(self):
         m = self.model
         if self._installing or m.step != st.CONFIRM or not m.disk:
+            return
+        if m.secure_boot_due:                 # never installed with it on, whatever led here
+            self.go(m.secure_boot_or(m.step))
             return
         self._installing = True
         m.percent, m.phase, m.failure, m.log_tail = 0, "Getting started", "", ""

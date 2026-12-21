@@ -1,3 +1,12 @@
+roninos-installer (0.1.21) trixie; urgency=medium
+
+  * RoninOS installs only with Secure Boot off, on every PC: with it on the
+    installer stops at one screen that says how to turn it off, with no way
+    past it, whenever the PC's check answers (the disk step's too); the
+    install itself refuses as well.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 10:07:30 -0400
+
 roninos-installer (0.1.20) trixie; urgency=medium
 
   * A Nvidia driver download that fails (a package batch published since the

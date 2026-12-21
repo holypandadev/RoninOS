@@ -683,8 +683,26 @@ answers() {   # answers USERNAME PASSWORD
   printf 'DISK=/dev/nonexistent\nMODE=whole\nUSERNAME=%s\nPASSWORD=%s\nHOSTNAME=pc\nLOCALE=en_US.UTF-8\nKEYBOARD_LAYOUT=us\nKEYBOARD_VARIANT=\nTIMEZONE=UTC\n' "$1" "$2" > "$W/cfg"
   chmod 600 "$W/cfg"
 }
-install_env() { env RONINOS_LIVE_MEDIUM="$W/live" RONINOS_INSTALL_LOG="$W/log" RONINOS_INSTALL_LOCK="$W/lock" "$@"; }
+# (Secure Boot off, whatever the machine running the tests has)
+install_env() { env RONINOS_LIVE_MEDIUM="$W/live" RONINOS_INSTALL_LOG="$W/log" RONINOS_INSTALL_LOCK="$W/lock" \
+  RONINOS_SECURE_BOOT_VAR="${SB_VAR:-/nonexistent}" "$@"; }
 export -f install_env
+
+@test "with Secure Boot on the install refuses before it touches anything, on any PC (owner 21 Dec)" {
+  answers alex s3cret-pw
+  SB_VAR=$W/SecureBoot; printf '\x06\x00\x00\x00\x01' > "$SB_VAR"; export SB_VAR
+  run install_env bash "$BACKEND" --config "$W/cfg"
+  [ "$status" -eq 1 ]
+  [[ $output == "FAILED Secure Boot is on. RoninOS needs it turned off to install"* ]]
+  [ ! -e "$W/cfg" ]                                                   # the answers (the password) are gone
+  ! grep -q "keyboard" "$W/log" || false                              # stopped before any other step
+  # Secure Boot off (the variable's last byte 0): past this check, on to the keyboard's
+  answers alex s3cret-pw
+  printf '\x06\x00\x00\x00\x00' > "$SB_VAR"
+  run install_env bash "$BACKEND" --config "$W/cfg"
+  [ "$status" -eq 1 ]; [[ $output == *"FAILED That keyboard can't be used."* ]]
+  unset SB_VAR
+}
 
 @test "the install takes a short password (owner 18 Dec), and refuses a user name the system has as a group" {
   answers alex abc
