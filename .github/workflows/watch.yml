@@ -130,6 +130,9 @@ jobs:
   iso:
     needs: detect
     if: needs.detect.outputs.branch != ''
+    permissions:
+      actions: read     # the kernel, from main's Kernel run (tools/kernel/get.sh)
+      contents: read
     uses: ./.github/workflows/iso.yml
     with:
       ref: ${{ needs.detect.outputs.branch }}
@@ -138,6 +141,9 @@ jobs:
   tests:
     needs: detect
     if: needs.detect.outputs.branch != ''
+    permissions:
+      actions: read     # the kernel, from main's Kernel run (tools/kernel/get.sh)
+      contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.detect.outputs.branch }}

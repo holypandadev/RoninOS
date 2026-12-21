@@ -264,10 +264,6 @@ ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitH
   [[ $(sed -n 2p "$f/sudo.log") == "apt-get install "* ]]
 }
 
-@test "CI runs the kernel TLS block against a real kernel (CVE-2026-145930)" {
-  grep -q 'run: sudo tests/ktls-block.sh packages/roninos-tuning/files/no-ktls.conf' .github/workflows/ci.yml
-}
-
 @test "the nvidia-udev step keeps git's history and hooks read-only, as tools/build/run.sh does, and its file's header says the same command (audit of PR 74)" {
   # run with a docker that only notes its arguments: the privileged container gets the checkout,
   # but .git and the hooks git runs from it (core.hooksPath) only read-only

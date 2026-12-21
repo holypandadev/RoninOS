@@ -395,22 +395,6 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   [ "$(sed -n 2p "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed &lt;b&gt;x&amp;y&lt;/b&gt; so the PC would not freeze." ]
 }
 
-@test "kernel TLS (the tls module) cannot load, not even on demand, while the kernel lacks the fix for CVE-2026-145930 (owner 18 Dec)" {
-  f="$X/usr/lib/modprobe.d/roninos-no-ktls.conf"
-  grep -qx 'blacklist tls' "$f"      # stops loading on demand (tests/ktls-block.sh, on a real kernel)
-  # never "install tls /bin/false": bonding, cxgb4 and nfp need tls and could not load (audit 18 Dec)
-  ! grep -q '^install tls' "$f" || false
-  # the kernel it is for: once the daily check moves the kernel, this fails, and the change that moves
-  # it removes the block (or, if that kernel still lacks the fix, says so here with its version)
-  for=$(sed -n 's/^# for the kernel: //p' "$f")
-  now=$(sed -n 's|.*/linux-image-amd64_[^ ]* [0-9a-f]\{64\} \(.*\)$|\1|p' mirror/backports.list)
-  [ -n "$now" ]
-  [ "$for" = "$now" ] || { echo "the kernel is now $now: if it has the fix for CVE-2026-145930, remove roninos-no-ktls.conf (packages/roninos-tuning) in this change"; false; }
-  # what modprobe makes of it, the package installed
-  apt-get update -qq; apt-get install -y -qq --no-install-recommends kmod "$deb" >/dev/null
-  modprobe -c 2>/dev/null | grep -qx 'blacklist tls'
-}
-
 # a fake firmware: efibootmgr prints $W/entries (and $W/order as BootOrder); -c adds an entry unless
 # $W/refuse exists and puts it first in the order, as the real one; -o sets the order. This PC is
 # $W/dmi/product_uuid; boot_seen records that RoninOS's entry was seen on it (first or later in the order).

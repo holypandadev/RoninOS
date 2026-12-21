@@ -1,0 +1,20 @@
+Source: linux-roninos
+Section: kernel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+
+Package: linux-image-roninos
+Architecture: amd64
+Depends: ${misc:Depends}, linux-image-7.3.10-roninos (= 7.3.10-1)
+Description: RoninOS kernel (the newest one)
+ Always depends on the newest RoninOS kernel: kernel.org's release with CachyOS's
+ changes and Debian's config (kernel/kernel.toml in RoninOS's sources).
+
+Package: linux-headers-roninos
+Architecture: amd64
+Depends: ${misc:Depends}, linux-headers-7.3.10-roninos (= 7.3.10-1)
+Description: headers of the RoninOS kernel (the newest one)
+ Always depends on the headers of the newest RoninOS kernel, which DKMS needs to
+ build drivers (Nvidia, Broadcom WiFi, the Xbox adapter, the virtual camera).

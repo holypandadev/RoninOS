@@ -27,7 +27,7 @@ repo() {
 
 # the kernel DKMS built for (the one with headers) has the branch's four modules, under its license
 built_for_kernel() { # license
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko* >/dev/null || return 1; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx "$1"
 }
@@ -50,7 +50,7 @@ all_at() { # list: each package at the version the list gives
   [[ $lv == 580.* ]]
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
   [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
-  [[ "$d" == *"linux-headers-amd64"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
+  [[ "$d" == *"linux-headers-roninos"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
   # nvidia-smi (owner 19 Dec: missing; Nvidia's package of that name is an empty one, the command is in
   # nvidia-driver-cuda), and NVDEC and NVENC: nothing in Nvidia's repository pulls them in, and
   # nvidia-vaapi-driver, Steam's recording and OBS use them
@@ -159,7 +159,7 @@ persistenced_rules_in_force() {
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
   command -v nvidia-smi
@@ -177,7 +177,7 @@ persistenced_rules_in_force() {
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
   command -v nvidia-smi
@@ -236,7 +236,7 @@ persistenced_rules_in_force() {
 # meta package changed nothing.
 @test "a driver that didn't start is put in again: its module is built again (RoninHub's last step)" {
   repo   # 580 is in, from the test before
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   rm -f /lib/modules/$k/updates/dkms/nvidia*.ko*
   run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
@@ -279,12 +279,12 @@ persistenced_rules_in_force() {
 # included. Debian's dkms turns autoinstall_all_kernels on (framework.conf.d), and builds for every
 # kernel with headers: tests 3 to 7 run that way. Without it, DKMS (3.2.2, dkms_common.postinst)
 # builds a newly installed driver only for the running kernel and the newest one, so the old kernel
-# gets no module, and that is not a failed build. Two real kernels: RoninOS's (backports) runs,
+# gets no module, and that is not a failed build. Two real kernels: RoninOS's own runs, Debian
 # trixie's older one stays installed with its headers.
 @test "a PC with an older kernel still installed moves to 620 through RoninHub's helper: DKMS builds where it builds, the change holds" {
   repo
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 7 left 580 in
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   v=$(apt-cache madison linux-headers-amd64 | awk -F'|' '$3 ~ /trixie\/main/ && $3 !~ /backports/ {gsub(/ /, "", $2); print $2; exit}')
   old=$(apt-cache show "linux-headers-amd64=$v" | sed -n 's/^Depends: //p' | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   [ -n "$old" ]

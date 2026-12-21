@@ -21,6 +21,7 @@ flatpak
 network-manager
 pipewire
 sudo
-linux-image-amd64
+linux-image-roninos
+linux-headers-roninos
 grub-efi-amd64
 shim-signed

@@ -1,3 +1,10 @@
+roninos-tuning (0.1.12) trixie; urgency=medium
+
+  * no block of the kernel's TLS: RoninOS's own kernel (7.3.10) has the fix for
+    CVE-2026-145930 (7.3.9, commit 80a141905909).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 14:51:48 -0400
+
 roninos-tuning (0.1.11) trixie; urgency=medium
 
   * boot-entry --record: the installer records the PC it installed on, so an

@@ -1,20 +1,53 @@
 name: Kernel
 
-# The RoninOS kernel (tools/kernel/build.sh), built twice on two runners at once: the packages must be
-# the same files byte for byte, or nothing goes on (the proposal, 7A).
+# The RoninOS kernel (tools/kernel/build.sh), when no published batch carries it under this tree's key
+# (tools/kernel/key.sh). The proposal, 7A: a pull request builds it twice, on two runners at once, and
+# the packages must be the same byte for byte. main never takes a kernel a pull request built (that run
+# can be steered from the pull request's earlier commits): it builds it once and must get the very
+# files the pull request's two builds made, or nothing goes on. CI and the ISO take the kernel from
+# here (tools/kernel/get.sh): the one that passed is uploaded as kernel-<key>.
 on:
   push:
-    branches: [lab/kernel-own]
-  workflow_call:
+    branches: [main, lab/kernel-own]
+    paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]
+  pull_request:
+    paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  key:
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      published: ${{ steps.key.outputs.published }}
+      copies: ${{ steps.key.outputs.copies }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: This tree's kernel, and whether a published batch already carries it
+        id: key
+        env:
+          MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          key=$(tools/kernel/key.sh); echo "key=$key" >> "$GITHUB_OUTPUT"
+          if tools/kernel/fetch.sh out/published; then published=true; else [ $? -eq 3 ] || exit 1; published=false; fi
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          if [ "$MAIN" = true ]; then echo 'copies=["main"]'; else echo 'copies=["a","b"]'; fi >> "$GITHUB_OUTPUT"
+      - name: Its config (a few minutes, before two 100-minute builds)
+        run: |
+          KERNEL_CONFIG_ONLY=1 tools/kernel/build.sh out/config
+          tools/build/run.sh env KERNEL_CONFIG=out/config/config bats -f "the kernel's config" tests/kernel.bats
+
   build:
+    needs: key
+    if: needs.key.outputs.published != 'true'
     strategy:
       matrix:
-        copy: [a, b]
+        copy: ${{ fromJSON(needs.key.outputs.copies) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -24,39 +57,52 @@ jobs:
       - name: Build the kernel
         env:
           KERNEL_BUILD_DIR: /mnt/kernel-build
+          KEY: ${{ needs.key.outputs.key }}
         run: |
           df -h / /mnt
           sudo mkdir -p /mnt/kernel-build && sudo chown "$(id -u):$(id -g)" /mnt/kernel-build
           tools/kernel/build.sh out/kernel
+          [ "$(tools/kernel/key.sh)" = "$KEY" ] && echo "$KEY" > out/kernel/kernel.key
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: kernel-${{ matrix.copy }}
+          name: kernel-${{ needs.key.outputs.key }}-${{ matrix.copy }}
           path: out/kernel/
 
   same:
-    needs: build
+    needs: [key, build]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: kernel-a
-          path: a
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          persist-credentials: false
+      - name: The kernel just built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: kernel-b
-          path: b
-      - name: The two builds are the same files
+          pattern: kernel-${{ needs.key.outputs.key }}-*
+          path: copies
+      - name: The two builds are the same files (main's, against the pull request's)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ needs.key.outputs.key }}
+          MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          cat a/SHA256SUMS
-          if cmp a/SHA256SUMS b/SHA256SUMS; then echo "the same, byte for byte"; exit 0; fi
-          diff a/SHA256SUMS b/SHA256SUMS || true
-          # which files inside the packages differ
-          for d in a/*.deb; do
-            n=${d#a/}; cmp -s "$d" "b/$n" && continue
-            for c in a b; do mkdir -p "x/$c/$n"; dpkg-deb -R "$c/$n" "x/$c/$n"; done
-            (cd "x/a/$n" && find . -type f -exec sha256sum {} + | sort -k2) > sa
-            (cd "x/b/$n" && find . -type f -exec sha256sum {} + | sort -k2) > sb
-            echo "== $n: files that differ"; diff sa sb | grep '^[<>]' | head -n 60 || true
-          done
-          exit 1
+          if [ "$MAIN" = true ]; then
+            # the pull request's: its two builds already agreed (its own same job uploaded it)
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=kernel-$KEY&per_page=100" \
+                   -q '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch != "main")] | first | .workflow_run.id')
+            [ -n "$id" ] && [ "$id" != null ] || { echo "no pull request built kernel $KEY: main publishes only a kernel a pull request built the same"; exit 1; }
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n "kernel-$KEY" -D "copies/kernel-$KEY-pr"
+            set -- "copies/kernel-$KEY-main" "copies/kernel-$KEY-pr"
+          else
+            set -- "copies/kernel-$KEY-a" "copies/kernel-$KEY-b"
+          fi
+          tools/kernel/same.sh "$1" "$2"
+          mkdir -p out && cp -r "$1" out/kernel
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel-${{ needs.key.outputs.key }}
+          path: out/kernel/
