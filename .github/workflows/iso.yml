@@ -182,5 +182,8 @@ jobs:
           path: |
             out/vm*/serial.log
             out/vm*/screenshot.png
+            out/vm*/secure-boot-menu.log
+            out/vm*/serial-sb-*.log
+            out/vm*/sb-*.png
             out/vm*/idle.json
           retention-days: 30

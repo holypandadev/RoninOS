@@ -14,8 +14,11 @@ free       a 100 GB disk with another Linux on part of it (its EFI partition, an
 free-new-esp  the same with no EFI partition on the disk: RoninOS makes its own in the free space,
            and the firmware's default path on it starts RoninOS.
 
-In every layout the installed system then boots with Secure Boot ON (Microsoft keys), from the
-RoninOS boot entry the install left in the firmware (shim -> GRUB -> kernel).
+In every layout the installed system then starts with Secure Boot ON (Microsoft keys), from the
+RoninOS boot entry the install left in the firmware (shim -> GRUB): its boot menu must be only the
+notice that says to turn Secure Boot off, and each of its entries and keys must do what it says
+(tests/vm/secure_boot_menu.py). The checks of the running system come after, with Secure Boot off:
+RoninOS needs it off (owner, 21 Dec).
 
 "whole" then starts it with Secure Boot off, hibernates it and wakes it up (phase 4).
 
@@ -638,17 +641,27 @@ sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/ef
 stop(q, sh)
 
 # ---- phase 2: the installed system, from its own disk ---------------------------------------
-# Every layout starts with Secure Boot on (audit 2026-12-15: only "whole" did): Microsoft's keys,
-# and the boot entries the install left in the firmware (fifth audit: the test used to copy shim to
-# the default path itself), so it starts the way a PC does, from the RoninOS entry.
-code, vars2 = f"{OVMF}/OVMF_CODE_4M.ms.fd", f"{OUT}/vars-sb.fd"
+# The boot entries the install left in the firmware (fifth audit: the test used to copy shim to the
+# default path itself), so it starts the way a PC does, from the RoninOS entry.
 subprocess.run(["virt-fw-vars", "-i", vars1, "--output-json", f"{OUT}/vars-install.json"], capture_output=True, check=True)
 boot = json.load(open(f"{OUT}/vars-install.json"))
 boot["variables"] = [v for v in boot["variables"] if re.fullmatch(r"Boot[0-9A-F]{4}|BootOrder", v["name"])]
 json.dump(boot, open(f"{OUT}/vars-boot.json", "w"))
-subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.ms.fd", "-o", vars2, "--set-json", f"{OUT}/vars-boot.json"],
+# First with Secure Boot on, Microsoft's keys, in every layout: shim would refuse RoninOS's kernel and
+# drivers, so the boot menu is only the notice that says to turn it off (audit 21 Dec). The disk is
+# opened read-only for it.
+vars_sb = f"{OUT}/vars-sb.fd"
+subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.ms.fd", "-o", vars_sb, "--set-json", f"{OUT}/vars-boot.json"],
                capture_output=True, check=True)
-log("phase 2: boot from the disk with Secure Boot")
+log("phase 2: start from the disk with Secure Boot on")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import secure_boot_menu
+secure_boot_menu.run(OUT, vars_sb, ["-drive", f"file={DISK},if=virtio,format=qcow2,snapshot=on"], log, check)
+# Then with Secure Boot off (the same firmware, no keys enrolled), as RoninOS runs, for every other check.
+code, vars2 = f"{OVMF}/OVMF_CODE_4M.secboot.fd", f"{OUT}/vars-nosb2.fd"
+subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.fd", "-o", vars2, "--set-json", f"{OUT}/vars-boot.json"],
+               capture_output=True, check=True)
+log("phase 2: start from the disk with Secure Boot off")
 q = qemu("installed", code, vars2, [])
 qmp = Qmp(f"{OUT}/qmp.sock")
 if MODE != "whole":
@@ -658,8 +671,8 @@ if MODE != "whole":
     time.sleep(10)
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")
-check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | awk '{print $NF}'") == "1",
-      "Secure Boot is on")
+check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}'") in ("0", ""),
+      "Secure Boot is off")
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")
 current = sh.run("efibootmgr | sed -n 's/^BootCurrent: //p'")
 check(bool(current) and re.search(rf"^Boot{current}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None,
@@ -685,7 +698,7 @@ up = sh.run("export DEBIAN_FRONTEND=noninteractive; r=0; "
             "$s >> /tmp/reconf.log 2>&1 || { r=1; echo \"failed: $s\" >> /tmp/reconf.log; }; done; "
             "echo RC=$r; tail -n 8 /tmp/reconf.log", 600)
 log("GRUB and shim set up again:\n" + up)
-check(up.startswith("RC=0") and sh.run("dpkg --audit | wc -l") == "0", "GRUB's and shim's updates finish on their own, Secure Boot on")
+check(up.startswith("RC=0") and sh.run("dpkg --audit | wc -l") == "0", "GRUB's and shim's updates finish on their own, Secure Boot off")
 after = sh.run("efibootmgr")
 check(re.search(rf"^Boot{other}\*? +RoninOS\b", after, re.M) is not None and
       re.search(rf"^Boot{current}\*? +RoninOS\b", after, re.M) is not None,
@@ -793,8 +806,8 @@ check(sh.run(f"test -e {mark} && echo MA''RK") == "MARK", "RoninHub's first-logi
 time.sleep(10); qmp.shot("13-desktop")
 
 # The swap file the PC hibernates to: its own subvolume, as big as the RAM, used after zram, and the
-# kernel told where to resume from. With Secure Boot on the kernel (lockdown) cannot hibernate, so
-# /sys/power/state has no "disk" and DMS shows no Hibernate (it asks that file).
+# kernel told where to resume from; with Secure Boot off the kernel offers hibernation, so DMS shows
+# Hibernate (it asks /sys/power/state). Phase 4 hibernates and wakes up ("whole").
 swaps = sh.run("swapon --show=NAME,PRIO --noheadings --raw")
 log("swap:\n" + swaps)
 check(re.search(r"^/swap/swapfile 10$", swaps, re.M) is not None and re.search(r"^/dev/zram0 100$", swaps, re.M) is not None,
@@ -805,9 +818,7 @@ check(sh.run("stat -c %s /swap/swapfile") == str(ram_gib * GiB), f"the swap file
 resume = f"resume=UUID={sh.run('findmnt -no UUID /')} resume_offset={sh.run('btrfs inspect-internal map-swapfile -r /swap/swapfile')}"
 log("resume: " + resume)
 check(f" {resume} " in f" {sh.run('cat /proc/cmdline')} ", "the kernel is told to resume from the swap file")
-check("disk" not in sh.run("cat /sys/power/state").split(), "with Secure Boot on the kernel offers no hibernation")
-check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "na"'),
-      "with Secure Boot on, logind says hibernation is not available")
+check("disk" in sh.run("cat /sys/power/state").split(), "the kernel offers hibernation (DMS shows Hibernate)")
 
 # ---- phase 3: an update that breaks the start, the earlier version, Keep this version -------
 if MODE == "whole":

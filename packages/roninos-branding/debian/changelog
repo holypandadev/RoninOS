@@ -1,3 +1,12 @@
+roninos-branding (0.6.14) trixie; urgency=medium
+
+  * With Secure Boot on, the boot menu, on the USB stick and on the
+    installed system, is only a notice that says to turn it off and how,
+    and offers to restart into the PC's settings or to turn it off, in
+    place of entries that fail with "bad shim signature" or a text screen.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 13:01:48 -0400
+
 roninos-branding (0.6.13) trixie; urgency=medium
 
   * The boot picture shows on NVIDIA PCs: Plymouth draws on the EFI

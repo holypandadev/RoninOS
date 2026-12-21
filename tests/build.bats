@@ -703,6 +703,60 @@ PY
   [ -x "$x/etc/grub.d/06_roninos_colours" ]
 }
 
+@test "with Secure Boot on, the installed system's boot menu says to turn it off, in place of entries that fail (audit 21 Dec)" {
+  run tools/build-package.sh packages/roninos-branding --out "$OUT"
+  [ "$status" -eq 0 ]
+  x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
+  [ -x "$x/etc/grub.d/01_roninos_secure_boot" ]
+  sb="$x/usr/share/roninos/grub/secure-boot.cfg"
+  cmp "$sb" packages/roninos-branding/files/grub/secure-boot.cfg
+  # grub-mkconfig runs the scripts in /etc/grub.d in order and update-grub checks the result. Right
+  # after 00_header, with Secure Boot on (GRUB sets shim_lock=y), the notice's menu opens and opens
+  # again after Esc: nothing after it runs (Debian's entries, 05_roninos_bootcheck's boot mark).
+  # Debian's 10_linux defines functions, which GRUB refuses inside an if: the notice cannot wrap them.
+  w=$(mktemp -d)
+  { RONINOS_GRUB_SECURE_BOOT_CFG="$sb" RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot"
+    printf 'function gfxmode {\n\tset gfxpayload="${1}"\n}\nmenuentry "RoninOS" {\n\tgfxmode keep\n\tlinux /vmlinuz\n}\n'; } > "$w/grub.cfg"
+  grub-script-check "$w/grub.cfg"
+  cmp "$w/roninos-secure-boot.cfg" "$sb"
+  [ "$(sed -n 1,5p "$w/grub.cfg")" = "$(printf '%s\n' 'if [ "$shim_lock" = y ]; then' \
+    '	while [ -f "$prefix/roninos-secure-boot.cfg" ]; do' '		configfile "$prefix/roninos-secure-boot.cfg"' '	done' 'fi')" ] || { cat "$w/grub.cfg"; false; }
+  # without the notice update-grub fails, rather than writing a menu whose entries fail at the next start
+  ! RONINOS_GRUB_SECURE_BOOT_CFG=/nonexistent RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot" >/dev/null 2>&1 || false
+  [ ! -e "$x/etc/grub.d/99_roninos_secure_boot" ]
+}
+
+@test "the Secure Boot notice: its three entries, keys that do what it says, only commands Debian's signed GRUB has (audit 21 Dec)" {
+  sb=packages/roninos-branding/files/grub/secure-boot.cfg
+  grub-script-check "$sb"
+  grep -qx 'menuentry "Secure Boot is on. Turn it off to start RoninOS." {' "$sb"
+  grep -qE '^[[:space:]]*menuentry "Restart into your PC'"'"'s settings \(BIOS or UEFI\)" \{$' "$sb"
+  grep -qx 'menuentry "Turn off the PC" {' "$sb"
+  # sleep --interruptible stops on Esc (or F4, or Shift held), not on any key: the screen says Esc
+  # (the first notice said "any key", and Enter and the arrows did nothing)
+  grep -q '"  Press Esc to go back to the menu."' "$sb"
+  ! grep -vE '^[[:space:]]*#' "$sb" | grep -qi 'any key' || false
+  grep -qE '^[[:space:]]*sleep --interruptible [0-9]+$' "$sb"
+  # the menu waits, shows even when RoninOS's own menu is hidden, and starts on the notice
+  grep -qx 'set timeout=-1' "$sb"
+  grep -qx 'set timeout_style=menu' "$sb"
+  grep -qx 'set default=0' "$sb"
+  # GRUB's text console: the picture's menu is 240 px wide, too narrow for the notice
+  grep -qx 'terminal_output console' "$sb"
+  # no menu of its own (configfile): Esc there went back to the entries that fail
+  ! grep -vE '^[[:space:]]*#' "$sb" | grep -q 'configfile' || false
+  # the firmware's settings only where the firmware can open them; otherwise the steps say how
+  grep -q 'fwsetup --is-supported' "$sb"
+  grep -qE '^[[:space:]]*fwsetup$' "$sb"
+  grep -qE '^[[:space:]]*halt$' "$sb"
+  grep -q 'press the key it shows for its settings' "$sb"
+  # every command is one Debian's signed GRUB (grubx64.efi, its modules built in) carries
+  cmds=$(grep -vE '^[[:space:]]*(#|$|\}|else|fi$)' "$sb" | sed -E 's/^[[:space:]]*//; s/^(if|elif) +//; s/[[:space:]].*//; s/;$//' | sort -u)
+  for c in $cmds; do
+    case $c in menuentry|echo|set|sleep|fwsetup|halt|terminal_output|'[') ;; *) echo "unexpected command: $c"; false ;; esac
+  done
+}
+
 @test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {
   d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g/live-theme"
   printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
@@ -741,6 +795,7 @@ menuentry "Live system (amd64 fail-safe mode)" {
 }
 EOF
   cp "$g/grub.cfg" "$g/loopback.cfg"
+  mkdir -p "$d/chroot/usr/share/roninos/grub"; cp packages/roninos-branding/files/grub/secure-boot.cfg "$d/chroot/usr/share/roninos/grub/"
   (cd "$d" && sh "${HOOK:-$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary}")
   for f in "$g/grub.cfg" "$g/loopback.cfg"; do
     safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$f" | grep -E '^[[:space:]]*linux[[:space:]]')
@@ -749,6 +804,41 @@ EOF
     grep -qF 'boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}' "$f"
     [ "$(grep -c 'initrd	/live/initrd.img-7.3.4+deb13-amd64' "$f")" -eq 2 ]
   done
+}
+
+@test "with Secure Boot on, the USB stick's boot menu says to turn it off, in place of entries that fail (audit 21 Dec)" {
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g" "$d/chroot/usr/share/roninos/grub"
+  cp packages/roninos-branding/files/grub/secure-boot.cfg "$d/chroot/usr/share/roninos/grub/"
+  printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
+  cat > "$g/grub.cfg" <<'EOF'
+source /boot/grub/config.cfg
+
+# Live boot
+menuentry "Live system (amd64)" --hotkey=l {
+	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components quiet splash
+	initrd	/live/initrd.img-7.3.4+deb13-amd64
+}
+submenu 'Utilities...' --hotkey=u {
+	menuentry "UEFI Firmware Settings" --hotkey=f {
+		fwsetup
+	}
+}
+EOF
+  cp "$g/grub.cfg" "$g/loopback.cfg"
+  (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
+  # the same notice as the installed system's, from roninos-branding
+  cmp "$g/secure-boot.cfg" packages/roninos-branding/files/grub/secure-boot.cfg
+  for f in "$g/grub.cfg" "$g/loopback.cfg"; do
+    grub-script-check "$f"
+    # right after config.cfg: with Secure Boot on, the notice's entries are the only ones
+    [ "$(sed -n 2,4p "$f")" = "$(printf 'if [ "$shim_lock" = y ]; then\n\tsource /boot/grub/secure-boot.cfg\nelse')" ] || { cat "$f"; false; }
+    [ "$(tail -n 1 "$f")" = fi ]
+    grep -q '^menuentry "Start RoninOS"' "$f"
+  done
+  # without branding's notice the build stops: the stick would show only the entries that fail
+  printf 'source /boot/grub/config.cfg\nmenuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"; rm -f "$g/loopback.cfg" "$g/secure-boot.cfg"
+  rm "$d/chroot/usr/share/roninos/grub/secure-boot.cfg"
+  ! (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary") 2>/dev/null || false
 }
 
 @test "the ISO says it is RoninOS, and its boot menu makes no beep (audit 18 Dec)" {
