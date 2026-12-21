@@ -113,6 +113,9 @@ for deb in "$debs"/*.deb; do
   [[ $n =~ ^[A-Za-z0-9._+-]+$ ]] || die "file name GitHub would change: $n"
   cp "$deb" "$repo/$n"
 done
+# the key the RoninOS kernel's packages were built under: CI and the ISO take them from here instead of
+# building them again while it stays the same (tools/kernel/fetch.sh)
+[ ! -f "$debs/kernel.key" ] || cp "$debs/kernel.key" "$repo/kernel.key"
 
 # App catalogue for RoninHub: one AppStream XML catalogue (with each component's <pkgname>)
 # and one tarball of 64x64 icons, built from the packages that ship metainfo.

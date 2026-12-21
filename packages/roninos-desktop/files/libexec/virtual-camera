@@ -1,9 +1,8 @@
 #!/bin/sh
 # OBS's virtual camera: load v4l2loopback at boot (a Flatpak OBS cannot load it itself).
-# With Secure Boot on, the kernel takes the module only once the key DKMS signed it with is enrolled;
-# until then the camera is off and nothing else fails.
+# With Secure Boot on, the kernel refuses the module (RoninOS's kernel signs none); the camera is then
+# off and nothing else fails.
 if ! modprobe v4l2loopback; then
-    echo "The virtual camera is off: with Secure Boot on, enrol the key DKMS signs modules with" \
-         "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)." >&2
+    echo "The virtual camera is off: with Secure Boot on, turn it off in the firmware settings." >&2
 fi
 exit 0

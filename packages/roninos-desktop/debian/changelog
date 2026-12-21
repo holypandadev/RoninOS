@@ -1,3 +1,12 @@
+roninos-desktop (0.7.19) trixie; urgency=medium
+
+  * the desktop runs RoninOS's own kernel (linux-image-roninos and its headers,
+    for the drivers DKMS builds). The virtual camera and Broadcom's WiFi say to turn
+    Secure Boot off when it refuses them: the kernel signs no module, so there is
+    no key to enrol.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 14:51:48 -0400
+
 roninos-desktop (0.7.18) trixie; urgency=medium
 
   * The apps RoninOS comes with (Firefox, Zed, Showtime, Loupe, Decibels,

@@ -210,9 +210,9 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' > /etc/apt/sources.list.d/backports.sources
   cp packages/roninos-branding/files/preferences.d/roninos /etc/apt/preferences.d/
   apt-get update -qq
-  run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends linux-headers-amd64 roninos-xone
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends linux-headers-roninos roninos-xone
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 40; false; }
-  k=$(dpkg-query -W -f='${Depends}' linux-headers-amd64 | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   echo "kernel $k"; [[ $k == 7.* ]]
   for m in xone_gip xone_dongle xone_wired xone_gip_gamepad; do
     f=$(find /lib/modules/$k -name "$m.ko*" | head -n1); [ -n "$f" ] || { echo "no $m for $k"; false; }
@@ -226,7 +226,7 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   ! modprobe -S "$k" -c | grep -qE '^blacklist (xpad|mt76x2u)$' || false
 }
 
-@test "Secure Boot refusing the adapter's driver is said with how to enrol the key, and leaves no failed service at every start (audit 18 Dec)" {
+@test "Secure Boot refusing the adapter's driver is said with how to turn it off, and leaves no failed service at every start (audit 18 Dec)" {
   x=$(unpack roninos-xone)
   fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
   printf '#!/bin/sh\necho "$*" >> %s/modprobe.calls\necho "modprobe: ERROR: Key was rejected by service" >&2\nexit 1\n' "$W" > "$W/bin/modprobe"
@@ -237,16 +237,16 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   adapter 02e6 mt76x2u
   xf; echo "$output"
   [ "$status" -eq 0 ]
-  [[ $output == *"sudo mokutil --import /var/lib/dkms/mok.pub"* ]]
-  [[ $output == *"Enroll MOK"* ]]
+  [[ $output == *"Turn Secure Boot off in the firmware settings"* ]]
+  [[ $output != *"mokutil"* ]]
   # 02f9/091e: no driver takes it at all; it said nothing before, and downloaded the firmware for nothing
   rm -rf "$W/sys"; printf '091e https://catalog.s.download.windowsupdate.com/x/test.cab 0 FW_ACC_00U.bin 0\n' > "$W/list"
   adapter 091e ""
   xf; echo "$output"
   [ "$status" -eq 0 ]
-  [[ $output == *"sudo mokutil --import /var/lib/dkms/mok.pub"* ]]
+  [[ $output == *"Turn Secure Boot off in the firmware settings"* ]]
   [ ! -e "$W/curl.calls" ]
-  # the key enrolled (the driver loads): the old advice for a taken adapter
+  # Secure Boot off (the driver loads): the old advice for a taken adapter
   fake_net 02e6 FW_ACC_00U.bin; printf '#!/bin/sh\nexit 0\n' > "$W/bin/modprobe"; rm -rf "$W/sys"; adapter 02e6 mt76x2u
   xf
   [[ $output == *"plug it in again"* ]]

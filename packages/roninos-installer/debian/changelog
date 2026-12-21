@@ -1,3 +1,11 @@
+roninos-installer (0.1.22) trixie; urgency=medium
+
+  * no module signing: RoninOS's own kernel takes modules unsigned (it runs only
+    with Secure Boot off), so the per-PC DKMS key and roninos-install-sign-modules
+    are gone.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 14:51:48 -0400
+
 roninos-installer (0.1.21) trixie; urgency=medium
 
   * RoninOS installs only with Secure Boot off, on every PC: with it on the

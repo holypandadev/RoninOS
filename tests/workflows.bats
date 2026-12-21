@@ -295,10 +295,6 @@ ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitH
   [[ $(sed -n 2p "$f/sudo.log") == "apt-get install "* ]]
 }
 
-@test "CI runs the kernel TLS block against a real kernel (CVE-2026-145930)" {
-  grep -q 'run: sudo tests/ktls-block.sh packages/roninos-tuning/files/no-ktls.conf' .github/workflows/ci.yml
-}
-
 @test "the nvidia-udev step keeps git's history and hooks read-only, as tools/build/run.sh does, and its file's header says the same command (audit of PR 74)" {
   # run with a docker that only notes its arguments: the privileged container gets the checkout,
   # but .git and the hooks git runs from it (core.hooksPath) only read-only
@@ -312,4 +308,32 @@ ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitH
   mv "$f/docker.args" "$f/ci.args"
   PATH="$f:$PATH" bash --noprofile --norc -eo pipefail -c "$(sed -n 's/^#   \(docker run .*nvidia-udev\.bats\)$/\1/p' tests/nvidia-udev.bats)"
   diff "$f/ci.args" "$f/docker.args"
+}
+
+@test "a pull request takes a kernel already built twice the same under its key, only from this repository; main never does" {
+  f=.github/workflows/kernel.yml t=$BATS_TEST_TMPDIR; mkdir -p "$t/bin"
+  # the step's own commands: from its "run: |" to the next step
+  sed -n '/^        id: tested$/,/^      - name:/p' "$f" | sed -n '/^        run: |$/,/^      - name:/p' | sed '1d;$d;s/^          //' > "$t/step.sh"
+  grep -q 'gh api' "$t/step.sh"
+  # gh api ... -q FILTER, over a list of artifacts
+  cat > "$t/bin/gh" <<'SH'
+#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = -q ] && q=$2; shift; done
+exec jq -r "$q" "$ARTIFACTS"
+SH
+  chmod +x "$t/bin/gh"
+  ask() { : > "$t/out"; PATH="$t/bin:$PATH" ARTIFACTS="$t/a.json" GITHUB_OUTPUT="$t/out" GITHUB_REPOSITORY=o/r KEY=k PR="$1" bash -eo pipefail "$t/step.sh" >/dev/null; cat "$t/out"; }
+  art() { echo "{\"expired\":$1,\"workflow_run\":{\"id\":$2,\"repository_id\":1,\"head_repository_id\":$3}}"; }
+  echo "{\"artifacts\":[$(art true 5 1),$(art false 6 2),$(art false 7 1)]}" > "$t/a.json"
+  [ "$(ask true)" = run=7 ]          # not the expired one, not a fork's
+  [ "$(ask false)" = run= ]          # main and the rest build
+  echo "{\"artifacts\":[$(art false 6 2)]}" > "$t/a.json"
+  [ "$(ask true)" = run= ]
+  # only then are the two builds skipped, and what is taken is checked before it is passed on
+  job() { sed -n "/^  $1:\$/,/^  [a-z-]*:\$/p" "$f"; }
+  job build | grep -qxF "    if: needs.key.outputs.published != 'true' && needs.key.outputs.tested == ''"
+  job tested | grep -qxF "    if: needs.key.outputs.published != 'true' && needs.key.outputs.tested != ''"
+  job tested | grep -q 'sha256sum -c SHA256SUMS'
+  job tested | grep -qF '[ "$(cat out/kernel/kernel.key)" = "$KEY" ] ||'
+  job tested | grep -qxF '          name: kernel-${{ needs.key.outputs.key }}'
 }

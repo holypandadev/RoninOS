@@ -57,8 +57,7 @@ secure_boot() {
 
 driver_of() { [ -e "$1/driver" ] && basename "$(readlink -f "$1/driver")"; }
 
-# Secure Boot refuses xone, a DKMS module signed with this PC's own key, until that key is enrolled:
-# say how, once, and leave no failed service behind at every start (audit 18 Dec)
+# Secure Boot refuses xone (RoninOS's kernel signs no module): say to turn it off, once, and leave no failed service behind at every start (audit 18 Dec)
 # Only the kernel's own refusal counts: a module not built yet (DKMS still working) is not that.
 refused() {
   secure_boot || return 1
@@ -69,8 +68,8 @@ refused() {
 }
 say_refused() {
   say "the Xbox Wireless Adapter (045e:$1) cannot work while Secure Boot refuses its driver (xone)." \
-    "Turn Secure Boot off in the firmware settings, or enrol the key DKMS signs drivers with" \
-    "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)."
+    "Turn Secure Boot off in the firmware settings: RoninOS's kernel and its drivers are not signed" \
+    "for it."
 }
 
 rc=0
