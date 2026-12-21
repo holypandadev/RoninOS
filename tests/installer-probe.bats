@@ -284,7 +284,7 @@ case "$*" in "dpkg-query "*) echo bash ;; esac
 exit 0
 EOS
   # timeout stand-in: logs its limit and what it runs
-  printf '#!/bin/sh\necho "timeout $1: $*" >> "$CALLS"\nshift\nexec "$@"\n' > "$fake/timeout"
+  printf '#!/bin/sh\necho "timeout $1: $*" >> "$CALLS"\ncase "$*" in *" -d install "*) [ -z "${DL_TIMES_OUT:-}" ] || exit 124 ;; esac\nshift\nexec "$@"\n' > "$fake/timeout"
   chmod +x "$fake/chroot" "$fake/timeout"; export T
   run env PATH="$fake:$PATH" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
   [ "$status" -eq 0 ]
@@ -305,6 +305,14 @@ EOS
   [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
   grep -q 'apt-get clean' "$CALLS"
   ! grep -q -- '[^d] install -- roninos-nvidia | ' <<<"$(grep -v -- ' -d ' "$CALLS")" || false
+  # it failed fast (a 404: a batch published since the list was read): the list read again, one more try
+  [ "$(grep -c '^timeout 180: .* update$' "$CALLS")" -eq 2 ]; [ "$(grep -c '^timeout 600: .* -d install ' "$CALLS")" -eq 2 ]
+  rm -f "$T/var/lib/roninos/nvidia-pending"
+  # the 10 minutes ran out: a slow connection, no second try to wait on (21 Dec)
+  rm -f "$CALLS"
+  run env PATH="$fake:$PATH" DL_TIMES_OUT=1 RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV="$live" RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 1 ]; [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
+  [ "$(grep -c '^timeout 180: .* update$' "$CALLS")" -eq 1 ]; [ "$(grep -c '^timeout 600: .* -d install ' "$CALLS")" -eq 1 ]
   rm -f "$T/var/lib/roninos/nvidia-pending"
   # the 580 driver: its version pin first, then the driver
   rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/*

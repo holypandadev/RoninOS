@@ -93,15 +93,23 @@ if offline; then
   echo "roninos-install-nvidia: Nvidia's driver is in ($flavour, from the USB stick)"
   exit 0
 fi
-timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1 ||
-  pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
+lists() { timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1; }
+lists || pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
+fetch() { timeout 600 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" -d install "${extra[@]}" -- "$1"; }
 # Each package downloaded first, within 10 minutes, then put in, which needs no network (DKMS's build:
 # up to 20 minutes). One run with a 25-minute limit kept the install at 82% for up to 28 minutes on a
 # bad connection (audit 20 Dec). 580's pin goes in before its driver's download: it picks the version.
 for p in "${pkgs[@]}"; do
   extra=(); [ "$p" = roninos-nvidia-legacy ] && extra=(--allow-downgrades)
-  timeout 600 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" -d install "${extra[@]}" -- "$p" ||
-    pending "the download of $p failed or took over 10 minutes: Nvidia's driver was not put in"
+  # A batch published since the list was read replaces the packages it names: their download is a 404
+  # (21 Dec: main's "Publish packages" during PR 76's ISO install). The list read again, one more try;
+  # not after the 10 minutes ran out, a slow connection that a second try would only keep waiting on.
+  fetch "$p"; rc=$?
+  if [ "$rc" != 0 ] && [ "$rc" != 124 ]; then
+    echo "roninos-install-nvidia: the download of $p failed: reading RoninOS's package list again for one more try" >&2
+    lists && fetch "$p"; rc=$?
+  fi
+  [ "$rc" = 0 ] || pending "the download of $p failed or took over 10 minutes: Nvidia's driver was not put in"
   timeout 1200 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" "${extra[@]}" install -- "$p" ||
     pending "the install of $p failed: Nvidia's driver was not put in"
 done
