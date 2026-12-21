@@ -20,7 +20,11 @@ notice that says to turn Secure Boot off, and each of its entries and keys must 
 (tests/vm/secure_boot_menu.py). The checks of the running system come after, with Secure Boot off:
 RoninOS needs it off (owner, 21 Dec).
 
-"whole" then starts it with Secure Boot off, hibernates it and wakes it up (phase 4).
+"whole" then goes back to before an update (phase 3), and hibernates and wakes up (phase 4). Each
+Nvidia case adds one of them, so no job carries both: nvidia-offline runs phase 3, as an earlier
+version starts from an initramfs with the Nvidia modules in it; nvidia-580 runs phase 4, as the 580
+package turns on Nvidia's suspend and hibernate services, which run at hibernation even with no card.
+nvidia-internet runs neither: it installs the same 620 driver as nvidia-offline.
 
 Phase 1 runs the live system from the ISO's kernel (the installer's backend is driven from a root
 shell on the second serial port, as the app would run it). Phase 2 boots the disk only.
@@ -101,6 +105,24 @@ def login_screen_up(t=180):
     log(f"login screen {'up' if up else 'NOT up'} after {time.time() - start:.0f} s")
     time.sleep(10)  # its window drawn and the password field taking keys
     return up
+
+# GRUB's last words before the kernel: the normal entries' and the earlier versions'. The kernel
+# starts quiet (loglevel=3) and prints no "Linux version" on the serial console: waiting for that ran
+# out every time, 2 minutes per start (audit 21 Dec).
+GRUB_DONE = (b"Loading initial ramdisk", b"Starting RoninOS as it was")
+
+def grub_done(serial, seen=0, t=120):
+    """True once GRUB has handed over to the kernel, after byte seen of the serial log: only then is
+    anything typed into the shell's serial port, which GRUB's menu would read as keys (2026-12-12)."""
+    end = time.time() + t
+    while time.time() < end:
+        try:
+            with open(serial, "rb") as f:
+                f.seek(seen)
+                if any(m in f.read() for m in GRUB_DONE): return True
+        except FileNotFoundError: pass
+        time.sleep(0.5)
+    return False
 
 def settles(cmd, want, t=90):
     """Asks again until the answer is want (or t seconds pass): for questions that change nothing.
@@ -668,7 +690,7 @@ if MODE != "whole":
     time.sleep(6); qmp.shot("10-boot-menu")
     # GRUB also reads the serial port here: nothing is typed to it until its countdown is over, or a
     # letter of a command ("e") opens its editor and the start waits there (CI 2026-12-15, free-new-esp)
-    time.sleep(10)
+    grub_done(f"{OUT}/serial-installed.log")
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")
 check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}'") in ("0", ""),
@@ -721,9 +743,8 @@ check(again is not None and "\\EFI\\RONINOS\\" in sh.run(f"efibootmgr -v | grep 
       "a boot entry the firmware lost is made again")
 if again:
     sh.run(f"efibootmgr -q -o {order.replace(current, again.group(1))}")
-time.sleep(25)
 # the process itself: earlyoom's command line names dms-greeter too and matched a looser grep (18 Dec)
-check(sh.run("pgrep -c -f '^/usr/bin/dms-greeter ' || true").strip() not in ("", "0"), "the login screen runs")
+check(settles("pgrep -f '^/usr/bin/dms-greeter ' >/dev/null && echo Y''ES || echo NO", "YES", 120), "the login screen runs")
 check("LANG=es_ES.UTF-8" in sh.run("tr '\\0' '\\n' < /proc/$(pgrep -o -f '^/usr/bin/dms-greeter ')/environ | grep '^LANG='"),
       "the login screen speaks the chosen language")
 # one firewall, ufw, with RoninOS's rules (the ports above 1024 open, as Fedora's; tested with real
@@ -780,12 +801,12 @@ check(sh.run(f"{PASSWORD_SH} | runuser -u {USER} -- sudo -S -k true 2>/dev/null 
       "the chosen password works for admin tasks")
 check(login_screen_up(), "the login screen is up")
 qmp.shot("11-login-screen")
-qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
-qmp.shot("12-after-login")
-check(sh.run(f"pgrep -c -u {USER} -x Hyprland || true").strip() not in ("", "0"),
+qmp.keys(PASSWORD_KEYS); qmp.key("ret")
+check(settles(f"pgrep -u {USER} -x Hyprland >/dev/null && echo Y''ES || echo NO", "YES", 120),
       "the password logs in to the RoninOS desktop")
-check(sh.run(f"pgrep -c -u {USER} -f '^/usr/bin/dms qs ' || true").strip() not in ("", "0"),
+check(settles(f"pgrep -u {USER} -f '^/usr/bin/dms qs ' >/dev/null && echo Y''ES || echo NO", "YES", 120),
       "the desktop shell (DMS) runs after logging in from the login screen")
+qmp.shot("12-after-login")
 hypr = f"u=$(id -u {USER}); sig=$(ls /run/user/$u/hypr | head -n 1); runuser -u {USER} -- env XDG_RUNTIME_DIR=/run/user/$u HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl"
 check("Spanish" in sh.run(hypr + " devices | grep -m1 'active keymap'"), "the desktop types with the chosen keyboard")
 env = sh.run(f"tr '\\0' '\\n' < /proc/$(pgrep -o -u {USER} -x Hyprland)/environ | grep -E '^(LANG|LC_ALL|LANGUAGE)='")
@@ -821,7 +842,7 @@ check(f" {resume} " in f" {sh.run('cat /proc/cmdline')} ", "the kernel is told t
 check("disk" in sh.run("cat /sys/power/state").split(), "the kernel offers hibernation (DMS shows Hibernate)")
 
 # ---- phase 3: an update that breaks the start, the earlier version, Keep this version -------
-if MODE == "whole":
+if MODE == "whole" and NVIDIA in ("", "offline"):
     log("phase 3: snapshots")
     env_file = "/boot/efi/EFI/RoninOS/roninos.env"
     check(sh.run("findmnt -no OPTIONS /.snapshots").find("subvol=/@snapshots") >= 0, "the snapshots have their own subvolume at /.snapshots")
@@ -857,12 +878,7 @@ if MODE == "whole":
     def next_boot(old):
         # Type nothing into the shell's serial port before the new kernel is up: while the firmware
         # and GRUB are on screen the typed bytes reach GRUB's menu as keys (2026-12-12: "e", "c").
-        seen = os.path.getsize(serial)
-        for _ in range(240):
-            with open(serial, "rb") as f:
-                f.seek(seen)
-                if b"Linux version" in f.read(): break
-            time.sleep(0.5)
+        grub_done(serial, os.path.getsize(serial))
         for _ in range(90):
             time.sleep(4)
             try:
@@ -897,8 +913,7 @@ if MODE == "whole":
     cmdline = sh.run("cat /proc/cmdline")
     check(f"roninos.snapshot={n} " in cmdline + " ", "the earlier version starts")
     check(sh.run("findmnt -no FSTYPE /") == "overlay", "it runs on a RAM overlay over the read-only snapshot")
-    time.sleep(30)
-    check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the earlier version has the login screen again")
+    check(settles("pgrep -x greetd >/dev/null && echo Y''ES || echo NO", "YES", 120), "the earlier version has the login screen again")
     check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the earlier version does not have the update")
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are as they were left")
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
@@ -906,17 +921,16 @@ if MODE == "whole":
     no_failed_services("nothing failed starting the earlier version")
     check(login_screen_up(), "the login screen is up on the earlier version")
     qmp.shot("17-earlier-version-login")
-    qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
-    check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active"),
+    qmp.keys(PASSWORD_KEYS); qmp.key("ret")
+    check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active", 150),
           "the notice asks whether to keep this version")
     qmp.shot("18-keep-this-version")
     # Keep this version (what the notice's button runs, after the password).
     sh.run(f"roninos-restore {n}", 20)
     boot_id = next_boot(boot_id)
     check(bool(boot_id), "Keep this version restarts the PC")
-    time.sleep(40)
     check("roninos.snapshot" not in sh.run("cat /proc/cmdline"), "it starts normally, from the disk")
-    check("greetd" in sh.run("ps -eo comm | grep -x greetd || true"), "the login screen runs")
+    check(settles("pgrep -x greetd >/dev/null && echo Y''ES || echo NO", "YES", 120), "the login screen runs")
     check("roninos-test-break" not in sh.run("dpkg -l roninos-test-break 2>&1 | grep ^ii || true"), "the kept system is the one from before the update")
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are still there")
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot stay after keeping the earlier version")
@@ -931,16 +945,14 @@ stop(q, sh)
 
 # ---- phase 4: hibernation, with Secure Boot off ---------------------------------------------
 # The same firmware with no keys enrolled (Secure Boot off) and the boot entries the install made.
-if MODE == "whole":
+if MODE == "whole" and NVIDIA in ("", "580"):
     log("phase 4: hibernate and wake up, Secure Boot off")
     vars3 = f"{OUT}/vars-nosb.fd"
     subprocess.run(["virt-fw-vars", "-i", f"{OVMF}/OVMF_VARS_4M.fd", "-o", vars3, "--set-json", f"{OUT}/vars-boot.json"],
                    capture_output=True, check=True)
     def kernel_up(name):
         # nothing typed into the shell's serial port while GRUB may read it as keys (see next_boot)
-        for _ in range(240):
-            if os.path.exists(f"{OUT}/serial-{name}.log") and b"Linux version" in open(f"{OUT}/serial-{name}.log", "rb").read(): break
-            time.sleep(0.5)
+        grub_done(f"{OUT}/serial-{name}.log")
         return Shell(f"{OUT}/shell.sock")
     q = qemu("nosb", f"{OVMF}/OVMF_CODE_4M.secboot.fd", vars3, [])
     qmp = Qmp(f"{OUT}/qmp.sock")
@@ -952,7 +964,8 @@ if MODE == "whole":
     check(settles("busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate", 's "yes"'),
           "logind says the PC can hibernate")
     check(login_screen_up(), "the login screen is up with Secure Boot off")
-    qmp.keys(PASSWORD_KEYS); qmp.key("ret"); time.sleep(30)
+    qmp.keys(PASSWORD_KEYS); qmp.key("ret")
+    settles(f"pgrep -u {USER} -x Hyprland >/dev/null && echo Y''ES || echo NO", "YES", 120)
     hypr_pid = sh.run(f"pgrep -o -u {USER} -x Hyprland")
     check(hypr_pid.isdigit(), "the desktop is up before hibernating")
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
