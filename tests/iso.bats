@@ -136,6 +136,8 @@ teardown() { rm -rf "${W:-}"; }
   # with Secure Boot on, only the notice that says to turn it off (audit 21 Dec), on the stick and,
   # from roninos-branding, on the installed system
   grep -qx 'if \[ "$shim_lock" = y \]; then' "$BATS_TEST_TMPDIR/grub/grub.cfg"
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub/loopback.cfg "$BATS_TEST_TMPDIR/grub/loopback.cfg" >/dev/null 2>&1
+  grep -qx 'if \[ "$shim_lock" = y \]; then' "$BATS_TEST_TMPDIR/grub/loopback.cfg"   # a stick started from an ISO file
   grep -q '^menuentry "Secure Boot is on. Turn it off to start RoninOS." {$' "$BATS_TEST_TMPDIR/grub/secure-boot.cfg"
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/fs" "$W/fs.squashfs" etc/grub.d/01_roninos_secure_boot usr/share/roninos/grub/secure-boot.cfg >/dev/null

@@ -716,14 +716,31 @@ PY
   # again after Esc: nothing after it runs (Debian's entries, 05_roninos_bootcheck's boot mark).
   # Debian's 10_linux defines functions, which GRUB refuses inside an if: the notice cannot wrap them.
   w=$(mktemp -d)
+  # the PC's other systems stay in the notice's menu, after its entries: what 30_os-prober offers
+  printf '#!/bin/sh\nprintf %s\n' "'menuentry \"Windows Boot Manager (on /dev/vda1)\" {\n\tchainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\n'" > "$w/30_os-prober"
+  chmod +x "$w/30_os-prober"
+  export RONINOS_GRUB_OS_PROBER="$w/30_os-prober"
   { RONINOS_GRUB_SECURE_BOOT_CFG="$sb" RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot"
     printf 'function gfxmode {\n\tset gfxpayload="${1}"\n}\nmenuentry "RoninOS" {\n\tgfxmode keep\n\tlinux /vmlinuz\n}\n'; } > "$w/grub.cfg"
   grub-script-check "$w/grub.cfg"
+  grub-script-check "$w/roninos-secure-boot.cfg"
+  cmp <(head -n "$(wc -l < "$sb")" "$w/roninos-secure-boot.cfg") "$sb"
+  [ "$(tail -n 3 "$w/roninos-secure-boot.cfg" | head -n 1)" = 'menuentry "Windows Boot Manager (on /dev/vda1)" {' ] || { cat "$w/roninos-secure-boot.cfg"; false; }
+  # no os-prober (removed): the notice alone
+  RONINOS_GRUB_OS_PROBER=/nonexistent RONINOS_GRUB_SECURE_BOOT_CFG="$sb" RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot" >/dev/null
   cmp "$w/roninos-secure-boot.cfg" "$sb"
   [ "$(sed -n 1,5p "$w/grub.cfg")" = "$(printf '%s\n' 'if [ "$shim_lock" = y ]; then' \
     '	while [ -f "$prefix/roninos-secure-boot.cfg" ]; do' '		configfile "$prefix/roninos-secure-boot.cfg"' '	done' 'fi')" ] || { cat "$w/grub.cfg"; false; }
-  # without the notice update-grub fails, rather than writing a menu whose entries fail at the next start
-  ! RONINOS_GRUB_SECURE_BOOT_CFG=/nonexistent RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot" >/dev/null 2>&1 || false
+  # without the notice (roninos-branding installed) update-grub fails, rather than writing a menu whose
+  # entries fail at the next start
+  mkdir -p "$w/bin"; printf '#!/bin/sh\nprintf %%s "$DPKG_STATUS"\n' > "$w/bin/dpkg-query"; chmod +x "$w/bin/dpkg-query"
+  ! PATH="$w/bin:$PATH" DPKG_STATUS=installed RONINOS_GRUB_SECURE_BOOT_CFG=/nonexistent RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot" >/dev/null 2>&1 || false
+  # roninos-branding removed, not purged (this conffile stays): no error, nothing written
+  rm "$w/roninos-secure-boot.cfg"
+  run env PATH="$w/bin:$PATH" DPKG_STATUS=config-files RONINOS_GRUB_SECURE_BOOT_CFG=/nonexistent RONINOS_GRUB_DIR="$w" sh "$x/etc/grub.d/01_roninos_secure_boot"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$w/roninos-secure-boot.cfg" ]
   [ ! -e "$x/etc/grub.d/99_roninos_secure_boot" ]
 }
 
