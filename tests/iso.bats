@@ -133,6 +133,14 @@ teardown() { rm -rf "${W:-}"; }
   ! grep -qE '^[[:space:]]*(insmod play|play )' "$BATS_TEST_TMPDIR/grub/config.cfg" || false
   xorriso -osirrox on -indev "$ISO" -extract /.disk/info "$BATS_TEST_TMPDIR/info" >/dev/null 2>&1
   grep -q '^RoninOS ' "$BATS_TEST_TMPDIR/info"
+  # with Secure Boot on, only the notice that says to turn it off (audit 21 Dec), on the stick and,
+  # from roninos-branding, on the installed system
+  grep -qx 'if \[ "$shim_lock" = y \]; then' "$BATS_TEST_TMPDIR/grub/grub.cfg"
+  grep -q '^menuentry "Secure Boot is on. Turn it off to start RoninOS." {$' "$BATS_TEST_TMPDIR/grub/secure-boot.cfg"
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/fs" "$W/fs.squashfs" etc/grub.d/01_roninos_secure_boot usr/share/roninos/grub/secure-boot.cfg >/dev/null
+  [ -x "$W/fs/etc/grub.d/01_roninos_secure_boot" ]
+  cmp "$W/fs/usr/share/roninos/grub/secure-boot.cfg" "$BATS_TEST_TMPDIR/grub/secure-boot.cfg"
 }
 
 @test "the live system has a Hyprland new enough for the Lua configuration (0.57 or later)" {

@@ -5,6 +5,9 @@
 #
 # Exit 0 only when the serial log has "RONINOS-SELFTEST: PASS" within $BOOT_TIMEOUT seconds
 # (default 600). Writes DIR/serial.log, DIR/screenshot.png and DIR/idle.json (default out/vm).
+# --secure-boot starts the stick with Secure Boot on (Microsoft's keys) instead: its boot menu must be
+# only the notice that says to turn Secure Boot off, and each of its entries and keys must do what it
+# says (tests/vm/secure_boot_menu.py, which writes DIR/secure-boot-menu.log and DIR/sb-*.png).
 # Needs qemu-system-x86_64, ovmf, xorriso, python3; uses /dev/kvm when present.
 set -euo pipefail
 
@@ -23,16 +26,16 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$iso" ] || die "no ISO at $iso"
 mkdir -p "$out"; out=$(realpath "$out")
+if [ "$sb" = 1 ]; then
+  [ -z "$brk" ] || die "--secure-boot and --break do not go together"
+  exec python3 "$(dirname "$0")/secure_boot_menu.py" --cdrom "$iso" --out "$out"
+fi
 work=$(mktemp -d); trap 'kill "$qpid" 2>/dev/null || true; rm -rf "$work"' EXIT
 rm -f "$out/serial.log" "$out/screenshot.png" "$out/idle.json"
 
 # Boot the ISO's kernel directly so the self-test break flag reaches the kernel command line,
 # while the firmware (and shim/GRUB) path is still exercised by a normal boot when no break is set.
-if [ "$sb" = 1 ]; then
-  code=/usr/share/OVMF/OVMF_CODE_4M.ms.fd vars=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
-else
-  code=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd
-fi
+code=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd
 [ -f "$code" ] || die "missing $code (install ovmf)"
 cp "$vars" "$work/vars.fd"
 

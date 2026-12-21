@@ -35,6 +35,23 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
       }
     }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
+# With Secure Boot on (GRUB sets shim_lock=y) the stick shows only roninos-branding's notice, which
+# says to turn it off: shim would refuse the entries' kernel (audit 21 Dec). live-build's entries go in
+# the "else" part, so Esc cannot lead back to them. The installed system does the same
+# (/etc/grub.d/01_roninos_secure_boot). Without the notice the build stops.
+sbcfg=
+for c in chroot/usr/share/roninos/grub/secure-boot.cfg ../chroot/usr/share/roninos/grub/secure-boot.cfg; do
+  [ -f "$c" ] && { sbcfg=$c; break; }
+done
+for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
+  [ -f "$f" ] && grep -qx 'source /boot/grub/config.cfg' "$f" || continue
+  [ -n "$sbcfg" ] || { echo "0200-boot-menu: no secure-boot.cfg from roninos-branding in the chroot" >&2; exit 1; }
+  cp "$sbcfg" "$dir/secure-boot.cfg"
+  awk '{ print }
+       $0 == "source /boot/grub/config.cfg" && !done {
+         print "if [ \"$shim_lock\" = y ]; then"; print "\tsource /boot/grub/secure-boot.cfg"; print "else"; done = 1 }
+       END { if (done) print "fi" }' "$f" > "$f.new" && mv "$f.new" "$f"
+done
 grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
 # no beep at every start from the stick (live-build's "play"; audit 18 Dec)
 sed -i '/^[[:space:]]*\(insmod play\|play \)/d' "$dir/config.cfg"

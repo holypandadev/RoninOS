@@ -1,0 +1,18 @@
+#!/bin/sh
+# RoninOS: with Secure Boot on (GRUB sets shim_lock=y), the boot menu is only the notice that says to
+# turn it off; shim would refuse RoninOS's kernel and drivers. Right after 00_header the notice's menu
+# opens, and opens again after Esc (which leaves a menu loaded with configfile), so nothing after it
+# runs: not the entries that fail, nor 05_roninos_bootcheck's boot mark. A wrapping if cannot do it:
+# Debian's 10_linux defines functions, which GRUB refuses inside one (audit 21 Dec).
+# The notice goes next to grub.cfg, where GRUB's $prefix finds it. Without it this fails, and so does
+# update-grub, rather than writing a menu whose entries fail at the next start.
+set -e
+cfg=${RONINOS_GRUB_SECURE_BOOT_CFG:-/usr/share/roninos/grub/secure-boot.cfg}
+cp "$cfg" "${RONINOS_GRUB_DIR:-/boot/grub}/roninos-secure-boot.cfg"
+cat <<'GRUB'
+if [ "$shim_lock" = y ]; then
+	while [ -f "$prefix/roninos-secure-boot.cfg" ]; do
+		configfile "$prefix/roninos-secure-boot.cfg"
+	done
+fi
+GRUB
