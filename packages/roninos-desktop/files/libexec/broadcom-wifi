@@ -34,7 +34,7 @@ kernel=$(uname -r)
 if ! modinfo -k "$kernel" wl >/dev/null 2>&1; then
     why="Broadcom's WiFi driver is not built for this kernel ($kernel). Connect with a cable, open a terminal and run: sudo dkms autoinstall"
 elif secure_boot_on; then
-    why="Secure Boot refused Broadcom's WiFi driver. Turn Secure Boot off in the firmware settings, or enrol the key DKMS signs drivers with (sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)."
+    why="Secure Boot refused Broadcom's WiFi driver. Turn Secure Boot off in the firmware settings: RoninOS's kernel and its drivers are not signed for it."
 else
     why="Broadcom's WiFi driver did not load: ${err:-no reason given}"
 fi

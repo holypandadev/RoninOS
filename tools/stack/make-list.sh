@@ -32,7 +32,7 @@ apt-get update -qq
 # and Wine pull in. And the development files of the graphics stack and of Hyprland's libraries
 # (building Wayland apps, Hyprland plugins): the gate pins them to these versions, and backports
 # keeps only its newest one, so the RoninOS repository serves them too or they could not install.
-want=(roninos-desktop linux-headers-amd64
+want=(roninos-desktop linux-headers-roninos
       wine32:i386 libgl1-mesa-dri:i386 libglx-mesa0:i386 libegl-mesa0:i386 mesa-vulkan-drivers:i386
       mesa-va-drivers:i386 libwayland-client0:i386 libgbm1:i386
       libwayland-dev libwayland-bin libxkbcommon-dev libxkbregistry-dev libegl1-mesa-dev libgbm-dev

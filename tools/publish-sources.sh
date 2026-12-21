@@ -26,7 +26,7 @@ gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
 
 # <entry><TAB><kind><TAB><file name><TAB><url><TAB><sha256> for each source of each pinned version;
 # kind "dsc": a Debian source package, whose files the .dsc names
-list=$(python3 -I - "${VERSIONS_FILE:-$root/versions.toml}" <<'PY'
+list=$(python3 -I - "${VERSIONS_FILE:-$root/versions.toml}" "${KERNEL_FILE:-$root/kernel/kernel.toml}" <<'PY'
 import re, sys, tomllib
 data = tomllib.load(open(sys.argv[1], "rb"))
 for kind, entries in data.items():
@@ -58,6 +58,12 @@ for kind, entries in data.items():
             if not re.fullmatch(r"[0-9a-f]{64}", sha):
                 sys.exit(f"{entry}: no pinned sha256 for {file} ({url}) in source_sha256")
             print(entry, "file", file, url, sha, sep="\t")
+# the RoninOS kernel (GPL-2): kernel.org's release and CachyOS's tag it is built from; RoninOS's own
+# changes (kernel/, tools/kernel/build.sh) are in this repository
+k = tomllib.load(open(sys.argv[2], "rb"))
+for part in ("linux", "cachyos"):
+    url = k[part]["url"]
+    print(f"kernel.{part}", "file", url.rsplit("/", 1)[1], url, k[part]["sha256"], sep="\t")
 PY
 ) || die "cannot read versions.toml"
 [ -n "$list" ] || die "no source listed in versions.toml"

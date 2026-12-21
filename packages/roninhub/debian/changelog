@@ -1,3 +1,10 @@
+roninhub (0.1.27) trixie; urgency=medium
+
+  * the kernel RoninHub never removes is RoninOS's own (linux-image-roninos,
+    linux-headers-roninos), not Debian's.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 14:51:48 -0400
+
 roninhub (0.1.26) trixie; urgency=medium
 
   * A download its server no longer has (a package batch published since the

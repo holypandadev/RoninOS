@@ -808,12 +808,12 @@ EOF
 @test "the ISO gets every RoninOS package except the Nvidia drivers, which RoninHub installs for the card" {
   d=$(mktemp -d); o=$(mktemp -d)
   touch "$d"/roninos-desktop_1_all.deb "$d"/roninos-nvidia_620_all.deb "$d"/roninos-nvidia-legacy_580_all.deb \
-        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-amd64_7_amd64.deb
+        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-7.3.10-roninos_7.3.10-1_amd64.deb
   while read -r url sha ver; do case $url in \#*|"") continue ;; esac; touch "$d/${url##*/}"; done < packages/roninos-nvidia/mirror.list
   live/select-debs.sh "$d" "$o"
   ls "$o" | sort > "$o.list"
   grep -qx roninos-desktop_1_all.deb "$o.list"
-  grep -qx linux-image-amd64_7_amd64.deb "$o.list"
+  grep -qx linux-image-7.3.10-roninos_7.3.10-1_amd64.deb "$o.list"
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
 }
 
@@ -843,14 +843,14 @@ EOF
 @test "roninos-desktop has what streamers and musicians need: real-time audio, JACK and ALSA through PipeWire, OBS's virtual camera" {
   # owner 2026-12-11: download OBS and stream, or make music, without problems
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
-  for p in rtkit pipewire-jack pipewire-alsa v4l2loopback-dkms linux-headers-amd64; do grep -qw "$p" <<<"$deps"; done
+  for p in rtkit pipewire-jack pipewire-alsa v4l2loopback-dkms linux-headers-roninos; do grep -qw "$p" <<<"$deps"; done
   run tools/build-package.sh packages/roninos-desktop --out "$OUT"
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-desktop_*_all.deb)" "$x"
   # JACK programs (Ardour, Bitwig, Reaper...) load PipeWire's libjack
   grep -qx '/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/' "$x/etc/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf"
   # OBS's virtual camera: the loopback device exists from boot (a Flatpak OBS cannot load the module),
-  # loaded by its own service: with Secure Boot on and the DKMS key not enrolled the kernel refuses the
+  # loaded by its own service: with Secure Boot on the kernel refuses the
   # module, and that must not fail systemd-modules-load (2026-12-12, VM round)
   [ ! -e "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf" ]
   grep -q '^ExecStart=/usr/lib/roninos/virtual-camera$' "$x/usr/lib/systemd/system/roninos-virtual-camera.service"
@@ -900,7 +900,7 @@ EOF
   [ "$(tail -n 1 "$w/calls")" = "wl" ]
   grep -qx -- '-r -q b43 b43legacy b44 brcmsmac bcma ssb' "$w/calls"
   [ ! -e "$w/run/roninos/broadcom-wifi.failed" ]
-  # wl refused (Secure Boot on, key not enrolled): the free drivers are let back, the boot goes on,
+  # wl refused (Secure Boot on): the free drivers are let back, the boot goes on,
   # and the person is told why when they log in, not only in the journal (audit 2026-12-15)
   rm "$w/calls"
   printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = wl ] && { echo "modprobe: ERROR: could not insert wl: $(cat %s/why)" >&2; exit 1; }\nexit 0\n' "$w" "$w" > "$w/bin/modprobe"
