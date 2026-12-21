@@ -214,6 +214,11 @@ check() {
   [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
   # the RoninOS kernel, not Debian's
   case "$(uname -r)" in *-roninos) ;; *) fail kernel "the running kernel is $(uname -r), not RoninOS's" ;; esac
+  # with CachyOS's settings: 1000 Hz (2 s of jiffies, give or take scheduling) and full preemption
+  khz=$(jq -r .kernel_hz /run/roninos-selftest/idle.json)
+  [ "$khz" -ge 900 ] && [ "$khz" -le 1100 ] 2>/dev/null || fail kernelhz "the kernel ticks at $khz Hz, not 1000"
+  kpre=$(jq -r .preempt /run/roninos-selftest/idle.json)
+  [ "$kpre" = full ] || fail preempt "the kernel's preemption is $kpre, not full"
   # Hyprland logs "Vendor: <GL vendor>" and then "Renderer: <GL renderer>" when its OpenGL
   # renderer starts. Other lines carry "Renderer: " too (EGL notes), so take the one after Vendor.
   hlog="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
@@ -235,8 +240,14 @@ measure() {
   hz=$(getconf CLK_TCK); t0=$(( $(ticks hyprland) + $(ticks shell) )); sleep 60
   t1=$(( $(ticks hyprland) + $(ticks shell) ))
   cpu=$(awk -v d=$((t1 - t0)) -v hz="$hz" 'BEGIN{printf "%.2f", d / hz / 60 * 100}')
-  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" \
-    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c}' > /run/roninos-selftest/idle.tmp
+  # the kernel as it runs (CachyOS's settings, proposal 2): its tick rate, jiffies counted over 2 s
+  # (/proc/timer_list, root only), and the preemption the kernel says it chose at boot
+  local j0 j1 khz preempt
+  j0=$(awk '/^jiffies:/{print $2; exit}' /proc/timer_list); sleep 2; j1=$(awk '/^jiffies:/{print $2; exit}' /proc/timer_list)
+  khz=$(( (j1 - j0) / 2 ))
+  preempt=$(journalctl -k -b --no-pager 2>/dev/null | sed -n 's/.*Dynamic Preempt: \([a-z]*\).*/\1/p' | tail -n 1)
+  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" --argjson k "$khz" --arg p "${preempt:-unknown}" \
+    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c, kernel_hz:$k, preempt:$p}' > /run/roninos-selftest/idle.tmp
   mv /run/roninos-selftest/idle.tmp /run/roninos-selftest/idle.json
 }
 

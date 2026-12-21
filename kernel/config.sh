@@ -1,6 +1,13 @@
 # What RoninOS changes in Debian's config (run in the kernel tree by tools/kernel/build.sh).
-# CachyOS's own option; HZ, preemption and the scheduler stay as Debian has them (proposal 2).
+# CachyOS's own option, and the performance settings of CachyOS's default kernel: the defaults of the
+# linux-cachyos PKGBUILD (7.3.10-1: _HZ_ticks=1000, _preempt=full, _cc_harder=yes), with its commands.
+# Its other defaults Debian's config already has (full tickless, huge pages always, schedutil, cubic);
+# its scheduler is EEVDF (_cpusched=cachyos adds no BORE patch). Not taken: Clang with LTO (the DKMS
+# modules would need Clang too) and a CPU level (RoninOS starts on every 64-bit PC). Proposal 2.
 scripts/config -e CACHY
+scripts/config -d HZ_250 -e HZ_1000 --set-val HZ 1000
+scripts/config -e PREEMPT -d PREEMPT_LAZY
+scripts/config -d CC_OPTIMIZE_FOR_PERFORMANCE -e CC_OPTIMIZE_FOR_PERFORMANCE_O3
 # Secure Boot is off on every RoninOS PC, so module signatures protect nothing; a key made per build
 # would also make the modules differ from build to build (docs.kernel.org/kbuild/reproducible-builds.html)
 # Lockdown selects module signing; Debian's kernel turns it on only with Secure Boot on, which a

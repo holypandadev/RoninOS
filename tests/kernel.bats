@@ -70,7 +70,7 @@ clone() {
   [ "$status" -eq 1 ]; [[ $output == *"./usr/lib/f"* ]]
 }
 
-@test "the kernel's config: Debian's with CachyOS's option, no module signing, binder built in, Rust drivers kept" {
+@test "the kernel's config: Debian's with CachyOS's option and performance settings, no module signing, binder built in, Rust drivers kept" {
   [ -n "${KERNEL_CONFIG:-}" ] || skip "KERNEL_CONFIG: a config tools/kernel/build.sh made (KERNEL_CONFIG_ONLY=1; .github/workflows/kernel.yml)"
   c=$KERNEL_CONFIG
   grep -qx 'CONFIG_CACHY=y' "$c"
@@ -81,8 +81,21 @@ clone() {
   grep -qx 'CONFIG_DRM_PANIC_SCREEN_QR_CODE=y' "$c"
   grep -qx '# CONFIG_X86_X32_ABI is not set' "$c"
   grep -qx 'CONFIG_LOCALVERSION="-roninos"' "$c"
-  # HZ, preemption and the scheduler as Debian has them (proposal 2)
-  grep -qx 'CONFIG_HZ_250=y' "$c"; grep -qx 'CONFIG_PREEMPT_DYNAMIC=y' "$c"
+  # the performance settings of CachyOS's default kernel (linux-cachyos PKGBUILD 7.3.10-1, its defaults;
+  # proposal 2): 1000 Hz, full preemption, -O3, full tickless, transparent huge pages always, schedutil
+  grep -qx 'CONFIG_HZ_1000=y' "$c"
+  grep -qx 'CONFIG_HZ=1000' "$c"
+  grep -qx 'CONFIG_PREEMPT=y' "$c"
+  grep -qx '# CONFIG_PREEMPT_LAZY is not set' "$c"
+  grep -qx 'CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE_O3=y' "$c"
+  grep -qx 'CONFIG_NO_HZ_FULL=y' "$c"
+  grep -qx 'CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y' "$c"
+  grep -qx 'CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' "$c"
+  grep -qx 'CONFIG_DEFAULT_TCP_CONG="cubic"' "$c"
+  # EEVDF, as CachyOS's default kernel (no BORE), and every 64-bit PC (no CPU level)
+  ! grep -q '^CONFIG_SCHED_BORE=y' "$c" || false
+  grep -qx 'CONFIG_GENERIC_CPU=y' "$c"
+  grep -qx 'CONFIG_X86_64_VERSION=1' "$c"
 }
 
 @test "the meta packages point at the kernel kernel.toml names" {
