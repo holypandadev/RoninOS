@@ -576,3 +576,127 @@ publish_step() { # <step name> <next step name or job>: the step's run block, as
   [ -n "$n_same" ]
   [ "$n_same" -lt "$n_sign" ]
 }
+
+# --- a PC whose package list is older than the newest batch (21 Dec: main's publish while PR 76's ISO
+# installed, a 404 on the replaced roninos-nvidia). apt asks .../releases/latest/download/, which leads to
+# the newest batch alone: each batch carries the packages the one before it named and it replaced, for 7
+# days from when they were replaced, outside its index.
+
+carry_pkg() { # <dir> <version> [description]: roninos-carry-test_<version>_all.deb in <dir>
+  local d; d=$(mktemp -d); mkdir -p "$d/DEBIAN" "$1"
+  printf 'Package: roninos-carry-test\nVersion: %s\nArchitecture: all\nMaintainer: t <t@t>\nDescription: %s\n' "$2" "${3:-t}" > "$d/DEBIAN/control"
+  dpkg-deb -b "$d" "$1/roninos-carry-test_$2_all.deb" >/dev/null; rm -rf "$d"
+}
+carry_publish() { # <site> <debs dir> <tag> <now>
+  APT_PUBLISH="local:$1" APT_PUBLISH_NOW=$4 run tools/publish-apt.sh "$2" "$3"
+  echo "$output"; [ "$status" -eq 0 ]
+}
+carry_serve() { # <dir>: serves it on a free port; sets PORT, SERVER
+  PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  (cd "$1" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 3>&-) & SERVER=$!
+  for _ in $(seq 50); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/')" 2>/dev/null && return 0; sleep 0.2; done
+  return 1
+}
+carried() { cut -d' ' -f1,2 "$1/latest/carried.txt"; }
+
+@test "a PC that read the list before a new batch still downloads what it names, for 7 days from when it was replaced" {
+  d=$(mktemp -d); s=$d/site; t0=1766300000; day=86400
+  carry_pkg "$d/b1" 1; carry_pkg "$d/b2" 2; carry_pkg "$d/b3" 3; carry_pkg "$d/b4" 4
+  carry_publish "$s" "$d/b1" batch-20261221-1 $t0
+  carry_serve "$s"
+  # this PC's own apt, reading the list of the first batch only
+  mkdir -p "$d/lists/partial"
+  echo "deb [signed-by=$WORK/test-keyring.pgp] http://127.0.0.1:$PORT/latest/ ./" > "$d/src.list"
+  printf 'Dir::Etc::SourceList "%s";\nDir::Etc::SourceParts "/nonexistent";\nDir::State::Lists "%s";\n' "$d/src.list" "$d/lists" > "$d/apt.conf"
+  APT_CONFIG=$d/apt.conf apt-get update -qq
+  carry_publish "$s" "$d/b2" batch-20261221-2 $((t0 + 3600))
+  # the new batch's index names its own version only; the old list's package still comes down
+  grep -q '^Version: 2$' "$s/latest/Packages"; ! grep -q '^Version: 1$' "$s/latest/Packages" || false
+  (cd "$d" && APT_CONFIG=$d/apt.conf apt-get download -q roninos-carry-test) || { kill $SERVER; false; }
+  [ "$(dpkg-deb -f "$d/roninos-carry-test_1_all.deb" Version)" = 1 ]
+  [ "$(carried "$s")" = "roninos-carry-test_1_all.deb $((t0 + 3600))" ]
+  # carried again by the next batch: its 7 days still count from when it was replaced, not uploaded
+  carry_publish "$s" "$d/b3" batch-20261221-3 $((t0 + 3 * day))
+  [ "$(carried "$s" | sort)" = "$(printf '%s\n' "roninos-carry-test_1_all.deb $((t0 + 3600))" "roninos-carry-test_2_all.deb $((t0 + 3 * day))")" ]
+  [ -f "$s/latest/roninos-carry-test_1_all.deb" ]
+  # 7 days after it was replaced: gone; the one replaced later stays
+  carry_publish "$s" "$d/b4" batch-20261221-4 $((t0 + 3600 + 7 * day))
+  [ "$(carried "$s" | sort)" = "$(printf '%s\n' "roninos-carry-test_2_all.deb $((t0 + 3 * day))" "roninos-carry-test_3_all.deb $((t0 + 3600 + 7 * day))")" ]
+  [ ! -e "$s/latest/roninos-carry-test_1_all.deb" ]
+  kill $SERVER; rm -rf "$d"
+}
+
+@test "near the release file limit the oldest carried packages go first, and the publish never fails over it" {
+  d=$(mktemp -d); s=$d/site; t0=1766300000
+  for v in 1 2 3 4; do carry_pkg "$d/b$v" $v; done
+  carry_publish "$s" "$d/b1" batch-20261221-1 $t0
+  carry_publish "$s" "$d/b2" batch-20261221-2 $((t0 + 10))
+  carry_publish "$s" "$d/b3" batch-20261221-3 $((t0 + 20))
+  own=$(ls "$s/batch-20261221-3" | grep -vc -e '_1_all.deb$' -e '_2_all.deb$' -e '^carried.txt$')
+  # room for the batch's own files, its carried list and one carried package: the newest replaced
+  APT_PUBLISH_MAX_FILES=$((own + 2)) carry_publish "$s" "$d/b4" batch-20261221-4 $((t0 + 30))
+  [ "$(carried "$s")" = "roninos-carry-test_3_all.deb $((t0 + 30))" ]
+  [ "$(ls "$s/latest" | wc -l)" -eq $((own + 2)) ]
+  [[ $output == *"roninos-carry-test_2_all.deb"* ]]                 # it says which it left out
+  # no room even for that: nothing carried, still published
+  carry_pkg "$d/b5" 5
+  APT_PUBLISH_MAX_FILES=1 carry_publish "$s" "$d/b5" batch-20261221-5 $((t0 + 40))
+  [ "$(readlink "$s/latest")" = batch-20261221-5 ]; [ -z "$(carried "$s")" ]
+  rm -rf "$d"
+}
+
+@test "a .deb that keeps its name but changes its content from the batch before is reported, as carrying can't cover it" {
+  d=$(mktemp -d); s=$d/site
+  carry_pkg "$d/b1" 1 one; carry_pkg "$d/b2" 1 two
+  carry_publish "$s" "$d/b1" batch-20261221-1 1766300000
+  carry_publish "$s" "$d/b2" batch-20261221-2 1766300100
+  [[ $output == *"roninos-carry-test_1_all.deb"*"changed"* ]]
+  # and one changed against a package the batch before carried
+  carry_pkg "$d/b3" 2; carry_pkg "$d/b4" 1 three
+  carry_publish "$s" "$d/b3" batch-20261221-3 1766300200
+  carry_publish "$s" "$d/b4" batch-20261221-4 1766300300
+  [[ $output == *"roninos-carry-test_1_all.deb"*"changed"* ]]
+  carry_pkg "$d/b5" 5
+  carry_publish "$s" "$d/b5" batch-20261221-5 1766300400
+  [[ $output != *"changed"* ]]
+  rm -rf "$d"
+}
+
+@test "on GitHub the carried packages come from the batch before and go up before the new batch is marked latest" {
+  d=$(mktemp -d); s=$d/site; carry_pkg "$d/b1" 1; carry_pkg "$d/b2" 2
+  carry_publish "$s" "$d/b1" batch-20261221-1 1766300000
+  mkdir -p "$d/bin"; export CALLS=$d/calls SITE_DIR=$s
+  # gh stand-in: the batch before is the local one; a create copies its files as "uploaded"
+  cat > "$d/bin/gh" <<'EOS'
+#!/bin/bash
+echo "$*" >> "$CALLS"
+case "$1 $2" in
+  "release list") printf '%s\n' sources batch-20261221-1 ;;
+  "release view") echo batch-20261221-1 ;;
+  "release download")
+    t=$3; shift 3; pats=(); dir=.
+    while [ $# -gt 0 ]; do case $1 in -p) pats+=("$2"); shift 2 ;; -D) dir=$2; shift 2 ;; *) shift ;; esac; done
+    mkdir -p "$dir"; n=0
+    for p in "${pats[@]}"; do for f in "$SITE_DIR/$t"/$p; do [ -e "$f" ] && cp "$f" "$dir/" && n=$((n + 1)); done; done
+    [ "$n" -gt 0 ] || { echo "no assets match the file pattern" >&2; exit 1; } ;;
+  "release create") for f in "$@"; do [ -f "$f" ] && echo "upload ${f##*/}" >> "$CALLS"; done ;;
+esac
+exit 0
+EOS
+  chmod +x "$d/bin/gh"
+  PATH="$d/bin:$PATH" APT_PUBLISH=github APT_PUBLISH_NOW=1766300100 run tools/publish-apt.sh "$d/b2" batch-20261221-2
+  echo "$output"; cat "$CALLS"; [ "$status" -eq 0 ]
+  grep -q '^release download batch-20261221-1 .*roninos-carry-test_1_all.deb' "$CALLS"
+  up=$(grep -n '^upload roninos-carry-test_1_all.deb$' "$CALLS" | cut -d: -f1)
+  grep -q '^upload carried.txt$' "$CALLS"
+  latest=$(grep -n '^release edit batch-20261221-2 .*--latest' "$CALLS" | cut -d: -f1)
+  [ -n "$up" ]; [ -n "$latest" ]; [ "$up" -lt "$latest" ]
+  # a batch before with no carried.txt (every one published before carrying) and a file it lists that
+  # can't be fetched: published all the same, that file left out and said
+  carry_pkg "$d/b3" 3; rm -f "$s/batch-20261221-1/carried.txt" "$s"/batch-20261221-1/roninos-carry-test_1_all.deb; : > "$CALLS"
+  PATH="$d/bin:$PATH" APT_PUBLISH=github APT_PUBLISH_NOW=1766300200 run tools/publish-apt.sh "$d/b3" batch-20261221-3
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -q '^release edit batch-20261221-3 .*--latest' "$CALLS"
+  [[ $output == *"not carrying roninos-carry-test_1_all.deb"* ]]
+  rm -rf "$d"
+}

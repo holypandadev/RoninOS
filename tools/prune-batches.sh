@@ -1,6 +1,9 @@
 #!/bin/bash
-# Deletes old package batches: keeps the one just published and the newest other one (a PC that read
-# the index a moment before the switch still finds its files). The one just published is never deleted,
+# Deletes old package batches: keeps the one just published and the newest other one, so "latest" has
+# a batch to go back to (tools/keep-batch-latest.sh) if the new one is taken down. That one serves no PC:
+# apt asks .../releases/latest/download/, which leads to the newest batch alone (21 Dec, a 404 while the
+# older batch was still there). What a PC with an older list asks for is carried in the newest batch
+# (tools/publish-apt.sh, carry_replaced). The one just published is never deleted,
 # whatever its name sorts as (audit 2026-12-15: a batch named with another workflow's run counter
 # sorted lowest and was deleted right after it was published). With no other batch there is nothing to
 # delete, and that is no failure (a first batch).
