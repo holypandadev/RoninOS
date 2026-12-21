@@ -40,5 +40,12 @@ bool refreshFailedForNetwork(const QString &aptUpdateOutput);
 // The helper's message for a refresh that failed that way; RoninHub tells it apart from a real one.
 inline const QString kRefreshNoNetwork = QStringLiteral("Couldn't reach the update servers. Check your internet connection.");
 
+// True when apt couldn't download a package because its server no longer has it (a 404): the system's
+// list names a version a newer batch replaced (21 Dec). Not a network problem.
+bool downloadGoneFromServer(const QString &aptOutput);
+// What RoninHub says then, after what it couldn't do: never to check the internet connection.
+inline const QString kPackagesChanged = QStringLiteral("The packages on the update servers changed since they were last checked. "
+                                                       "Check for updates, then try again.");
+
 // "Skipped updates from <name> (<host>): <reason>." for Updates.
 QString skippedSentence(const QString &name, const SkippedSource &s);

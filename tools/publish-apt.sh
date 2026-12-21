@@ -11,7 +11,9 @@
 # APT_PUBLISH selects the target:
 #   github (default)  new release <batch-tag> in $APT_GITHUB_REPO (default holypandadev/RoninOS),
 #                     marked "latest" only after every file is uploaded; older batches than the
-#                     previous one are deleted (never this one). Users follow .../releases/latest/download/
+#                     previous one are deleted (never this one). Users follow .../releases/latest/download/,
+#                     which leads to the newest batch alone: what a PC with an older list asks for
+#                     is carried in it (carry_replaced below)
 #   local:<dir>       <dir>/<batch-tag>/ plus an atomic <dir>/latest symlink (used by tests)
 # The key only ever lives in a temporary GnuPG home in memory and is wiped on exit.
 set -euo pipefail
@@ -149,15 +151,77 @@ compose_catalogue "$repo"
 )
 sign_batch
 
+# A PC whose package list was read before this batch asks .../latest/download/ for the files that
+# list names, and "latest" is this batch alone (21 Dec: a 404 on the replaced roninos-nvidia during an
+# install). So the batch also carries, outside its index, the files the batch before named or carried
+# that it replaces, for CARRY_DAYS from when each was first replaced (re-uploading never restarts that).
+# carried.txt: one "<file> <replaced at, epoch> <sha256>" line per carried file. Near GitHub's limit of
+# 1000 files a release, the oldest replaced go first: carrying never fails the publish.
+CARRY_DAYS=7
+warn() { echo "publish-apt: warning: $*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::publish-apt: $*"; }
+index_files() { # <Packages>: "<file> <sha256>" per package
+  awk '/^Filename: /{f=$2; sub(/^\.\//, "", f)} /^SHA256: /{h=$2} /^$/{if (f != "") print f, h; f=""} END{if (f != "") print f, h}' "$1"
+}
+carry_replaced() {
+  local prev="" p="$work/prev" now max room name when sum kept=0 own
+  local -x LC_ALL=C   # sort and join in one order
+  now=${APT_PUBLISH_NOW:-$(date +%s)}; max=${APT_PUBLISH_MAX_FILES:-950}
+  carry="$work/carry"; mkdir -p "$p" "$carry"; : > "$carry/carried.txt"
+  case $target in
+    local:*) prev=$(readlink "${target#local:}/latest" 2>/dev/null || true)
+             [ -z "$prev" ] || { cp "${target#local:}/$prev/Packages" "$p/" 2>/dev/null || true; cp "${target#local:}/$prev/carried.txt" "$p/" 2>/dev/null || true; } ;;
+    github)  prev=$(gh release list -R "$gh_repo" --limit 200 --json tagName -q '.[].tagName' \
+               | { grep -E '^batch-[0-9]{8}-[0-9]+$' || true; } | { grep -vxF "$tag" || true; } | sort -t- -k2,2n -k3,3n | tail -n 1)
+             # (the batches before this change have no carried.txt)
+             [ -z "$prev" ] || { gh release download "$prev" -R "$gh_repo" -p Packages -D "$p" >/dev/null 2>&1 || true
+                                 gh release download "$prev" -R "$gh_repo" -p carried.txt -D "$p" >/dev/null 2>&1 || true; } ;;
+  esac
+  [ -n "$prev" ] || return 0
+  [ -f "$p/Packages" ] || { warn "could not read $prev's index: this batch carries nothing from it"; return 0; }
+  touch "$p/carried.txt"
+  index_files "$repo/Packages" | sort > "$work/new.idx"
+  index_files "$p/Packages" | sort > "$work/prev.idx"
+  # same name, other content: a PC with the old list gets a file that fails its check, and no carrying helps
+  awk '{print $1, $3}' "$p/carried.txt" | cat - "$work/prev.idx" | sort -u \
+    | join "$work/new.idx" - | awk '$2 != $3 {print $1}' | sort -u | while read -r name; do
+      warn "$name changed since $prev but kept its name: a PC with the older list fails to download it until it reads the list again"
+    done
+  # what the batch before named or carried, not named here, replaced under CARRY_DAYS ago; newest first
+  { awk -v t="$now" '{print $1, t, $2}' "$work/prev.idx"; cat "$p/carried.txt"; } \
+    | sort -k1,1 -k2,2n | awk '!seen[$1]++' \
+    | join -v 1 - <(cut -d' ' -f1 "$work/new.idx") \
+    | awk -v t="$now" -v keep=$((CARRY_DAYS * 86400)) 't - $2 < keep' | sort -k2,2nr > "$work/candidates"
+  own=$(ls "$repo" | wc -l); room=$((max - own - 1))
+  while read -r name when sum; do
+    if [ "$kept" -ge "$room" ]; then warn "not carrying $name (replaced $(date -u -d "@$when" +%F)): the batch would pass $max files"; continue; fi
+    case $target in
+      local:*) cp "${target#local:}/$prev/$name" "$carry/" 2>/dev/null || true ;;
+      github)  gh release download "$prev" -R "$gh_repo" -p "$name" -D "$carry" >/dev/null 2>&1 || true ;;
+    esac
+    if [ "$(sha256sum "$carry/$name" 2>/dev/null | cut -d' ' -f1)" != "$sum" ]; then
+      rm -f "$carry/$name"; warn "not carrying $name: it could not be fetched from $prev as it was"; continue
+    fi
+    echo "$name $when $sum" >> "$carry/carried.txt"; kept=$((kept + 1))
+  done < "$work/candidates"
+  [ "$room" -ge 0 ] || { rm -f "$carry/carried.txt"; warn "the batch alone has $own files: not even its carried list fits under $max"; }
+  [ "$kept" = 0 ] || echo "carrying $kept file(s) $prev replaced"
+  [ -n "$(ls -A "$carry")" ] || carry=""
+  return 0
+}
+carry=""
+carry_replaced
+
 case $target in
   local:*)
     site=${target#local:}; mkdir -p "$site"
     rm -rf "${site:?}/$tag"; cp -a "$repo" "$site/$tag"
+    [ -z "$carry" ] || cp -a "$carry"/. "$site/$tag/"
     ln -sfn "$tag" "$site/.latest.new" && mv -T "$site/.latest.new" "$site/latest"
     ;;
   github)
+    # carried files go up with the batch's own, before it is marked latest
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
-      --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/*
+      --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/* ${carry:+"$carry"/*}
     gh release edit "$tag" -R "$gh_repo" --latest
     "$here/prune-batches.sh" "$gh_repo" "$tag"
     ;;

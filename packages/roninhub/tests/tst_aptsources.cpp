@@ -15,6 +15,25 @@ private slots:
     // portal or a provider outage "online". apt itself says when a refresh failed for want of a
     // network: every index it couldn't fetch failed on name resolution, a connection, or a reply
     // that wasn't apt's (a captive portal). Outputs from trixie's apt (tests/fixtures/apt-update).
+    // 21 Dec: a package batch published since the list was read; apt's download was a 404, and RoninHub
+    // said to check the internet connection. The lines as apt prints them (the install log of PR 76's ISO,
+    // and python's http server in the tests).
+    void a_download_its_server_no_longer_has_is_told_from_a_network_failure()
+    {
+        QVERIFY(downloadGoneFromServer(QStringLiteral(
+            "Fetched 424 MB in 19s (22.3 MB/s)\n"
+            "E: Failed to fetch https://github.com/holypandadev/RoninOS/releases/download/batch-20261221-002654/roninos-nvidia_620.70.10+5_all.deb  404  Not Found [IP: 140.82.114.3 443]\n"
+            "E: Some files failed to download\n")));
+        QVERIFY(downloadGoneFromServer(QStringLiteral(
+            "E: Failed to fetch http://127.0.0.1:8772/latest/./roninos-nvidia_1_all.deb  404  File not found [IP: 127.0.0.1 8772]\n")));
+        QVERIFY(!downloadGoneFromServer(QStringLiteral(
+            "E: Failed to fetch http://deb.debian.org/debian/pool/main/b/bash/bash_5.3_amd64.deb  Could not resolve 'deb.debian.org'\n")));
+        QVERIFY(!downloadGoneFromServer(QStringLiteral(
+            "E: Failed to fetch http://x/y_4040_all.deb  Connection failed\n")));
+        QVERIFY(!downloadGoneFromServer({}));
+        QVERIFY(!kPackagesChanged.contains(QStringLiteral("internet")));
+    }
+
     void a_refresh_failed_for_want_of_a_network_only_when_apt_says_so()
     {
         QVERIFY(!aptOutput("nonet").isEmpty());

@@ -121,6 +121,7 @@ private:
     bool m_driverNotBuilt = false;  // the last driver change failed because DKMS built no module
     QSet<QString> m_driverBefore;   // the packages installed when the driver change started
     QSet<QString> m_driverBrings;   // what apt said the driver change's installs bring
+    bool m_driverGone = false;      // a run of this change got a 404: its server no longer has a package the list names
     int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {

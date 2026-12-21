@@ -155,6 +155,13 @@ QString skippedSentence(const QString &name, const SkippedSource &s)
     return QStringLiteral("Skipped updates from %1%2: %3.").arg(name, host.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(host), why);
 }
 
+bool downloadGoneFromServer(const QString &output)
+{
+    // "E: Failed to fetch <url>  404  Not Found [IP: ...]" (an http server may say "File not found")
+    static const QRegularExpression gone(QStringLiteral("^E: Failed to fetch \\S+\\s+404\\s"), QRegularExpression::MultilineOption);
+    return gone.match(output).hasMatch();
+}
+
 bool refreshFailedForNetwork(const QString &output)
 {
     // "W: Failed to fetch <url>  <reason>" (or E:), one line per index apt couldn't fetch

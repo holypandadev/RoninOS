@@ -646,6 +646,38 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_teardown
 }
 
+# A package the system's list names that RoninOS's server no longer has (a list older than what the newest
+# batch carries, tools/publish-apt.sh): apt's download is a 404. RoninHub says the packages changed and to check
+# for updates, never to check the internet connection (21 Dec).
+@test "an app whose package left RoninOS's server since the last check says to check for updates, not the connection" {
+  helper_setup
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  rm "$SITE"/latest/app-dummy_*.deb
+  j=$(hub InstallDeb s app-dummy | jobid); r=$(wait_job "$j"); echo "$r"
+  [[ $r == "false "*"The packages on the update servers changed since they were last checked. Check for updates, then try again."* ]]
+  [[ $r != *internet* ]]
+  helper_teardown
+}
+
+@test "an update whose package left RoninOS's server since the check says to check again, not the connection" {
+  helper_setup
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s app-dummy | jobid); [[ $(wait_job "$j") == "true "* ]]
+  src=$(mktemp -d); cp -a tests/fixtures/app-dummy/. "$src/app-dummy"
+  sed -i '1s/(1.0)/(1.1)/' "$src/app-dummy/debian/changelog"
+  rm "$WORK"/debs/app-dummy_*.deb; tools/build-package.sh "$src/app-dummy" --out "$WORK/debs" >/dev/null
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261208-2 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  hub ListUpgrades | grep -q '"app-dummy" "1.0" "1.1"'
+  rm "$SITE"/latest/app-dummy_1.1_*.deb
+  j=$(hub DownloadUpgrades as 0 | jobid); r=$(wait_job "$j"); echo "$r"
+  [[ $r == "false "*"The packages on the update servers changed since they were last checked. Check for updates, then try again."* ]]
+  [[ $r != *internet* ]]
+  [ ! -s /var/lib/roninhub/staged ]
+  dpkg --purge app-dummy >/dev/null
+  helper_teardown
+}
+
 # file_debs: builds the "downloaded" .debs into $WORK/files, readable by everyone.
 file_debs() { tests/fixtures/make-file-debs.sh "$WORK/files"; chmod 755 "$WORK/files"; chmod 644 "$WORK"/files/*; }
 
