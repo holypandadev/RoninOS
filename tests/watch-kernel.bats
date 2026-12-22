@@ -1,0 +1,154 @@
+#!/usr/bin/env bats
+# The daily check moves the RoninOS kernel by itself (tools/watch/kernel.py), by the rules the owner approved
+# on 21 Dec: which release and when, from faked kernel.org, CachyOS and Debian answers.
+
+setup() { W=$(mktemp -d); }
+teardown() { rm -rf "$W"; }
+
+# due <pinned version> <pinned tag> <today> <python list of (tag, day)>: the tag to move to, or nothing
+due() {
+  python3 -I - "$1" "$2" "$3" "$4" <<'PY'
+import sys, datetime; sys.path.insert(0, 'tools/watch'); import kernel
+day = lambda s: datetime.datetime.fromisoformat(s + 'T12:00:00+00:00')
+have, tag, now, tags = sys.argv[1:]
+print(kernel.due(have, tag, [(t, day(d)) for t, d in eval(tags)], day(now)) or '')
+PY
+}
+
+@test "a new release of the kernel's series is taken once CachyOS's tag for it is 3 days old" {
+  t="[('cachyos-7.3.10-1','2026-12-20'),('cachyos-7.3.11-1','2026-12-25')]"
+  [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-27 "$t")" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = cachyos-7.3.11-1 ]
+}
+
+@test "a second revision of the same release starts the 3 days again, from it" {
+  t="[('cachyos-7.3.11-1','2026-12-25'),('cachyos-7.3.11-2','2026-12-27')]"
+  [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-30 "$t")" = cachyos-7.3.11-2 ]
+  # the release before it, settled, does not wait for the newest one
+  t="[('cachyos-7.3.11-1','2026-12-20'),('cachyos-7.3.12-1','2026-12-27')]"
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = cachyos-7.3.11-1 ]
+  # a second revision of the release RoninOS has counts too
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "[('cachyos-7.3.10-2','2026-12-22')]")" = cachyos-7.3.10-2 ]
+}
+
+@test "a new series comes in at its third release, never earlier, and never a release candidate or an older series" {
+  t="[('cachyos-7.4.0-1','2026-12-21'),('cachyos-7.4.2-1','2027-01-10'),('cachyos-7.5-rc1-1','2027-01-01'),('cachyos-6.18.80-1','2027-01-01')]"
+  [ -z "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "$t")" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = cachyos-7.4.3-1 ]
+  # 7.4.3 not settled yet: the series RoninOS has goes on
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-16 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = cachyos-7.3.12-1 ]
+}
+
+# A tree with the kernel's files, a signing key of the test's own, and the downloads of <version> faked
+tree() { # <version>
+  git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch | xargs -0 cp --parents -t "$W"
+  cp tools/watch/kernel.py "$W/tools/watch/"
+  mkdir -p "$W/web" "$W/gpg"; chmod 700 "$W/gpg"
+  gpg -q --homedir "$W/gpg" --batch --passphrase '' --quick-gen-key 'test <t@t>' ed25519 sign never 2>/dev/null
+  rm "$W"/kernel/keys/*.asc
+  for r in kernel cachyos; do gpg --homedir "$W/gpg" --armor --export > "$W/kernel/keys/$r-TEST.asc"; done
+  mkdir "$W/linux-$1"; echo hi > "$W/linux-$1/Makefile"
+  touch -d '2026-12-24 10:00:00 UTC' "$W/linux-$1/Makefile" "$W/linux-$1"
+  tar -C "$W" -cf "$W/web/linux-$1.tar" "linux-$1"
+  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/linux-$1.tar.sign" "$W/web/linux-$1.tar"
+  xz "$W/web/linux-$1.tar"; echo cachy > "$W/web/cachyos-$1-1.tar.gz"
+  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/cachyos-$1-1.tar.gz.asc" "$W/web/cachyos-$1-1.tar.gz"
+  printf 'config of 7.4\n' > "$W/web/linux-base-7.4.3-amd64_7.4.3-1_amd64.deb"
+  git -C "$W" init -q; git -C "$W" add kernel tools packages; git -C "$W" -c user.name=t -c user.email=t@t commit -qm base
+}
+move() { # <version>
+  (cd "$W" && python3 -I - "$1" "$W/web" <<'PY'
+import sys, os; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
+version, web = sys.argv[1:]
+kernel.get = lambda url, accept=None: open(os.path.join(web, os.path.basename(url)), 'rb').read()
+deb = 'linux-base-7.4.3-amd64_7.4.3-1_amd64.deb'
+kernel.debian_config = lambda series: ('http://d/' + deb, '7.4.3-amd64', kernel.sha(kernel.get(deb)))
+kernel.upstream.registry_digest = lambda *a: 'sha256:' + 'e' * 64
+kernel.move(f'cachyos-{version}-1')
+PY
+  )
+}
+toml() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/kernel/kernel.toml','rb'))['$1']['$2'])"; }
+
+@test "moving the kernel: its files checked against their signatures, pinned by sha256, the packages renamed, a new key" {
+  tree 7.3.11; k0=$("$W/tools/kernel/key.sh"); conf=$(toml config sha256)
+  run move 7.3.11; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(toml linux version)" = 7.3.11 ]
+  [ "$(toml linux url)" = https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz ]
+  [ "$(toml linux sha256)" = "$(sha256sum < "$W/web/linux-7.3.11.tar.xz" | cut -c1-64)" ]
+  [ "$(date -u -d "$(toml linux date)" +%FT%T)" = 2026-12-24T10:00:00 ]
+  [ "$(toml cachyos tag)" = cachyos-7.3.11-1 ]
+  [ "$(toml cachyos sha256)" = "$(sha256sum < "$W/web/cachyos-7.3.11-1.tar.gz" | cut -c1-64)" ]
+  [ "$(toml package revision)" = 1 ]
+  [ "$(toml config sha256)" = "$conf" ]     # the same series: the same config
+  [ "$(ls "$W/kernel/signatures" | tr '\n' ' ')" = "cachyos-7.3.11-1.tar.gz.asc linux-7.3.11.tar.sign " ]
+  grep -q '^Depends: ${misc:Depends}, linux-image-7.3.11.1-roninos (= 7.3.11-1)$' "$W/packages/linux-roninos/debian/control"
+  grep -q '^Depends: ${misc:Depends}, linux-headers-7.3.11.1-roninos (= 7.3.11-1)$' "$W/packages/linux-roninos/debian/control"
+  [ "$(dpkg-parsechangelog -l "$W/packages/linux-roninos/debian/changelog" -S Version)" = 7.3.11-1 ]
+  grep -q "@sha256:$(printf 'e%.0s' $(seq 64))$" "$W/tools/base-image"
+  # what push-candidate.sh commits (git commit -a) has the new signatures too
+  run git -C "$W" diff --quiet; [ "$status" -eq 1 ]
+  git -C "$W" -c user.name=t -c user.email=t@t commit -qam moved
+  git -C "$W" ls-files --error-unmatch kernel/signatures/linux-7.3.11.tar.sign kernel/signatures/cachyos-7.3.11-1.tar.gz.asc
+  [ "$("$W/tools/kernel/key.sh")" != "$k0" ]
+}
+
+@test "a new series takes Debian's config of that series" {
+  tree 7.4.3; run move 7.4.3; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(toml config url)" = http://d/linux-base-7.4.3-amd64_7.4.3-1_amd64.deb ]
+  [ "$(toml config path)" = usr/lib/modules/7.4.3-amd64/config ]
+}
+
+@test "a kernel, or CachyOS's changes, signed by a key we do not have move nothing" {
+  tree 7.3.11
+  for f in linux-7.3.11.tar.sign cachyos-7.3.11-1.tar.gz.asc; do
+    cp "$W/web/$f" "$W/kept"
+    rm -rf "$W/other"; mkdir -m 700 "$W/other"
+    gpg -q --homedir "$W/other" --batch --passphrase '' --quick-gen-key 'other <o@o>' ed25519 sign never 2>/dev/null
+    echo x | gpg -q --homedir "$W/other" --batch --armor --detach-sign > "$W/web/$f"
+    run move 7.3.11; echo "$output"; [ "$status" -ne 0 ]
+    [[ $output == *"signature"* ]]
+    [ -z "$(git -C "$W" status --porcelain -- kernel tools packages)" ]
+    cp "$W/kept" "$W/web/$f"
+  done
+}
+
+# next <only> <queue> <parts> <result> <kernel runs in the last 20 h>
+next() {
+  mkdir -p "$W/bin"; printf '#!/bin/sh\n[ %s = fails ] && exit 1\necho %s\n' "$5" "$5" > "$W/bin/gh"; chmod +x "$W/bin/gh"
+  printf '%s\n' $3 > "$W/parts"
+  PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=cachyos-7.3.11-1 tools/watch/next-part.sh "$1" "$2" "$W/parts" "$4"
+}
+
+@test "a newer kernel is tried last and alone, whatever happened to the day's other updates, once a day" {
+  [ "$(next '' '' 'zed uv' success 0)" = "kernel " ]
+  [ "$(next '' '' '' success 0)" = "kernel " ]
+  [ "$(next '' '' 'zed uv' failure 0)" = "zed uv,kernel" ]
+  [ "$(next '' '' 'zed' failure 0)" = "kernel " ]
+  [ "$(next zed uv,kernel zed failure 0)" = "uv kernel" ]
+  [ "$(next uv kernel uv success 0)" = "kernel " ]
+  # tried already, or GitHub does not say: the next day's check
+  [ -z "$(next '' '' 'zed uv' success 1)" ]
+  [ -z "$(next '' '' 'zed uv' success fails)" ]
+  [ "$(next '' '' 'zed uv' failure 1)" = "zed uv" ]
+}
+
+@test "the daily check builds the candidate's kernel with the Kernel workflow, on main, where its CI and ISO look for it" {
+  python3 -I - <<'PY'
+import re
+w = open('.github/workflows/watch.yml').read()
+assert 'tools/watch/kernel.py move' in w
+assert re.search(r'if \[ "\$ONLY" = kernel \]; then\n\s+gh workflow run kernel\.yml --ref main -f ref=', w)
+assert 'KERNEL: ${{ needs.detect.outputs.kernel }}' in w
+# next-part.sh tells the kernel's runs by this title
+assert "run-name: Daily update check${{ inputs.only && format(' ({0})', inputs.only) || '' }}" in w
+detect = w[w.index('  detect:'):w.index('  iso:')]
+assert re.search(r'actions: write ', detect)
+k = open('.github/workflows/kernel.yml').read()
+# every checkout is the candidate's; run by hand on main it is no push, so it is built twice and compared
+assert k.count('uses: actions/checkout@') == k.count('ref: ${{ inputs.ref }}') == 3
+PY
+  # a run of the Kernel workflow on main is the one get.sh waits for, and takes, in the daily check
+  grep -q '.head_branch == "main" and .head_repository_id == .repository_id' tools/kernel/get.sh
+}

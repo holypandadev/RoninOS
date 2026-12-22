@@ -13,7 +13,14 @@ on:
     paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]
   pull_request:
     paths: ["kernel/**", "tools/kernel/**", "tools/base-image", ".github/workflows/kernel.yml"]
+  # the daily check asks for the kernel of its candidate so (watch.yml): built twice and compared, as a pull
+  # request's; its CI and ISO wait for it (tools/kernel/get.sh)
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "The branch whose kernel to build (default: this one)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: This tree's kernel, and whether a published batch already carries it
         id: key
@@ -73,6 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Build the kernel
         env:
@@ -121,6 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # each by its name, into its own folder: by a pattern the action makes the folders only when it
       # finds more than one, and main builds one (main's run 51001034030 found no folder to compare)

@@ -8,13 +8,12 @@ Security fixes in these reach people only when their pin moves, so every day:
   - MOVE: a newer version is pinned (new URL and sha256 written into versions.toml), so the
     daily candidate builds and tests RoninOS with it; nothing reaches people unless every test
     passes. Apps and tools, and the sid rebuilds that are libraries.
-  - REPORT: a newer version is only listed (out/upstream-report.md), for a person to try:
-    the desktop itself (Hyprland, Quickshell, DMS), where a new version changes what people see.
-The RoninOS kernel (kernel/kernel.toml) and the image it is built from are only listed too, in
-out/kernel-report.md: newer releases of its series, a new series from its third release on, a series
-without more fixes. Does not move tools/base-image (the build containers' Debian image, pinned by digest): the RoninOS
-kernel is built from it, and a candidate takes only a kernel main built, so nobody would have the
-candidate's. A person moves it, in a pull request, which builds the kernel.
+  - DESKTOP: Hyprland, Quickshell, DMS and the rest of what people see, the same way, once settled.
+What could not be moved because a file is not what its authors published is listed in
+out/upstream-report.md, for a person.
+The RoninOS kernel (kernel/kernel.toml) and the Debian image it is built from (tools/base-image) move in a
+candidate of their own (tools/watch/kernel.py), which builds the kernel: never here, where a candidate takes
+only a kernel main built. What a person has to look at in it is listed in out/kernel-report.md.
 Appends what moved to out/watch.md and the name of each part that moved to out/watch-parts:
 a failed candidate is tried again one part at a time (tools/watch/next-part.sh).
 Network errors skip an entry, never fail the check.
@@ -22,12 +21,15 @@ Network errors skip an entry, never fail the check.
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.wayland-protocols",
+        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
-REPORT = {"deb.hyprland", "deb.hyprland-plugins", "deb.quickshell", "files.dms", "files.dms-greeter", "pkg.dux-qt-runtime", "files.matugen",
-          "pkg.decibels"}
-# Versions from <from> on build only on a Debian library newer than stable's: listed to try only once
-# trixie or trixie-backports has <source> at <minimum> or newer, so the issue does not ask for what no
+# The desktop (owner 22 Dec: it moves by itself too), each a part of its own, what goes together in one:
+# a fix release once it is SETTLE_DAYS old, a new series from its first fix release on (2.3.1, never 2.3.0).
+DESKTOP = {"hyprland": ("deb.hyprland", "deb.hyprland-plugins"), "quickshell": ("deb.quickshell",),
+           "dms": ("files.dms", "files.dms-greeter", "pkg.dux-qt-runtime"), "matugen": ("files.matugen",), "decibels": ("pkg.decibels",)}
+SETTLE_DAYS = 3
+# Versions from <from> on build only on a Debian library newer than stable's: taken only once
+# trixie or trixie-backports has <source> at <minimum> or newer, so the check does not try what no
 # one can build. Reviewed 2026-12-14 and 17 Dec: Decibels 49 needs libadwaita >= 1.8 (Debian 13 has
 # 1.7.6, no backport), and 49.0-49.6.1 fix no security issue; 48.0 is the last of its series and stays.
 HELD = {"pkg.decibels": ("49", "libadwaita-1", "1.8")}
@@ -69,6 +71,38 @@ def codeberg_latest(url):
     tags = [t["name"].removeprefix("v") for t in json.loads(get(f"https://codeberg.org/api/v1/repos/{m.group(1)}/{m.group(2)}/tags?limit=50"))]
     tags = [t for t in tags if re.fullmatch(r"[0-9]+(\.[0-9]+)*", t)]
     return max(tags, key=vkey) if tags else None
+
+
+def github_releases(url):
+    """(version, when it came out) of each release of a GitHub project, no prereleases."""
+    import datetime
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+)/", url)
+    rel = json.loads(get(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/releases?per_page=50", "application/vnd.github+json"))
+    return [(r["tag_name"].removeprefix("v"), datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")))
+            for r in rel if not r["prerelease"] and not r["draft"]]
+
+
+def plain(version):
+    """A Debian version's upstream part: 0.57.2 of 0.57.2+ds-1."""
+    return re.split(r"[-+~]", version.split(":", 1)[-1])[0]
+
+
+def series(version):
+    return plain(version).split(".")[:-1]
+
+
+def ripe(have, want):
+    """A version of the series RoninOS has, or of a newer one from its first fix release on."""
+    return series(want) == series(have) or int(plain(want).split(".")[-1]) >= 1
+
+
+def settled(have, releases, now=None):
+    """The newest release to move to, or None. releases: (version, when it came out)."""
+    import datetime
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    ok = [v for v, out in releases if re.fullmatch(r"[0-9]+(\.[0-9]+)+", v) and newer(v, have) and ripe(have, v)
+          and now - out >= datetime.timedelta(days=SETTLE_DAYS)]
+    return max(ok, key=vkey) if ok else None
 
 
 def gnome_latest(url):
@@ -113,7 +147,7 @@ def stable_version(source):
 
 
 def held(header, want):
-    """Why a newer version is not listed to try (HELD), or None."""
+    """Why a newer version is not taken yet (HELD), or None."""
     if header not in HELD:
         return None
     start, source, minimum = HELD[header]
@@ -390,7 +424,7 @@ def registry_digest(image="library/debian", tag="trixie"):
 
 
 def move_base_image(path="tools/base-image", current=None):
-    """Not used by the check (see the top). tools/base-image: the build containers' Debian, pinned by
+    """With the kernel (tools/watch/kernel.py). tools/base-image: the build containers' Debian, pinned by
     digest; moves to what Docker Hub serves now (Debian's point releases and security fixes in the
     image). The ISO's own packages come from apt, not from this image. Returns the line for out/watch.md, or None."""
     have = open(path).read().strip()
@@ -405,47 +439,109 @@ def move_base_image(path="tools/base-image", current=None):
 NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
 
 
-def kernel_report(toml="kernel/kernel.toml", image="tools/base-image", digest=None):
-    """What a person has to look at in the kernel's pins: lines for out/kernel-report.md. RoninOS takes
-    kernel.org's release with CachyOS's changes, so a version counts once CachyOS has it too; one it
-    lacks is said as well, since it may be a security fix."""
+def kernel_report(toml="kernel/kernel.toml"):
+    """What the daily check cannot do for the kernel by itself (tools/watch/kernel.py moves it): lines for
+    out/kernel-report.md. A release CachyOS lacks may be a security fix that is not coming through it; a
+    series without more fixes, with no newer one that may come in yet, leaves RoninOS without them."""
     import tomllib
     k = tomllib.load(open(toml, "rb"))
-    have, tag = k["linux"]["version"], k["cachyos"]["tag"]
+    have = k["linux"]["version"]
     series = ".".join(have.split(".")[:2])
 
     def of(version):
         return ".".join(version.split(".")[:2])
-
-    def patch(version):
-        return int((version.split(".") + ["0"])[2])
     tags = [r["tag_name"] for r in json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))]
-    cachy = [(m.group(1), t) for t in tags if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", t))]
+    cachy = [m.group(1) for t in tags if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", t))]
     if not cachy:
         raise ValueError("no CachyOS release it can read")
     org = [r for r in json.loads(get("https://www.kernel.org/releases.json"))["releases"] if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", r["version"])]
     if not org:
         raise ValueError("no kernel.org release it can read")
     lines = []
-    ours = [t for v, t in cachy if of(v) == series and newer(t.removeprefix("cachyos-"), tag.removeprefix("cachyos-"))]
-    best = max(ours, key=lambda t: vkey(t.removeprefix("cachyos-")), default=None)
-    if best:
-        lines.append(f"kernel: {tag} → {best}")
-    reached = (best or tag).removeprefix("cachyos-").rsplit("-", 1)[0]
+    reached = max([v for v in cachy if of(v) == series] + [have], key=vkey)
     in_series = [r for r in org if of(r["version"]) == series]
     for r in in_series:
         if newer(r["version"], reached):
             lines.append(f"kernel: kernel.org has {r['version']}, CachyOS not yet (pinned: {have})")
-    if not in_series or all(r.get("iseol") for r in in_series):
+    later = [v for v in cachy if newer(of(v), series) and int((v.split(".") + ["0"])[2]) >= NEW_SERIES_FROM]
+    if (not in_series or all(r.get("iseol") for r in in_series)) and not later:
         lines.append(f"kernel: the {series} series gets no more fixes from kernel.org (pinned: {have})")
-    later = [t for v, t in cachy if newer(of(v), series) and patch(v) >= NEW_SERIES_FROM]
-    if later:
-        lines.append(f"kernel, a new series: {tag} → {max(later, key=lambda t: vkey(t.removeprefix('cachyos-')))}")
-    name, old = open(image).read().strip().split("@", 1)
-    new = (digest or registry_digest)()
-    if new != old:
-        lines.append(f"Debian base image ({name}): {old[:19]} → {new[:19]}")
     return lines
+
+
+def dsc_version(entry):
+    return entry["dsc"].rsplit("/", 1)[1].split("_", 1)[1].removesuffix(".dsc")
+
+
+def desktop_wants(part, data):
+    """{entry: version} a part of the desktop moves to; empty: nothing yet."""
+    if part in ("hyprland", "quickshell"):
+        want = {}
+        for header in DESKTOP[part]:
+            name = header.split(".", 1)[1]
+            have, new = dsc_version(data["deb"][name]), (sid_version(name) or "").split(":", 1)[-1]
+            if new and new != have and newer(new, have):
+                want[header] = new
+        main = DESKTOP[part][0]
+        if not want or (main in want and not ripe(dsc_version(data["deb"][part]), want[main])):
+            return {}
+        # the plugins load only in the Hyprland they are built for: both of one series, or neither moves
+        after = [want.get(h, dsc_version(data["deb"][h.split(".", 1)[1]])) for h in DESKTOP[part]]
+        return want if len({tuple(series(v)) for v in after}) == 1 else {}
+    kind, name = DESKTOP[part][0].split(".", 1)
+    e = data[kind][name]
+    url = e.get("url") or e["fetch"][0]["url"]
+    if url.startswith("https://download.gnome.org/"):
+        want = gnome_latest(url)
+        if not want or not newer(want, e["version"]) or not ripe(e["version"], want):
+            return {}
+        if why := held(DESKTOP[part][0], want):
+            print(f"{part}: {want} not taken ({why})", file=sys.stderr)
+            return {}
+        return {DESKTOP[part][0]: want}
+    if part != "dms":
+        want = settled(e["version"], github_releases(url))
+        return {DESKTOP[part][0]: want} if want else {}
+    # the login screen has DMS's version, and both run in the runtime DMS's source names
+    greeter = {v for v, _ in github_releases(data["files"]["dms-greeter"]["fetch"][0]["url"])}
+    want = settled(e["version"], [(v, out) for v, out in github_releases(url) if v in greeter])
+    if not want:
+        return {}
+    named = json.loads(get(f"https://api.github.com/repos/duxlabs-dev/dux-shell/contents/dux-qt-runtime?ref=v{want}", "application/vnd.github+json"))["sha"]
+    tags = json.loads(get("https://api.github.com/repos/duxlabs-dev/dux-qt-runtime/tags?per_page=100", "application/vnd.github+json"))
+    runtime = [t["name"].removeprefix("v") for t in tags if t["commit"]["sha"] == named]
+    if not runtime:
+        raise ValueError(f"DMS {want} names a dux-qt-runtime with no version ({named})")
+    out = {"files.dms": want, "files.dms-greeter": want}
+    if runtime[0] != data["pkg"]["dux-qt-runtime"]["version"]:
+        out["pkg.dux-qt-runtime"] = runtime[0]
+    return out
+
+
+def move_desktop(text, part, data):
+    """Moves the part when it is due: (the new text, its lines for out/watch.md). All of it or nothing."""
+    want, lines, later = desktop_wants(part, data), [], []
+    for header, new in want.items():
+        kind, name = header.split(".", 1)
+        e = data[kind][name]
+        if kind == "deb":
+            old, text = dsc_version(e), move_deb_entry(text, header, e["dsc"], new)
+        else:
+            old, text = e["version"], move_url_entry(text, header, e["version"], new)
+            later.append((name, old, new))
+        lines.append(f"{name}: {old} → {new}")
+    for name, old, new in later:
+        log = f"packages/{name}/debian/changelog"
+        ours = "+roninos1" if os.path.exists(log) and "+roninos" in open(log).readline() else ""
+        bump_changelog(name, new + ours, f"{name} {new} (was {old}), built and tested by the daily check.")
+        if name == "dux-qt-runtime":
+            for p in ("dms", "dms-greeter"):
+                f = f"packages/{p}/debian/control"
+                t = open(f).read()
+                if f"libdux-qt-runtime0 (>= {old})" not in t:
+                    raise ValueError(f"{f} does not ask for libdux-qt-runtime0 (>= {old})")
+                open(f, "w").write(t.replace(f"libdux-qt-runtime0 (>= {old})", f"libdux-qt-runtime0 (>= {new})"))
+    return text, lines
 
 
 def main():
@@ -455,21 +551,21 @@ def main():
     text = open(path).read()
     only = os.environ.get("WATCH_ONLY", "")
     moved, report, parts, skipped = [], [], [], []
-    for header in sorted(MOVE | REPORT):
+    for header in sorted(MOVE):
         kind, name = header.split(".", 1)
         part = name.strip('"')
-        if only and (part != only or header not in MOVE):
+        if only and part != only:
             continue
         e = data.get(kind, {}).get(name.strip('"'))
         if e is None:
             continue
         try:
             if kind == "deb":
-                have = e["dsc"].rsplit("/", 1)[1].split("_", 1)[1].removesuffix(".dsc")
+                have = dsc_version(e)
                 want = sid_version(e["dsc"].rsplit("/", 1)[1].split("_")[0])
                 is_newer = want and want.split(":", 1)[-1] != have and newer(want.split(":", 1)[-1], have)
                 line = f"{name.strip(chr(34))} (Debian sid): {have} → {want}"
-                if is_newer and header in MOVE:
+                if is_newer:
                     text = move_deb_entry(text, header, e["dsc"], want)
             else:
                 have = e["version"]
@@ -483,10 +579,7 @@ def main():
                     want = latest(url)
                 is_newer = want and newer(want, have)
                 line = f"{name}: {have} → {want}"
-                if is_newer and header in REPORT and (why := held(header, want)):
-                    print(f"{header}: {want} not listed ({why})", file=sys.stderr)
-                    is_newer = False
-                if is_newer and header in MOVE:
+                if is_newer:
                     text = move_url_entry(text, header, have, want)
                     if kind in ("pkg", "files"):
                         bump_changelog(name, want, f"{name} {want} (was {have}), built and tested by the daily check.")
@@ -500,9 +593,24 @@ def main():
             skipped.append(header)
             continue
         if is_newer:
-            (moved if header in MOVE else report).append(line)
-            if header in MOVE:
-                parts.append(part)
+            moved.append(line)
+            parts.append(part)
+    for part in DESKTOP:
+        if only and part != only:
+            continue
+        try:
+            text, lines = move_desktop(text, part, data)
+        except ChecksumMismatch as err:
+            print(f"{part}: NOT moved ({err})", file=sys.stderr)
+            report.append(f"{part}: NOT moved, checksum mismatch: {err}")
+            continue
+        except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError, IndexError, TypeError) as err:
+            print(f"{part}: skipped ({err})", file=sys.stderr)
+            skipped.append(part)
+            continue
+        if lines:
+            moved += lines
+            parts.append(part)
     open(path, "w").write(text)
     os.makedirs("out", exist_ok=True)
     if moved:

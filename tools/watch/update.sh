@@ -40,6 +40,11 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
       bump "packages/$p" "$v+roninos1" "Nvidia $v, with RoninOS's patches."
       sed -i "/^\[files\.$p\]\$/,/^\]/ { s/^version = .*/version = \"$v\"/; s|^  { url = .*, dest = |  { url = \"$url\", sha256 = \"$sum\", dest = | }" versions.toml
     done < <(sed -n 's/^# patched by RoninOS (packages\/\([^)]*\)): /\1 /p' "packages/$pkg/mirror.list")
+    # 580's modules are built from the same file (packages/roninos-modules)
+    if [ "$pkg" = roninos-nvidia-legacy ]; then
+      read -r url sum v < <(grep "/${kmod}_" "packages/$pkg/mirror.list")
+      sed -i "/^\[files\.roninos-modules\]\$/,/^\]/ { s/^version = .*/version = \"$v\"/; s|^  { url = .*, dest = |  { url = \"$url\", sha256 = \"$sum\", dest = | }" versions.toml
+    fi
     bump "packages/$pkg" "${want%-*}" "Nvidia ${want%-*} driver (was ${have%-*}), built and tested by the daily check."
     echo "- Nvidia ($pkg): ${have%-*} → ${want%-*}" >> out/watch.md
     echo "${pkg#roninos-}" >> out/watch-parts
