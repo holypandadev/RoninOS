@@ -52,6 +52,12 @@ The Nvidia driver comes from NVIDIA's own apt repository, signed by NVIDIA, with
 kernel modules (`files.nvidia-kernel-open-dkms`, MIT or GPL-2), with the patches in `packages/nvidia-kernel-open-dkms/patches`. The rest of
 that package is NVIDIA's, and its version ends in `+roninos`.
 
+The kernel modules of both Nvidia drivers, of Broadcom's Wi-Fi, of xone and xpadneo (Xbox controllers) and
+of v4l2loopback (the virtual camera) are built here for RoninOS's kernel (`packages/roninos-modules`, `files.roninos-modules`), from
+the same `-dkms` packages RoninOS ships, so no PC compiles them. Two of them contain a binary part of the
+driver's maker that nobody else can build: Nvidia 580's and Broadcom's. On another kernel, DKMS builds them
+on the PC, as before.
+
 Firefox, the web browser, and its language packs come from Mozilla's own apt repository
 (`[mirrorset.firefox]`, `mirror/firefox.list`, written by `tools/firefox/make-list.sh`): its index must be
 signed with Mozilla's key kept in `tools/firefox/mozilla-repo.gpg`, and each package's sha256 comes from

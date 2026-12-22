@@ -1,0 +1,6 @@
+Debian's xpadneo-dkms source package from sid, rebuilt for Debian 13 trixie by tools/build-package.sh.
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.xpadneo-dkms].
+xpadneo is the driver for Xbox One, Series and Elite controllers over Bluetooth: rumble in the triggers,
+the battery's level and the right buttons, which the kernel's own HID driver does not give. A controller
+on a cable keeps xpad and one on the Xbox Wireless Adapter keeps xone; neither is touched.
+roninos-modules builds it for the RoninOS kernel.

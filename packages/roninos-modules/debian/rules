@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+# debian/build.sh makes the packages: their names carry the kernel and their versions the driver's, so a
+# new kernel or driver needs no change here. This changelog's number goes last in every version: raise it
+# when the way they are built changes. tools/build-package.sh always builds in a new folder.
+export SOURCE_DATE_EPOCH := $(shell dpkg-parsechangelog -S Timestamp)
+export REV := $(shell dpkg-parsechangelog -S Version)
+clean build build-arch build-indep binary-indep:
+binary: binary-arch
+binary-arch:
+	debian/build.sh ..
+.PHONY: clean build build-arch build-indep binary binary-arch binary-indep

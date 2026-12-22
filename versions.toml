@@ -28,7 +28,7 @@ fetch = [
 
 [pkg.dux-qt-runtime]
 # The UI runtime of DMS 2.2 and its login screen (Dux Labs, LGPL-3.0): quickshell as a library,
-# the version DMS 2.2.0's source carries (its dux-qt-runtime submodule). Built against our Qt.
+# the version DMS's source names (its dux-qt-runtime submodule). Built against our Qt.
 version = "0.4.85"
 url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz"
 sha256 = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b"
@@ -37,7 +37,7 @@ source = ["https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v{v}.
 source_sha256 = { "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz" = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b" }
 
 [files.dms-greeter]
-# DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; matches dms 2.2.0.
+# DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; always DMS's version.
 version = "2.2.0"
 fetch = [
   { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.2.0/dms-greeter-linux-amd64.tar.gz", sha256 = "69ce6a00610a0c49435be97deaccc4c2377339545791584e8beae57b21c6f431", dest = "fetched/bin.tar.gz" },
@@ -117,7 +117,15 @@ list = "mirror/backports.list"
 version = "620.70.10-1"
 list = "packages/roninos-nvidia/mirror.list"
 
-# the one package of that branch RoninOS changes: its kernel modules' source, with
+# the drivers outside the kernel, built for it (packages/roninos-modules): 580's modules are built from the
+# file packages/roninos-nvidia-legacy/mirror.list pins (tools/watch/update.sh moves both together)
+[files.roninos-modules]
+version = "580.196.11-1"
+fetch = [
+  { url = "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nvidia-kernel-dkms_580.196.11-1_amd64.deb", sha256 = "e3cba910f638d7b8b90f713b78d9fd19da9eabdb01b9388f1b2ea966d6cfaf76", dest = "fetched/nvidia-kernel-dkms.deb" },
+]
+
+# the one package of 620's branch RoninOS changes: its kernel modules' source, with
 # packages/nvidia-kernel-open-dkms/patches (tools/watch/update.sh moves it with the branch)
 [files.nvidia-kernel-open-dkms]
 version = "620.70.10-1"
@@ -163,6 +171,11 @@ sha256 = "77d139b54b13a660c99fb22bd1d5fb7cd92fa63dc62ca5767fb154c79b732494"
 # its Debian source package (the .dsc and the files it lists), published next to the packages
 # (tools/publish-sources.sh): GPL-2+
 source = "dsc"
+
+[deb.xpadneo-dkms]
+# Xbox controllers over Bluetooth (GPL-3), DKMS; trixie has no xpadneo-dkms
+dsc = "https://deb.debian.org/debian/pool/main/x/xpadneo-dkms/xpadneo-dkms_0.10.5-1.dsc"
+sha256 = "5a09962f8493546e8e2ffc573e90b27237a4ed643e6555aa31e744d54a1191bd"
 
 [deb.xone-dkms]
 # Xbox Wireless Adapter driver (GPL-2+), DKMS; trixie has no xone-dkms

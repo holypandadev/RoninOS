@@ -1,3 +1,10 @@
+roninos-nvidia (620.70.10+9) trixie; urgency=medium
+
+  * The kernel modules come built for RoninOS's kernel: nothing is compiled on
+    the PC when the driver or the kernel changes.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 16:03:00 -0400
+
 roninos-nvidia (620.70.10+8) trixie; urgency=medium
 
   * the kernel modules are Nvidia's with a fix for the desktop freezing when

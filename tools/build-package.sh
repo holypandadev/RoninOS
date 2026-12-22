@@ -167,6 +167,18 @@ if [ "$kind" = pkg ] || [ "$kind" = git ] || [ "$kind" = deb ]; then
   done
 fi
 
+# debian/uses-debs: packages built here before this one whose files it reads without installing them
+# (roninos-modules: the -dkms packages' sources). Copied into its source, so the cache key has them.
+if [ -f "$src/debian/uses-debs" ]; then
+  mkdir -p "$src/fetched"
+  while read -r p; do
+    [ -n "$p" ] || continue
+    f=("$out/${p}"_*.deb)
+    [ ${#f[@]} -eq 1 ] && [ -f "${f[0]}" ] || die "$name reads $p, built before it: one such package expected in $out"
+    cp "${f[0]}" "$src/fetched/$p.deb"
+  done < "$src/debian/uses-debs"
+fi
+
 cd "$src"
 if compgen -G "$out/*.deb" >/dev/null; then
   # Packages built before this one, as a local apt source preferred over Debian's.
