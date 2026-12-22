@@ -356,12 +356,13 @@ check('"broadcomWl": false' in probe, "the installer sees no Broadcom WiFi card 
 if not LIVE_SETUP:   # an older ISO's live system set up for a backend test has no wl yet
     # the debug shell answers early in boot (CI 2026-12-14: checked 7 s in, before the service ran);
     # the service runs before sysinit.target, so wait for that first
+    # /proc/modules, not lsmod: that one complains on the console about a module gone meanwhile (22 Dec)
     sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep 1; done'", 320)
     check(sh.run("systemctl is-active roninos-broadcom-wifi.service") == "active" and
-          sh.run("lsmod | awk '$1 == \"wl\"' | wc -l") == "0", "Broadcom's wl driver stays off on a PC without its card")
+          sh.run("awk '$1 == \"wl\"' /proc/modules | wc -l") == "0", "Broadcom's wl driver stays off on a PC without its card")
     wl = sh.run("f=/tmp/bcm; mkdir -p $f/sys/bus/pci/devices/0000:09:00.0 && echo 0x14e4 > $f/sys/bus/pci/devices/0000:09:00.0/vendor && "
                 "echo 0x43a0 > $f/sys/bus/pci/devices/0000:09:00.0/device && RONINOS_SYSFS=$f/sys RONINOS_RUN=$f/run "
-                "/usr/lib/roninos/broadcom-wifi; lsmod | awk '$1 == \"wl\"' | wc -l; grep -c '^blacklist' $f/run/modprobe.d/roninos-broadcom-wifi.conf; "
+                "/usr/lib/roninos/broadcom-wifi; awk '$1 == \"wl\"' /proc/modules | wc -l; grep -c '^blacklist' $f/run/modprobe.d/roninos-broadcom-wifi.conf; "
                 "modprobe -r wl", 120)
     LOG.write(wl + "\n")
     check(wl.split()[:2] == ["1", "7"], "Broadcom's wl driver is built for the RoninOS kernel and loads for a card that needs it")
