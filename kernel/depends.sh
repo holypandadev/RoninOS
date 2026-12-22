@@ -4,7 +4,8 @@
 # The image: the tools its postinst makes the initramfs with (update-initramfs calls linux-version, from
 # linux-base). Without them dpkg set the kernel up before initramfs-tools and nobody made the initrd: an
 # ISO that does not start (run 50914527108).
-# The headers: the compiler DKMS builds with, the one the kernel was built with, and what objtool loads.
+# The headers: the compiler DKMS builds with (gcc: the kernel calls it by that name, and gcc-14 does not
+# bring it), the one the kernel was built with, and what objtool loads.
 set -euo pipefail
 f=${1:?usage: kernel/depends.sh <mkdebian>}
 add() { # <description line's start> <dependencies>
@@ -13,4 +14,4 @@ add() { # <description line's start> <dependencies>
   cat "$f.new" > "$f"; rm "$f.new"   # keeps its mode
 }
 add 'Description: Linux kernel, version ' 'kmod, linux-base, initramfs-tools (>= 0.120+deb8u2) | linux-initramfs-tool'
-add 'Description: Linux kernel headers for ' 'gcc-14, libelf1t64, zlib1g'
+add 'Description: Linux kernel headers for ' 'gcc, gcc-14, libelf1t64, zlib1g'

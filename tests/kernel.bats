@@ -338,7 +338,7 @@ MK
   cp "$m" "$W/m"
   bash kernel/depends.sh "$W/m"
   [ "$(grep -A1 -xF 'Depends: kmod, linux-base, initramfs-tools (>= 0.120+deb8u2) | linux-initramfs-tool' "$W/m" | tail -n 1)" = 'Description: Linux kernel, version ${KERNELRELEASE}' ]
-  [ "$(grep -A1 -E '^Depends: gcc-14, ' "$W/m" | tail -n 1)" = 'Description: Linux kernel headers for ${KERNELRELEASE} on $debarch' ]
+  [ "$(grep -A1 -E '^Depends: gcc, gcc-14, ' "$W/m" | tail -n 1)" = 'Description: Linux kernel headers for ${KERNELRELEASE} on $debarch' ]
   [ "$(grep -c '^Depends: ' "$W/m")" -eq 2 ]
   # a release that writes its packages another way stops the build at its start, not after an hour
   echo 'Description: something else' > "$W/other"
