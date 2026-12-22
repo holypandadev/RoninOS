@@ -1,0 +1,241 @@
+#!/usr/bin/env bats
+# The RoninOS kernel's tools (tools/kernel/, kernel/): its key, taking it from the published batch, the
+# check that two builds are the same files. The build itself runs in .github/workflows/kernel.yml.
+
+setup() { W=$(mktemp -d); }
+teardown() { rm -rf "$W"; }
+
+# a copy of the repository as it is (its files git knows), to change files in
+clone() {
+  mkdir "$W/r"; (cd "$BATS_TEST_DIRNAME/.." && git ls-files -z | xargs -0 cp -P --parents -t "$W/r" 2>/dev/null || true)
+  cd "$W/r"; git init -q; git config user.email t@t; git config user.name t; git add -A; git commit -qm base; cd - >/dev/null
+}
+
+@test "the kernel's key changes with what makes the kernel, and only with that" {
+  clone; cd "$W/r"
+  k0=$(tools/kernel/key.sh); [ ${#k0} -eq 64 ]
+  # the build tools of the other packages, another package: the same kernel, never built again
+  echo "# x" >> tools/build/Dockerfile; echo x >> packages/roninos-tuning/debian/changelog; git commit -qam other
+  [ "$(tools/kernel/key.sh)" = "$k0" ]
+  for f in kernel/config.sh kernel/kernel.toml tools/kernel/build.sh tools/base-image; do
+    git reset -q --hard HEAD; echo "# x" >> "$f"; git commit -qam "$f"
+    [ "$(tools/kernel/key.sh)" != "$k0" ] || { echo "$f does not change the key"; false; }
+    git reset -q --hard HEAD~1
+  done
+  # nor the tools that only carry the kernel about: it takes almost two hours to build it twice
+  for f in get fetch same key; do
+    echo "# x" >> "tools/kernel/$f.sh"; git commit -qam "$f"
+    [ "$(tools/kernel/key.sh)" = "$k0" ] || { echo "$f.sh changes the key"; false; }
+  done
+}
+
+@test "the published kernel is taken only under this tree's key, each package checked against the signed index" {
+  # a fake repository, signed with a key made here
+  export GNUPGHOME="$W/g"; mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-gen-key "test <t@t>" ed25519 sign never
+  gpg --export > "$W/key.pgp"
+  v=$(awk -F' = ' '$1=="version"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
+  r="$W/repo"; mkdir -p "$r"
+  for p in linux-image linux-headers; do
+    mkdir -p "$W/p/$p/DEBIAN"; printf 'Package: %s-%s-roninos\nVersion: %s-1\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$v" "$v" > "$W/p/$p/DEBIAN/control"
+    dpkg-deb -b -Zxz "$W/p/$p" "$r/${p}-${v}-roninos_${v}-1_amd64.deb" >/dev/null
+  done
+  (cd "$r" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release && gpg --batch --yes --clearsign -o InRelease Release)
+  tools/kernel/key.sh > "$r/kernel.key"
+  export REPO_URL="file://$r" REPO_KEYRING="$W/key.pgp"
+  run tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 0 ]
+  [ -f "$W/out/linux-image-$v-roninos_$v-1_amd64.deb" ]
+  [ -f "$W/out/linux-headers-$v-roninos_$v-1_amd64.deb" ]
+  [ "$(cat "$W/out/kernel.key")" = "$(tools/kernel/key.sh)" ]
+  # another key published: build it (3), take nothing
+  echo 0000 > "$r/kernel.key"; rm -rf "$W/out"
+  run tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 3 ]; [ ! -e "$W/out" ]
+  # a package that is not the one the index lists
+  tools/kernel/key.sh > "$r/kernel.key"; echo x >> "$r/linux-headers-$v-roninos_$v-1_amd64.deb"
+  run tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 1 ]; [[ $output == *"not the one the index lists"* ]]
+  # an index the key did not sign
+  dpkg-deb -b -Zxz "$W/p/linux-headers" "$r/linux-headers-$v-roninos_$v-1_amd64.deb" >/dev/null
+  sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/InRelease"; grep -q '^Date: Thu, 01 Jan 2026' "$r/InRelease"
+  run tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]
+}
+
+@test "two builds of the kernel pass only when they are the same files, and the check says which file differs" {
+  for c in a b; do mkdir -p "$W/$c/x/DEBIAN" "$W/$c/x/usr/lib"; printf 'Package: x\nVersion: 1\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' > "$W/$c/x/DEBIAN/control"
+    echo same > "$W/$c/x/usr/lib/f"; SOURCE_DATE_EPOCH=1 dpkg-deb --root-owner-group -b "$W/$c/x" "$W/$c/x_1_all.deb" >/dev/null; rm -r "$W/$c/x"
+    (cd "$W/$c" && sha256sum -- *.deb > SHA256SUMS); done
+  run tools/kernel/same.sh "$W/a" "$W/b"
+  [ "$status" -eq 0 ]; [[ $output == *"the same, byte for byte"* ]]
+  dpkg-deb -R "$W/a/x_1_all.deb" "$W/y"; echo other > "$W/y/usr/lib/f"
+  SOURCE_DATE_EPOCH=1 dpkg-deb --root-owner-group -b "$W/y" "$W/b/x_1_all.deb" >/dev/null; (cd "$W/b" && sha256sum -- *.deb > SHA256SUMS)
+  run tools/kernel/same.sh "$W/a" "$W/b"
+  [ "$status" -eq 1 ]; [[ $output == *"./usr/lib/f"* ]]
+}
+
+@test "the kernel's config: Debian's with CachyOS's option and performance settings, no module signing, binder built in, Rust drivers kept" {
+  [ -n "${KERNEL_CONFIG:-}" ] || skip "KERNEL_CONFIG: a config tools/kernel/build.sh made (KERNEL_CONFIG_ONLY=1; .github/workflows/kernel.yml)"
+  c=$KERNEL_CONFIG
+  grep -qx 'CONFIG_CACHY=y' "$c"
+  grep -qx '# CONFIG_MODULE_SIG is not set' "$c"
+  grep -qx '# CONFIG_SECURITY_LOCKDOWN_LSM is not set' "$c"
+  grep -qx 'CONFIG_ANDROID_BINDER_IPC=y' "$c"
+  grep -qx 'CONFIG_RUST=y' "$c"                     # Rust drivers and the panic screen's QR code
+  grep -qx 'CONFIG_DRM_PANIC_SCREEN_QR_CODE=y' "$c"
+  grep -qx '# CONFIG_X86_X32_ABI is not set' "$c"
+  grep -qx 'CONFIG_LOCALVERSION="-roninos"' "$c"
+  # the performance settings of CachyOS's default kernel (linux-cachyos PKGBUILD 7.3.10-1, its defaults;
+  # proposal 2): 1000 Hz, full preemption, -O3, full tickless, transparent huge pages always, schedutil
+  grep -qx 'CONFIG_HZ_1000=y' "$c"
+  grep -qx 'CONFIG_HZ=1000' "$c"
+  grep -qx 'CONFIG_PREEMPT=y' "$c"
+  grep -qx '# CONFIG_PREEMPT_LAZY is not set' "$c"
+  grep -qx 'CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE_O3=y' "$c"
+  grep -qx 'CONFIG_NO_HZ_FULL=y' "$c"
+  grep -qx 'CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y' "$c"
+  grep -qx 'CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' "$c"
+  grep -qx 'CONFIG_DEFAULT_TCP_CONG="cubic"' "$c"
+  # EEVDF, as CachyOS's default kernel (no BORE), and every 64-bit PC (no CPU level)
+  ! grep -q '^CONFIG_SCHED_BORE=y' "$c" || false
+  grep -qx 'CONFIG_GENERIC_CPU=y' "$c"
+  grep -qx 'CONFIG_X86_64_VERSION=1' "$c"
+}
+
+@test "the meta packages point at the kernel kernel.toml names" {
+  v=$(awk -F' = ' '$1=="version"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
+  r=$(awk -F' = ' '$1=="revision"{print $2; exit}' kernel/kernel.toml)
+  c=packages/linux-roninos/debian/control
+  grep -q "^Depends: \${misc:Depends}, linux-image-$v-roninos (= $v-$r)$" "$c"
+  grep -q "^Depends: \${misc:Depends}, linux-headers-$v-roninos (= $v-$r)$" "$c"
+  [ "$(dpkg-parsechangelog -l packages/linux-roninos/debian/changelog -S Version)" = "$v-$r" ]
+}
+
+@test "the kernel's release date is one date reads: else every build has its own time inside (audit 21 Dec, run 50875885666)" {
+  d=$(awk -F' = ' '$1=="date"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
+  run date -d "$d" +%s
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^[0-9]+$ ]]
+  # and the build stops when it is not, instead of going on with the time of the build
+  grep -q 'date -d "$(toml linux date)" +%s) || die' tools/kernel/build.sh
+}
+
+@test "no package of Debian's kernel comes along with RoninOS's: its headers answer for what Debian's drivers ask" {
+  # xone-dkms (Debian) depends on linux-headers-generic, which only Debian's own headers gave: every PC
+  # got the headers of a kernel it does not run, and an entry for it in /lib/modules (21 Dec)
+  sed -n '/^Package: linux-headers-roninos$/,/^$/p' packages/linux-roninos/debian/control | grep -qx 'Provides: linux-headers-generic'
+  # and Debian's wireguard asks for wireguard-modules, which only a kernel gives: without this,
+  # "apt install wireguard" brought Debian's 6.12 kernel to a PC that has the module already
+  sed -n '/^Package: linux-image-roninos$/,/^$/p' packages/linux-roninos/debian/control | grep -qx 'Provides: linux-image-generic, virtualbox-guest-modules, wireguard-modules (= 1.0.0)'
+  extra=$(grep -v '^#' mirror/backports.list | awk '{n=$1; sub(/.*\//, "", n); sub(/_.*/, "", n); print n}' | grep '^linux-' | grep -vxE 'linux-base|linux-libc-dev|linux-sysctl-defaults' || true)
+  [ -z "$extra" ] || { echo "Debian's kernel in the list:" $extra; false; }
+}
+
+@test "every file the kernel's build downloads has a second source, and the signatures come with the repository" {
+  # Debian's pool deletes old versions, and a site can be down (audit of PR 85)
+  grep -q 'tools/fetch-pinned "$1" "$w/$2" "$3"' tools/kernel/build.sh
+  ! grep -nE '\b(curl|wget)\b' tools/kernel/build.sh || false
+  ver=$(sed -n '/^\[linux\]/,/^\[cachyos\]/s/^version = "\(.*\)"/\1/p' kernel/kernel.toml)
+  tag=$(sed -n 's/^tag = "\(.*\)"/\1/p' kernel/kernel.toml)
+  [ -s "kernel/signatures/linux-$ver.tar.sign" ]
+  [ -s "kernel/signatures/$tag.tar.gz.asc" ]
+}
+
+# gh for tools/kernel/get.sh: $W/artifacts.json, and $W/runs.<n>.json for the nth look at the runs (the last one
+# stays); a download gives the kernel of the artifact's run, whose files say which run it was
+fake_gh() {
+  mkdir -p "$W/bin"
+  cat > "$W/bin/gh" <<'SH'
+#!/bin/bash
+d=$(dirname "$0")/..
+if [ "$1 $2" = "run download" ]; then
+  id=$3; while [ $# -gt 0 ]; do [ "$1" = -D ] && o=$2; shift; done
+  mkdir -p "$o"; echo "run $id" > "$o/k.deb"; cp "$d/key" "$o/kernel.key"; (cd "$o" && sha256sum k.deb > SHA256SUMS); exit
+fi
+u=$2; while [ $# -gt 0 ]; do [ "$1" = -q ] && q=$2; shift; done
+case $u in
+  */artifacts*) n=$(cat "$d/looks" 2>/dev/null || echo 0); f=$d/artifacts.$n.json; [ -e "$f" ] || f=$d/artifacts.json ;;
+  */kernel.yml/runs*) n=$(( $(cat "$d/looks" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/looks"; f=$d/runs.$n.json; [ -e "$f" ] || f=$d/runs.json ;;
+esac
+jq -r "$q" "$f"
+SH
+  printf '#!/bin/sh\n' > "$W/bin/sleep"; chmod +x "$W/bin/gh" "$W/bin/sleep"
+  tools/kernel/key.sh > "$W/key"
+  echo '{"workflow_runs":[]}' > "$W/runs.json"; arts > "$W/artifacts.json"
+}
+# <run> <branch> <head repository> <sha>: this repository is number 1
+art() { echo "{\"expired\":false,\"workflow_run\":{\"id\":$1,\"head_branch\":\"$2\",\"head_repository_id\":$3,\"repository_id\":1,\"head_sha\":\"$4\"}}"; }
+arts() { local IFS=,; echo "{\"artifacts\":[$*]}"; }
+krun() { echo "{\"id\":$1,\"head_branch\":\"$2\",\"head_repository\":{\"id\":$3},\"repository\":{\"id\":1},\"head_sha\":\"$4\",\"status\":\"$5\"}"; }
+kruns() { local IFS=,; echo "{\"workflow_runs\":[$*]}"; }
+get() { rm -rf "$W/out" "$W/looks"; run env PATH="$W/bin:$PATH" REPO_URL="file://$W/none" GITHUB_REPOSITORY=o/r SHA=abc EVENT="$1" timeout 60 tools/kernel/get.sh "$W/out"; echo "$output"; }
+
+@test "main and the daily check take only the kernel main built, never one from a fork's branch called main (audit of PR 85)" {
+  fake_gh
+  arts "$(art 9 main 2 abc)" "$(art 8 lab/x 1 abc)" > "$W/artifacts.json"
+  for e in push ""; do get "$e"; [ "$status" -ne 0 ]; [ ! -e "$W/out/k.deb" ]; done
+  arts "$(art 9 main 2 abc)" "$(art 8 lab/x 1 abc)" "$(art 7 main 1 old)" > "$W/artifacts.json"
+  for e in push ""; do get "$e"; [ "$status" -eq 0 ]; grep -qx 'run 7' "$W/out/k.deb"; done
+}
+
+@test "a pull request takes any kernel of its key this repository built twice the same, or its own commit's; never another fork's" {
+  fake_gh
+  arts "$(art 9 main 2 zzz)" > "$W/artifacts.json"
+  get pull_request; [ "$status" -ne 0 ]
+  arts "$(art 9 main 2 zzz)" "$(art 8 lab/x 1 old)" > "$W/artifacts.json"
+  get pull_request; [ "$status" -eq 0 ]; grep -qx 'run 8' "$W/out/k.deb"
+  # a fork's pull request that changes the kernel: its own run built it, and it publishes nothing
+  arts "$(art 6 patch 2 abc)" > "$W/artifacts.json"
+  get pull_request; [ "$status" -eq 0 ]; grep -qx 'run 6' "$W/out/k.deb"
+}
+
+@test "while main builds its kernel, main, the daily check and other pull requests wait for it instead of failing (audit of PR 85)" {
+  fake_gh
+  # main's run goes on for two looks, then its kernel is there
+  for n in 1 2; do kruns "$(krun 7 main 1 old in_progress)" > "$W/runs.$n.json"; done
+  arts "$(art 7 main 1 old)" > "$W/artifacts.3.json"; kruns "$(krun 7 main 1 old completed)" > "$W/runs.3.json"
+  for e in push "" pull_request; do get "$e"; [ "$status" -eq 0 ]; grep -qx 'run 7' "$W/out/k.deb"; done
+  # nobody builds it (a fork's run on its own "main" is not main's): said at once, not after hours
+  rm "$W"/runs.?.json "$W"/artifacts.?.json
+  kruns "$(krun 9 main 2 zzz in_progress)" > "$W/runs.json"
+  for e in push "" pull_request; do get "$e"; [ "$status" -ne 0 ]; [[ $output == *"no kernel of key"* ]]; [ "$(cat "$W/looks")" -le 5 ]; done
+}
+
+@test "main compares its kernel with one a pull request of this repository built, never a fork's (audit of PR 85)" {
+  sed -n '/^  same:$/,$p' .github/workflows/kernel.yml | sed -n "s/^ *-q '\(.*\)')\$/\1/p" > "$W/q"
+  [ "$(wc -l < "$W/q")" -eq 1 ]
+  arts "$(art 9 patch 2 a)" "$(art 7 main 1 b)" "$(art 5 lab/x 1 c)" > "$W/a.json"
+  [ "$(jq -r "$(cat "$W/q")" "$W/a.json")" = 5 ]
+}
+
+@test "the kernel's packages say what they need: the initramfs, its tools and the compiler DKMS builds with" {
+  # without them the kernel was set up before initramfs-tools in the ISO, and nobody made its initrd:
+  # an ISO that does not start (run 50914527108). kernel.org's packages name no dependency at all
+  m=${MKDEBIAN:-$W/mkdebian}
+  [ -n "${MKDEBIAN:-}" ] || cat > "$m" <<'MK'
+Package: $packagename-${KERNELRELEASE}
+Architecture: $debarch
+Description: Linux kernel, version ${KERNELRELEASE}
+ This package contains the Linux kernel.
+EOF
+cat <<EOF >> debian/control
+
+Package: linux-headers-${KERNELRELEASE}
+Architecture: $debarch
+Description: Linux kernel headers for ${KERNELRELEASE} on $debarch
+ This package provides kernel header files.
+Package: linux-image-${KERNELRELEASE}-dbg
+Description: Linux kernel debugging symbols for ${KERNELRELEASE}
+EOF
+MK
+  cp "$m" "$W/m"
+  bash kernel/depends.sh "$W/m"
+  [ "$(grep -A1 -xF 'Depends: kmod, linux-base, initramfs-tools (>= 0.120+deb8u2) | linux-initramfs-tool' "$W/m" | tail -n 1)" = 'Description: Linux kernel, version ${KERNELRELEASE}' ]
+  [ "$(grep -A1 -E '^Depends: gcc-14, ' "$W/m" | tail -n 1)" = 'Description: Linux kernel headers for ${KERNELRELEASE} on $debarch' ]
+  [ "$(grep -c '^Depends: ' "$W/m")" -eq 2 ]
+  # a release that writes its packages another way stops the build at its start, not after an hour
+  echo 'Description: something else' > "$W/other"
+  ! bash kernel/depends.sh "$W/other" 2>/dev/null || false
+  grep -q 'kernel/depends.sh\|\$k/depends.sh' tools/kernel/build.sh
+}

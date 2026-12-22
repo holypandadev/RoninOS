@@ -93,7 +93,9 @@ repo_setup() {
 @test "the desktop stack comes from backports or RoninOS rebuilds of sid, the rest from trixie" {
   repo_setup
   cand() { apt-cache policy "$1" | awk '/Candidate:/{print $2}'; }
-  for p in linux-image-amd64 mesa-vulkan-drivers; do
+  # the kernel is RoninOS's own (kernel/kernel.toml), from the RoninOS repository
+  [ "$(cand linux-image-roninos)" = "$(dpkg-parsechangelog -l packages/linux-roninos/debian/changelog -S Version)" ]
+  for p in mesa-vulkan-drivers; do
     [[ $(cand "$p") == *~bpo13* ]] || { echo "$p candidate $(cand "$p") is not from backports"; return 1; }
   done
   for p in hyprland libinput10 liblua5.5-0 quickshell; do   # quickshell 0.3.2 for Hyprland 0.57
@@ -114,14 +116,14 @@ repo_setup() {
   while read -r url sha ver; do
     file=${url##*/}; name=${file%%_*}; arch=${file%.deb}; arch=${arch##*_}
     [ "$arch" = i386 ] && continue
-    for p in linux-image-amd64 linux-headers-amd64 mesa-vulkan-drivers libgl1-mesa-dri firmware-amd-graphics libwayland-client0; do
+    for p in mesa-vulkan-drivers libgl1-mesa-dri firmware-amd-graphics libwayland-client0; do
       [ "$name" = "$p" ] || continue
       c=$(apt-cache policy "$p" | awk '/Candidate:/{print $2}')
       [ "$c" = "$ver" ] || { echo "$p candidate $c, list $ver"; return 1; }
       n=$((n+1))
     done
   done < <(grep -v '^#' mirror/backports.list)
-  [ "$n" -eq 6 ]
+  [ "$n" -eq 4 ]
   # Debian's own copies are pinned out
   sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | grep -qx 'Pin: release o=Debian Backports'
   sed -n '/^# BEGIN gate/,/^# END gate/p' "$f" | grep -qx 'Pin-Priority: -1'
@@ -308,4 +310,19 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
     dpkg-deb -f "$DEBS"/roninos-desktop_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p" ||
       dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | tr ',' '\n' | grep -qx " *$p"
   done
+}
+
+@test "the built kernel packages carry those dependencies" {
+  [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
+  dpkg-deb -f "$DEBS"/linux-image-*-roninos_*_amd64.deb Depends | grep -q 'initramfs-tools.*linux-initramfs-tool'
+  dpkg-deb -f "$DEBS"/linux-headers-*-roninos_*_amd64.deb Depends | grep -qw 'gcc-14'
+}
+
+@test "installing wireguard on RoninOS brings no other kernel" {
+  repo_setup
+  run apt-get -s install linux-image-roninos linux-headers-roninos wireguard
+  [ "$status" -eq 0 ]
+  grep -q '^Inst wireguard ' <<<"$output"
+  others=$(grep -oE '^Inst linux-(image|headers)-[^ ]+' <<<"$output" | grep -v roninos || true)
+  [ -z "$others" ] || { echo "$others"; false; }
 }

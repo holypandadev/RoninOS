@@ -227,15 +227,19 @@ source = "dsc"
 dsc = "https://deb.debian.org/debian/pool/main/p/p/p_1-1.dsc"
 sha256 = "$(printf 0%.0s {1..64})"
 EOF
+  # the kernel's sources (kernel/kernel.toml)
+  K=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz C=https://github.com/CachyOS/linux/releases/download/c-1/c-1.tar.gz
+  printf '[linux]\nurl = "%s"\nsha256 = "%s"\n\n[cachyos]\nurl = "%s"\nsha256 = "%s"\n' "$K" "$(sum "$K")" "$C" "$(sum "$C")" > "$d/kernel.toml"
 }
 
-publish_fixture() { VERSIONS_FILE="$d/versions.toml" SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" tools/publish-sources.sh; }
+publish_fixture() { VERSIONS_FILE="$d/versions.toml" KERNEL_FILE="$d/kernel.toml" SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" tools/publish-sources.sh; }
 
 @test "publish-sources.sh puts each pinned version's source next to the packages, once; a sid rebuild's whole source package" {
   sources_fixture
   run publish_fixture
   echo "$output"; [ "$status" -eq 0 ]
-  [ "$(ls "$d/site" | sort | tr '\n' ' ')" = "a-1.2.3.4.tar.gz a-v1.2.3.tar.gz q_1.0-1.debian.tar.xz q_1.0-1.dsc q_1.0.orig.tar.gz " ]
+  [ "$(ls "$d/site" | sort | tr '\n' ' ')" = "a-1.2.3.4.tar.gz a-v1.2.3.tar.gz c-1.tar.gz linux-7.3.10.tar.xz q_1.0-1.debian.tar.xz q_1.0-1.dsc q_1.0.orig.tar.gz " ]
+  grep -qx "$K" "$d/site/linux-7.3.10.tar.xz"         # the kernel's: kernel.org's release and CachyOS's tag
   grep -qx https://example.org/a/1/a-1.2.3.4.tar.gz "$d/site/a-1.2.3.4.tar.gz"
   grep -qx https://github.com/o/a/archive/refs/tags/v1.2.3.tar.gz "$d/site/a-v1.2.3.tar.gz"
   grep -qx "$P/q_1.0.orig.tar.gz" "$d/site/q_1.0.orig.tar.gz"

@@ -13,6 +13,13 @@ setup() { [ -n "${SELFTEST_ISO:-}" ] || skip "set SELFTEST_ISO to a self-test IS
   # Both processes measured (not 0 from unreadable /proc files) and a real renderer named.
   jq -e '.shell_pss_mb > 0 and .hyprland_pss_mb > 0' out/vm/idle.json >/dev/null
   jq -e '.renderer | strings | . != "unknown" and . != "" and (test("EGL:|EXT_") | not)' out/vm/idle.json >/dev/null
+  # the kernel runs with CachyOS's settings: 1000 Hz and full preemption (proposal 2)
+  jq -e '.kernel_hz >= 900 and .kernel_hz <= 1100' out/vm/idle.json >/dev/null
+  jq -e '.preempt == "full"' out/vm/idle.json >/dev/null
+  # what Debian's kernel carried as patches: WiFi regions load (their signature is one this kernel
+  # knows) and links in shared folders are protected
+  jq -e '.wifi_country == "US"' out/vm/idle.json >/dev/null
+  jq -e '.protected_links == "1 1"' out/vm/idle.json >/dev/null
   # Captures the self-test asked for: the terminal showing fastfetch, and RoninHub open.
   [ -s out/vm/shot-terminal.png ]
   [ -s out/vm/shot-roninhub.png ]

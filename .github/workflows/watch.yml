@@ -40,6 +40,7 @@ jobs:
     if: github.repository == 'holypandadev/RoninOS'
     runs-on: ubuntu-latest
     permissions:
+      actions: read     # the kernel's packages, from main's Kernel run (tools/kernel/get.sh)
       contents: write
       issues: write
     outputs:
@@ -56,6 +57,10 @@ jobs:
           path: out/deb-cache
           key: debs-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: debs-
+      - name: The RoninOS kernel, published or as main's Kernel run built it (the desktop depends on it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/kernel/get.sh out/debs
       - name: Build all packages
         # a pinned file nobody has any more must not stop the look for the version that replaces it
         env:
@@ -130,6 +135,9 @@ jobs:
   iso:
     needs: detect
     if: needs.detect.outputs.branch != ''
+    permissions:
+      actions: read     # the kernel, from main's Kernel run (tools/kernel/get.sh)
+      contents: read
     uses: ./.github/workflows/iso.yml
     with:
       ref: ${{ needs.detect.outputs.branch }}
@@ -138,6 +146,9 @@ jobs:
   tests:
     needs: detect
     if: needs.detect.outputs.branch != ''
+    permissions:
+      actions: read     # the kernel, from main's Kernel run (tools/kernel/get.sh)
+      contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.detect.outputs.branch }}

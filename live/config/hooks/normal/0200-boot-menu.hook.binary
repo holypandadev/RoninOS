@@ -8,11 +8,12 @@ dir=boot/grub
 [ -d "$dir" ] || dir=binary/boot/grub
 for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
   [ -f "$f" ] || continue
-  sed -i -e 's/"Live system (amd64)"/"Start RoninOS"/' \
-         -e 's/"Live system (amd64 fail-safe mode)"/"Start RoninOS (safe graphics)"/' "$f"
+  # live-build names its entries after the kernel's flavour (auto/config: roninos)
+  sed -i -e 's/"Live system (roninos)"/"Start RoninOS"/' \
+         -e 's/"Live system (roninos fail-safe mode)"/"Start RoninOS (safe graphics)"/' "$f"
   # "Safe graphics" is the entry for a black screen: the normal one, with the graphics card's own
   # driver off (nomodeset: the firmware's screen is used), every message shown, and the installer on
-  # the text console (roninos.text: Debian's kernel has no simpledrm, so with nomodeset there is no
+  # the text console (roninos.text: the kernel has no simpledrm, so with nomodeset there is no
   # graphics device for a desktop). live-build's fail-safe line had no username= (nothing started),
   # no nomodeset, and nosmp, which left one CPU core (audit 18 Dec).
   awk '
@@ -35,6 +36,8 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
       }
     }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
+# Another title from live-build would leave its own names and a safe graphics entry that starts nothing
+grep -q '^menuentry "Start RoninOS"' "$dir/grub.cfg" || { echo "0200-boot-menu: no \"Start RoninOS\" entry in $dir/grub.cfg" >&2; exit 1; }
 # With Secure Boot on (GRUB sets shim_lock=y) the stick shows only roninos-branding's notice, which
 # says to turn it off: shim would refuse the entries' kernel (audit 21 Dec). live-build's entries go in
 # the "else" part, so Esc cannot lead back to them. The installed system does the same

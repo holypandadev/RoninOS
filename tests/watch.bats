@@ -933,3 +933,14 @@ print("ok")
 PY
   echo "$output"; [ "$status" -eq 0 ]
 }
+
+@test "the daily check has the kernel's packages before it looks for newer versions" {
+  # the desktop depends on linux-image-roninos, which no package build makes: without it apt cannot
+  # resolve the desktop and tools/stack/make-list.sh finds nothing
+  detect=$(sed -n '/^  detect:/,/^  [a-z-]*:$/p' .github/workflows/watch.yml)
+  grep -q 'run: tools/kernel/get.sh out/debs' <<<"$detect"
+  grep -q 'actions: read' <<<"$detect"
+  k=$(grep -n 'run: tools/kernel/get.sh' <<<"$detect" | cut -d: -f1)
+  u=$(grep -n 'tools/watch/update.sh' <<<"$detect" | cut -d: -f1)
+  [ "$k" -lt "$u" ]
+}

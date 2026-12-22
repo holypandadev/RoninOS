@@ -1,9 +1,12 @@
 #!/bin/sh
 # OBS's virtual camera: load v4l2loopback at boot (a Flatpak OBS cannot load it itself).
-# With Secure Boot on, the kernel takes the module only once the key DKMS signed it with is enrolled;
-# until then the camera is off and nothing else fails.
-if ! modprobe v4l2loopback; then
-    echo "The virtual camera is off: with Secure Boot on, enrol the key DKMS signs modules with" \
-         "(sudo mokutil --import /var/lib/dkms/mok.pub, then restart and choose Enroll MOK)." >&2
+# When it does not load, the camera is off, the log says why, and nothing else fails.
+v=${RONINOS_SYSFS:-/sys}/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+if ! err=$(modprobe v4l2loopback 2>&1); then
+    echo "OBS's virtual camera is not available: ${err:-its driver did not load, no reason given}" >&2
+    # the firmware's SecureBoot variable: 4 bytes of attributes, then 1 when on
+    if [ -r "$v" ] && [ "$(od -An -t u1 -j 4 -N 1 "$v" | tr -d ' ')" = 1 ]; then
+        echo "Secure Boot is on, and RoninOS's drivers are not signed for it. Turn Secure Boot off in the firmware settings." >&2
+    fi
 fi
 exit 0

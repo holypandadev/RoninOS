@@ -48,6 +48,10 @@ for e in data.get("mirrorset", {}).values():
         if line.strip() and not line.startswith("#"):
             url, sha = line.split()[:2]
             out(url, sha)
+# the RoninOS kernel's sources (kernel/kernel.toml)
+k = tomllib.load(open(f"{root}/kernel/kernel.toml", "rb"))
+for part in ("linux", "cachyos"):
+    out(k[part]["url"], k[part]["sha256"])
 PY
 ) || die "cannot read versions.toml"
 [ -n "$list" ] || die "no upstream file listed in versions.toml"

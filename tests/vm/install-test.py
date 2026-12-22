@@ -592,25 +592,14 @@ check(f'"lastSuccessfulUser": "{USER}"' in sh.run("cat /mnt/t/var/cache/dms-gree
       "the login screen has the RoninOS look and the account already chosen")
 check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/var/log 2>/dev/null | head -n 3; echo end"),
       "the password is in no file on the installed system (only its hash in /etc/shadow)")
-# Kernel modules are signed with a key of this PC's own (the ISO carries none).
-sig = sh.run("f=$(find /mnt/t/lib/modules -name 'v4l2loopback.ko*' | head -n 1); modinfo -F sig_key \"$f\" | tr -d ':'")
-serial = sh.run("chroot /mnt/t openssl x509 -inform DER -in /var/lib/dkms/mok.pub -noout -serial 2>&1 | sed 's/^serial=//'")
-check(bool(sig) and sig.upper() == serial.upper(), "kernel modules are signed with this PC's own key")
-# signed as they were, without a rebuild (owner 18 Dec: 38 of 99 s): each signature checked against
-# the key, as the kernel does (tests/vm/modsig-verify.py, sent in short lines: the serial console
-# loses the end of long ones)
-import base64 as _b64
-_src = _b64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modsig-verify.py"), "rb").read()).decode()
-sh.run(": > /tmp/msv.b64")
-for i in range(0, len(_src), 120):
-    sh.run(f"echo {_src[i:i + 120]} >> /tmp/msv.b64")
-sh.run("base64 -d /tmp/msv.b64 > /tmp/msv.py")
-verified = sh.run("n=0; bad=0; for m in /mnt/t/lib/modules/*/updates/dkms/*.ko*; do n=$((n+1)); "
-                  "python3 /tmp/msv.py \"$m\" /mnt/t/var/lib/dkms/mok.pub >/dev/null 2>&1 || { bad=$((bad+1)); echo \"BAD $m\"; }; done; echo \"modules=$n bad=$bad\"", 120)
-log("module signatures: " + verified)
-check(re.search(r"modules=([1-9][0-9]*) bad=0$", verified) is not None, "every DKMS module's signature checks out against this PC's key")
-signing = sh.run("grep -a -A1 \"^--- [0-9]*s kernel modules signed\" /var/log/roninos-install.log")
-log(signing)
+# the drivers DKMS built are for RoninOS's own kernel, the one it starts with. Nothing signs them:
+# RoninOS runs with Secure Boot off, and its kernel does not check signatures (kernel/config.sh)
+kernels = sh.run("ls /mnt/t/lib/modules")
+log("kernels installed: " + kernels.replace("\n", " "))
+check(re.fullmatch(r"[0-9.]+-roninos", kernels.strip()) is not None, "the installed system has RoninOS's own kernel and no other")
+mods = sh.run("find /mnt/t/lib/modules/*-roninos/updates/dkms -name '*.ko*' | sort")
+log("DKMS modules: " + mods.replace("\n", " "))
+check("v4l2loopback.ko" in mods, "DKMS built the drivers for RoninOS's kernel")
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 # the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
 # never Debian's root shell, which refuses with root locked (audit 18 Dec: only the settings were tested)
@@ -764,10 +753,10 @@ helper = sh.run("systemctl show roninhub-helper.service -p KillMode -p TimeoutSt
 log("roninhub-helper: " + helper.replace("\n", " | "))
 check("KillMode=mixed" in helper and "TimeoutStopUSec=30min" in helper and "network.target" in helper,
       "RoninHub's helper finishes an install at shutdown, before the network goes")
-# kernel TLS stays off until the kernel has the fix for CVE-2026-145930: a program asking for it
-# (TCP_ULP "tls", which loads the module on demand) gets nothing loaded
+# kernel TLS works again: 7.3.10 has the fix for CVE-2026-145930, which kept it off before
+# (a program asks for it with TCP_ULP "tls", which loads the module on demand)
 sh.run("python3 -c \"import socket; socket.socket().setsockopt(6, 31, b'tls')\" 2>/dev/null; true")
-check(sh.run("grep -c '^tls ' /proc/modules || true").strip() == "0", "kernel TLS cannot load (CVE-2026-145930)")
+check(sh.run("grep -c '^tls ' /proc/modules || true").strip() == "1", "kernel TLS loads when a program asks for it")
 log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))
