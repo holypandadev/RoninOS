@@ -1,5 +1,5 @@
 # Development/test container for RoninOS tools: bats, gitleaks, apt tooling.
-# tools/base-image pins it by digest (the daily check moves it); run.sh passes it in
+# tools/base-image pins it by digest (a pull request moves it: the kernel is built from it); run.sh passes it in
 ARG BASE=debian:trixie
 FROM ${BASE}
 ARG GITLEAKS_VERSION=8.30.1

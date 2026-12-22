@@ -1,5 +1,5 @@
 #!/bin/bash
-# The daily check's first half (.github/workflows/watch.yml): look for a newer kernel, Mesa,
+# The daily check's first half (.github/workflows/watch.yml): look for a newer Mesa,
 # firmware, Wayland ... in trixie-backports, a newer Nvidia driver in each branch and a new
 # Firefox release, and write
 # what changed into the tree (mirror lists, the apt gate, package versions and changelogs).
@@ -111,7 +111,7 @@ if ! cmp -s "$old" mirror/backports.list; then
     | sed -nE 's/^> (.+) (.+)$/- \1 → \2/p' >> out/watch.md || true
   v=$(dpkg-parsechangelog -l packages/roninos-branding/debian/changelog -S Version)
   bump packages/roninos-branding "${v%.*}.$(( ${v##*.} + 1 ))" \
-    "Newer kernel, graphics and firmware from trixie-backports, built and tested by the daily check."
+    "Newer graphics and firmware from trixie-backports, built and tested by the daily check."
   echo backports >> out/watch-parts
 fi
 cat out/watch.md

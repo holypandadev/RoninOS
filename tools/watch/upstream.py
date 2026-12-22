@@ -2,7 +2,7 @@
 """The daily check's look at what versions.toml pins by hand (.github/workflows/watch.yml).
 
     tools/watch/upstream.py [versions.toml]
-    WATCH_ONLY=<part> tools/watch/upstream.py ...     only that part (an entry's name, or base-image)
+    WATCH_ONLY=<part> tools/watch/upstream.py ...     only that part (an entry's name)
 
 Security fixes in these reach people only when their pin moves, so every day:
   - MOVE: a newer version is pinned (new URL and sha256 written into versions.toml), so the
@@ -10,7 +10,9 @@ Security fixes in these reach people only when their pin moves, so every day:
     passes. Apps and tools, and the sid rebuilds that are libraries.
   - REPORT: a newer version is only listed (out/upstream-report.md), for a person to try:
     the desktop itself (Hyprland, Quickshell, DMS), where a new version changes what people see.
-Also moves tools/base-image, the build containers' Debian image pinned by digest.
+Does not move tools/base-image (the build containers' Debian image, pinned by digest): the RoninOS
+kernel is built from it, and a candidate takes only a kernel main built, so nobody would have the
+candidate's. A person moves it, in a pull request, which builds the kernel.
 Appends what moved to out/watch.md and the name of each part that moved to out/watch-parts:
 a failed candidate is tried again one part at a time (tools/watch/next-part.sh).
 Network errors skip an entry, never fail the check.
@@ -386,9 +388,9 @@ def registry_digest(image="library/debian", tag="trixie"):
 
 
 def move_base_image(path="tools/base-image", current=None):
-    """tools/base-image: the build containers' Debian, pinned by digest; moves to what Docker Hub
-    serves now (Debian's point releases and security fixes in the image). The ISO's own packages
-    come from apt, not from this image. Returns the line for out/watch.md, or None."""
+    """Not used by the check (see the top). tools/base-image: the build containers' Debian, pinned by
+    digest; moves to what Docker Hub serves now (Debian's point releases and security fixes in the
+    image). The ISO's own packages come from apt, not from this image. Returns the line for out/watch.md, or None."""
     have = open(path).read().strip()
     name, old = have.split("@", 1)
     new = (current or registry_digest)()
@@ -454,15 +456,6 @@ def main():
             if header in MOVE:
                 parts.append(part)
     open(path, "w").write(text)
-    base = os.path.join(os.path.dirname(os.path.abspath(path)), "tools", "base-image")
-    if os.path.exists(base) and only in ("", "base-image"):
-        try:
-            line = move_base_image(base)
-            if line:
-                moved.append(line)
-                parts.append("base-image")
-        except (urllib.error.URLError, TimeoutError, ConnectionError, KeyError, ValueError) as err:
-            print(f"base image: skipped ({err})", file=sys.stderr)
     os.makedirs("out", exist_ok=True)
     if moved:
         with open("out/watch.md", "a") as f:

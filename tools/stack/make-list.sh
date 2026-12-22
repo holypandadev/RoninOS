@@ -1,6 +1,6 @@
 #!/bin/bash
-# The backports gate: every package RoninOS takes from Debian's trixie-backports (kernel and its
-# headers, firmware, Mesa and the graphics stack in 64 and 32 bit, Wayland, libinput, ...), at the
+# The backports gate: every package RoninOS takes from Debian's trixie-backports (the
+# firmware, Mesa and the graphics stack in 64 and 32 bit, Wayland, libinput, ...), at the
 # newest version backports has, as apt itself would install them on a RoninOS system.
 #
 #   tools/stack/make-list.sh <dir with RoninOS .debs>     (in the build container: tools/build/run.sh)
