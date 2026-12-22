@@ -1,6 +1,14 @@
 #!/bin/bash
 # Early in every boot: finish packages a power cut left half installed, before the login screen.
 set -u
+# The login screen waits for this at every start, so dpkg's own records are looked at first: dpkg --audit
+# reads every package's files too (0.34 s). Whole means each package installed or gone, and no record
+# still in dpkg's journal.
+D=${RONINHUB_DPKG_DIR:-/var/lib/dpkg}
+if [ -s "$D/status" ] && [ -z "$(ls -A "$D/updates" 2>/dev/null)" ] &&
+   ! grep '^Status: ' "$D/status" | grep -qvE '^Status: [a-z]+ ok (installed|config-files|not-installed)$'; then
+  exit 0
+fi
 if [ -z "$(dpkg --audit 2>/dev/null)" ]; then
   exit 0
 fi
