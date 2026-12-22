@@ -6,6 +6,10 @@
 #
 #   tools/watch/next-part.sh <this run's part or ''> <queued parts a,b,c or ''> <parts file> <success|failure>
 #
+# KERNEL (env): the newer kernel the check saw, if any. It goes last, in a candidate of its own, whatever
+# happened to the others; once a day at most, since one that fails would be built again at each check
+# (about 100 minutes on two runners). Reads the check's own runs with gh.
+#
 # Prints "<next part> <the rest, comma-separated>", or nothing when there is nothing to try.
 set -euo pipefail
 only=$1 queue=$2 parts=$3 result=$4
@@ -14,8 +18,16 @@ if [ -n "$only" ]; then
   echo "${queue%%,*} $( [[ $queue == *,* ]] && echo "${queue#*,}" )"
   exit 0
 fi
-[ "$result" = failure ] || exit 0
-mapfile -t list < <(grep -v '^$' "$parts" | awk '!seen[$0]++')
-[ "${#list[@]}" -ge 2 ] || exit 0
+list=()
+if [ "$result" = failure ]; then
+  mapfile -t list < <(grep -v '^$' "$parts" | awk '!seen[$0]++')
+  [ "${#list[@]}" -ge 2 ] || list=()
+fi
+if [ -n "${KERNEL:-}" ]; then
+  tried=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 100 --json displayTitle,createdAt \
+    -q '[.[] | select((.displayTitle | endswith("(kernel)")) and (.createdAt | fromdate) > now - 72000)] | length') || tried=unknown
+  if [ "$tried" = 0 ]; then list+=(kernel); else echo "the kernel $KERNEL was tried today already ($tried)" >&2; fi
+fi
+[ "${#list[@]}" -ge 1 ] || exit 0
 rest=$(IFS=,; echo "${list[*]:1}")
 echo "${list[0]} $rest"

@@ -55,7 +55,7 @@ fake_tree() {
            "$t/packages/roninos-nvidia/debian" "$t/packages/roninos-nvidia-legacy/debian" "$t/packages/roninos-branding/debian"
   cp tools/watch/update.sh "$t/tools/watch/"
   printf '#!/bin/sh\ncase $1 in 13) echo 620.80.01-1;; 12) echo 580.200.02-1;; esac\n' > "$t/tools/watch/nvidia-newest.sh"
-  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\n' > "$t/tools/nvidia/make-list.sh"
+  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\n[ "$1" != 12 ] || echo "https://x/nvidia-kernel-dkms_$2_amd64.deb 00 $2"\n' > "$t/tools/nvidia/make-list.sh"
   printf '#!/bin/sh\nr=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)\nprintf "# gate\\nhttp://x/libfoo_2.0_amd64.deb 11 2.0\\n" > "$r/mirror/backports.list"\n' > "$t/tools/stack/make-list.sh"
   printf '#!/bin/sh\nprintf "# Firefox\\nhttps://m/firefox_162.0.1~build1_amd64.deb 22 162.0.1~build1\\nhttps://m/firefox-l10n-fr_162.0.1~build1_all.deb 33 162.0.1~build1\\n"\n' > "$t/tools/firefox/make-list.sh"
   chmod +x "$t"/tools/*/*.sh
@@ -94,11 +94,15 @@ fake_tree() {
   grep -qx "  { url = \"https://x/nvidia-kernel-open-dkms_620.80.01-1_amd64.deb\", sha256 = \"$(printf 'd%.0s' $(seq 64))\", dest = \"fetched/nvidia.deb\" }," "$t/versions.toml"
   [ "$(git -C "$t" diff -U0 versions.toml | grep -c '^[-+] *[v{]')" -eq 4 ]
   grep -qx 'version = "620.80.01-1"' "$t/versions.toml"
-  # the 580 branch has nothing patched: it moves alone
+  # the 580 branch has nothing patched, but RoninOS builds its modules from the same file (roninos-modules)
+  printf '\n[files.roninos-modules]\nversion = "580.196.11-1"\nfetch = [\n  { url = "https://x/nvidia-kernel-dkms_580.196.11-1_amd64.deb", sha256 = "%s", dest = "fetched/nvidia-kernel-dkms.deb" },\n]\n' "$(printf 'a%.0s' $(seq 64))" >> "$t/versions.toml"
+  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\necho "https://x/nvidia-kernel-dkms_$2_amd64.deb %s $2"\n' "$(printf 'f%.0s' $(seq 64))" > "$t/tools/nvidia/make-list.sh"
   git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm moved
   run env WATCH_ONLY=nvidia-legacy "$t/tools/watch/update.sh" "$t"
   [ "$status" -eq 0 ]
-  git -C "$t" diff --quiet -- versions.toml packages/nvidia-kernel-open-dkms
+  git -C "$t" diff --quiet -- packages/nvidia-kernel-open-dkms
+  [ "$(git -C "$t" diff -U0 versions.toml | grep -c '^[-+] *[v{]')" -eq 4 ]
+  grep -qx "  { url = \"https://x/nvidia-kernel-dkms_580.200.02-1_amd64.deb\", sha256 = \"$(printf 'f%.0s' $(seq 64))\", dest = \"fetched/nvidia-kernel-dkms.deb\" }," "$t/versions.toml"
 }
 
 @test "the daily check moves Firefox to Mozilla's newest release, and the version of its source code with it" {
@@ -178,6 +182,7 @@ upstream_fake() { # <dir> [WATCH_ONLY]
   (cd "$1" && env WATCH_ONLY="${2:-}" python3 -I -c "
 import sys; sys.path.insert(0, '$src/tools/watch'); import upstream
 upstream.github_latest = lambda url: '999.0.0'
+upstream.github_releases = lambda url: []
 upstream.codeberg_latest = lambda url: '999.0'
 upstream.gnome_latest = lambda url: '${FAKE_GNOME:-999.0}'
 upstream.sid_version = lambda source: '999.0-1'
@@ -198,7 +203,7 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
     grep -qx "$p" "$d/out/watch-parts" || { echo "$p is not watched"; false; }
   done
   grep -q 'game-devices-udev/archive/999.0.tar.gz' "$d/versions.toml"
-  # never moved by the check: a GNOME app's new version is for a person to try
+  # a new series of a GNOME app waits for its first fix release
   ! grep -qx decibels "$d/out/watch-parts" || false
 }
 
@@ -215,28 +220,25 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -qx uv "$d/out/watch-parts"      # it did run and move the rest
 }
 
-@test "a newer kernel, a series without more fixes and a newer Debian image are said, never moved (review of 22 Dec)" {
+@test "what the daily check cannot do for the kernel by itself is said: a release CachyOS lacks, a series that ended" {
   d=$(mktemp -d); cat > "$d/t.py" <<'PY'
 import sys, json; sys.path.insert(0, 'tools/watch'); import upstream as u
-old = 'sha256:' + 'a' * 64
-open(sys.argv[1] + '/image', 'w').write('debian:trixie@' + old)
 open(sys.argv[1] + '/k', 'w').write('[linux]\nversion = "7.3.10"\n[cachyos]\ntag = "cachyos-7.3.10-1"\n')
-def look(tags, org, digest=old):
+def look(tags, org):
     def get(url, accept=None):
         if 'kernel.org' in url:
             return json.dumps({'releases': [{'version': v, 'iseol': e} for v, e in org]}).encode()
         return json.dumps([{'tag_name': t} for t in tags]).encode()
     u.get = get
-    return u.kernel_report(sys.argv[1] + '/k', sys.argv[1] + '/image', lambda: digest)
+    return u.kernel_report(sys.argv[1] + '/k')
 now = ['cachyos-7.4.0-1', 'cachyos-7.3.10-1', 'cachyos-6.18.70-1', 'cachyos-7.4-rc7-1', 'cachyos-7.3.9-1']
-# 22 Dec as it was: nothing to do, 7.4 waits for its third release
 assert look(now, [('7.4', False), ('7.3.10', False), ('6.18.70', False), ('next-20261221', False)]) == []
-assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == ['kernel: cachyos-7.3.10-1 → cachyos-7.3.11-2']
-assert look(['cachyos-7.3.10-2'], [('7.3.10', False)]) == ['kernel: cachyos-7.3.10-1 → cachyos-7.3.10-2']
+# a newer one comes in by itself (tools/watch/kernel.py): nothing for a person
+assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == []
 assert look(now, [('7.3.11', False)]) == ['kernel: kernel.org has 7.3.11, CachyOS not yet (pinned: 7.3.10)']
 assert look(now, [('7.3.10', True)]) == look(now, [('7.4.1', False)]) == ['kernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.10)']
-assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', False)]) == ['kernel, a new series: cachyos-7.3.10-1 → cachyos-7.4.3-1']
-assert look(now, [('7.3.10', False)], 'sha256:' + 'b' * 64)[0].startswith('Debian base image (debian:trixie): sha256:aaaa')
+# ended, and the next one is on its way in
+assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', True)]) == []
 # an answer it cannot read is an error, never "nothing newer"
 for bad in (([], [('7.3.10', False)]), (now, [])):
     try: look(*bad)
@@ -247,20 +249,21 @@ PY
   # could not look: no report, so the workflow leaves the issue as it is
   upstream_fake "$d"
   [ ! -e "$d/out/kernel-report.md" ]
-  [ -s "$d/out/upstream-report.md" ]
+  [ -e "$d/out/upstream-report.md" ]
   grep -q 'elif \[ -e out/kernel-report.md \]; then' .github/workflows/watch.yml
   grep -q 'tools/issue.sh open "$t" out/kernel-issue.md' .github/workflows/watch.yml
 }
 
-@test "a Decibels that needs a libadwaita newer than Debian stable's is not listed to try; one that can be built is" {
+@test "a Decibels that needs a libadwaita newer than Debian stable's is not tried; one that can be built is" {
   # 17 Dec: issue #26 sat open for days over Decibels 49, which no one can build on Debian 13
-  d=$(mktemp -d); upstream_fake "$d"
-  ! grep -q decibels "$d/out/upstream-report.md" || false
+  d=$(mktemp -d); FAKE_GNOME=999.1 upstream_fake "$d"
+  ! grep -q decibels "$d/out/watch-parts" || false
   [ ! -s "$d/out/upstream-skipped.txt" ]           # held is not "could not look": the issue can close
-  d=$(mktemp -d); FAKE_STABLE=1.8.0-1~bpo13+1 upstream_fake "$d"
-  grep -q '^- decibels: 48.0 → 999.0$' "$d/out/upstream-report.md"
+  d=$(mktemp -d); FAKE_GNOME=999.1 FAKE_STABLE=1.8.0-1~bpo13+1 upstream_fake "$d"
+  grep -qx decibels "$d/out/watch-parts"
+  grep -q '^- decibels: 48.0 → 999.1$' "$d/out/watch.md"
   d=$(mktemp -d); FAKE_GNOME=48.1 upstream_fake "$d"   # a fix of the 48 series needs nothing newer
-  grep -q '^- decibels: 48.0 → 48.1$' "$d/out/upstream-report.md"
+  grep -q '^- decibels: 48.0 → 48.1$' "$d/out/watch.md"
 }
 
 @test "stable_version reads Debian's answer: epoch and revision dropped; an answer it cannot read skips the part" {
@@ -649,8 +652,8 @@ SH
 @test "the Firefox step of the check, run as written: opens the issue when held, closes it only when trusted, leaves it otherwise" {
   # audit 8 (16 Dec): the step was only checked by grep
   fake_issue_gh
-  body=$(sed -n '/- name: Say when Firefox is held back/,/- name: List desktop parts/p' .github/workflows/watch.yml \
-         | sed -n '/run: |/,/- name: List desktop parts/p' | sed '1d;$d' | sed 's/^          //')
+  body=$(sed -n '/- name: Say when Firefox is held back/,/- name: Say what the check could not move/p' .github/workflows/watch.yml \
+         | sed -n '/run: |/,/- name: Say what the check could not move/p' | sed '1d;$d' | sed 's/^          //')
   d=$(mktemp -d); mkdir -p "$d/out" "$d/tools"; cp tools/issue.sh "$d/tools/"
   step() { (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$body"); }
   echo "Firefox stays at 162.0.1: the key changed" > "$d/out/firefox-held.md"
@@ -732,7 +735,7 @@ SH
   env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
   [ -e "$b/closed-2" ]
   # no newer desktop part, and every one was looked at
-  step=$(sed -n '/- name: List desktop parts with a newer version/,/- name: Put them on a candidate branch/p' .github/workflows/watch.yml \
+  step=$(sed -n '/- name: Say what the check could not move by itself/,/- name: Put them on a candidate branch/p' .github/workflows/watch.yml \
          | sed -n '/run: |/,$p' | sed '1d;$d' | sed 's/^          //')
   d=$(mktemp -d); mkdir -p "$d/out" "$d/tools"; cp tools/issue.sh "$d/tools/"
   : > "$d/out/upstream-report.md"; echo "hyprland" > "$d/out/upstream-skipped.txt"
@@ -794,7 +797,7 @@ SH
   (cd "$d" && python3 -I -c "
 import sys, urllib.error; sys.path.insert(0, '$src/tools/watch'); import upstream
 def down(*a, **k): raise urllib.error.URLError('down')
-upstream.github_latest = upstream.codeberg_latest = upstream.gnome_latest = down
+upstream.github_latest = upstream.codeberg_latest = upstream.gnome_latest = upstream.github_releases = down
 upstream.sid_version = upstream.sha256 = upstream.registry_digest = upstream.get = down
 sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null 2>&1)
   [ -s "$d/out/upstream-skipped.txt" ]
@@ -1009,7 +1012,7 @@ PY
   # resolve the desktop and tools/stack/make-list.sh finds nothing
   detect=$(sed -n '/^  detect:/,/^  [a-z-]*:$/p' .github/workflows/watch.yml)
   grep -q 'run: tools/kernel/get.sh out/debs' <<<"$detect"
-  grep -q 'actions: read' <<<"$detect"
+  grep -q 'actions: write' <<<"$detect"   # which reads too
   k=$(grep -n 'run: tools/kernel/get.sh' <<<"$detect" | cut -d: -f1)
   u=$(grep -n 'tools/watch/update.sh' <<<"$detect" | cut -d: -f1)
   [ "$k" -lt "$u" ]

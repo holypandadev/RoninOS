@@ -7,10 +7,13 @@ setup() {
   for p in dms danksearch dgop; do dpkg-deb -x "$DEBS"/${p}_*_amd64.deb "$x"; done
 }
 
-@test "dms runs on trixie and is 2.2.0" {
+# versions.toml's version of an entry: the daily check moves it
+pinned() { python3 -I -c 'import sys, tomllib; k, n = sys.argv[1].split("."); print(tomllib.load(open("versions.toml", "rb"))[k][n]["version"])' "$1"; }
+
+@test "dms runs on trixie and is the version pinned" {
   chmod 755 "$x"   # dms refuses to run as root: run it as nobody
   run setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp "$x/usr/bin/dms" version
-  [[ "$output" == *"2.2.0"* ]]
+  [[ "$output" == *"$(pinned files.dms)"* ]]
 }
 
 @test "the shell QML is installed without upstream's Go sources, packaging or tests" {
@@ -32,7 +35,7 @@ setup() {
 @test "dms depends on the UI runtime that RoninOS ships and on its helpers" {
   d=$(dpkg-deb -f "$DEBS"/dms_*_amd64.deb Depends)
   # DMS 2.2 runs its UI in dux-qt-runtime (quickshell as a library, dlopened by dms), not in qs
-  [[ "$d" == *"libdux-qt-runtime0 (>= 0.4.85)"* ]]
+  [[ "$d" == *"libdux-qt-runtime0 (>= $(pinned pkg.dux-qt-runtime))"* ]]
   [[ "$d" != *quickshell* ]]
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")

@@ -6,10 +6,13 @@ setup() {
   x=$(mktemp -d); dpkg-deb -x "$DEBS"/dms-greeter_*_amd64.deb "$x"
 }
 
-@test "the login screen runs on trixie, is 2.2.0 and starts on Hyprland" {
+# versions.toml's version of an entry: the daily check moves it
+pinned() { python3 -I -c 'import sys, tomllib; k, n = sys.argv[1].split("."); print(tomllib.load(open("versions.toml", "rb"))[k][n]["version"])' "$1"; }
+
+@test "the login screen runs on trixie, is the version pinned and starts on Hyprland" {
   run "$x/usr/bin/dms-greeter" version
   [ "$status" -eq 0 ]
-  [[ $output == *2.2.0* ]]
+  [[ $output == *"$(pinned files.dms-greeter)"* ]]
   "$x/usr/bin/dms-greeter" --help | grep -q -- '--command'
 }
 
@@ -24,7 +27,7 @@ setup() {
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'greetd'
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'hyprland'
   # 2.2 runs its UI in dux-qt-runtime, which RoninOS builds (no quickshell)
-  dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'libdux-qt-runtime0 (>= 0.4.85)'
+  dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q "libdux-qt-runtime0 (>= $(pinned pkg.dux-qt-runtime))"
   ! dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q quickshell || false
   # quickshell used to bring Qt's SVG image plugin and hicolor
   dpkg-deb -f "$DEBS"/dms-greeter_*_amd64.deb Depends | grep -q 'qt6-svg-plugins'

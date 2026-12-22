@@ -1,4 +1,5 @@
 name: Daily update check
+run-name: Daily update check${{ inputs.only && format(' ({0})', inputs.only) || '' }}
 
 # Every day: is there a newer Mesa, firmware, Wayland ... in Debian's trixie-backports,
 # or a newer Nvidia driver? If so, RoninOS is built with it on a candidate branch and tested:
@@ -10,6 +11,9 @@ name: Daily update check
 # that fails is tried again one part at a time, each in a run of its own from the newest main,
 # one after the other (tools/watch/next-part.sh): the parts that pass are published, so one bad
 # part holds back only itself.
+# A newer RoninOS kernel (tools/watch/kernel.py) always goes in a candidate of its own, after the others: its
+# build takes about 100 minutes, and a security fix must not wait for it. The Kernel workflow builds it twice,
+# its drivers are built with it (packages/roninos-modules), and the same tests decide.
 on:
   schedule:
     # three times a day, hours apart: GitHub drops scheduled runs when it is busy (12 and 13 Dec
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Try only this part (nvidia, nvidia-legacy, firefox, backports, an app's name)"
+        description: "Try only this part (nvidia, nvidia-legacy, firefox, backports, kernel, an app's name)"
         type: string
         default: ""
       queue:
@@ -40,10 +44,11 @@ jobs:
     if: github.repository == 'holypandadev/RoninOS'
     runs-on: ubuntu-latest
     permissions:
-      actions: read     # the kernel's packages, from main's Kernel run (tools/kernel/get.sh)
+      actions: write    # the kernel's packages, from main's Kernel run (tools/kernel/get.sh); a new kernel's build
       contents: write
       issues: write
     outputs:
+      kernel: ${{ steps.look.outputs.kernel }}
       branch: ${{ steps.push.outputs.branch }}
       parts: ${{ steps.push.outputs.parts }}
     steps:
@@ -67,13 +72,25 @@ jobs:
           RONINOS_DEB_CACHE: out/deb-cache
         run: MIRROR_MISSING_OK=1 tools/build-all.sh >/dev/null
       - name: Look for newer versions
+        id: look
         env:
           GH_TOKEN: ${{ github.token }}
           WATCH_ONLY: ${{ inputs.only }}
         run: |
+          if [ "$WATCH_ONLY" = kernel ]; then
+            mkdir -p out; : > out/watch.md; : > out/watch-parts
+            tools/watch/kernel.py move
+            { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
           tools/build/run.sh env WATCH_ONLY="$WATCH_ONLY" tools/watch/update.sh out/debs
           sudo chown -R "$(id -u):$(id -g)" .
-          # what versions.toml pins by hand: apps, tools and sid rebuilds move; the desktop is listed
+          if [ -z "$WATCH_ONLY" ]; then
+            # only whether one is due: it is tried after today's other updates (the "next" job). GitHub or
+            # CachyOS out of reach leaves it for the next check
+            tools/watch/kernel.py || echo "::warning::could not look for a newer kernel"
+            [ ! -s out/kernel-next ] || echo "kernel=$(cat out/kernel-next)" >> "$GITHUB_OUTPUT"
+          fi
+          # what versions.toml pins by hand: apps, tools and sid rebuilds move; the desktop too, once settled
           tools/watch/upstream.py versions.toml
           { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: Say when Firefox is held back
@@ -91,7 +108,7 @@ jobs:
             tools/issue.sh open "Firefox held back" out/firefox-held.md
           fi
           # otherwise not checked this run (a part alone, Mozilla did not answer): the issue stays as it is
-      - name: List desktop parts with a newer version, for a person to try
+      - name: Say what the check could not move by itself
         if: inputs.only == ''
         # only says it: a GitHub error here must not stop the day's candidate
         continue-on-error: true
@@ -101,7 +118,7 @@ jobs:
         run: |
           t="Desktop parts to update"
           if [ -s out/upstream-report.md ]; then
-            { echo "Newer versions of the desktop's parts. They change what people see, so the daily check does not move them: try them, then move the pin in versions.toml."
+            { echo "Newer versions the daily check refused: a file is not the one its authors published. Look at it before moving the pin in versions.toml."
               echo; cat out/upstream-report.md; } > out/desktop-issue.md
             tools/issue.sh open "$t" out/desktop-issue.md
           elif [ ! -s out/upstream-skipped.txt ]; then
@@ -110,7 +127,7 @@ jobs:
           fi
           t="Kernel to update"
           if [ -s out/kernel-report.md ]; then
-            { echo "The RoninOS kernel, or the Debian image it is built from, has something newer. It may fix a security problem. The daily check does not move them: change kernel/kernel.toml (or tools/base-image) in a pull request, which builds and tests the kernel."
+            { echo "The daily check moves the kernel by itself; this it cannot: change kernel/kernel.toml (or tools/base-image) in a pull request, which builds and tests the kernel."
               echo; cat out/kernel-report.md; } > out/kernel-issue.md
             tools/issue.sh open "$t" out/kernel-issue.md
           elif [ -e out/kernel-report.md ]; then
@@ -129,7 +146,11 @@ jobs:
             REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             tools/watch/push-candidate.sh > out/push.txt
           cat out/push.txt
-          grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
+          grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || { cat out/push.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          # a new kernel: the Kernel workflow builds it, on main's name, and this run's CI and ISO wait for it
+          if [ "$ONLY" = kernel ]; then
+            gh workflow run kernel.yml --ref main -f ref="$(sed -n 's/^branch=//p' out/push.txt)"
+          fi
       - name: Settle the issue of a check that stopped early
         # this one ran to the end
         continue-on-error: true
@@ -256,6 +277,7 @@ jobs:
           ONLY: ${{ inputs.only }}
           QUEUE: ${{ inputs.queue }}
           PARTS: ${{ needs.detect.outputs.parts }}
+          KERNEL: ${{ needs.detect.outputs.kernel }}
           # a failed release is no part's fault (hold says why): only a failed test splits the parts
           RESULT: ${{ (needs.detect.result == 'failure' || needs.iso.result == 'failure' || needs.tests.result == 'failure') && 'failure' || 'success' }}
         run: |
