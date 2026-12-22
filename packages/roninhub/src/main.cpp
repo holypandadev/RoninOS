@@ -144,9 +144,7 @@ int main(int argc, char *argv[])
             if (!app.isEmpty())
                 window->setProperty("currentApp", app);
             window->setProperty("page", page);
-            window->show();
-            window->raise();
-            window->requestActivate();
+            bringForward(window);
         });
         if (!file.isEmpty()) {
             hub->openFile(file);

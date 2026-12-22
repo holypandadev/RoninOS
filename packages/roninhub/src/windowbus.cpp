@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <QWindow>
 
+#include "commands.h"
+
 namespace {
 const QString service = QStringLiteral("org.roninos.Hub");
 const QString path = QStringLiteral("/org/roninos/Hub");
@@ -51,9 +53,23 @@ void WindowBus::Show(const QString &page, const QString &activationToken)
     // On Wayland a window may only take the focus with the token of the launch that asked.
     if (!activationToken.isEmpty())
         qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
-    m_window->show();
-    m_window->raise();
-    m_window->requestActivate();
+    bringForward(m_window);
+}
+
+void bringForward(QWindow *window)
+{
+    // Not show(): that also asks to leave maximized, and Hyprland, which tells every window it is
+    // maximized, takes it as a request to switch.
+    if (window->windowStates() & Qt::WindowMinimized)
+        window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+    window->setVisible(true);
+    // Hyprland gives no app the focus it asks for (misc:focus_on_activate is off), and RoninOS keeps
+    // minimized windows on a hidden workspace: hyprctl gets it, and the window comes back.
+    if (!window->isActive() && qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE"))
+        ProcessCommands().start(QStringLiteral("hyprctl"), {QStringLiteral("dispatch"),
+                                                            QStringLiteral("hl.dsp.focus({ window = \"class:org.roninos.Hub\" })")});
+    window->raise();
+    window->requestActivate();
 }
 
 bool showInRunning(const QString &page)

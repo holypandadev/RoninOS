@@ -1,3 +1,11 @@
+roninhub (0.1.31) trixie; urgency=medium
+
+  * Opening a page of a RoninHub already open (`roninhub --page`, or a click
+    on one of its notices) no longer switches its window between maximized
+    and floating, and brings it back when it is minimized or behind others.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 15:37:19 -0400
+
 roninhub (0.1.30) trixie; urgency=medium
 
   * New page, "About this System": the RoninOS logo, the versions of RoninOS,
