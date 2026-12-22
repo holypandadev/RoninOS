@@ -3,6 +3,8 @@ roninhub (0.1.31) trixie; urgency=medium
   * Opening a page of a RoninHub already open (`roninhub --page`, or a click
     on one of its notices) no longer switches its window between maximized
     and floating, and brings it back when it is minimized or behind others.
+  * The check for packages a power cut left half installed no longer delays the
+    login screen: 4 thousandths of a second instead of 0.34 s.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 15:37:19 -0400
 

@@ -153,18 +153,36 @@ teardown() { rm -rf "$T"; }
   [ ! -e "$RONINHUB_STATE_DIR/kernel-kept" ]
 }
 
-@test "boot repair: a clean dpkg does nothing" {
+# dpkg's records: what the repair reads first
+records() { mkdir -p "$T/dpkg/updates"; printf 'Package: a\nStatus: %s\nVersion: 1\n\nPackage: b\nStatus: deinstall ok config-files\n\n' "$1" > "$T/dpkg/status"; export RONINHUB_DPKG_DIR=$T/dpkg; }
+
+# the login screen waits for it at every start, and dpkg --audit reads every package's files (0.34 s, 22 Dec)
+@test "boot repair: with every package whole it runs nothing, not even dpkg" {
+  records "hold ok installed"
   run "$R"
   [ "$status" -eq 0 ]
-  [ "$(cat "$LOG")" = "dpkg --audit" ]
+  [ ! -s "$LOG" ]
 }
 
-@test "boot repair: a half-configured package after a power cut gets finished" {
+@test "boot repair: a package after a power cut gets finished, whatever state it was left in" {
   export DPKG_AUDIT="The following packages are only half configured: bash"
+  for st in "install ok half-configured" "install ok unpacked" "install reinstreq half-installed" "install ok triggers-pending" "install reinstreq installed"; do
+    records "$st"; : > "$LOG"
+    run "$R"
+    [ "$status" -eq 0 ]
+    grep -qx 'dpkg --configure -a' "$LOG" || { echo "nothing done for: $st"; false; }
+    grep -qx 'apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove -f install' "$LOG"
+  done
+}
+
+@test "boot repair: records dpkg had not finished writing, or none, are never taken for whole" {
+  export DPKG_AUDIT="something"
+  records "install ok installed"; echo x > "$T/dpkg/updates/0001"
   run "$R"
-  [ "$status" -eq 0 ]
   grep -qx 'dpkg --configure -a' "$LOG"
-  grep -qx 'apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove -f install' "$LOG"
+  : > "$LOG"; rm "$T/dpkg/status" "$T/dpkg/updates/0001"
+  run "$R"
+  grep -qx 'dpkg --audit' "$LOG"
 }
 
 # systemd's system-update-cleanup.service runs after system-update.target and reboots: the
