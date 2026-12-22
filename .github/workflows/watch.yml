@@ -44,7 +44,7 @@ jobs:
     if: github.repository == 'holypandadev/RoninOS'
     runs-on: ubuntu-latest
     permissions:
-      actions: write    # the kernel's packages, from main's Kernel run (tools/kernel/get.sh); a new kernel's build
+      actions: read     # the kernel's packages, from main's Kernel run (tools/kernel/get.sh)
       contents: write
       issues: write
     outputs:
@@ -146,11 +146,7 @@ jobs:
             REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             tools/watch/push-candidate.sh > out/push.txt
           cat out/push.txt
-          grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || { cat out/push.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
-          # a new kernel: the Kernel workflow builds it, on main's name, and this run's CI and ISO wait for it
-          if [ "$ONLY" = kernel ]; then
-            gh workflow run kernel.yml --ref main -f ref="$(sed -n 's/^branch=//p' out/push.txt)"
-          fi
+          grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Settle the issue of a check that stopped early
         # this one ran to the end
         continue-on-error: true
@@ -160,6 +156,21 @@ jobs:
         run: |
           tools/issue.sh close "Daily check stopped before testing anything" \
             "A later check ran to the end: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  # a new kernel: the Kernel workflow builds it, on main's name, and this run's CI and ISO wait for it
+  # (tools/kernel/get.sh). A job of its own: detect builds every package and may not start workflows.
+  kernel:
+    needs: detect
+    if: needs.detect.outputs.branch != '' && inputs.only == 'kernel'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Build the candidate's kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.detect.outputs.branch }}
+        run: gh workflow run kernel.yml -R "$GITHUB_REPOSITORY" --ref main -f ref="$BRANCH"
 
   iso:
     needs: detect

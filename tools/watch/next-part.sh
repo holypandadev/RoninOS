@@ -8,7 +8,8 @@
 #
 # KERNEL (env): the newer kernel the check saw, if any. It goes last, in a candidate of its own, whatever
 # happened to the others; once a day at most, since one that fails would be built again at each check
-# (about 100 minutes on two runners). Reads the check's own runs with gh.
+# (about 100 minutes on two runners). A cancelled run was no try: GitHub keeps one run waiting per group and
+# drops it when another check comes. Reads the check's own runs with gh.
 #
 # Prints "<next part> <the rest, comma-separated>", or nothing when there is nothing to try.
 set -euo pipefail
@@ -24,8 +25,8 @@ if [ "$result" = failure ]; then
   [ "${#list[@]}" -ge 2 ] || list=()
 fi
 if [ -n "${KERNEL:-}" ]; then
-  tried=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 100 --json displayTitle,createdAt \
-    -q '[.[] | select((.displayTitle | endswith("(kernel)")) and (.createdAt | fromdate) > now - 72000)] | length') || tried=unknown
+  tried=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 100 --json displayTitle,createdAt,conclusion \
+    -q '[.[] | select((.displayTitle | endswith("(kernel)")) and .conclusion != "cancelled" and (.createdAt | fromdate) > now - 72000)] | length') || tried=unknown
   if [ "$tried" = 0 ]; then list+=(kernel); else echo "the kernel $KERNEL was tried today already ($tried)" >&2; fi
 fi
 [ "${#list[@]}" -ge 1 ] || exit 0

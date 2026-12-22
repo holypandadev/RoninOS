@@ -1012,7 +1012,7 @@ PY
   # resolve the desktop and tools/stack/make-list.sh finds nothing
   detect=$(sed -n '/^  detect:/,/^  [a-z-]*:$/p' .github/workflows/watch.yml)
   grep -q 'run: tools/kernel/get.sh out/debs' <<<"$detect"
-  grep -q 'actions: write' <<<"$detect"   # which reads too
+  grep -q 'actions: read' <<<"$detect"
   k=$(grep -n 'run: tools/kernel/get.sh' <<<"$detect" | cut -d: -f1)
   u=$(grep -n 'tools/watch/update.sh' <<<"$detect" | cut -d: -f1)
   [ "$k" -lt "$u" ]
