@@ -6,12 +6,12 @@ on:
     # what goes into the packages too: a passing run here is what publishes them (publish.yml)
     paths: ["live/**", "packages/**", "versions.toml", "mirror/**", "tools/build-package.sh", "tools/build-all.sh", "tools/mirror.sh",
             "tools/fetch-pinned", "tools/publish-apt.sh", "kernel/**", "tools/kernel/**", "tools/base-image", "tools/pull-base", "tools/build/**", "tests/vm/**", "tests/iso.bats",
-            "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/iso-build.yml", ".github/workflows/publish.yml"]
+            "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/iso-build.yml", ".github/workflows/publish.yml", ".github/workflows/kernel.yml"]
   # a pull request proves the same before it is merged
   pull_request:
     paths: ["live/**", "packages/**", "versions.toml", "mirror/**", "tools/build-package.sh", "tools/build-all.sh", "tools/mirror.sh",
             "tools/fetch-pinned", "tools/publish-apt.sh", "kernel/**", "tools/kernel/**", "tools/base-image", "tools/pull-base", "tools/build/**", "tests/vm/**", "tests/iso.bats",
-            "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/iso-build.yml", ".github/workflows/publish.yml"]
+            "tests/vm.bats", ".github/workflows/iso.yml", ".github/workflows/iso-build.yml", ".github/workflows/publish.yml", ".github/workflows/kernel.yml"]
   workflow_dispatch:
   # the daily check (watch.yml) runs it on its candidate branch
   workflow_call:

@@ -337,3 +337,66 @@ SH
   job tested | grep -qF '[ "$(cat out/kernel/kernel.key)" = "$KEY" ] ||'
   job tested | grep -qxF '          name: kernel-${{ needs.key.outputs.key }}'
 }
+
+@test "main's one kernel build is compared with the pull request's, and a change to that check runs the ISO that publishes it" {
+  # main's first own kernel was right and still refused (run 51001034030): download-artifact makes a
+  # folder for each artifact of a pattern only when it finds more than one, and main builds one
+  t=$BATS_TEST_TMPDIR; mkdir -p "$t/bin"
+  python3 - "$t" <<'PY'
+import re, sys
+t = sys.argv[1]
+job = open(".github/workflows/kernel.yml").read().split("\n  same:\n")[1]
+steps = re.split(r"\n      - ", job)[1:]
+with open(f"{t}/downloads", "w") as f:
+    for s in steps:
+        if "actions/download-artifact@" in s:
+            f.write("|".join((re.findall(rf"^{k}: (.*)$", s, re.M) or [""])[0]
+                             for k in (" +name", " +pattern", " +path", " +if")) + "\n")
+step = [s for s in steps if "tools/kernel/same.sh" in s]
+assert len(step) == 1
+open(f"{t}/step.sh", "w").write(re.sub(r"^ {10}", "", step[0].split("        run: |\n")[1], flags=re.M))
+# only an ISO run publishes: a change to how the kernel is built must have one
+on = open(".github/workflows/iso.yml").read().split("\nworkflow_dispatch:")[0].split("\npermissions:")[0]
+assert on.count('".github/workflows/kernel.yml"') == 2
+PY
+  # the artifacts of a run, and the action's own rule for where each one goes (v8.0.2, download-artifact.ts)
+  art() { mkdir -p "$1"; echo "$2" > "$1/k.deb"; echo k > "$1/kernel.key"; (cd "$1" && sha256sum k.deb > SHA256SUMS); }
+  download() {
+    local n p d c i a found
+    while IFS='|' read -r n p d c; do
+      i=0
+      for a in "$@"; do
+        n=${n//"\${{ fromJSON(needs.key.outputs.copies)[$i] }}"/$a}; d=${d//"\${{ fromJSON(needs.key.outputs.copies)[$i] }}"/$a}
+        i=$((i + 1))
+      done
+      if [ -n "$c" ]; then [ "$c" = 'fromJSON(needs.key.outputs.copies)[1] != null' ]; [ $# -gt 1 ] || continue; fi
+      n=${n//'${{ needs.key.outputs.key }}'/k} p=${p//'${{ needs.key.outputs.key }}'/k} d=${d//'${{ needs.key.outputs.key }}'/k}
+      if [ -n "$n" ]; then mkdir -p "$d"; cp "$t/run/$n"/* "$d/"
+      else
+        found=("$t/run/"$p)
+        for a in "${found[@]}"; do
+          if [ ${#found[@]} -eq 1 ]; then mkdir -p "$d"; cp "$a"/* "$d/"; else mkdir -p "$d/${a##*/}"; cp "$a"/* "$d/${a##*/}/"; fi
+        done
+      fi
+    done < "$t/downloads"
+  }
+  cat > "$t/bin/gh" <<'SH'
+#!/bin/bash
+if [ "$1" = api ]; then echo 5; exit; fi
+while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done
+mkdir -p "$d" && cp "$PR_KERNEL"/* "$d/"
+SH
+  chmod +x "$t/bin/gh"; root=$PWD
+  same() {
+    rm -rf "$t/w"; mkdir -p "$t/w"; ln -s "$root/tools" "$t/w/tools"; cd "$t/w"; m=$1; shift; download "$@"
+    PATH="$t/bin:$PATH" PR_KERNEL="$t/pr" KEY=k MAIN=$m GITHUB_REPOSITORY=o/r run bash -e "$t/step.sh"; cd "$root"
+  }
+  art "$t/pr" same; art "$t/run/kernel-k-main" same
+  same true main; echo "$output"; [ "$status" -eq 0 ]; cmp "$t/w/out/kernel/k.deb" "$t/pr/k.deb"
+  art "$t/run/kernel-k-main" other
+  same true main; [ "$status" -ne 0 ]; [ ! -e "$t/w/out/kernel" ]
+  rm -r "$t/run"; art "$t/run/kernel-k-a" same; art "$t/run/kernel-k-b" same
+  same false a b; echo "$output"; [ "$status" -eq 0 ]; [ -e "$t/w/out/kernel/k.deb" ]
+  art "$t/run/kernel-k-b" other
+  same false a b; [ "$status" -ne 0 ]; [ ! -e "$t/w/out/kernel" ]
+}
