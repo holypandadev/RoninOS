@@ -132,8 +132,18 @@ private slots:
         QCOMPARE(DiskJobs::unmount("games").message, QStringLiteral("My Games is in use by tst_diskjobs. Close it and try again."));
         QCOMPARE(log(), before);
         QVERIFY(isMountPoint(media("My-Games")));
+        // bwrap is only an app's sandbox: named when nothing else is
+        QVERIFY(QFile::copy(QStandardPaths::findExecutable("sleep"), p("bwrap")));
+        QProcess sandbox;
+        sandbox.setWorkingDirectory(media("My-Games"));
+        sandbox.start(p("bwrap"), {"60"});
+        QVERIFY(sandbox.waitForStarted());
+        QCOMPARE(DiskJobs::unmount("games").message, QStringLiteral("My Games is in use by tst_diskjobs. Close it and try again."));
         open.close();
         QVERIFY(open.remove());
+        QCOMPARE(DiskJobs::unmount("games").message, QStringLiteral("My Games is in use by bwrap. Close it and try again."));
+        sandbox.kill();
+        QVERIFY(sandbox.waitForFinished());
         QVERIFY(DiskJobs::unmount("games").ok);
     }
     void mount_at_start_writes_fstab_and_off_puts_it_back()
