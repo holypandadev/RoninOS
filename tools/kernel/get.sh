@@ -6,7 +6,8 @@
 # one main's own run built. A pull request publishes nothing: any run of this repository will do, or
 # its own commit's (a fork's that changes the kernel). A branch name proves nothing: a fork's branch can
 # be called main too, so the run must be of this repository (audit of PR 85).
-# While the Kernel workflow is still building it (about 100 minutes), this waits, up to 5 hours.
+# While the Kernel workflow is still building it (about 100 minutes), this waits, up to 2 h 30: the packages
+# job of ci.yml ends at 4 hours and its tests need the rest. An error from GitHub is a "not yet".
 #   tools/kernel/get.sh <out>      GH_TOKEN, GITHUB_REPOSITORY; SHA: the commit; EVENT: pull_request
 #                                  in one, anything else (push, or nothing in the daily check) takes main's
 set -euo pipefail
@@ -25,13 +26,17 @@ else
   from='.head_branch == "main" and .head_repository_id == .repository_id'
   runs='.head_branch == "main" and .head_repository.id == .repository.id'
 fi
-id='' idle=0
-for _ in $(seq 150); do
-  id=$(gh api "repos/$repo/actions/artifacts?name=kernel-$key&per_page=100" \
-         -q "[.artifacts[] | select(.expired | not) | .workflow_run | select($from)] | first | .id // \"\"")
+id='' idle=0 errors=0
+# ask <api path> <query>: GitHub's answer, or a failure; the fifth in a row ends the wait
+ask() { gh api "$1" -q "$2"; }
+again() { errors=$((errors + 1)); [ "$errors" -lt 5 ] || die "GitHub does not answer ($errors errors in a row)"; sleep 120; }
+for _ in $(seq 75); do
+  id=$(ask "repos/$repo/actions/artifacts?name=kernel-$key&per_page=100" \
+         "[.artifacts[] | select(.expired | not) | .workflow_run | select($from)] | first | .id // \"\"") || { again; continue; }
   [ -z "$id" ] || break
-  building=$(gh api "repos/$repo/actions/workflows/kernel.yml/runs?per_page=100" \
-               -q "[.workflow_runs[] | select(.status != \"completed\") | select($runs)] | first | .id // \"\"")
+  building=$(ask "repos/$repo/actions/workflows/kernel.yml/runs?per_page=100" \
+               "[.workflow_runs[] | select(.status != \"completed\") | select($runs)] | first | .id // \"\"") || { again; continue; }
+  errors=0
   if [ -n "$building" ]; then
     idle=0; echo "kernel-get: waiting for the Kernel run $building"
   else

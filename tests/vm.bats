@@ -20,6 +20,7 @@ setup() { [ -n "${SELFTEST_ISO:-}" ] || skip "set SELFTEST_ISO to a self-test IS
   # knows) and links in shared folders are protected
   jq -e '.wifi_country == "US"' out/vm/idle.json >/dev/null
   jq -e '.protected_links == "1 1"' out/vm/idle.json >/dev/null
+  jq -e '.sched_ext == "ok"' out/vm/idle.json >/dev/null
   # Captures the self-test asked for: the terminal showing fastfetch, and RoninHub open.
   [ -s out/vm/shot-terminal.png ]
   [ -s out/vm/shot-roninhub.png ]
