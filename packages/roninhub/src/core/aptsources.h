@@ -22,6 +22,10 @@ QString sourceStem(const QString &file);
 // False for RoninOS's and Debian's own source files.
 bool isExternalSourceFile(const QString &fileName);
 
+// How the names of the lists apt downloads from a source's URL start: "deb.debian.org_debian_" for
+// http://deb.debian.org/debian. Empty for something that is no URL.
+QString aptListPrefix(const QString &url);
+
 // Files present after an install that were not there before.
 QStringList newFiles(const QStringList &before, const QStringList &after);
 

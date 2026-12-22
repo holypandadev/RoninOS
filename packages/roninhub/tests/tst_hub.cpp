@@ -750,7 +750,8 @@ private slots:
     // setOnlineProbe here: where this runs with a network, NetworkManager's word is "online".
     // independent audit of main 2026-12-16: a refresh the helper turned away because it was busy (an
     // app or the driver installing, two users' timers at once) is no failed check: the bar keeps
-    // the last check's word, and the timer's check doesn't end in failure (no restart loop).
+    // the last check's word. The timer's check does end in failure, so its service tries again in
+    // minutes, not at the next turn of the timer (review of #52).
     void a_refresh_refused_as_busy_is_no_failure()
     {
         const QString status = stateDir.path() + "/busy/updates.json";
@@ -770,7 +771,41 @@ private slots:
         QCOMPARE(readStatus(status).value("checked").toInteger(), qint64(1765900000));
         QCOMPARE(readStatus(status).value("failed").toBool(), false);
         QCOMPARE(hub->listFailed(), false);
+        QCOMPARE(hub->checkTurnedAway(), true);   // the timer's service tries again soon
         QVERIFY(!hub->updatesError().contains("internet"));
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_VERIFY(readStatus(status).value("checked").toInteger() > qint64(1765900000));
+        QCOMPARE(hub->checkTurnedAway(), false);
+    }
+    // review of #52: a good check still waiting for its list (another reading was under way) was
+    // forgotten when the next one was turned away as busy
+    void a_busy_refusal_never_forgets_a_good_check_waiting_for_its_list()
+    {
+        const QString status = stateDir.path() + "/busy3/updates.json";
+        QDir().mkpath(stateDir.path() + "/busy3");
+        {
+            QFile f(status);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"count":2,"restart":false,"checked":1765900000,"failed":false,"offline":false})");
+        }
+        wireRestart();
+        hub->setStatusFile(status);
+        hub->load();
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        fp->updatesDelayMs = 1000;   // still being read while both checks end
+        hub->refreshUpdateList();
+        hub->checkUpdates();
+        Job *good = debs->jobs.last();
+        good->finish(true);
+        QCoreApplication::sendPostedEvents(good);
+        hub->checkUpdates();
+        Job *busy = debs->jobs.last();
+        QVERIFY(busy != good);
+        busy->finish(false, "RoninHub is busy with another task.", "Busy");
+        QCoreApplication::sendPostedEvents(busy);
+        QTRY_VERIFY(read.count() > 0);
+        QTRY_VERIFY(readStatus(status).value("checked").toInteger() > qint64(1765900000));
     }
     // review of lab/roninhub-audit8: a busy refusal after a check that really failed kept the bar's
     // word but cleared the page's "Couldn't check for updates": no check changes nothing

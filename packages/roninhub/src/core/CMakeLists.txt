@@ -10,5 +10,5 @@ add_library(roninhub-core STATIC
     commands.h commands.cpp desktopsettings.h desktopsettings.cpp
     desktopentries.h desktopentries.cpp pcsettings.h pcsettings.cpp jsonfile.h jsonfile.cpp notifier.h notifier.cpp imagenetwork.h imagenetwork.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${RONINHUB_VERSION}")
 target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus Qt6::Network AppStreamQt PRIVATE PkgConfig::FLATPAK)

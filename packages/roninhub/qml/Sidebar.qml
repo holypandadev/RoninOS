@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import RoninHub
 import RoninHub.Core
 
-// Logo, search, the Store and This PC pages, and this PC's state. Narrow windows get a rail of
+// Logo, search, the Store and This PC pages, and RoninHub's version. Narrow windows get a rail of
 // icons: search opens as a field beside it.
 Rectangle {
     id: root
@@ -194,95 +194,63 @@ Rectangle {
         }
     }
 
-    // This PC: its system, whether it is up to date, and a restart when one is needed.
-    Rectangle {
+    // At the foot: RoninHub's version, and a restart above it when one is needed.
+    Column {
         objectName: "thisPc"
         visible: !root.compact
         anchors.left: parent.left; anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 14
-        height: pcColumn.height + 26
-        radius: 14
-        color: Theme.card
-        border.color: Hub.restartReason !== "" ? Theme.warnLine : Theme.line
-        Column {
-            id: pcColumn
-            x: 14; y: 13
-            width: parent.width - 28
-            spacing: 6
-            Row {
-                spacing: 6
-                width: parent.width
-                Icon { name: "sparkle"; size: 13; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-                Text { textFormat: Text.PlainText; text: "This PC"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12; width: parent.width - 19; elide: Text.ElideRight }
-            }
-            Text { textFormat: Text.PlainText; text: Hub.osName; width: parent.width; elide: Text.ElideRight; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-            Row {
-                spacing: 7
-                width: parent.width
-                Rectangle {
-                    width: 6; height: 6; radius: 3
-                    color: Hub.restartReason !== "" ? Theme.warn : Hub.updateCount > 0 ? Theme.accent
-                         : Hub.updatesError !== "" ? Theme.muted : Theme.ok
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    width: parent.width - 13
-                    elide: Text.ElideRight
-                    color: Hub.restartReason !== "" ? Theme.warn : Theme.muted
-                    font.family: Theme.font
-                    font.pixelSize: 13
-                    text: Hub.restartReason !== "" ? "Restart needed"
-                        : Hub.updatesState === "updating" ? "Updating"
-                        : Hub.systemStaged ? "Update ready for the next restart"
-                        : Hub.updateCount === 1 ? "1 update available"
-                        : Hub.updateCount > 1 ? Hub.updateCount + " updates available"
-                        : Hub.updatesError !== "" ? "Couldn't check for updates"
-                        : "Up to date"
-                }
-            }
-            Item {
-                visible: Hub.restartReason !== ""
-                width: parent.width
-                height: 40
-                PillButton {
-                    objectName: "restartButton"
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    small: true
-                    kind: "primary"
-                    iconName: "restart"
-                    text: "Restart"
-                    onClicked: restartAsk.open()
-                    PlainToolTip { objectName: "restartTip"; visible: parent.hovered; text: Hub.restartReason; delay: 400 }
-                }
-            }
+        anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.bottomMargin: 14
+        spacing: 12
+        PillButton {
+            objectName: "restartButton"
+            visible: Hub.restartReason !== ""
+            width: parent.width
+            small: true
+            kind: "primary"
+            iconName: "restart"
+            text: "Restart"
+            onClicked: restartAsk.open()
+            PlainToolTip { objectName: "restartTip"; visible: parent.hovered; text: Hub.restartReason; delay: 400 }
+        }
+        Text {
+            objectName: "hubVersion"
+            textFormat: Text.PlainText
+            x: 12   // in line with the pages' icons
+            width: parent.width - 12
+            elide: Text.ElideRight
+            text: "RoninHub " + Hub.version
+            color: Theme.muted
+            font.family: Theme.font
+            font.pixelSize: 11
         }
     }
-    // The rail's version: a dot, or a restart button when one is needed.
+    // The rail's: the number alone, or a restart button when one is needed.
+    Text {
+        objectName: "hubVersionRail"
+        textFormat: Text.PlainText
+        visible: root.compact && Hub.restartReason === ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        text: Hub.version
+        color: Theme.muted
+        font.family: Theme.font
+        font.pixelSize: 11
+    }
     AbstractButton {
         objectName: "thisPcRail"
-        visible: root.compact
+        visible: root.compact && Hub.restartReason !== ""
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 14
         width: 44; height: 44
         hoverEnabled: true
-        enabled: Hub.restartReason !== ""
-        Accessible.name: Hub.restartReason !== "" ? "Restart" : "This PC"
+        Accessible.name: "Restart"
         onClicked: restartAsk.open()
-        PlainToolTip { objectName: "restartTip"; visible: parent.hovered && Hub.restartReason !== ""; text: Hub.restartReason }
-        background: Rectangle { radius: 12; color: Hub.restartReason !== "" ? Theme.accentTint : Theme.card; border.color: Theme.line }
-        contentItem: Item {
-            Icon { visible: Hub.restartReason !== ""; anchors.centerIn: parent; name: "restart"; size: 18; color: Theme.accentText }
-            Rectangle {
-                visible: Hub.restartReason === ""
-                anchors.centerIn: parent
-                width: 8; height: 8; radius: 4
-                color: Hub.updateCount > 0 ? Theme.accent : Theme.ok
-            }
-        }
+        PlainToolTip { objectName: "restartTip"; visible: parent.hovered; text: Hub.restartReason }
+        background: Rectangle { radius: 12; color: Theme.accentTint; border.color: Theme.line }
+        contentItem: Item { Icon { anchors.centerIn: parent; name: "restart"; size: 18; color: Theme.accentText } }
     }
     // Restarting closes every app without asking it to save: one more click, with that said.
     // An update or driver that needs a restart asks at once, wherever the person is in the app.

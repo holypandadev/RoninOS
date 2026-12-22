@@ -1142,7 +1142,6 @@ private slots:
         hub->setCommands(commands);
         hub->setRestartState(state.path() + "/restart", "b1");
         QCoreApplication::processEvents();
-        QVERIFY(shownTexts().contains("Restart needed"));
         QQuickItem *button = find("restartButton");
         QVERIFY(button && shown(button));
         QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
@@ -1425,25 +1424,31 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!shown(find("filter-sources")));
     }
-    void this_pc_texts_stay_inside_the_card()
+    // The owner's choice: RoninHub's own version, small, at the foot, with no box and no RoninOS
+    // version. It is the package's, read here from its changelog.
+    void the_sidebar_foot_says_roninhubs_version()
     {
-        qputenv("RONINHUB_OS_RELEASE", FIXTURES "/os/long-os-release");
+        QFile log(QStringLiteral(FIXTURES "/../../debian/changelog"));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QString version = QString::fromUtf8(log.readLine()).section('(', 1).section(')', 0, 0);
+        QVERIFY(!version.isEmpty());
         open(false);
-        qunsetenv("RONINHUB_OS_RELEASE");
-        QQuickItem *card = find("thisPc");
-        QVERIFY(shown(card));
-        QList<QQuickItem *> todo{card};
-        int texts = 0;
-        while (!todo.isEmpty()) {
-            QQuickItem *i = todo.takeLast();
-            todo << i->childItems();
-            if (!i->property("text").isValid() || !i->property("elide").isValid())
-                continue;
-            ++texts;
-            const QRectF r = i->mapRectToItem(card, QRectF(0, 0, i->width(), i->height()));
-            QVERIFY2(r.right() <= card->width() - 12, qPrintable(i->property("text").toString()));
-        }
-        QVERIFY(texts >= 3);
+        window->resize(1280, 800);
+        QCoreApplication::processEvents();
+        QQuickItem *foot = find("hubVersion");
+        QVERIFY(foot && shown(foot));
+        QCOMPARE(foot->property("text").toString(), "RoninHub " + version);
+        QVERIFY(foot->property("implicitWidth").toReal() <= foot->width());
+        const QPointF at = foot->mapToScene(QPointF(0, foot->height()));
+        QVERIFY2(at.x() < 40 && at.y() > 770 && at.y() <= 790, qPrintable(QStringLiteral("%1,%2").arg(at.x()).arg(at.y())));
+        QVERIFY(!shown(find("restartButton")));
+        window->resize(900, 700);   // the rail: the number alone, whole
+        QCoreApplication::processEvents();
+        QVERIFY(!shown(foot));
+        QQuickItem *rail = find("hubVersionRail");
+        QVERIFY(rail && shown(rail));
+        QCOMPARE(rail->property("text").toString(), version);
+        QVERIFY(rail->mapToScene(QPointF(0, 0)).x() >= 0 && rail->mapToScene(QPointF(rail->width(), 0)).x() <= 72);
     }
 
     void pill_button_label_is_centred()

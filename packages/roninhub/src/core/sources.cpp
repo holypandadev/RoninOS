@@ -49,13 +49,14 @@ bool runAsApt(QProcess &p, const QString &ownedDir = {})
 }
 
 // Signed with RoninOS's key, as sqv (apt's own verifier in trixie) sees it: an InRelease, or a
-// Release with its Release.gpg beside it. Only sqv's exit code counts.
-bool signedByRoninos(const QString &path)
+// Release with its Release.gpg beside it. Only sqv's exit code counts. `room`: where a folder for the
+// signed text can go.
+bool signedByRoninos(const QString &path, const QString &room)
 {
     const QString keyring = qEnvironmentVariable("RONINHUB_RONINOS_KEYRING", QStringLiteral("/usr/share/keyrings/roninos-archive-keyring.pgp"));
     const QString sqv = qEnvironmentVariable("RONINHUB_SQV", QStringLiteral("/usr/bin/sqv"));
     QStringList args{QStringLiteral("--keyring"), keyring};
-    QTemporaryDir out;   // sqv writes the signed text to a file it creates (never an existing one)
+    QTemporaryDir out(room + QStringLiteral("/roninhub-XXXXXX"));   // sqv writes the signed text to a file it creates (never an existing one)
     if (path.endsWith(QLatin1String("_InRelease"))) {
         if (!out.isValid())
             return false;
@@ -83,7 +84,9 @@ bool signedByRoninos(const QString &path)
 // RoninOS's key (independent audit of main 2026-12-16)
 bool isRoninosRelease(const QString &path)
 {
-    return saysRoninos(path) && signedByRoninos(path);
+    // sqv fails the same for a bad signature and for a full disk, and /tmp is in memory and small: one
+    // that fails there is checked again in /var/tmp, on the disk (review of #52)
+    return saysRoninos(path) && (signedByRoninos(path, QDir::tempPath()) || signedByRoninos(path, QStringLiteral("/var/tmp")));
 }
 
 // The list-file prefixes ("host_path_") of RoninOS's sources in the apt lists directory.

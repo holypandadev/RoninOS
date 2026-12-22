@@ -1,3 +1,21 @@
+roninhub (0.1.28) trixie; urgency=medium
+
+  * The automatic check tries again in minutes when RoninHub was busy, and a
+    check that went well is never forgotten because the next one was turned
+    away.
+  * An app source removed in RoninHub no longer keeps a RoninOS app from being
+    installed until the next check for updates.
+  * A refused signature on RoninOS's source is never taken for a missing
+    connection because another source on the same site couldn't be reached.
+  * A full /tmp no longer hides RoninOS's own apps.
+  * An update ready for the restart keeps its sources when a later download
+    fails, and RoninHub doesn't restart when it can't tell whether something
+    is holding it off.
+  * The foot of the sidebar says RoninHub's own version, small and with no box,
+    and `roninhub --version` tells the package's version.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 07:19:36 -0400
+
 roninhub (0.1.27) trixie; urgency=medium
 
   * the kernel RoninHub never removes is RoninOS's own (linux-image-roninos,

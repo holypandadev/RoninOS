@@ -89,7 +89,7 @@ const QDBusArgument &operator>>(const QDBusArgument &a, FakeInhibitor &i)
     a.endStructure();
     return a;
 }
-class FakeLogind : public QObject
+class FakeLogind : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.login1.Manager")
@@ -97,9 +97,17 @@ public:
     // set from the test's thread, read on this object's own (logind answers from another process:
     // the helper's blocking call is answered while its thread waits)
     void set(const QList<FakeInhibitor> &l) { QMutexLocker lock(&mutex); inhibitors = l; }
+    void setFails(bool on) { QMutexLocker lock(&mutex); fails = on; }
 public slots:
-    Q_SCRIPTABLE QList<FakeInhibitor> ListInhibitors() { QMutexLocker lock(&mutex); return inhibitors; }
+    Q_SCRIPTABLE QList<FakeInhibitor> ListInhibitors()
+    {
+        QMutexLocker lock(&mutex);
+        if (fails)
+            sendErrorReply(QDBusError::NoReply, QStringLiteral("too busy"));
+        return inhibitors;
+    }
 private:
+    bool fails = false;
     QMutex mutex;
     QList<FakeInhibitor> inhibitors;
 };
@@ -515,6 +523,82 @@ private slots:
         QVERIFY2(text(state.path() + "/apt.log").contains("--no-remove"), qPrintable(text(state.path() + "/apt.log")));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // review of #52: the sources of the update already staged were deleted before the new ones were
+    // moved in place; when that move failed, the staged update stayed without its sources
+    void a_download_that_cannot_place_its_sources_keeps_the_staged_ones()
+    {
+        const QString sources = state.path() + "/staged-sources.d";
+        const auto put = [](const QString &path, const QByteArray &data) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(data);
+        };
+        const QString apt = fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::Append));
+        // the copy is gone when the download ends: the move fails
+        script.write("case \"$*\" in *\"-y -d \"*) rm -rf '" + QFile::encodeName(sources) + ".new';; esac\n");
+        script.close();
+        QTemporaryDir list;
+        qputenv("RONINHUB_SOURCES_DIR", QFile::encodeName(list.path()));
+        put(list.filePath("skipped.list"), "deb http://127.0.0.1:9/skipped ./\n");
+        put(list.filePath("kept.list"), "deb http://127.0.0.1:9/kept ./\n");
+        put(state.path() + "/skipped", QFile::encodeName(list.filePath("skipped.list")) + "\tcouldn't be reached\n");
+        QVERIFY(QDir().mkpath(sources));
+        put(sources + "/earlier.list", "deb http://127.0.0.1:9/earlier ./\n");
+        put(state.path() + "/staged", "earlier 1\n");
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(!finished.first().at(1).toBool());
+        QCOMPARE(text(state.path() + "/staged"), QStringLiteral("earlier 1\n"));
+        QVERIFY(QFile::exists(sources + "/earlier.list"));
+        QVERIFY(!QFile::exists(sources + ".old"));
+        QDir(sources).removeRecursively();
+        QFile::remove(state.path() + "/skipped");
+        QFile::remove(state.path() + "/staged");
+        qunsetenv("RONINHUB_SOURCES_DIR");
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
+    // review of #52: "Remove that source to install it here", and once removed the same refusal
+    // came back: its downloaded lists were still there until the next refresh
+    void removing_a_source_removes_its_lists_and_nobody_elses()
+    {
+        QTemporaryDir list, lists;
+        qputenv("RONINHUB_SOURCES_DIR", QFile::encodeName(list.path()));
+        qputenv("RONINHUB_APT_LISTS", QFile::encodeName(lists.path()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_SOURCES_DIR"); qunsetenv("RONINHUB_APT_LISTS"); });
+        const auto put = [](const QString &path, const QByteArray &data) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(data);
+        };
+        put(list.filePath("gone.list"), "deb http://x.example/apt ./\ndeb http://shared.example/apt stable main\n");
+        put(list.filePath("stays.list"), "deb http://x.example/apt/extra ./\ndeb http://shared.example/apt/ testing main\n");
+        const QStringList gone{"x.example_apt_._InRelease", "x.example_apt_._Packages"};
+        const QStringList stay{"lock", "shared.example_apt_dists_stable_InRelease", "x.example_apt-two_._Packages",
+                               "x.example_apt_extra_._Packages"};
+        for (const QString &f : gone + stay)
+            put(lists.filePath(f), "x");
+        polkit.asked.clear();
+        QDBusMessage m = callHelper("RemoveSource");
+        m << list.filePath("gone.list");
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(m, 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(w.isFinished());
+        QVERIFY2(!w.isError(), qPrintable(w.error().message()));
+        QVERIFY(!QFile::exists(list.filePath("gone.list")));
+        QCOMPARE(QDir(lists.path()).entryList(QDir::Files, QDir::Name), stay);
     }
 
     // At shutdown only installs are waited for: a download (an update staged for the restart) is
@@ -1385,6 +1469,23 @@ private slots:
         QCOMPARE(text(log), QStringLiteral("reboot\n"));
         QFile::remove(log);
         QFile::remove(link);
+        // review of #52: logind that doesn't answer isn't "nothing in the way": no restart
+        sessions("sessions-alone.json");
+        logind.setFails(true);
+        restart(&e);
+        logind.setFails(false);
+        QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Failed"));
+        QVERIFY2(e.message().contains("Try again"), qPrintable(e.message()));
+        QVERIFY(!QFile::exists(log));
+        QVERIFY(!QFileInfo(link).isSymLink());
+        // ...nor is a loginctl that fails, or says something that is no list
+        for (const char *broken : {"#!/bin/sh\nexit 1\n", "#!/bin/sh\necho 'Failed to list sessions'\n"}) {
+            tool(state.path() + "/loginctl", QString::fromLatin1(broken));
+            restart(&e);
+            QCOMPARE(e.name(), QStringLiteral("org.roninos.Hub1.Error.Failed"));
+            QVERIFY(!QFile::exists(log));
+            QVERIFY(!QFileInfo(link).isSymLink());
+        }
         // nothing in the way (delay inhibitors and handle-* blocks don't hold a restart)
         sessions("sessions-alone.json");
         restart(&e);
@@ -1401,6 +1502,13 @@ private slots:
     {
         const QString link = state.path() + "/system-update", ctl = state.path() + "/systemctl";
         qputenv("RONINHUB_SYSTEM_UPDATE", QFile::encodeName(link));
+        QFile login(state.path() + "/loginctl-none");   // nobody else signed in
+        QVERIFY(login.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        login.write("#!/bin/sh\necho '[]'\n");
+        login.close();
+        login.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_LOGINCTL", QFile::encodeName(login.fileName()));
+        const auto unsetLogin = qScopeGuard([] { qunsetenv("RONINHUB_LOGINCTL"); });
         QFile script(ctl);
         QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
         script.write(QStringLiteral("#!/bin/sh\necho \"$*\" >> %1/systemctl.log\n").arg(state.path()).toUtf8());

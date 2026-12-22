@@ -1,5 +1,6 @@
-// A mark of the last refresh that fetched the lists, for RoninHub's updates icon to date the
-// lists by: apt's daily refresh counts as much as RoninHub's own. Post-Invoke-Success does not run
-// when nothing could be fetched (apt-get update exits 0 offline too, so update-stamp can't tell),
-// but it does when only some source failed (apt 3.0 on trixie): then the mark is set all the same.
-APT::Update::Post-Invoke-Success { "touch /var/lib/apt/periodic/update-success-stamp 2>/dev/null || true"; };
+// A mark of the last refresh that fetched RoninOS's and Debian's lists, for RoninHub's updates icon to
+// date the lists by: apt's daily refresh counts as much as RoninHub's own. Post-Invoke-Success does
+// not run when nothing could be fetched (apt-get update exits 0 offline too, so update-stamp can't
+// tell), but it does when only some source failed (apt 3.0 on trixie): the script looks at which.
+APT::Update::Pre-Invoke { "[ ! -x /usr/lib/roninos/lists-fetched ] || /usr/lib/roninos/lists-fetched start || true"; };
+APT::Update::Post-Invoke-Success { "[ ! -x /usr/lib/roninos/lists-fetched ] || /usr/lib/roninos/lists-fetched done || true"; };

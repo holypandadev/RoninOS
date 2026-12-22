@@ -252,6 +252,29 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   echo "deb [trusted=yes] http://127.0.0.1:9/gone ./" > "$BATS_TEST_TMPDIR/gone.list"
   apt-get update -qq -o Dir::Etc::SourceList="$BATS_TEST_TMPDIR/gone.list" -o Dir::Etc::SourceParts=/nonexistent || true
   [ ! -e "$s" ]
+  # review of #52: only RoninOS's source failing (a bad signature, gone, unreachable) leaves no
+  # mark either, though Debian's answers and apt runs Post-Invoke-Success all the same
+  R=$(mktemp -d); chmod 755 "$R"; export GNUPGHOME=$(mktemp -d)
+  gpg -q --batch --passphrase '' --quick-gen-key t@t rsa3072 sign never
+  gpg --export > "$R/key.pgp"
+  printf 'Package: mark-test\nVersion: 1\nArchitecture: all\nFilename: ./m.deb\nSize: 1\nSHA256: %064d\n' 0 > "$R/Packages"
+  printf 'Origin: RoninOS\nSuite: ./\nDate: %s\nSHA256:\n %s %s Packages\n' "$(date -Ru)" "$(sha256sum < "$R/Packages" | cut -d' ' -f1)" "$(stat -c %s "$R/Packages")" > "$R/Release"
+  gpg -q --batch --clearsign -o "$R/InRelease" "$R/Release"; cp "$R/InRelease" "$R/good"
+  (cd "$R" && exec python3 -m http.server 8779 >/dev/null 2>&1 3>&-) & web=$!
+  sleep 1
+  echo "deb [signed-by=$R/key.pgp] http://127.0.0.1:8779 ./" > /etc/apt/sources.list.d/roninos-mark.list
+  apt-get update -qq; [ -e "$s" ]                       # both answer
+  rm -f "$s"; apt-get update -qq; [ -e "$s" ]           # both answer that nothing changed
+  sed 's/^Origin: RoninOS/Origin: RoninOS2/' "$R/good" > "$R/InRelease"; rm -f "$s"
+  apt-get update -qq || true; [ ! -e "$s" ]             # a signature that doesn't match
+  cp "$R/good" "$R/InRelease"; apt-get update -qq; [ -e "$s" ]
+  kill "$web"; wait "$web" 2>/dev/null || true; rm -f "$s"
+  apt-get update -qq || true; [ ! -e "$s" ]             # unreachable
+  # an outside source failing is no reason to doubt RoninOS's and Debian's
+  rm -f /etc/apt/sources.list.d/roninos-mark.list
+  echo "deb [trusted=yes] http://127.0.0.1:9/gone ./" > /etc/apt/sources.list.d/zz-outside.list
+  apt-get update -qq || true; [ -e "$s" ]
+  rm -f /etc/apt/sources.list.d/zz-outside.list; unset GNUPGHOME
 }
 
 @test "an install from apt alone gets the login screen: roninos-desktop pulls in dms-greeter" {
