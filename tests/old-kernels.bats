@@ -55,6 +55,15 @@ kernels() { dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' "$1-7*-roninos" 2
   run clean; [ "$status" -eq 0 ]; [ "$(kernels linux-image)" = "7.3.8 7.3.10 7.3.11" ]
 }
 
+@test "the only kernel there is never goes, whatever runs and even if nothing asks for it any more" {
+  dpkg --purge $(dpkg-query -W -f='${Package} ' 'linux-*-7.3.[89]*-roninos' 'linux-*-7.3.10*-roninos' 'roninos-nvidia-modules-7.3.[89]*' 'roninos-nvidia-modules-7.3.10*') >/dev/null
+  run clean; echo "$output"; [ "$status" -eq 0 ]; [ "$(kernels linux-image)" = "7.3.11" ]
+  # the package that brings the newest kernel gone too: the last one stays
+  dpkg --purge linux-image-roninos linux-headers-roninos roninos-nvidia-modules >/dev/null
+  run clean; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(kernels linux-image)" = "7.3.11" ]
+}
+
 @test "it runs after Debian's daily upgrade, and never makes it fail" {
   c=packages/roninos-desktop/files/apt-daily-upgrade.service.d/roninos-old-kernels.conf
   grep -qx 'ExecStartPost=-/usr/lib/roninos/old-kernels' "$c"

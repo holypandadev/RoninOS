@@ -226,7 +226,7 @@ mapping_code() {
   read -r url sha v < <(sed -n 's/^# patched by RoninOS (packages\/nvidia-kernel-open-dkms): //p' packages/roninos-nvidia/mirror.list)
   w=$(mktemp -d); mapping_code "$w/ours"
   # as on a kernel RoninOS gives no modules for: DKMS builds them (packages/roninos-modules)
-  mv /usr/share/roninos-modules "$w/marks"
+  k=$(ls /usr/share/roninos-modules); mv /usr/share/roninos-modules "$w/marks"; mv "/lib/modules/$k/updates/dkms" "$w/modules"
   tools/fetch-pinned "$url" "$w/nvidia.deb" "$sha"
   # as before this package: Nvidia's own (roninos-nvidia of today asks for ours, hence the force)
   run env DEBIAN_FRONTEND=noninteractive dpkg -i --force-downgrade --force-depends "$w/nvidia.deb"
@@ -242,7 +242,6 @@ mapping_code() {
   cmp "$w/ours" "$w/updated"
   mv "$w/marks" /usr/share/roninos-modules
   # and back to the modules built already: nothing of DKMS's own stays
-  k=$(ls /usr/share/roninos-modules)
   dkms remove -m nvidia -v "${v%-*}" -k "$k" >/dev/null 2>&1 || true
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall "roninos-nvidia-modules-$k" >/dev/null
   run prebuilt roninos-nvidia; echo "$output"; [ "$status" -eq 0 ]
