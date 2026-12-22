@@ -1,0 +1,14 @@
+#!/bin/sh
+# live-build installs every RoninOS package by its name, which tells apt the person asked for each one:
+# the kernel the ISO comes with, more than 200 MB, and libraries an update replaces would stay for ever.
+# Kernels, their drivers and libraries are marked as what they are, brought by another package; the
+# linux-image-roninos and linux-headers-roninos packages, which bring the kernels, stay as asked for.
+set -e
+auto=$(dpkg-query -W -f='${Package} ${Section}\n' | awk '
+  $1 ~ /^(linux-(image|headers)|roninos-.*-modules)-[0-9].*-roninos$/ || $2 ~ /(^|\/)libs$/ {print $1}' | sort -u | awk '
+  {l = l " " $1} END {print l}')
+[ -n "$auto" ]
+apt-mark auto $auto
+# the image loses nothing today: what apt would now take out stays as it was
+alone=$(apt-get -s autoremove | awk '$1 == "Remv" {print $2}')
+[ -z "$alone" ] || apt-mark manual $alone

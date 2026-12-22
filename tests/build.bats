@@ -976,6 +976,33 @@ EOF
   [ "$(ls "$o" | sort | tr '\n' ' ')" = "ff-all_2.0~build1_all.deb ff-amd64_2.0~build1_amd64.deb " ]
 }
 
+@test "the ISO leaves out the packages to develop with: nothing in it asks for them, and they bring 200 more" {
+  # 22 Dec: hyprland-dev and 9 more put 300 MB on every PC, to copy at install and to update after
+  d=$(mktemp -d); o=$(mktemp -d)
+  touch "$d"/{hyprland_1_amd64,hyprland-dev_1_amd64,libaquamarine-dev_1_amd64,libhyprutils13_1_amd64}.deb
+  live/select-debs.sh "$d" "$o"
+  [ "$(ls "$o" | sort | tr '\n' ' ')" = "hyprland_1_amd64.deb libhyprutils13_1_amd64.deb " ]
+}
+
+@test "the ISO's kernel and libraries are marked as brought by others, so an old one goes when nothing needs it" {
+  # 22 Dec: live-build installs RoninOS's packages by name, which marks them all as the person's own
+  t=$BATS_TEST_TMPDIR; mkdir -p "$t/bin"
+  cat > "$t/bin/dpkg-query" <<'SH'
+#!/bin/bash
+printf '%s\n' "linux-image-7.3.10.2-roninos kernel" "linux-headers-7.3.10.2-roninos kernel" "linux-image-roninos kernel" "linux-headers-roninos kernel" \
+  "roninos-xone-modules-7.3.10.2-roninos kernel" "libhyprutils13 libs" "libnobody1 libs" "hyprland x11" "zed editors"
+SH
+  # what apt would then take out: a library nothing asks for
+  printf '#!/bin/bash\necho "Remv libnobody1 [1]"\n' > "$t/bin/apt-get"
+  printf '#!/bin/bash\necho "$*" >> %s/marks\n' "$t" > "$t/bin/apt-mark"
+  chmod +x "$t"/bin/*
+  PATH="$t/bin:$PATH" sh live/config/hooks/normal/0320-marks.hook.chroot
+  cat "$t/marks"
+  [ "$(sed -n 1p "$t/marks")" = "auto libhyprutils13 libnobody1 linux-headers-7.3.10.2-roninos linux-image-7.3.10.2-roninos roninos-xone-modules-7.3.10.2-roninos" ]
+  # which stays as it was: the image loses nothing
+  [ "$(sed -n 2p "$t/marks")" = "manual libnobody1" ]
+}
+
 @test "the ISO build uses only tracked files: every RoninOS hook and the live user's package are in git" {
   # 2026-12-11: CI built an ISO without the boot-ready hook and user-setup, which only existed locally
   for h in live/config/hooks/normal/*; do

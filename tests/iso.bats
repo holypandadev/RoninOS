@@ -337,6 +337,20 @@ teardown() { rm -rf "${W:-}"; }
   ! grep -E "^squashfs-root/var/lib/dkms/[^/]+/[^/]+/$k(/|$)" "$W/list" || false
 }
 
+@test "the kernel the ISO comes with goes one day, as any other: apt knows nobody asked for it by name (22 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/m" "$W/fs.squashfs" var/lib/apt/extended_states var/lib/dpkg/status >/dev/null
+  auto() { awk -v p="$1" '$0 == "Package: " p {s=1} s && $0 == "Auto-Installed: 1" {f=1} !NF {s=0} END {exit !f}' "$W/m/var/lib/apt/extended_states"; }
+  k=$(grep -oE '^Package: linux-image-[0-9][^ ]*-roninos$' "$W/m/var/lib/dpkg/status" | cut -d' ' -f2)
+  [ "$(wc -w <<<"$k")" = 1 ]
+  auto "$k"
+  auto "linux-headers-${k#linux-image-}"
+  ! auto linux-image-roninos || false
+  ! auto linux-headers-roninos || false
+  # nothing to develop RoninOS's own programs with
+  ! grep -qx 'Package: hyprland-dev' "$W/m/var/lib/dpkg/status" || false
+}
+
 @test "the USB stick opens the installer first; the desktop comes after it" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/fs" "$W/fs.squashfs" etc/greetd/config.toml usr/lib/roninos-installer/roninos-installer-session >/dev/null
