@@ -2,6 +2,7 @@ roninos-installer (0.1.23) trixie; urgency=medium
 
   * Both Nvidia drivers are installed from the USB stick, already built:
     neither internet nor compiling is needed.
+  * the 3D RoninOS logo on top of every screen.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 16:03:00 -0400
 
