@@ -20,7 +20,6 @@
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStorageInfo>
 #include <QtConcurrent/QtConcurrentRun>
 #include <utility>
@@ -868,16 +867,18 @@ void Hub::checkUpdates()
         // as the last refresh left them, dated then
         const bool busy = !ok && m_doneRefusal == QLatin1String("Busy");
         const qint64 fetched = !ok && m_doneRefusal == QLatin1String("NotAllowed") ? m_debs->listsFetchedAt() : 0;
+        m_checkTurnedAway = busy;   // the timer's service tries again soon (review of #52)
         // busy changes nothing, the page's error included (review of lab/roninhub-audit8)
+        // nor a good check whose list is still being read (review of #52)
         if (!busy) {
             m_refreshNotAllowed = !ok && m_doneRefusal == QLatin1String("NotAllowed");
             m_refreshFailed = !ok && !m_refreshNotAllowed;
             // apt couldn't fetch for want of a network (the helper says so): offline, whatever
             // NetworkManager says (second audit of main 2026-12-16)
             m_refreshNoNetwork = m_refreshFailed && m_doneMessage == kRefreshNoNetwork;
+            m_checkPending = !(m_refreshNotAllowed && fetched <= 0);
+            m_pendingFetchedAt = fetched;
         }
-        m_checkPending = !busy && !(m_refreshNotAllowed && fetched <= 0);
-        m_pendingFetchedAt = fetched;
         m_updatesState.clear();
         refreshUpdateList();
     }});
@@ -1390,13 +1391,6 @@ void Hub::bump()
 {
     ++m_revision;
     emit revisionChanged();
-}
-
-QString Hub::osName() const
-{
-    QSettings release(qEnvironmentVariable("RONINHUB_OS_RELEASE", QStringLiteral("/etc/os-release")), QSettings::IniFormat);
-    const QString name = release.value(QStringLiteral("PRETTY_NAME")).toString();
-    return name.isEmpty() ? QStringLiteral("RoninOS") : name;
 }
 
 qint64 Hub::freeSpace() const { return QStorageInfo(QStringLiteral("/")).bytesAvailable(); }

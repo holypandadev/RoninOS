@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
-project(roninhub VERSION 0.1.0 LANGUAGES CXX)
+project(roninhub LANGUAGES CXX)
+# The package's version, from its changelog: what the window and --version say.
+file(STRINGS debian/changelog RONINHUB_VERSION LIMIT_COUNT 1 REGEX "^roninhub \\(")
+string(REGEX REPLACE "^roninhub \\(([^)]+)\\).*" "\\1" RONINHUB_VERSION "${RONINHUB_VERSION}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS debian/changelog)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

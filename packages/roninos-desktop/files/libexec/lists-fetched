@@ -1,0 +1,37 @@
+#!/bin/sh
+# Run by apt around every refresh (20roninos-update-success-stamp): "start" before, "done" when
+# something was fetched. Marks the refresh only if every list of RoninOS's and Debian's answered:
+# with only one of them failing, apt still calls it a success, and people who can't refresh saw
+# "up to date" for as long as RoninOS's source was failing (review of #52).
+# apt sets a source's InRelease in place again (its ctime) when it answers, changed or not, and
+# leaves it alone when it fails or its signature is refused (apt 3.0, checked 2026-12-22). The
+# ctime only counts within one refresh: RoninHub's hard links to the lists change it too.
+lists=/var/lib/apt/lists
+start=/run/roninos-lists-fetched.start
+mark=/var/lib/apt/periodic/update-success-stamp
+
+if [ "$1" = start ]; then
+    touch "$start"
+    exit
+fi
+[ -e "$start" ] || exit 0
+# only the sources set now: with one failing, apt leaves the lists of removed ones where they were
+nl='
+'
+used=$nl$(apt-get indextargets --format '$(FILENAME)' 2>/dev/null)
+[ "$used" != "$nl" ] || exit 0
+ours=no
+for f in "$lists"/*_InRelease "$lists"/*_Release; do
+    [ -e "$f" ] || continue
+    prefix=${f%Release}
+    case $used in *"$nl${prefix%In}"*) ;; *) continue ;; esac
+    case $(sed -n '/^Origin:/{s/^Origin: *//p;q}' "$f") in
+        RoninOS) ours=yes ;;
+        Debian|"Debian Backports") ;;
+        *) continue ;;
+    esac
+    [ -n "$(find "$f" -cnewer "$start")" ] || exit 0
+done
+# RoninOS's source is set and has no list at all: it never answered
+[ "$ours" = yes ] || [ ! -e /etc/apt/sources.list.d/roninos.sources ] || exit 0
+touch "$mark"

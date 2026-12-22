@@ -20,7 +20,9 @@
 #include <QScopeGuard>
 #include <QSysInfo>
 
+#include <algorithm>
 #include <memory>
+#include <optional>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -1193,10 +1195,18 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
         // move that fails is a failed download, never a staged update without its sources
         if (!ok || !options.contains(parts))
             return ok;
-        const QString sources = stateDir() + QStringLiteral("/staged-sources.d");
-        QDir(sources).removeRecursively();
-        if (QDir().rename(newSources, sources))
-            return true;
+        // and the ones of the update staged before, which stays, go back (review of #52)
+        const QString sources = stateDir() + QStringLiteral("/staged-sources.d"), old = sources + QStringLiteral(".old");
+        QDir(old).removeRecursively();
+        const bool earlier = QFileInfo::exists(sources);
+        if (!earlier || QDir().rename(sources, old)) {
+            if (QDir().rename(newSources, sources)) {
+                QDir(old).removeRecursively();
+                return true;
+            }
+            if (earlier)
+                QDir().rename(old, sources);
+        }
         qWarning("couldn't move %s to %s", qPrintable(newSources), qPrintable(sources));
         return false;
     });
@@ -1209,7 +1219,8 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
 // block went unseen (audit of lab/roninhub-audit8). A delay, or a block on the power keys, doesn't
 // hold a restart; block-weak does, except for a restart root asks for, which this is (real systemd
 // 259 lists them so).
-static QStringList shutdownBlockers(const QDBusConnection &bus)
+// Nothing when logind doesn't say: that isn't "nothing holds it off" (review of #52).
+static std::optional<QStringList> shutdownBlockers(const QDBusConnection &bus)
 {
     QStringList out;
     const QDBusMessage reply = bus.call(QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
@@ -1217,7 +1228,7 @@ static QStringList shutdownBlockers(const QDBusConnection &bus)
                                         QDBus::Block, 5000);
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
         qWarning("couldn't list logind's inhibitors: %s", qPrintable(reply.errorMessage()));
-        return out;
+        return std::nullopt;
     }
     const QDBusArgument list = reply.arguments().first().value<QDBusArgument>();
     list.beginArray();
@@ -1238,11 +1249,18 @@ static QStringList shutdownBlockers(const QDBusConnection &bus)
 // session left "closing" (someone signed out and left a process running: Debian keeps them, with
 // KillUserProcesses=no) is nobody's work any more and doesn't count; list-sessions -j doesn't give
 // the state, show-session does (review of lab/roninhub-audit8).
-static QStringList othersSignedIn(uint uid)
+// Nothing when loginctl can't tell.
+static std::optional<QStringList> othersSignedIn(uint uid)
 {
     QStringList out;
     const QString loginctl = qEnvironmentVariable("RONINHUB_LOGINCTL", QStringLiteral("/usr/bin/loginctl"));
-    const QJsonArray sessions = QJsonDocument::fromJson(run(loginctl, {QStringLiteral("list-sessions"), QStringLiteral("-j")}).toUtf8()).array();
+    int rc = 0;
+    const QJsonDocument list = QJsonDocument::fromJson(run(loginctl, {QStringLiteral("list-sessions"), QStringLiteral("-j")}, &rc).toUtf8());
+    if (rc != 0 || !list.isArray()) {
+        qWarning("couldn't list the sessions (loginctl: %d)", rc);
+        return std::nullopt;
+    }
+    const QJsonArray sessions = list.array();
     for (const QJsonValue &v : sessions) {
         const QJsonObject o = v.toObject();
         const QString user = o.value(QLatin1String("user")).toString();
@@ -1271,12 +1289,19 @@ QString HubService::RestartToUpdate()
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // the restart goes past systemd's inhibitors and other people's sessions when root asks for it:
     // RoninHub asks them first (independent audit of main 2026-12-16)
-    if (const QStringList blockers = shutdownBlockers(bus); !blockers.isEmpty())
+    const QString unknown = QStringLiteral("Couldn't check whether it's safe to restart right now. Try again in a moment.");
+    const auto blockers = shutdownBlockers(bus);
+    if (!blockers)
+        return reject(QStringLiteral("Failed"), unknown), QString();
+    if (!blockers->isEmpty())
         return reject(QStringLiteral("Inhibited"), QStringLiteral("Something is holding off restarting (%1). Restart to update once it's done.")
-                                                       .arg(blockers.join(QStringLiteral("; ")))), QString();
-    if (const QStringList others = othersSignedIn(uid); !others.isEmpty())
+                                                       .arg(blockers->join(QStringLiteral("; ")))), QString();
+    const auto others = othersSignedIn(uid);
+    if (!others)
+        return reject(QStringLiteral("Failed"), unknown), QString();
+    if (!others->isEmpty())
         return reject(QStringLiteral("OthersSignedIn"), QStringLiteral("%1 %2 still signed in. Restarting would close their work, so ask them to sign out first.")
-                                                            .arg(others.join(QStringLiteral(", ")), others.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"))), QString();
+                                                            .arg(others->join(QStringLiteral(", ")), others->size() == 1 ? QStringLiteral("is") : QStringLiteral("are"))), QString();
     // systemd boots into system-update.target when /system-update exists; the update service
     // removes it before anything else.
     const QString link = qEnvironmentVariable("RONINHUB_SYSTEM_UPDATE", QStringLiteral("/system-update"));
@@ -1330,6 +1355,22 @@ QString HubService::RemoveSource(const QString &file)
             usedElsewhere = usedElsewhere || QDir::cleanPath(other.keyring) == key;
         if (owned != 0 && !usedElsewhere)
             QFile::remove(key);
+    }
+    // Its downloaded lists go too, not at the next refresh: they still said it offers what a RoninOS
+    // app is refused for (review of #52). One that another source also uses stays.
+    QStringList kept;
+    for (const auto &other : allSources())
+        kept << aptListPrefix(other.url);
+    QDir lists(listsDir());
+    for (const auto &e : entries) {
+        const QString prefix = aptListPrefix(e.url);
+        if (prefix.isEmpty())
+            continue;
+        for (const QString &name : lists.entryList(QDir::Files))
+            if (name.startsWith(prefix) && std::none_of(kept.cbegin(), kept.cend(), [&](const QString &k) {
+                    return k.size() >= prefix.size() && name.startsWith(k);
+                }))
+                lists.remove(name);
     }
     // Packages that brought it no longer update through it.
     const QHash<QString, QStringList> records = fileRecords();

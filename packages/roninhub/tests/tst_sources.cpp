@@ -1,4 +1,5 @@
 #include <QImage>
+#include <QScopeGuard>
 #include <QtTest>
 
 #include "catalog.h"
@@ -128,6 +129,25 @@ private slots:
         c = roninosCandidate(l, "app-dummy");
         QCOMPARE(c.version, QStringLiteral("1.0+1"));
         QCOMPARE(c.otherSource, QStringLiteral("evil.example:8080"));
+    }
+    // review of #52: with /tmp full sqv can't write the text it checks, and RoninOS's own source
+    // passed for someone else's
+    void a_full_tmp_never_makes_roninos_source_someone_elses()
+    {
+        const QByteArray before = qgetenv("TMPDIR");
+        const auto back = qScopeGuard([before] { before.isNull() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", before); });
+        qputenv("TMPDIR", "/nonexistent");
+        QCOMPARE(roninosComponentFiles(lists), QStringList{lists + "/example.org_roninos_latest_Components-amd64.yml"});
+        // there is room for the folder, not for the text (/dev/full: every write says the disk is full)
+        const QString sqv = tmp.path() + "/sqv-full";
+        write(sqv, "#!/bin/sh\ncase \"$*\" in *'" + tmp.path().toUtf8() + "/full/'*) echo x > /dev/full; exit 1;; esac\nexec /usr/bin/sqv \"$@\"\n");
+        QFile::setPermissions(sqv, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadOther | QFile::ExeOther);
+        QDir().mkpath(tmp.path() + "/full");
+        qputenv("TMPDIR", QFile::encodeName(tmp.path() + "/full"));
+        qputenv("RONINHUB_SQV", QFile::encodeName(sqv));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_SQV"); });
+        QFile::setPermissions(tmp.path(), QFile::permissions(tmp.path()) | QFile::ReadOther | QFile::ExeOther);
+        QCOMPARE(roninosComponentFiles(lists), QStringList{lists + "/example.org_roninos_latest_Components-amd64.yml"});
     }
     void missing_lists_dir_gives_empty_list()
     {

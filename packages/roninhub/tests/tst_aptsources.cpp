@@ -74,6 +74,25 @@ private slots:
         // still offline
         QVERIFY(refreshFailedForNetwork(aptOutput("portal")
                                         + "W: OpenPGP signature verification failed: http://127.0.0.1:8080/debian trixie Release: Sub-process /usr/bin/sqv returned an error code (1)\n"));
+        // review of #52: only that same source, never another one on the same host (github.com has many)
+        QVERIFY(!refreshFailedForNetwork(
+            "W: OpenPGP signature verification failed: https://github.com/holypandadev/RoninOS/releases/latest/download ./ InRelease: Sub-process /usr/bin/sqv returned an error code (1)\n"
+            "W: Failed to fetch https://github.com/someone/else/releases/latest/download/./InRelease  Could not connect to github.com:443 (140.82.114.3), connection timed out\n"));
+        QVERIFY(!refreshFailedForNetwork(
+            "W: OpenPGP signature verification failed: https://github.com/a/apt ./ InRelease: Sub-process /usr/bin/sqv returned an error code (1)\n"
+            "W: Failed to fetch https://github.com/a/apt-extra/./InRelease  Connection timed out\n"));
+    }
+
+    // review of #52: a removed source's lists go with it. The names are apt's own (apt 3.0).
+    void a_source_url_gives_the_name_apt_keeps_its_lists_under()
+    {
+        QCOMPARE(aptListPrefix("http://deb.debian.org/debian"), QStringLiteral("deb.debian.org_debian_"));
+        QCOMPARE(aptListPrefix("http://deb.debian.org/debian/"), QStringLiteral("deb.debian.org_debian_"));
+        QCOMPARE(aptListPrefix("http://127.0.0.1:8123"), QStringLiteral("127.0.0.1:8123_"));
+        QCOMPARE(aptListPrefix("https://me:secret@x.example/a_b~c"), QStringLiteral("x.example_a%5fb%7ec_"));
+        QCOMPARE(aptListPrefix("file:/srv/repo"), QStringLiteral("_srv_repo_"));
+        QCOMPARE(aptListPrefix("file:///srv/repo"), QStringLiteral("_srv_repo_"));
+        QCOMPARE(aptListPrefix(""), QString());
     }
 
     void sources_list_parsing()

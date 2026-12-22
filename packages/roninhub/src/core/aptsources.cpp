@@ -1,10 +1,11 @@
 #include "aptsources.h"
 
-#include <QSet>
-
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QUrl>
+
+#include <algorithm>
+#include <cstring>
 
 QList<AptSource> parseSourceFile(const QString &path, const QString &text)
 {
@@ -106,6 +107,30 @@ QList<const AptSource *> sourcesFor(const QString &url, const QList<AptSource> &
 
 } // namespace
 
+QString aptListPrefix(const QString &url)
+{
+    // as apt's URItoFileName: no scheme, user or password; its special characters as %xx; "/" as "_"
+    QString rest = normalised(url);
+    static const QRegularExpression scheme(QStringLiteral("^[A-Za-z0-9+.-]+:(//)?"));
+    const auto m = scheme.match(rest);
+    if (!m.hasMatch())
+        return {};
+    rest = rest.mid(m.capturedLength());
+    const qsizetype slash = rest.indexOf(QLatin1Char('/'));
+    if (const qsizetype at = rest.left(slash).lastIndexOf(QLatin1Char('@')); !m.captured(1).isEmpty() && at >= 0)
+        rest = rest.mid(at + 1);
+    QByteArray out;
+    for (const char c : (rest + QLatin1Char('/')).toUtf8()) {
+        if (c == '/')
+            out += '_';
+        else if (c <= 0x20 || c == 0x7f || strchr("\\|{}[]<>\"^~_=!@#$%&*", c))
+            out += '%' + QByteArray(1, c).toHex();
+        else
+            out += c;
+    }
+    return QString::fromLatin1(out);
+}
+
 QList<SkippedSource> failedSources(const QString &output, const QList<AptSource> &sources)
 {
     QList<SkippedSource> out;
@@ -175,20 +200,22 @@ bool refreshFailedForNetwork(const QString &output)
     // of a captive portal's page too.
     static const QRegularExpression signature(QStringLiteral("^[WE]: (?:OpenPGP signature verification failed|GPG error): (\\S+)"),
                                               QRegularExpression::MultilineOption);
-    QSet<QString> unreachable;   // hosts whose indexes failed for want of a network
+    QStringList unreachable;   // the indexes that failed for want of a network
     int failed = 0;
     for (auto it = fetch.globalMatch(output); it.hasNext();) {
         const auto m = it.next();
         if (!network.match(m.captured(2)).hasMatch())
             return false;
-        unreachable.insert(QUrl(m.captured(1)).host());
+        unreachable << m.captured(1);
         ++failed;
     }
-    // ...unless that host also answered a portal's page or failed on the network: a source with
+    // ...unless that same source (never another one on its host: review of #52) also answered a portal's page or failed on the network: a source with
     // only Release and Release.gpg gets the portal's HTML checked as a signature (review of
     // lab/roninhub-audit8)
-    for (auto it = signature.globalMatch(output); it.hasNext();)
-        if (!unreachable.contains(QUrl(it.next().captured(1)).host()))
+    for (auto it = signature.globalMatch(output); it.hasNext();) {
+        const QString base = normalised(it.next().captured(1)) + QLatin1Char('/');
+        if (std::none_of(unreachable.cbegin(), unreachable.cend(), [&](const QString &url) { return url.startsWith(base); }))
             return false;
+    }
     return failed > 0;
 }

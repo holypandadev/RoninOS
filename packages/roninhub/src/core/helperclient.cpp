@@ -192,7 +192,7 @@ QHash<QString, QStringList> HelperClient::installedFromFiles() const
 }
 
 // The system's lists date from their last good refresh: the helper's (anyone's, through RoninHub)
-// or apt's own daily one, marked by roninos-desktop's Post-Invoke-Success (audit of
+// or apt's own daily one, marked by roninos-desktop when RoninOS's and Debian's sources answered (audit of
 // lab/roninhub-audit8: without it, the bar of anyone who isn't an administrator warned after a day).
 qint64 HelperClient::listsFetchedAt() const
 {

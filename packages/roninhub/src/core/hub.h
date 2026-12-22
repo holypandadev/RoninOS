@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QVariantMap>
 #include <functional>
+#include "version.h"
 
 #include "applistmodel.h"
 #include "backends.h"
@@ -27,7 +28,7 @@ class Hub : public QObject
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     // the app Open started, until its window takes the focus (or 10 s): its button says "Opening"
     Q_PROPERTY(QString opening READ opening NOTIFY openingChanged)
-    Q_PROPERTY(QString osName READ osName CONSTANT)
+    Q_PROPERTY(QString version READ version CONSTANT)  // RoninHub's own
     Q_PROPERTY(qint64 freeSpace READ freeSpace NOTIFY installedChanged)
     Q_PROPERTY(AppListModel *searchResults READ searchResults CONSTANT)
     Q_PROPERTY(AppListModel *library READ library CONSTANT)
@@ -67,7 +68,7 @@ public:
     AppListModel *discover() const { return m_discover; }
     AppListModel *featured() const { return m_featuredModel; }
     int revision() const { return m_revision; }  // changes whenever app() could answer differently
-    QString osName() const;
+    QString version() const { return roninhubVersion(); }
     qint64 freeSpace() const;
     AppListModel *searchResults() const { return m_search; }
     AppListModel *library() const { return m_library; }
@@ -81,6 +82,7 @@ public:
     // "checking" also while the first list is read: nothing is known yet, so not "up to date"
     QString updatesError() const { return m_updatesError; }
     bool listFailed() const { return m_listFailed; }  // the last check couldn't read the system's list
+    bool checkTurnedAway() const { return m_checkTurnedAway; }  // the last check wasn't made: the helper was busy
     QString updatesState() const { return m_updatesState.isEmpty() && m_firstListPending ? QStringLiteral("checking") : m_updatesState; }
     QString state() const { return m_state; }
     QString message() const { return m_message; }
@@ -229,6 +231,7 @@ private:
     bool m_listKnown = false;
     qint64 m_checkedAt = 0;
     bool m_listFailed = false;  // the last check couldn't read the system's list
+    bool m_checkTurnedAway = false;
     bool m_listOffline = false; // ...because its refresh failed while the PC had no internet
     bool online() const;
     // the list on screen came from a check (a refresh first): only then does the bar get a new time
