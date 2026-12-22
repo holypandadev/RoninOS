@@ -16,32 +16,32 @@ fetch = [
 ]
 
 [files.dms]
-version = "2.2.0"
+version = "2.2.1"
 fetch = [
-  { url = "https://github.com/duxlabs-dev/dux-shell/archive/refs/tags/v2.2.0.tar.gz", sha256 = "892327301e87e935cf538546098bc05e19ac6f2df2f1f8762998d911acc3dbae", dest = "fetched/src/" },
-  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.0/dms-qml.tar.gz", sha256 = "48ee82d2274fd3735aa1b9b08ec2d36f0639aeed79bacd4cef96d1efde0a93c2", dest = "fetched/qml/" },
-  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.0/dms-distropkg-amd64.gz", sha256 = "2d08e16d3c365fd8f136e17f525d8bdc874262c36243ddf3a27342e9c5b054a0", dest = "fetched/dms.gz" },
-  { url = "https://github.com/duxlabs-dev/dux-search/releases/download/v2.2.0/dsearch-linux-amd64.gz", sha256 = "254511dce18c625b31b4c2ba9ead740231f45fab457c7a3be7bc81192bb176b0", dest = "fetched/dsearch.gz" },
-  { url = "https://github.com/duxlabs-dev/dux-gop/releases/download/v2.2.0/dgop-linux-amd64.gz", sha256 = "8037434cab968441a37dd2633bb557a669ea852501830d9998d2ef58168cc6a6", dest = "fetched/dgop.gz" },
-  { url = "https://raw.githubusercontent.com/duxlabs-dev/dux-search/v2.2.0/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/archive/refs/tags/v2.2.1.tar.gz", sha256 = "8b304a45d8c04142ad7842abb26c1ad46247079d688d34bfe7b6aec598e25c32", dest = "fetched/src/" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.1/dms-qml.tar.gz", sha256 = "92aff9a90cfa7e448cf53133ce9c7bfcc90291d31a95e9d89b93642e3bdbf873", dest = "fetched/qml/" },
+  { url = "https://github.com/duxlabs-dev/dux-shell/releases/download/v2.2.1/dms-distropkg-amd64.gz", sha256 = "bd931b3942f2487577bbc3449eac925c18556332a152af3e90055879562f1d44", dest = "fetched/dms.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-search/releases/download/v2.2.1/dsearch-linux-amd64.gz", sha256 = "82ef9782f17f470c19a0a876c7fc76c6beefb8b925cb4079ae3c3358cf2eed9d", dest = "fetched/dsearch.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-gop/releases/download/v2.2.1/dgop-linux-amd64.gz", sha256 = "708ab849b04a6fec77fcd0e765d55ebadf12ab8a59f6e328e8e6634aba31d97e", dest = "fetched/dgop.gz" },
+  { url = "https://raw.githubusercontent.com/duxlabs-dev/dux-search/v2.2.1/LICENSE", sha256 = "4cee96286c5b7da9763a4694868bb1853b33bb1558821e0c609ad2eabd426bfa", dest = "fetched/LICENSE.helpers" },
 ]
 
 [pkg.dux-qt-runtime]
 # The UI runtime of DMS 2.2 and its login screen (Dux Labs, LGPL-3.0): quickshell as a library,
 # the version DMS's source names (its dux-qt-runtime submodule). Built against our Qt.
-version = "0.4.85"
-url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz"
-sha256 = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b"
+version = "0.4.88"
+url = "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.88.tar.gz"
+sha256 = "65a05a371967cd6b34310858dc7eed0b7ddb6b050cbdedf91229d499e6c4b2fc"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v{v}.tar.gz"]
-source_sha256 = { "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.85.tar.gz" = "8981602fae4a30d1d4b484aa0526632c2d27d17ecfc1ddc971eb185425ac208b" }
+source_sha256 = { "https://github.com/duxlabs-dev/dux-qt-runtime/archive/refs/tags/v0.4.88.tar.gz" = "65a05a371967cd6b34310858dc7eed0b7ddb6b050cbdedf91229d499e6c4b2fc" }
 
 [files.dms-greeter]
 # DMS's greetd login screen (Dux Labs, MIT): one binary with its UI inside, run in dux-qt-runtime; always DMS's version.
-version = "2.2.0"
+version = "2.2.1"
 fetch = [
-  { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.2.0/dms-greeter-linux-amd64.tar.gz", sha256 = "69ce6a00610a0c49435be97deaccc4c2377339545791584e8beae57b21c6f431", dest = "fetched/bin.tar.gz" },
-  { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.2.0.tar.gz", sha256 = "903afe1e3f849436af68161067101e8505a2ffc9b317b98ddb346a40ddf71d47", dest = "fetched/src/" },
+  { url = "https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.2.1/dms-greeter-linux-amd64.tar.gz", sha256 = "27c522109516e0db1fbe22b0b441090769cf1d2a777e9de8210ad0b6c40cc0eb", dest = "fetched/bin.tar.gz" },
+  { url = "https://github.com/duxlabs-dev/dux-greeter/archive/refs/tags/v2.2.1.tar.gz", sha256 = "72cc539b38c8e8cf010c0cd83325f48c58b0b2576d64f46a910f7ab0a49ae115", dest = "fetched/src/" },
 ]
 [pkg.python3-textual-image]
 # Pictures in terminal apps (lnqs, LGPL-3.0): the text installer's logo.

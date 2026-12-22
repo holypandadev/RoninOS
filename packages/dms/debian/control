@@ -9,7 +9,7 @@ Homepage: https://github.com/duxlabs-dev/dux-shell
 Package: dms
 Architecture: amd64
 Depends: ${misc:Depends},
-         libdux-qt-runtime0 (>= 0.4.85),
+         libdux-qt-runtime0 (>= 0.4.88),
          accountsservice,
          cava,
          danksearch,

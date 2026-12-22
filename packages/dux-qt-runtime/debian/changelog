@@ -1,3 +1,9 @@
+dux-qt-runtime (0.4.88) trixie; urgency=medium
+
+  * dux-qt-runtime 0.4.88, the version DMS 2.2.1 carries.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 09:57:16 -0400
+
 dux-qt-runtime (0.4.85) trixie; urgency=medium
 
   * dux-qt-runtime 0.4.85, the UI runtime of DMS 2.2 and its login screen.
