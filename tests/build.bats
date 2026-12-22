@@ -1196,6 +1196,8 @@ EOF
   echo "$paths"
   [[ " $paths " == *" tests/nvidia.bats "* ]]
   [[ " $paths " == *" packages/roninhub "* ]]
+  # and the kernel both drivers are built for (review of 22 Dec)
+  for p in kernel tools/kernel tools/base-image packages/linux-roninos; do [[ " $paths " == *" $p "* ]] || { echo "$p"; false; }; done
 }
 
 # 16 Dec: Debian's backports published cmake 4.4.5-1~bpo13+1 depending on procps only; installed as

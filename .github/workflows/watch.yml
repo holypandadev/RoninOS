@@ -108,6 +108,14 @@ jobs:
             # every part was looked at and none is newer: nothing left to try
             tools/issue.sh close "$t" "Nothing newer to try: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           fi
+          t="Kernel to update"
+          if [ -s out/kernel-report.md ]; then
+            { echo "The RoninOS kernel, or the Debian image it is built from, has something newer. It may fix a security problem. The daily check does not move them: change kernel/kernel.toml (or tools/base-image) in a pull request, which builds and tests the kernel."
+              echo; cat out/kernel-report.md; } > out/kernel-issue.md
+            tools/issue.sh open "$t" out/kernel-issue.md
+          elif [ -e out/kernel-report.md ]; then
+            tools/issue.sh close "$t" "Nothing newer: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
       - name: Put them on a candidate branch
         id: push
         env:

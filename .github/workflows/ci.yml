@@ -171,8 +171,8 @@ jobs:
           # the two groups are each other's opposite: no test is in neither (tests/nvidia.bats's tags)
           TAGS: ${{ matrix.group == 'nvidia-second-half' && 'second-half' || '!second-half' }}
         run: |
-          # RoninHub too: its helper changes and checks the driver (audit 2026-12-16, sixth)
-          paths="packages/roninos-nvidia packages/roninos-nvidia-legacy packages/roninos-desktop packages/roninhub tests/nvidia.bats tools/watch versions.toml"
+          # RoninHub too: its helper changes and checks the driver (audit 2026-12-16, sixth); and the kernel both build against
+          paths="packages/roninos-nvidia packages/roninos-nvidia-legacy packages/roninos-desktop packages/roninhub packages/linux-roninos kernel tools/kernel tools/base-image tests/nvidia.bats tools/watch versions.toml"
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] &&
              git fetch -q --depth=1 origin "$BASE" && git diff --quiet FETCH_HEAD HEAD -- $paths; then
             echo "No change to the Nvidia drivers; the daily check tests them."

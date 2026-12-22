@@ -10,7 +10,9 @@ Security fixes in these reach people only when their pin moves, so every day:
     passes. Apps and tools, and the sid rebuilds that are libraries.
   - REPORT: a newer version is only listed (out/upstream-report.md), for a person to try:
     the desktop itself (Hyprland, Quickshell, DMS), where a new version changes what people see.
-Does not move tools/base-image (the build containers' Debian image, pinned by digest): the RoninOS
+The RoninOS kernel (kernel/kernel.toml) and the image it is built from are only listed too, in
+out/kernel-report.md: newer releases of its series, a new series from its third release on, a series
+without more fixes. Does not move tools/base-image (the build containers' Debian image, pinned by digest): the RoninOS
 kernel is built from it, and a candidate takes only a kernel main built, so nobody would have the
 candidate's. A person moves it, in a pull request, which builds the kernel.
 Appends what moved to out/watch.md and the name of each part that moved to out/watch-parts:
@@ -400,6 +402,52 @@ def move_base_image(path="tools/base-image", current=None):
     return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
 
 
+NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
+
+
+def kernel_report(toml="kernel/kernel.toml", image="tools/base-image", digest=None):
+    """What a person has to look at in the kernel's pins: lines for out/kernel-report.md. RoninOS takes
+    kernel.org's release with CachyOS's changes, so a version counts once CachyOS has it too; one it
+    lacks is said as well, since it may be a security fix."""
+    import tomllib
+    k = tomllib.load(open(toml, "rb"))
+    have, tag = k["linux"]["version"], k["cachyos"]["tag"]
+    series = ".".join(have.split(".")[:2])
+
+    def of(version):
+        return ".".join(version.split(".")[:2])
+
+    def patch(version):
+        return int((version.split(".") + ["0"])[2])
+    tags = [r["tag_name"] for r in json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))]
+    cachy = [(m.group(1), t) for t in tags if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", t))]
+    if not cachy:
+        raise ValueError("no CachyOS release it can read")
+    org = [r for r in json.loads(get("https://www.kernel.org/releases.json"))["releases"] if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", r["version"])]
+    if not org:
+        raise ValueError("no kernel.org release it can read")
+    lines = []
+    ours = [t for v, t in cachy if of(v) == series and newer(t.removeprefix("cachyos-"), tag.removeprefix("cachyos-"))]
+    best = max(ours, key=lambda t: vkey(t.removeprefix("cachyos-")), default=None)
+    if best:
+        lines.append(f"kernel: {tag} → {best}")
+    reached = (best or tag).removeprefix("cachyos-").rsplit("-", 1)[0]
+    in_series = [r for r in org if of(r["version"]) == series]
+    for r in in_series:
+        if newer(r["version"], reached):
+            lines.append(f"kernel: kernel.org has {r['version']}, CachyOS not yet (pinned: {have})")
+    if not in_series or all(r.get("iseol") for r in in_series):
+        lines.append(f"kernel: the {series} series gets no more fixes from kernel.org (pinned: {have})")
+    later = [t for v, t in cachy if newer(of(v), series) and patch(v) >= NEW_SERIES_FROM]
+    if later:
+        lines.append(f"kernel, a new series: {tag} → {max(later, key=lambda t: vkey(t.removeprefix('cachyos-')))}")
+    name, old = open(image).read().strip().split("@", 1)
+    new = (digest or registry_digest)()
+    if new != old:
+        lines.append(f"Debian base image ({name}): {old[:19]} → {new[:19]}")
+    return lines
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "versions.toml"
     import tomllib
@@ -467,6 +515,17 @@ def main():
     # what could not be looked at this time: the desktop issue is closed only when nothing was
     with open("out/upstream-skipped.txt", "w") as f:
         f.writelines(f"{h}\n" for h in skipped)
+    if not only:
+        # no file: it could not look, which is not "nothing newer" (the workflow leaves its issue alone)
+        try:
+            lines = kernel_report()
+        except (OSError, KeyError, ValueError, IndexError, TypeError, AttributeError) as err:
+            print(f"kernel: skipped ({err})", file=sys.stderr)
+        else:
+            with open("out/kernel-report.md", "w") as f:
+                f.writelines(f"- {line}\n" for line in lines)
+            for line in lines:
+                print("to review:", line)
     for line in moved:
         print("moved:", line)
     for line in report:
