@@ -95,6 +95,17 @@ def no_failed_services(what):
     check(not names, what + (" (failed: " + " ".join(names) + ")" if names else ""))
 
 
+def screen_logs(why):
+    """Why a screen did not come: the start's journal and Hyprland's own logs. Without them a black
+    login screen in PR 86's ISO round could not be explained afterwards."""
+    t0 = time.time()
+    qmp.shot(f"late-screen-{int(t0)}")     # first: reading the logs gives the screen time to come
+    log(f"{why}; the start's journal:\n" + sh.run("journalctl -b --no-pager -o short-monotonic | tail -n 600 | cut -c1-300", 120))
+    log("the screens' programs:\n" + sh.run("ps -eo pid,etimes,user,args | grep -iE 'greet|hypr|plymouth|quickshell' | grep -v grep", 30))
+    log("Hyprland's logs:\n" + sh.run("find /run/user /tmp /var/cache/dms-greeter -name 'hyprland*.log' 2>/dev/null | xargs -r tail -n 250 | cut -c1-300", 60))
+    log(f"the logs took {time.time() - t0:.0f} s")
+
+
 def login_screen_up(t=180):
     """Waits for the login screen before its password is typed: typed blind 25 s after the start, the
     keys once went to the text console (CI 19 Dec, phase 4), and the desktop never came."""
@@ -104,6 +115,8 @@ def login_screen_up(t=180):
     up = settles("p=$(pgrep -o -u greeter -x Hyprland); [ -n \"$p\" ] && pgrep -P \"$p\" >/dev/null && echo U''P || echo NO", "UP", t)
     log(f"login screen {'up' if up else 'NOT up'} after {time.time() - start:.0f} s")
     time.sleep(10)  # its window drawn and the password field taking keys
+    # it is there at once in every good start; late, it came up black (PR 86's ISO round)
+    if not up or time.time() - start > 25: screen_logs("the login screen came late or not at all")
     return up
 
 # GRUB's last words before the kernel: the normal entries' and the earlier versions'. The kernel
@@ -254,6 +267,7 @@ def stop(q, sh=None):
 
 NVDEBS = os.environ.get("INSTALL_TEST_NVIDIA_DEBS", "")
 NV_BUILT = []   # (package, version) of the build's Nvidia packages put in the installed system
+PUBLISHED_ASKS_DEBIAN_HEADERS = False   # the published driver package the install took (see its check below)
 if NVDEBS and os.environ.get("INSTALL_TEST_XFER"):
     sys.exit("INSTALL_TEST_NVIDIA_DEBS and INSTALL_TEST_XFER both share /mnt/x: set one")
 _xfer = os.environ.get("INSTALL_TEST_XFER") or NVDEBS
@@ -544,6 +558,8 @@ if NVIDIA:
         # /mnt/t is mounted read-only above; it is writable only for this, with /dev, /proc and /sys
         # for the packages' scripts. A copy or dpkg that fails prints NOT, whatever the version says
         # (the first run of this, on 9ca0e04, failed to copy and a same-version 620 passed anyway).
+        asked = sh.run(f"chroot /mnt/t dpkg-query -W -f='${{Depends}}' {NV_PKG}")
+        PUBLISHED_ASKS_DEBIAN_HEADERS = re.search(r"\blinux-headers-amd64\b", asked) is not None
         out = sh.run("mkdir -p /mnt/x; mountpoint -q /mnt/x || mount -t 9p -o trans=virtio xfer /mnt/x; "
                      "mount -o remount,rw /mnt/t || echo 'NOT writable /mnt/t'; "
                      "for d in dev proc sys; do mount --bind /$d /mnt/t/$d; done; "
@@ -596,7 +612,20 @@ check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/va
 # RoninOS runs with Secure Boot off, and its kernel does not check signatures (kernel/config.sh)
 kernels = sh.run("ls /mnt/t/lib/modules")
 log("kernels installed: " + kernels.replace("\n", " "))
-check(re.fullmatch(r"[0-9.]+-roninos", kernels.strip()) is not None, "the installed system has RoninOS's own kernel and no other")
+images = sh.run("cd /mnt/t/boot && ls vmlinuz-*").split()
+check(len(images) == 1 and re.fullmatch(r"vmlinuz-[0-9.]+-roninos", images[0]) is not None,
+      "the installed system has RoninOS's own kernel and no other")
+# Nor the headers of another, which make a folder there too. One exception, from the internet: the
+# roninos-nvidia published until RoninOS had its own kernel asks for Debian's headers, and the install
+# takes that one. It ends by itself once the published package no longer asks for them (PR 86's round).
+others = [k for k in kernels.split() if not re.fullmatch(r"[0-9.]+-roninos", k)]
+if PUBLISHED_ASKS_DEBIAN_HEADERS and others:
+    log("the published driver package still asks for Debian's headers: " + " ".join(others))
+    check(all(re.fullmatch(r"[0-9.]+\+deb13-amd64", k) for k in others) and
+          sh.run("ls -d " + " ".join(f"/mnt/t/lib/modules/{k}/kernel" for k in others) + " 2>/dev/null | wc -l").strip() == "0",
+          "what the published driver package brought is only headers, no kernel")
+else:
+    check(not others, "nor the headers of any other kernel")
 mods = sh.run("find /mnt/t/lib/modules/*-roninos/updates/dkms -name '*.ko*' | sort")
 log("DKMS modules: " + mods.replace("\n", " "))
 check("v4l2loopback.ko" in mods, "DKMS built the drivers for RoninOS's kernel")
@@ -643,12 +672,14 @@ else:
                                                           "journalctl -b --no-pager | grep -iE 'tmp\\.mount|Unmount' | tail -n 15", 60))
     sh.run("umount /mnt/w")
 
-# Phase 2 needs a console to check from: a test-only GRUB line adds the serial shell.
+# Phase 2 needs a console to check from: a test-only GRUB line adds the serial shell. With /run, as in
+# the installer: os-prober asks udev for a partition's type, and without it this left Windows out of the
+# menu the install had made with it (ISO round of PR 86).
 sh.run("mount -o subvol=@ LABEL=RoninOS /mnt/t && mount LABEL=EFI /mnt/t/boot/efi 2>/dev/null || mount /dev/vda1 /mnt/t/boot/efi; "
-       "for m in dev proc sys; do mount --bind /$m /mnt/t/$m; done; "
+       "for m in dev proc sys run; do mount --bind /$m /mnt/t/$m; done; "
        "echo 'GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX console=ttyS0 systemd.debug_shell=ttyS1\"' > /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
        "echo 'GRUB_TERMINAL_INPUT=console; GRUB_TERMINAL_OUTPUT=\"console serial\"; GRUB_SERIAL_COMMAND=\"serial --unit=0 --speed=115200\"' >> /mnt/t/etc/default/grub.d/zz-install-test.cfg; "
-       "chroot /mnt/t update-grub >/dev/null 2>&1; for m in sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
+       "chroot /mnt/t update-grub >/dev/null 2>&1; for m in run sys proc dev boot/efi; do umount /mnt/t/$m; done; umount /mnt/t")
 stop(q, sh)
 
 # ---- phase 2: the installed system, from its own disk ---------------------------------------
@@ -912,8 +943,9 @@ if MODE == "whole" and NVIDIA in ("", "offline"):
     check(login_screen_up(), "the login screen is up on the earlier version")
     qmp.shot("17-earlier-version-login")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret")
-    check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active", 150),
-          "the notice asks whether to keep this version")
+    if not check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active", 150),
+                 "the notice asks whether to keep this version"):
+        screen_logs("no notice after logging in")
     qmp.shot("18-keep-this-version")
     # Keep this version (what the notice's button runs, after the password).
     sh.run(f"roninos-restore {n}", 20)
