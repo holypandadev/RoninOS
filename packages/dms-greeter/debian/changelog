@@ -1,3 +1,9 @@
+dms-greeter (2.2.1+roninos1) trixie; urgency=medium
+
+  * dms-greeter 2.2.1, matching DMS 2.2.1.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 09:57:16 -0400
+
 dms-greeter (2.2.0+roninos1) trixie; urgency=medium
 
   * dms-greeter 2.2.0, matching DMS 2.2: its UI runs in dux-qt-runtime
