@@ -87,14 +87,17 @@ private slots:
     }
     // Hyprland lets no app take the focus by itself (misc:focus_on_activate is off), and RoninOS
     // keeps minimized windows on a hidden workspace: only a focus asked of Hyprland brings one back.
+    // The focus alone leaves a floating window behind the others (VM, 22 Dec).
     void hyprland_brings_the_window_to_the_front()
     {
         qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
         WindowBus bus(&window);
         bus.Show(QStringLiteral("about"), {});
-        QTRY_COMPARE(hyprctl(), QStringLiteral("dispatch\nhl.dsp.focus({ window = \"class:org.roninos.Hub\" })\n"));
+        QTRY_COMPARE(hyprctl(), QStringLiteral("--batch\ndispatch hl.dsp.focus({ window = \"class:org.roninos.Hub\" }) ; "
+                                               "dispatch hl.dsp.window.alter_zorder({ mode = \"top\", window = \"class:org.roninos.Hub\" })\n"));
     }
-    void hyprland_is_not_asked_when_the_window_is_in_front()
+    // It can have the focus and still be behind. Asking for the focus again would move the mouse.
+    void a_window_with_the_focus_is_only_raised()
     {
         window.setVisible(true);
         window.requestActivate();
@@ -102,8 +105,7 @@ private slots:
         qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
         WindowBus bus(&window);
         bus.Show(QStringLiteral("about"), {});
-        QTest::qWait(300);
-        QCOMPARE(hyprctl(), QString());
+        QTRY_COMPARE(hyprctl(), QStringLiteral("--batch\ndispatch hl.dsp.window.alter_zorder({ mode = \"top\", window = \"class:org.roninos.Hub\" })\n"));
     }
     void other_desktops_are_not_asked()
     {

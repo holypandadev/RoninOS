@@ -64,10 +64,15 @@ void bringForward(QWindow *window)
         window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
     window->setVisible(true);
     // Hyprland gives no app the focus it asks for (misc:focus_on_activate is off), and RoninOS keeps
-    // minimized windows on a hidden workspace: hyprctl gets it, and the window comes back.
-    if (!window->isActive() && qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE"))
-        ProcessCommands().start(QStringLiteral("hyprctl"), {QStringLiteral("dispatch"),
-                                                            QStringLiteral("hl.dsp.focus({ window = \"class:org.roninos.Hub\" })")});
+    // minimized windows on a hidden workspace: hyprctl gets it, and the window comes back. The focus
+    // alone leaves a floating window behind the others. One that has it isn't given it again: that
+    // moves the mouse.
+    if (qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE")) {
+        QString ask = QStringLiteral("dispatch hl.dsp.window.alter_zorder({ mode = \"top\", window = \"class:org.roninos.Hub\" })");
+        if (!window->isActive())
+            ask.prepend(QStringLiteral("dispatch hl.dsp.focus({ window = \"class:org.roninos.Hub\" }) ; "));
+        ProcessCommands().start(QStringLiteral("hyprctl"), {QStringLiteral("--batch"), ask});
+    }
     window->raise();
     window->requestActivate();
 }
