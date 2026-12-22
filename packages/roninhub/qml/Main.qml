@@ -122,6 +122,10 @@ ApplicationWindow {
             visible: window.page === "settings"
             onConfirmed: (text) => window.confirm(text)
         }
+        AboutPage {
+            anchors.fill: parent
+            visible: window.page === "about"
+        }
     }
 
     // The first open: a welcome over everything but the title bar, until Continue.

@@ -10,10 +10,12 @@ qt_add_qml_module(roninhub-ui
         components/AppIcon.qml components/AppTile.qml components/ProgressPill.qml components/SectionTitle.qml
         components/Header.qml components/TitleBar.qml components/ResizeEdges.qml
         DesktopPage.qml DriversPage.qml DisksPage.qml SettingsPage.qml
+        AboutPage.qml
         components/Toggle.qml components/SelectBox.qml components/SettingsRow.qml components/LookCard.qml
         components/CheckMark.qml components/PlainToolTip.qml WelcomePage.qml
     RESOURCES
         components/logo-3d.png
+        components/logo-3d-large.png
 )
 target_include_directories(roninhub-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(roninhub-ui PUBLIC roninhub-core Qt6::Qml PRIVATE Qt6::Quick Qt6::QuickControls2)

@@ -7,6 +7,7 @@ add_library(roninhub-core STATIC
     job.h job.cpp flatpakbackend.cpp flatpakadapter.h backends.h upgradeinfo.h
     helperclient.h helperclient.cpp applistmodel.h applistmodel.cpp hub.h hub.cpp
     disks.h disks.cpp appsdisks.h appsdisks.cpp disklist.h disklist.cpp defaultloader.cpp localfile.h localfile.cpp appimageupdate.cpp aptsources.h aptsources.cpp zsync.h zsync.cpp appimages.h appimages.cpp localfiles.h localfiles.cpp boundedrun.h boundedrun.cpp gpu.h gpu.cpp
+    systeminfo.h systeminfo.cpp
     commands.h commands.cpp desktopsettings.h desktopsettings.cpp
     desktopentries.h desktopentries.cpp pcsettings.h pcsettings.cpp jsonfile.h jsonfile.cpp notifier.h notifier.cpp imagenetwork.h imagenetwork.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

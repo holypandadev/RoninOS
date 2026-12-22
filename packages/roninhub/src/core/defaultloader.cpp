@@ -63,6 +63,8 @@ struct LocalMachine : IMachine {
 };
 } // namespace
 
+IMachine *makeLocalMachine() { return new LocalMachine; }
+
 Hub::Loader defaultLoader(IFlatpak *flatpak)
 {
     return [flatpak](Catalog &catalog) {
@@ -92,7 +94,7 @@ Hub *makeHub(QObject *parent)
     auto *flatpak = new FlatpakAdapter;
     auto *hub = new Hub(flatpak, new HelperClient, defaultLoader(flatpak), parent);
     hub->setFiles(new LocalFiles);
-    hub->setMachine(new LocalMachine);
+    hub->setMachine(makeLocalMachine());
     hub->setNotifier(new DesktopNotifier);
     hub->setCommands(new ProcessCommands);
     QFile boot(QStringLiteral("/proc/sys/kernel/random/boot_id"));

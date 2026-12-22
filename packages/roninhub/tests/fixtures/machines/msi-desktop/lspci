@@ -1,0 +1,4 @@
+01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)
+	Subsystem: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:1467]
+	Kernel driver in use: nvidia
+	Kernel modules: nvidiafb, nouveau, nvidia_drm, nvidia

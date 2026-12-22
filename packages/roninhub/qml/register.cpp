@@ -3,15 +3,18 @@
 #include <QDir>
 #include <QQmlEngine>
 #include <QStandardPaths>
+#include <memory>
 
 #include "applistmodel.h"
 #include "commands.h"
+#include "defaultloader.h"
 #include "desktopsettings.h"
 #include "disklist.h"
 #include "hub.h"
 #include "pcsettings.h"
+#include "systeminfo.h"
 
-void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *disks)
+void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *disks, SystemInfo *system)
 {
     qmlRegisterUncreatableType<AppListModel>("RoninHub.Core", 1, 0, "AppListModel", QStringLiteral("Comes from Hub"));
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Hub", hub);
@@ -40,4 +43,10 @@ void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *d
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "DesktopSettings", desktop);
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "PcSettings", pc);
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Disks", disks);
+    if (!system) {
+        // shared: a reading still on its way when RoninHub closes keeps what it reads from
+        const std::shared_ptr<IMachine> machine(makeLocalMachine());
+        system = new SystemInfo([machine] { return readSystem(machine.get()); }, hub);
+    }
+    qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "SystemInfo", system);
 }
