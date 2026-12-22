@@ -1,5 +1,10 @@
 #include "flatpakbackend.h"
+#include "appsdisks.h"
+#include "boundedrun.h"
 #include "localfile.h"
+#include <QCoreApplication>
+#include <QProcess>
+#include <cstdio>
 #include <QEventLoop>
 #include <QNetworkReply>
 #include <QNetworkAccessManager>
@@ -60,12 +65,20 @@ struct Where {
     QString path;
     bool user = false;
     QString systemPath;  // the user installation also uses the system's runtimes
+    // A system installation by its name: another disk's. It takes no runtimes from the main disk:
+    // `flatpak uninstall --unused` there removes one only this disk's apps use (Flatpak 1.16.6).
+    QString id;
 };
 
 InstallationPtr openWhere(const Where &w, GError **error)
 {
+    if (!w.id.isEmpty())
+        return InstallationPtr(flatpak_installation_new_system_with_id(w.id.toUtf8().constData(), nullptr, error), g_object_unref);
     return w.user ? openUserInstallation(w.path, error) : openInstallation(w.path, error);
 }
+
+// RoninHub itself, for what it does in a process of its own (runFlatpakDiskWorker).
+QString workerProgram() { return qEnvironmentVariable("RONINHUB_PROGRAM", QCoreApplication::applicationFilePath()); }
 
 QString str(const char *s) { return s ? QString::fromUtf8(s) : QString(); }
 
@@ -216,29 +229,105 @@ QString FlatpakBackend::installationPath() const
     return str(p);
 }
 
+namespace {
+// Reading an installation that isn't in this process's list yet works by its path.
+InstallationPtr openDiskToRead(const AppsDisk &disk, GError **error)
+{
+    g_autoptr(GFile) file = g_file_new_for_path(QFile::encodeName(disk.path).constData());
+    return InstallationPtr(flatpak_installation_new_for_path(file, FALSE, nullptr, error), g_object_unref);
+}
+
+QString diskMemory(const AppsDisk &disk)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/disk-apps/") + disk.uuid;
+}
+
+// The apps of a disk that isn't connected, as they were when it last was.
+QList<InstalledFlatpak> rememberedApps(const AppsDisk &disk)
+{
+    QList<InstalledFlatpak> out;
+    QFile f(diskMemory(disk));
+    if (f.open(QIODevice::ReadOnly))
+        for (const QString &line : QString::fromUtf8(f.read(1 << 20)).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            InstalledFlatpak a;
+            a.ref = line.section(QLatin1Char('\t'), 0, 0);
+            a.version = line.section(QLatin1Char('\t'), 1);
+            a.id = a.ref.section(QLatin1Char('/'), 1, 1);
+            a.available = false;
+            out << a;
+        }
+    return out;
+}
+
+void rememberApps(const AppsDisk &disk, const QList<InstalledFlatpak> &apps)
+{
+    QByteArray text;
+    for (const auto &a : apps)
+        if (a.disk == disk.id)
+            text += (a.ref + QLatin1Char('\t') + a.version + QLatin1Char('\n')).toUtf8();
+    const QString file = diskMemory(disk);
+    QFile f(file);
+    if (f.open(QIODevice::ReadOnly) && f.readAll() == text)
+        return;
+    f.close();
+    QDir().mkpath(QFileInfo(file).path());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(text);
+}
+} // namespace
+
 QList<InstalledFlatpak> FlatpakBackend::installedApps() const
 {
     QList<InstalledFlatpak> out;
     QSet<QString> seen;
-    for (const bool user : {false, true}) {
+    const auto read = [&](FlatpakInstallation *inst, bool user, const AppsDisk *disk) {
         g_autoptr(GError) error = nullptr;
-        auto inst = user ? openUserInstallation(d->userPath, &error) : openInstallation(d->path, &error);
-        if (!inst)
-            continue;
-        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(inst.get(), FLATPAK_REF_KIND_APP, nullptr, &error);
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(inst, FLATPAK_REF_KIND_APP, nullptr, &error);
         for (guint i = 0; refs && i < refs->len; ++i) {
             InstalledFlatpak f = toInstalled(FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i)));
             f.user = user;
+            if (disk) {
+                f.disk = disk->id;
+                f.diskName = disk->name;
+            }
             // A bundle that didn't say where it comes from gets a remote with no URL: nothing updates it.
-            g_autoptr(FlatpakRemote) remote = flatpak_installation_get_remote_by_name(inst.get(), f.remote.toUtf8().constData(), nullptr, nullptr);
+            g_autoptr(FlatpakRemote) remote = flatpak_installation_get_remote_by_name(inst, f.remote.toUtf8().constData(), nullptr, nullptr);
             g_autofree char *url = remote ? flatpak_remote_get_url(remote) : nullptr;
             f.updatable = url && *url;
-            if (!seen.contains(f.ref)) {  // the system copy wins when both have it
+            if (!seen.contains(f.ref)) {  // the main disk's copy wins, then another disk's
                 seen.insert(f.ref);
                 out << f;
             }
         }
+    };
+    g_autoptr(GError) error = nullptr;
+    if (auto inst = openInstallation(d->path, &error))
+        read(inst.get(), false, nullptr);
+    const QList<AppsDisk> disks = appsDisks();
+    for (const AppsDisk &disk : disks) {
+        if (disk.ready()) {
+            g_autoptr(GError) diskError = nullptr;
+            if (auto inst = openDiskToRead(disk, &diskError)) {
+                read(inst.get(), false, &disk);
+                rememberApps(disk, out);
+            } else {
+                qWarning("flatpak: %s: %s", qPrintable(disk.path), diskError ? diskError->message : "cannot read");
+            }
+        }
     }
+    g_autoptr(GError) userError = nullptr;
+    if (auto inst = openUserInstallation(d->userPath, &userError))
+        read(inst.get(), true, nullptr);
+    for (const AppsDisk &disk : disks)
+        if (!disk.ready())
+            for (InstalledFlatpak a : rememberedApps(disk))
+                if (!seen.contains(a.ref)) {
+                    seen.insert(a.ref);
+                    a.disk = disk.id;
+                    a.diskName = disk.name;
+                    out << a;
+                }
+    shareDiskLaunchers(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
     return out;
 }
 
@@ -303,14 +392,36 @@ QList<InstalledFlatpak> FlatpakBackend::updates() const
             }
         }
     }
+    for (const AppsDisk &disk : appsDisks()) {
+        if (!disk.ready())
+            continue;
+        int code = -1;
+        const QByteArray lines = boundedRun(workerProgram(), {QStringLiteral("--flatpak-disk"), QStringLiteral("updates"), disk.id}, 300000, 8 << 20, &code);
+        if (code != 0)
+            qWarning("flatpak: cannot list the updates on %s", qPrintable(disk.name));
+        for (const QString &line : QString::fromUtf8(lines).split(QLatin1Char('\n'))) {
+            const QStringList w = line.split(QLatin1Char('\t'));
+            if (w.size() != 4 || w.at(0) != QLatin1String("U"))
+                continue;
+            InstalledFlatpak f;
+            f.ref = w.at(1);
+            f.id = f.ref.section(QLatin1Char('/'), 1, 1);
+            f.remote = w.at(2);
+            f.version = w.at(3);
+            f.disk = disk.id;
+            f.diskName = disk.name;
+            out << f;
+        }
+    }
     return out;
 }
 
-Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QString &name)
+namespace {
+Job *installIn(QObject *parent, const Where &where, const QString &ref, const QString &remote, const QString &name)
 {
     const QByteArray r = ref.toUtf8();
     const QByteArray wanted = remote.toUtf8();
-    return runTransaction(this, Where{d->path}, [r, wanted](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+    return runTransaction(parent, where, [r, wanted](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
         // The catalogue's remote name, or the first enabled remote when that one is gone.
         QByteArray use = wanted;
         g_autoptr(FlatpakRemote) named = use.isEmpty() ? nullptr : flatpak_installation_get_remote_by_name(inst, use.constData(), nullptr, nullptr);
@@ -334,31 +445,79 @@ Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QS
     });
 }
 
-Job *FlatpakBackend::remove(const QString &ref, const QString &name)
+} // namespace
+
+Job *FlatpakBackend::install(const QString &ref, const QString &remote, const QString &name, const QString &disk)
+{
+    if (!disk.isEmpty())
+        return onDisk({QStringLiteral("install"), disk, ref, remote, name}, QStringLiteral("Couldn't install %1. Try again later.").arg(name));
+    return installIn(this, Where{d->path}, ref, remote, name);
+}
+
+AppsTarget FlatpakBackend::appsTarget() const
+{
+    const QString uuid = chosenAppsDisk();
+    if (uuid.isEmpty())
+        return {};
+    for (const AppsDisk &a : appsDisks())
+        if (a.uuid == uuid)
+            return {a.id, a.name, a.ready()};
+    return {appsDiskId(uuid), QStringLiteral("the disk chosen in Settings"), false};
+}
+
+// Follows a worker (runFlatpakDiskWorker) to its end.
+Job *FlatpakBackend::onDisk(const QStringList &args, const QString &failure)
+{
+    auto *job = new Job(this);
+    auto *p = new QProcess(job);
+    p->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    job->setCancelHandler([p = QPointer<QProcess>(p)] { if (p) p->terminate(); });
+    connect(p, &QProcess::readyReadStandardOutput, job, [job, p] {
+        while (p->canReadLine()) {
+            const QString line = QString::fromUtf8(p->readLine()).chopped(1);
+            if (line.startsWith(QLatin1String("P\t")))
+                job->reportProgress(line.section(QLatin1Char('\t'), 1, 1).toInt(), line.section(QLatin1Char('\t'), 2));
+            else if (line.startsWith(QLatin1String("F\t")))
+                job->setProperty("failure", line.mid(2));
+        }
+    });
+    connect(p, &QProcess::finished, job, [job, failure](int code, QProcess::ExitStatus status) {
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        const QString said = job->property("failure").toString();
+        job->finish(ok, ok ? QString() : said.isEmpty() ? failure : said);
+    });
+    connect(p, &QProcess::errorOccurred, job, [job, failure](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            job->finish(false, failure);
+    });
+    p->start(workerProgram(), QStringList{QStringLiteral("--flatpak-disk")} + args);
+    return job;
+}
+
+namespace {
+Job *removeIn(QObject *parent, const Where &where, const QString &ref, const QString &name)
 {
     const QByteArray r = ref.toUtf8();
-    // The installation that holds it: the system's, else the user's own.
-    Where where{d->path};
-    {
-        g_autoptr(GError) error = nullptr;
-        auto system = openInstallation(d->path, &error);
-        g_autoptr(FlatpakRef) parsed = flatpak_ref_parse(r.constData(), nullptr);
-        g_autoptr(FlatpakInstalledRef) there =
-            system && parsed ? flatpak_installation_get_installed_ref(system.get(), flatpak_ref_get_kind(parsed), flatpak_ref_get_name(parsed),
-                                                                      flatpak_ref_get_arch(parsed), flatpak_ref_get_branch(parsed), nullptr, nullptr)
-                             : nullptr;
-        if (!there)
-            where = Where{d->userPath, true, d->path};
-    }
-    return runTransaction(this, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+    return runTransaction(parent, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
         return flatpak_transaction_add_uninstall(tx, r.constData(), error);
     }, [name](const GError *) { return QStringLiteral("Couldn't remove %1. Try again later.").arg(name); });
 }
 
-// What `flatpak uninstall --unused` removes, in the system's installation then the user's own.
-Job *FlatpakBackend::removeUnused()
+Job *updateIn(QObject *parent, const Where &where, const QString &ref)
 {
-    auto addUnused = [](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
+    const QByteArray r = ref.toUtf8();
+    return runTransaction(parent, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
+        return flatpak_transaction_add_update(tx, r.constData(), nullptr, nullptr, error);
+    }, [](const GError *e) {
+        return looksLikeNetwork(e) ? QStringLiteral("Couldn't download the app update. Check your internet connection.")
+                                   : QStringLiteral("Couldn't update the app. Try again later.");
+    });
+}
+
+// What `flatpak uninstall --unused` removes there.
+Job *removeUnusedIn(QObject *parent, const Where &where)
+{
+    return runTransaction(parent, where, [](FlatpakInstallation *inst, FlatpakTransaction *tx, GError **error) -> gboolean {
         g_autoptr(GPtrArray) refs = flatpak_installation_list_unused_refs(inst, nullptr, nullptr, error);
         if (!refs)
             return FALSE;
@@ -368,51 +527,97 @@ Job *FlatpakBackend::removeUnused()
                 return FALSE;
         }
         return TRUE;
-    };
-    auto describe = [](const GError *) { return QStringLiteral("Couldn't free the space the removed app used. Try again later."); };
-    auto *all = new Job(this);
-    Job *system = runTransaction(this, Where{d->path}, addUnused, describe);
-    const Where user{d->userPath, true, d->path};
-    connect(system, &Job::finished, this, [this, all, system, user, addUnused, describe](bool ok, const QString &message) {
-        system->deleteLater();
-        Job *mine = runTransaction(this, user, addUnused, describe);
-        connect(mine, &Job::finished, all, [all, mine, ok, message](bool ok2, const QString &message2) {
-            mine->deleteLater();
-            all->finish(ok && ok2, ok ? message2 : message);
-        });
-    });
-    return all;
+    }, [](const GError *) { return QStringLiteral("Couldn't free the space the removed app used. Try again later."); });
 }
 
+// Runs the jobs one after another, all of them, as one: it fails with the first failure's message.
+struct Chain {
+    QList<std::function<Job *()>> steps;
+    qsizetype at = 0;
+    bool ok = true;
+    QString message;
+};
+void nextInChain(Job *all, const std::shared_ptr<Chain> &c)
+{
+    if (c->at == c->steps.size()) {
+        all->finish(c->ok, c->message);
+        return;
+    }
+    const int from = int(100 * c->at / c->steps.size()), count = int(c->steps.size());
+    Job *step = c->steps.at(c->at++)();
+    QObject::connect(step, &Job::progress, all, [all, from, count](int pct, const QString &phase) { all->reportProgress(from + pct / count, phase); });
+    const auto ended = [all, c, step](bool ok, const QString &message) {
+        step->deleteLater();
+        if (!ok && c->ok) {
+            c->ok = false;
+            c->message = message;
+        }
+        nextInChain(all, c);
+    };
+    if (step->isFinished())
+        ended(step->ok(), step->message());
+    else
+        QObject::connect(step, &Job::finished, all, ended);
+}
+Job *inTurn(QObject *parent, const QList<std::function<Job *()>> &steps)
+{
+    auto *all = new Job(parent);
+    nextInChain(all, std::make_shared<Chain>(Chain{steps, 0, true, {}}));
+    return all;
+}
+} // namespace
+
+Job *FlatpakBackend::remove(const QString &ref, const QString &name)
+{
+    // The installation that holds it: the system's, else another disk's, else the user's own.
+    g_autoptr(FlatpakRef) parsed = flatpak_ref_parse(ref.toUtf8().constData(), nullptr);
+    const auto holds = [&parsed](FlatpakInstallation *inst) {
+        g_autoptr(FlatpakInstalledRef) there =
+            inst && parsed ? flatpak_installation_get_installed_ref(inst, flatpak_ref_get_kind(parsed), flatpak_ref_get_name(parsed),
+                                                                    flatpak_ref_get_arch(parsed), flatpak_ref_get_branch(parsed), nullptr, nullptr)
+                           : nullptr;
+        return there != nullptr;
+    };
+    g_autoptr(GError) error = nullptr;
+    if (holds(openInstallation(d->path, &error).get()))
+        return removeIn(this, Where{d->path}, ref, name);
+    for (const AppsDisk &disk : appsDisks()) {
+        g_autoptr(GError) diskError = nullptr;
+        if (disk.ready() && holds(openDiskToRead(disk, &diskError).get()))
+            return onDisk({QStringLiteral("remove"), disk.id, ref, name}, QStringLiteral("Couldn't remove %1. Try again later.").arg(name));
+    }
+    return removeIn(this, Where{d->userPath, true, d->path}, ref, name);
+}
+
+// In the system's installation, then the user's own, then the other disks'.
+Job *FlatpakBackend::removeUnused()
+{
+    QList<std::function<Job *()>> steps{[this] { return removeUnusedIn(this, Where{d->path}); },
+                                        [this] { return removeUnusedIn(this, Where{d->userPath, true, d->path}); }};
+    for (const AppsDisk &disk : appsDisks())
+        if (disk.ready())
+            steps << [this, id = disk.id] {
+                return onDisk({QStringLiteral("remove-unused"), id}, QStringLiteral("Couldn't free the space the removed app used. Try again later."));
+            };
+    return inTurn(this, steps);
+}
+
+// The system's apps, then the user's own, then the other disks'; one job for all.
 Job *FlatpakBackend::updateAll()
 {
-    // The system's apps, then the user's own; one job for both.
-    auto *all = new Job(this);
-    Job *system = updateAllIn(this, Where{d->path});
-    const Where user{d->userPath, true, d->path};
-    connect(system, &Job::progress, all, [all](int pct, const QString &phase) { all->reportProgress(pct / 2, phase); });
-    connect(system, &Job::finished, this, [this, all, system, user](bool ok, const QString &message) {
-        system->deleteLater();
-        Job *mine = updateAllIn(this, user);
-        connect(mine, &Job::progress, all, [all](int pct, const QString &phase) { all->reportProgress(50 + pct / 2, phase); });
-        connect(mine, &Job::finished, all, [all, mine, ok, message](bool ok2, const QString &message2) {
-            mine->deleteLater();
-            all->finish(ok && ok2, ok ? message2 : message);
-        });
-    });
-    return all;
+    QList<std::function<Job *()>> steps{[this] { return updateAllIn(this, Where{d->path}); },
+                                        [this] { return updateAllIn(this, Where{d->userPath, true, d->path}); }};
+    for (const AppsDisk &disk : appsDisks())
+        if (disk.ready())
+            steps << [this, id = disk.id] { return onDisk({QStringLiteral("update-all"), id}, QStringLiteral("Couldn't update the apps. Try again later.")); };
+    return inTurn(this, steps);
 }
 
-Job *FlatpakBackend::update(const QString &ref, bool user)
+Job *FlatpakBackend::update(const QString &ref, bool user, const QString &disk)
 {
-    const QByteArray r = ref.toUtf8();
-    const Where where = user ? Where{d->userPath, true, d->path} : Where{d->path};
-    return runTransaction(this, where, [r](FlatpakInstallation *, FlatpakTransaction *tx, GError **error) -> gboolean {
-        return flatpak_transaction_add_update(tx, r.constData(), nullptr, nullptr, error);
-    }, [](const GError *e) {
-        return looksLikeNetwork(e) ? QStringLiteral("Couldn't download the app update. Check your internet connection.")
-                                   : QStringLiteral("Couldn't update the app. Try again later.");
-    });
+    if (!disk.isEmpty())
+        return onDisk({QStringLiteral("update"), disk, ref}, QStringLiteral("Couldn't update the app. Try again later."));
+    return updateIn(this, user ? Where{d->userPath, true, d->path} : Where{d->path}, ref);
 }
 
 namespace {
@@ -799,4 +1004,50 @@ QString flatpakFailureMessage(const QString &error, const QString &name)
         return QStringLiteral("There isn't enough free space to install %1.").arg(name);
     return looksLikeNetwork(&e) ? QStringLiteral("Couldn't download %1. Check your internet connection.").arg(name)
                                 : QStringLiteral("Couldn't install %1. Try again later.").arg(name);
+}
+
+int runFlatpakDiskWorker(const QStringList &args)
+{
+    const QString what = args.value(0);
+    const Where where{{}, false, {}, args.value(1)};
+    const auto say = [](const QString &line) {
+        std::fputs((line + QLatin1Char('\n')).toUtf8().constData(), stdout);
+        std::fflush(stdout);
+    };
+    if (what == QLatin1String("updates")) {
+        g_autoptr(GError) error = nullptr;
+        auto inst = openWhere(where, &error);
+        g_autoptr(GPtrArray) refs = inst ? flatpak_installation_list_installed_refs_for_update(inst.get(), nullptr, &error) : nullptr;
+        for (guint i = 0; refs && i < refs->len; ++i) {
+            auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
+            if (flatpak_ref_get_kind(FLATPAK_REF(r)) != FLATPAK_REF_KIND_APP)
+                continue;
+            const InstalledFlatpak f = toInstalled(r);
+            say(QStringList{QStringLiteral("U"), f.ref, f.remote, f.version}.join(QLatin1Char('\t')));
+        }
+        if (!refs)
+            qWarning("flatpak: %s", error ? error->message : "cannot list updates");
+        return refs ? 0 : 1;
+    }
+    QObject owner;
+    Job *job = nullptr;
+    if (what == QLatin1String("install"))
+        job = installIn(&owner, where, args.value(2), args.value(3), args.value(4));
+    else if (what == QLatin1String("remove"))
+        job = removeIn(&owner, where, args.value(2), args.value(3));
+    else if (what == QLatin1String("update"))
+        job = updateIn(&owner, where, args.value(2));
+    else if (what == QLatin1String("update-all"))
+        job = updateAllIn(&owner, where);
+    else if (what == QLatin1String("remove-unused"))
+        job = removeUnusedIn(&owner, where);
+    if (!job || where.id.isEmpty())
+        return 2;
+    QObject::connect(job, &Job::progress, job, [say](int pct, const QString &phase) { say(QStringLiteral("P\t%1\t%2").arg(pct).arg(phase)); });
+    QObject::connect(job, &Job::finished, job, [say](bool ok, const QString &message) {
+        if (!ok)
+            say(QStringLiteral("F\t") + message.simplified());
+        QCoreApplication::exit(ok ? 0 : 1);
+    });
+    return QCoreApplication::exec();
 }

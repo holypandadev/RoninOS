@@ -102,6 +102,50 @@ private slots:
         QCOMPARE(b.value("preferredKind").toString(), QStringLiteral("deb"));
         QCOMPARE(b.value("installedKind").toString(), QStringLiteral("deb"));
     }
+    // Apps go to the disk chosen in Settings; without it, installing stops and says so.
+    void a_new_app_goes_to_the_chosen_disk_and_never_quietly_to_another()
+    {
+        make();
+        hub->load();
+        fp->target = {"roninhub-games", "My Games", true};
+        hub->install("org.kde.krita", "flatpak");
+        QCOMPARE(fp->calls.size(), 1);
+        QVERIFY2(fp->calls.first().startsWith("install app/org.kde.krita/") && fp->calls.first().endsWith(" on roninhub-games"), qPrintable(fp->calls.first()));
+        finish(fp->jobs.last(), false, "stopped");
+        fp->calls.clear();
+        fp->target.ready = false;
+        hub->install("org.kde.krita", "flatpak");
+        QTRY_VERIFY(!hub->busy());
+        QVERIFY(fp->calls.isEmpty());
+        QCOMPARE(hub->message(), QStringLiteral("New apps install on My Games, which isn't connected. Connect it, or choose another disk in Settings."));
+    }
+    // An app on a disk that isn't connected stays in Library, which says where it is.
+    void an_app_on_a_missing_disk_says_which_disk_it_needs()
+    {
+        make();
+        InstalledFlatpak a;
+        a.id = "com.discordapp.Discord";
+        a.ref = "app/com.discordapp.Discord/x86_64/stable";
+        a.disk = "roninhub-games";
+        a.diskName = "My Games";
+        a.available = false;
+        fp->installedList = {a};
+        hub->load();
+        QCOMPARE(hub->library()->rowCount(), 1);
+        QCOMPARE(hub->library()->rows().at(0).summary, QStringLiteral("On My Games, which isn't connected"));
+        QVERIFY(!hub->open(a.id, "flatpak"));
+        QCOMPARE(hub->message(), QStringLiteral("This app is on My Games, which isn't connected. Connect it to open the app."));
+        hub->remove(a.id, "flatpak");
+        QVERIFY(fp->calls.isEmpty());
+        QCOMPARE(hub->message(), QStringLiteral("This app is on My Games, which isn't connected. Connect it to remove the app."));
+        // the disk is back
+        fp->installedList[0].available = true;
+        hub->disksChanged();
+        QVERIFY(hub->library()->rows().at(0).detail.endsWith(" · My Games"));
+        hub->remove(a.id, "flatpak");
+        QCOMPARE(fp->calls, QStringList{"remove " + a.ref});
+    }
+
     void library_lists_one_row_per_installed_format()
     {
         debs->installedList.insert("blender", "5.0-1");

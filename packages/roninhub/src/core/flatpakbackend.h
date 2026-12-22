@@ -20,7 +20,22 @@ struct InstalledFlatpak {
     QString version;  // from the app's AppStream data
     bool user = false;  // in the user's own installation (apps installed from downloaded files)
     bool updatable = true;  // false: its remote has no URL (a bundle that didn't say where it comes from)
+    QString disk;       // the Flatpak installation on another disk that holds it; empty: the main disk
+    QString diskName;
+    bool available = true;  // false: that disk isn't connected
 };
+
+// Where new apps from the store go.
+struct AppsTarget {
+    QString disk;      // the Flatpak installation; empty: the main disk
+    QString name;      // the disk's
+    bool ready = true; // false: that disk isn't connected or mounted
+};
+
+// `roninhub --flatpak-disk <what> <installation> ...`: one action on another disk's installation, in
+// a process of its own. libflatpak reads the list of installations once per process, so RoninHub
+// itself doesn't know a disk chosen after it opened. Says how it goes on standard output.
+int runFlatpakDiskWorker(const QStringList &args);
 
 // Reading a downloaded .flatpak bundle (offline) or .flatpakref (asks its server for the app's
 // permissions). knownRemoteUrls: the remotes already set up, so a new source can be pointed out.
@@ -42,10 +57,12 @@ public:
     QList<InstalledFlatpak> updates() const;  // installed apps with a newer commit on their remote
 
     // name is used in messages ("Couldn't download Krita. ...").
-    Job *install(const QString &ref, const QString &remote, const QString &name);
+    // disk: a Flatpak installation on another disk (AppsTarget); empty: the main one.
+    Job *install(const QString &ref, const QString &remote, const QString &name, const QString &disk = {});
     Job *remove(const QString &ref, const QString &name);
     Job *updateAll();
-    Job *update(const QString &ref, bool user);  // one app; flatpak updates its runtime with it when needed
+    AppsTarget appsTarget() const;
+    Job *update(const QString &ref, bool user, const QString &disk = {});  // one app; flatpak updates its runtime with it when needed
     Job *removeUnused();
     Job *refreshAppstream();
     Job *installBundle(const QString &path, const QString &name);
@@ -53,6 +70,7 @@ public:
     QStringList remoteUrls() const;  // of both installations
 
 private:
+    Job *onDisk(const QStringList &args, const QString &failure);
     struct Private;
     Private *d;
 };

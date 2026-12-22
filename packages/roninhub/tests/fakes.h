@@ -1,6 +1,7 @@
 #pragma once
 #include "backends.h"
 #include "commands.h"
+#include "disks.h"
 #include "notifier.h"
 #include <QHash>
 #include <QSet>
@@ -22,10 +23,12 @@ struct FakeFlatpak : IFlatpak {
             QThread::msleep(updatesDelayMs);
         return updateList;
     }
-    Job *install(const QString &ref, const QString &, const QString &) override { return make("install " + ref); }
+    Job *install(const QString &ref, const QString &, const QString &, const QString &disk) override { return make("install " + ref + (disk.isEmpty() ? QString() : " on " + disk)); }
+    AppsTarget target;
+    AppsTarget appsTarget() const override { return target; }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
     Job *updateAll() override { return make("update-all"); }
-    Job *update(const QString &ref, bool user) override { return make(QStringLiteral("update ") + ref + (user ? " (user)" : "")); }
+    Job *update(const QString &ref, bool user, const QString &disk) override { return make(QStringLiteral("update ") + ref + (user ? " (user)" : "") + (disk.isEmpty() ? QString() : " on " + disk)); }
     Job *removeUnused() override { return make("remove-unused"); }
     Job *refreshAppstream() override { return make("refresh"); }
     Job *installBundle(const QString &path, const QString &) override { return make("install-bundle " + path); }
@@ -157,4 +160,15 @@ struct FakeNotifier : INotifier {
         labels << label;
         action = std::move(onAction);
     }
+};
+
+// RoninHub's helper, for disks.
+struct FakeDiskHelper : IDiskHelper {
+    QStringList calls;
+    QList<Job *> jobs;
+    Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
+    Job *mountDisk(const QString &uuid) override { return make("mount " + uuid); }
+    Job *unmountDisk(const QString &uuid) override { return make("unmount " + uuid); }
+    Job *setDiskAtStart(const QString &uuid, bool on) override { return make("at-start " + uuid + (on ? " on" : " off")); }
+    Job *setAppsDisk(const QString &uuid) override { return make("apps " + uuid); }
 };

@@ -26,6 +26,24 @@ Rectangle {
     }
     onCompactChanged: searchOpen = false
 
+    readonly property var storePages: [
+        { page: "discover", label: "Discover", icon: "discover" },
+        { page: "library", label: "Library", icon: "library" },
+        { page: "updates", label: "Updates", icon: "updates" }
+    ]
+    readonly property var pcPages: [
+        { page: "desktop", label: "Desktop", icon: "desktop" },
+        { page: "drivers", label: "Drivers", icon: "drivers" },
+        { page: "disks", label: "Disks", icon: "disk" },
+        { page: "settings", label: "Settings", icon: "settings" }
+    ]
+    // In a low window the rows get closer, so the last page stays above the foot, which grows with
+    // its Restart. 180 and 146: all that isn't a row (logo, search, labels), less the 2 px gaps.
+    readonly property int rowCount: storePages.length + pcPages.length
+    readonly property int rowHeight: compact
+        ? Math.max(32, Math.min(44, Math.floor((height - 44 - 14 - 6 - 146) / rowCount) - 2))
+        : Math.max(26, Math.min(38, Math.floor((height - foot.height - 14 - 6 - 180) / rowCount) - 2))
+
     component NavButton: AbstractButton {
         id: nav
         required property var modelData
@@ -33,7 +51,7 @@ Rectangle {
         objectName: "nav-" + modelData.page
         width: root.compact ? 44 : parent.width
         x: root.compact ? (parent.width - width) / 2 : 0
-        height: root.compact ? 44 : 38
+        height: root.rowHeight
         padding: 0
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
@@ -170,11 +188,7 @@ Rectangle {
             width: parent.width
             spacing: 2
             Repeater {
-                model: [
-                    { page: "discover", label: "Discover", icon: "discover" },
-                    { page: "library", label: "Library", icon: "library" },
-                    { page: "updates", label: "Updates", icon: "updates" }
-                ]
+                model: root.storePages
                 delegate: NavButton {}
             }
         }
@@ -184,11 +198,7 @@ Rectangle {
             width: parent.width
             spacing: 2
             Repeater {
-                model: [
-                    { page: "desktop", label: "Desktop", icon: "desktop" },
-                    { page: "drivers", label: "Drivers", icon: "drivers" },
-                    { page: "settings", label: "Settings", icon: "settings" }
-                ]
+                model: root.pcPages
                 delegate: NavButton {}
             }
         }
@@ -196,6 +206,7 @@ Rectangle {
 
     // At the foot: RoninHub's version, and a restart above it when one is needed.
     Column {
+        id: foot
         objectName: "thisPc"
         visible: !root.compact
         anchors.left: parent.left; anchors.right: parent.right

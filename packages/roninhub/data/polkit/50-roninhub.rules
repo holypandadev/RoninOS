@@ -3,6 +3,9 @@
 // - checking for updates (org.roninos.hub.refresh, org.roninos.hub.list-updates): the check runs on
 //   its own from a timer and must never end in a password dialog;
 // - updating (org.roninos.hub.update): only signed packages from the sources the system already has.
+// - mounting and unmounting a disk (org.roninos.hub.mount): never one RoninOS uses, and with no
+//   programs of its own running as root (nosuid, nodev). What mounts at start asks
+//   (org.roninos.hub.disks).
 // Every other RoninHub action asks for the admin password, and so does any action added later until
 // it is named here: an app from the catalogue (once, kept a few minutes), and every time a
 // downloaded .deb, removing a RoninOS app, the graphics driver and how you log in (see
@@ -21,7 +24,7 @@ polkit.addRule(function (action, subject) {
         "org.freedesktop.Flatpak.appstream-update",
         "org.freedesktop.Flatpak.metadata-update"
     ];
-    var ours = ["org.roninos.hub.refresh", "org.roninos.hub.list-updates", "org.roninos.hub.update"];
+    var ours = ["org.roninos.hub.refresh", "org.roninos.hub.list-updates", "org.roninos.hub.update", "org.roninos.hub.mount"];
     if ((ours.indexOf(action.id) >= 0 || flatpak.indexOf(action.id) >= 0) &&
         subject.local && subject.active && subject.isInGroup("sudo")) {
         return polkit.Result.YES;

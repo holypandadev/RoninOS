@@ -185,7 +185,7 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     timeout 20 /usr/bin/roninhub --page nowhere
     [ "$(page)" = "s \"updates\"" ]
     # the This PC pages open too
-    for p in desktop drivers settings; do
+    for p in desktop drivers disks settings; do
       timeout 20 /usr/bin/roninhub --page $p
       [ "$(page)" = "s \"$p\"" ]
     done
@@ -1037,7 +1037,7 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   run python3 - "$p/usr/share/polkit-1/actions/org.roninos.hub.policy" <<'PY'
 import sys, xml.etree.ElementTree as ET
 actions = {a.get("id"): a.findtext("defaults/allow_active") for a in ET.parse(sys.argv[1]).getroot().iter("action")}
-for name in ("remove", "update", "install-file", "driver", "settings", "install", "refresh", "list-updates"):
+for name in ("remove", "update", "install-file", "driver", "settings", "install", "refresh", "list-updates", "mount", "disks"):
     print(name, actions["org.roninos.hub." + name])
 PY
   echo "$output"; rm -rf "$p"
@@ -1047,6 +1047,8 @@ PY
   # an app from the catalogue, and a check started by hand: once, kept a few minutes
   grep -qx "install auth_admin_keep" <<< "$output"
   grep -qx "refresh auth_admin_keep" <<< "$output"
+  grep -qx "mount auth_admin_keep" <<< "$output"
+  grep -qx "disks auth_admin_keep" <<< "$output"
   grep -qx "list-updates yes" <<< "$output"
 }
 
@@ -1074,6 +1076,10 @@ PY
   [[ "$output" == *"admin-list-updates yes"* ]]
   [[ "$output" == *"not-sudo-refresh none"* ]]
   [[ "$output" == *"admin-install none"* ]]       # an app from the catalogue: the password, kept a few minutes
+  [[ "$output" == *"admin-mount yes"* ]]          # a disk RoninOS doesn't use, nosuid and nodev
+  [[ "$output" == *"not-sudo-mount none"* ]]
+  [[ "$output" == *"remote-mount none"* ]]
+  [[ "$output" == *"admin-disks none"* ]]         # what mounts at start and where apps go: the password, kept a few minutes
   [[ "$output" == *"admin-future none"* ]]        # an action added later asks until it is named here
   [[ "$output" == *"admin-install-file none"* ]]
   [[ "$output" == *"admin-settings none"* ]]      # logging in without a password: never switched on silently
@@ -1447,4 +1453,54 @@ print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
   [ "$status" -eq 0 ] || { echo "Text without textFormat: Text.PlainText: $output"; false; }
+}
+
+# Apps on another disk, with the real Flatpak: a folder stands for the disk (this container can't
+# mount) and a mountinfo file says whether it is mounted.
+@test "apps install, update and are removed on another disk, with their runtime, and wait for it when it is away" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" flatpak ostree busybox-static >/dev/null
+  R=$(mktemp -d); tests/fixtures/make-flatpak-repo.sh "$R" 1.0
+  D=$(mktemp -d); disk=$D/media/Games; mkdir -p "$disk/RoninOS-apps/flatpak" "$D/state"
+  export HOME=$D/home XDG_CACHE_HOME=$D/cache FLATPAK_SYSTEM_DIR=$D/system FLATPAK_USER_DIR=$D/user FLATPAK_CONFIG_DIR=$D/etc
+  export RONINHUB_FLATPAK_INSTALLATION=$FLATPAK_SYSTEM_DIR RONINHUB_FLATPAK_USER_INSTALLATION=$FLATPAK_USER_DIR
+  export RONINHUB_APT_LISTS=$D/lists RONINHUB_DPKG_STATUS=/nonexistent RONINHUB_STATE_DIR=$D/state
+  export RONINHUB_INSTALLATIONS_D=$D/etc/installations.d RONINHUB_MOUNTINFO=$D/mountinfo
+  mkdir -p "$HOME" "$D/lists" "$RONINHUB_INSTALLATIONS_D"
+  printf '[Installation "roninhub-games"]\nPath=%s\nDisplayName=Games\nStorageType=harddisk\n' "$disk/RoninOS-apps/flatpak" > "$RONINHUB_INSTALLATIONS_D/roninhub-games.conf"
+  echo games > "$D/state/apps-disk"
+  echo "1 1 8:1 / $disk rw - ext4 /dev/x rw" > "$D/mountinfo"
+  flatpak --system remote-add --no-gpg-verify test "file://$R/repo"
+  flatpak --installation=roninhub-games remote-add --no-gpg-verify test "file://$R/repo"
+  flatpak --system update --appstream >/dev/null 2>&1
+  on() { flatpak --installation=roninhub-games list --columns=application; }
+  # an app on the main disk stays there, with the same runtime
+  flatpak --system install -y --noninteractive test org.roninos.TestPlatform//master >/dev/null 2>&1
+  run roninhub --cli install org.roninos.TestApp
+  echo "$output"; [ "$status" -eq 0 ]
+  on | grep -qx org.roninos.TestApp
+  on | grep -qx org.roninos.TestPlatform
+  ! flatpak --system list --app --columns=application | grep -q TestApp || false
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.0$'
+  # in the app menu, through a link in the person's own folder
+  link=$HOME/.local/share/applications/org.roninos.TestApp.desktop
+  [ -L "$link" ]; grep -q '^Exec=.*flatpak run' "$link"
+  tests/fixtures/make-flatpak-repo.sh "$R" 1.1
+  roninhub --cli updates | grep -q '^org.roninos.TestApp'
+  run roninhub --cli update-all
+  echo "$output"; [ "$status" -eq 0 ]
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.1$'
+  # the disk is away: Library still knows the app; nothing is written where the disk was
+  mv "$disk" "$D/away"; mkdir "$disk"; : > "$D/mountinfo"
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t1.1$'
+  run roninhub --cli install org.roninos.TestApp
+  echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"New apps install on Games, which isn't connected."* ]]
+  run roninhub --cli updates; [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$disk")" ]
+  # back: it is removed with the runtime only it used there; the main disk's runtime is not touched
+  rmdir "$disk"; mv "$D/away" "$disk"; echo "1 1 8:1 / $disk rw - ext4 /dev/x rw" > "$D/mountinfo"
+  run roninhub --cli remove org.roninos.TestApp
+  echo "$output"; [ "$status" -eq 0 ]
+  [ -z "$(on)" ]
+  [ ! -L "$link" ]
+  rm -rf "$D" "$R"
 }

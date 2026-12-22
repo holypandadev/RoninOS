@@ -14,6 +14,8 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    onVisibleChanged: if (visible) Disks.refresh()
+
     component Section: Item {
         property alias title: label.text
         property bool first: false
@@ -96,6 +98,30 @@ Flickable {
                                     text: "Add an app"
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                 }
+                            }
+                        }
+                    }
+                }
+                Section { title: "Apps" }
+                Card {
+                    width: parent.width
+                    padding: 0
+                    Column {
+                        width: parent.width
+                        SettingsRow {
+                            first: true
+                            title: "Install new apps on"
+                            subtitle: "Apps you already have stay where they are"
+                            SelectBox {
+                                objectName: "appsDisk"
+                                width: Math.min(196, root.columnWidth * 0.45)
+                                popupWidth: 300
+                                showIcons: false
+                                enabled: Disks.working === ""
+                                options: Disks.appsChoices
+                                current: Disks.appsDisk
+                                Accessible.description: "Install new apps on"
+                                onPicked: (id) => Disks.setAppsDisk(id)
                             }
                         }
                     }

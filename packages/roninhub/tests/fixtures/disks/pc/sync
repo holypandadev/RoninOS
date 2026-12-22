@@ -1,0 +1,2 @@
+#!/bin/sh
+while read -r u d; do echo "1 1 8:1 / $d rw,relatime shared:1 - ext4 /dev/$u rw"; done < @S@/mounts > @S@/mountinfo

@@ -3,12 +3,14 @@ import QtQuick.Controls.Basic
 import RoninHub
 
 // A drop-down of apps (or plain choices): options are [{id, name, icon}]; `current` is an id.
+// An option can carry a `detail` line, and `enabled: false` when it can't be picked.
 ComboBox {
     id: control
     property var options: []
     property string current
     property bool showIcons: true
     property string emptyText: "None installed"
+    property real popupWidth: width
     signal picked(string id)
 
     function indexOfCurrent() {
@@ -21,6 +23,7 @@ ComboBox {
     textRole: "name"
     valueRole: "id"
     currentIndex: indexOfCurrent()
+    onModelChanged: currentIndex = Qt.binding(indexOfCurrent)  // a new list puts ComboBox on its first option
     enabled: options.length > 0
     implicitWidth: 196
     implicitHeight: 36
@@ -74,8 +77,11 @@ ComboBox {
         id: item
         required property var modelData
         required property int index
+        objectName: "option-" + modelData.id
+        readonly property string detail: modelData.detail || ""
         width: ListView.view ? ListView.view.width : control.width
-        height: 36
+        height: detail !== "" ? 36 + detailText.implicitHeight : 36
+        enabled: modelData.enabled !== false
         hoverEnabled: true
         highlighted: control.highlightedIndex === index
         contentItem: Row {
@@ -88,16 +94,31 @@ ComboBox {
                 name: item.modelData.name
                 appId: item.modelData.id
             }
-            Text {
-                textFormat: Text.PlainText
+            Column {
                 width: item.width - 30 - (control.showIcons ? 29 : 0)
                 anchors.verticalCenter: parent.verticalCenter
-                text: item.modelData.name
-                elide: Text.ElideRight
-                color: Theme.text
-                font.family: Theme.font
-                font.pixelSize: 13
-                font.weight: item.modelData.id === control.current ? Font.DemiBold : Font.Normal
+                spacing: 2
+                Text {
+                    textFormat: Text.PlainText
+                    width: parent.width
+                    text: item.modelData.name
+                    elide: Text.ElideRight
+                    color: item.enabled ? Theme.text : Theme.meta
+                    font.family: Theme.font
+                    font.pixelSize: 13
+                    font.weight: item.modelData.id === control.current ? Font.DemiBold : Font.Normal
+                }
+                Text {
+                    id: detailText
+                    textFormat: Text.PlainText
+                    visible: item.detail !== ""
+                    width: parent.width
+                    text: item.detail
+                    wrapMode: Text.WordWrap
+                    color: Theme.meta
+                    font.family: Theme.font
+                    font.pixelSize: 12
+                }
             }
         }
         background: Rectangle {
@@ -107,7 +128,8 @@ ComboBox {
     }
     popup: Popup {
         y: control.height + 4
-        width: control.width
+        x: control.width - width   // a wider list grows to the left, inside the window
+        width: Math.max(control.width, control.popupWidth)
         implicitHeight: Math.min(list.contentHeight + 12, 320)
         padding: 6
         contentItem: ListView {

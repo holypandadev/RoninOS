@@ -111,6 +111,8 @@ public:
     void setOfflineResult(const QString &resultFile, const QString &seenFile, bool background = false);
     QString restartReason() const { return m_restartReason; }
     IDebs *debs() const { return m_debs; }
+    // A disk with apps came or went, or new apps go to another one.
+    Q_INVOKABLE void disksChanged() { refreshInstalled(); }
     Q_INVOKABLE void restartNow();
     Q_INVOKABLE void mark(const QString &event) const;  // RONINHUB_TIMING marks from the pages
     // updates.json for the bar's updates icon: {"count", "restart", "checked", "failed", "offline"}.
@@ -297,6 +299,7 @@ private:
 
     bool launchDesktopFile(const QString &file, const QString &id);
     bool firefoxIsDefaultBrowser() const;
+    const InstalledFlatpak *onMissingDisk(const QString &id) const;
     IFiles *m_files = nullptr;
     IMachine *m_machine = nullptr;
     QList<Gpu> m_gpus;          // read once per load()

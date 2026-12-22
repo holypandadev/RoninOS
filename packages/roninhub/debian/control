@@ -34,6 +34,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          polkitd,
          sqv,
          flatpak,
+         ntfs-3g,
          pciutils,
          libglib2.0-bin,
          fonts-inter

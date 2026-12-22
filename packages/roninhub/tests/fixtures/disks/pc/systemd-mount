@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "systemd-mount $*" >> @S@/log
+[ -e @S@/broken ] && exit 1
+while [ $# -gt 2 ]; do shift; done
+echo "${1#/dev/} $2" >> @S@/mounts; @S@/sync

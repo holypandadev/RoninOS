@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "aptrunner.h"
+#include "diskjobs.h"
 #include "catalog.h"
 #include "upgradeinfo.h"
 
@@ -74,6 +75,11 @@ public slots:
     QList<UpgradeInfo> PlanUpgrades(const QStringList &packages);
     // Log in without a password (greetd's initial_session for the caller), or stop doing so.
     QString SetAutologin(bool on);
+    // Disks, by their file system's UUID; never one RoninOS uses (diskjobs.h).
+    QString MountDisk(const QString &uuid);
+    QString UnmountDisk(const QString &uuid);
+    QString SetDiskAtStart(const QString &uuid, bool on);
+    QString SetAppsDisk(const QString &uuid);  // where new apps install; empty: the main disk
     bool JobStatus(const QString &job, bool &ok, QString &message);
     // Whether apt runs for some program right now; anyone may ask, with no password.
     bool Busy();
@@ -98,6 +104,8 @@ private:
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
                      std::function<QString(const QString &)> failureFor = {});
     uint callerUid();
+    QString diskJob(const QString &action, const std::function<DiskJobs::Result(uid_t, gid_t)> &work);
+    bool m_diskBusy = false;   // one of them runs, on its own thread
     HelperJob newJob(bool finished = false, bool ok = false) const;   // owned by whoever is asking now
     void sendFinished(const QString &id);
     void toOwner(const HelperJob &job, const QString &signal, const QVariantList &args);

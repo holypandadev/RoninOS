@@ -3,9 +3,10 @@
 #include <QObject>
 
 #include "backends.h"
+#include "disks.h"
 
 // IDebs over D-Bus: RoninHub's root helper (org.roninos.Hub1) on the system bus.
-class HelperClient : public QObject, public IDebs
+class HelperClient : public QObject, public IDebs, public IDiskHelper
 {
     Q_OBJECT
 public:
@@ -32,6 +33,10 @@ public:
     qint64 listsFetchedAt() const override;
     QList<AptSource> externalSources() const override;
     Job *removeSource(const QString &file) override;
+    Job *mountDisk(const QString &uuid) override;
+    Job *unmountDisk(const QString &uuid) override;
+    Job *setDiskAtStart(const QString &uuid, bool on) override;
+    Job *setAppsDisk(const QString &uuid) override;
 
 private slots:
     void onProgress(const QString &job, int percent, const QString &phase);

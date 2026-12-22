@@ -1,0 +1,27 @@
+{
+   "blockdevices": [
+      {"path": "/dev/loop0", "type": "loop", "uuid": "01032a43-0000-4d09-b84a-ddcec557ed31", "label": "RT", "fstype": "btrfs", "size": 3221225472, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": null, "partlabel": null, "partuuid": null, "rm": false, "hotplug": false, "ro": false},
+      {"path": "/dev/sda", "type": "disk", "uuid": null, "label": null, "fstype": null, "size": 1000204886016, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": null, "partlabel": null, "partuuid": null, "rm": false, "hotplug": false, "ro": false,
+         "children": [
+            {"path": "/dev/sda1", "type": "part", "uuid": "FE60-0001", "label": "DIAGS", "fstype": "vfat", "size": 41943040, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "796badd3-6bbf-4d9f-b631-466eb71a4965", "partlabel": "Basic data partition", "partuuid": "240f9a02-0000-4283-bfc6-bfe19f90c09c", "rm": false, "hotplug": false, "ro": false},
+            {"path": "/dev/sda2", "type": "part", "uuid": null, "label": null, "fstype": null, "size": 133169152, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "e3c9e316-0b5c-4db8-817d-f92df00215ae", "partlabel": "Microsoft reserved partition", "partuuid": "fd0e8d05-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false},
+            {"path": "/dev/sda3", "type": "part", "uuid": "F0D2D424D2D30001", "label": "Windows", "fstype": "ntfs", "size": 500000000000, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "partlabel": "Basic data partition", "partuuid": "a0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false},
+            {"path": "/dev/sda4", "type": "part", "uuid": "4692972292970002", "label": "PBR Image", "fstype": "ntfs", "size": 8573902848, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "partlabel": "Microsoft recovery partition", "partuuid": "b0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false},
+            {"path": "/dev/sda5", "type": "part", "uuid": "c1c1c1c1-0000-4752-b7a0-6e90a3864bcb", "label": null, "fstype": "crypto_LUKS", "size": 1000000000000, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4", "partlabel": null, "partuuid": "c0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false}
+         ]
+      },
+      {"path": "/dev/sdb", "type": "disk", "uuid": null, "label": null, "fstype": null, "size": 2000398934016, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": null, "partlabel": null, "partuuid": null, "rm": false, "hotplug": true, "ro": false,
+         "children": [
+            {"path": "/dev/sdb1", "type": "part", "uuid": "dec25147-0000-4752-b7a0-6e90a3864bcb", "label": "My Games", "fstype": "ext4", "size": 2000397795328, "fssize": 1968000000000, "fsavail": 1600000000000, "mountpoints": ["/media/My-Games"], "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4", "partlabel": null, "partuuid": "d0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": true, "ro": false}
+         ]
+      },
+      {"path": "/dev/sr0", "type": "rom", "uuid": "2026-01-01-00-00-00-00", "label": "DISC", "fstype": "iso9660", "size": 700000000, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": null, "partlabel": null, "partuuid": null, "rm": true, "hotplug": true, "ro": false},
+      {"path": "/dev/nvme0n1", "type": "disk", "uuid": null, "label": null, "fstype": null, "size": 1000204886016, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": null, "partlabel": null, "partuuid": null, "rm": false, "hotplug": false, "ro": false,
+         "children": [
+            {"path": "/dev/nvme0n1p1", "type": "part", "uuid": "9A9A-0003", "label": "EFI", "fstype": "vfat", "size": 1073741824, "fssize": null, "fsavail": null, "mountpoints": [], "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "partlabel": null, "partuuid": "e0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false},
+            {"path": "/dev/nvme0n1p2", "type": "part", "uuid": "257d721f-0000-410a-8862-79994febbaef", "label": "RoninOS", "fstype": "btrfs", "size": 999130078720, "fssize": 999130078720, "fsavail": 412000000000, "mountpoints": ["/swap", "/var/log", "/home", "/"], "parttype": "4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "partlabel": "RoninOS", "partuuid": "f0000000-0000-4474-9ca7-21ad513a9fb5", "rm": false, "hotplug": false, "ro": false}
+         ]
+      },
+      {"path": "/dev/zram0", "type": "disk", "uuid": "11111111-0000-4d09-b84a-ddcec557ed31", "label": "zram0", "fstype": "swap", "size": 8589934592, "fssize": null, "fsavail": null, "mountpoints": ["[SWAP]"], "parttype": null, "partlabel": null, "partuuid": null, "rm": false, "hotplug": false, "ro": false}
+   ]
+}
