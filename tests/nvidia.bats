@@ -213,8 +213,13 @@ persistenced_rules_in_force() {
   built_for_kernel 'Dual MIT/GPL'
 }
 
+# From here on CI runs the tests in a machine of their own (tag "second-half", .github/workflows/ci.yml):
+# each one starts from the driver the one before it left, and the first puts 620 in if nothing did.
+# bats test_tags=second-half
 @test "a PC on the 620 driver moves to 580 (an older card): RoninHub's steps" {
   repo
+  dpkg-query -W -f='${Status}' roninos-nvidia 2>/dev/null | grep -q 'install ok installed' ||
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends roninos-nvidia >/dev/null
   apt-get clean
   run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia-legacy-pin
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
@@ -234,6 +239,7 @@ persistenced_rules_in_force() {
 # review 20 Dec: "It's installed but didn't start. Install it again": RoninHub's last step puts the
 # kernel module's package in again, so DKMS builds the module again; a plain install of the installed
 # meta package changed nothing.
+# bats test_tags=second-half
 @test "a driver that didn't start is put in again: its module is built again (RoninHub's last step)" {
   repo   # 580 is in, from the test before
   k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
@@ -246,6 +252,7 @@ persistenced_rules_in_force() {
 # audit 2026-12-15 (fifth): a removal that fails, for real, through RoninHub's helper. dpkg stops
 # while it takes 580 out (its DKMS package's prerm fails), part of 580 may be gone already; the
 # helper puts 580 back whole, and the PC keeps the driver it had.
+# bats test_tags=second-half
 @test "a PC on the 580 driver whose removal fails keeps 580 whole: RoninHub's helper puts it back" {
   repo
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 6 left 580 in
@@ -281,6 +288,7 @@ persistenced_rules_in_force() {
 # builds a newly installed driver only for the running kernel and the newest one, so the old kernel
 # gets no module, and that is not a failed build. Two real kernels: RoninOS's own runs, Debian
 # trixie's older one stays installed with its headers.
+# bats test_tags=second-half
 @test "a PC with an older kernel still installed moves to 620 through RoninHub's helper: DKMS builds where it builds, the change holds" {
   repo
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy | grep -q 'install ok installed'   # test 7 left 580 in

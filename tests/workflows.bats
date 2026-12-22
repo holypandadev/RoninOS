@@ -277,10 +277,49 @@ ci_step_run() { # <step name>: the run: | script of that step of ci.yml, as GitH
   run awk '/- name: Build all packages/ { s = 1; next } s && /- name:/ { exit } s' .github/workflows/ci.yml
   [[ $output == *"RONINOS_REPRO_CHECK: \${{ steps.changed.outputs.list }}"* ]]
   # a build that hangs does not hold the runner for six hours
-  run awk '/^  packages:/ { s = 1; next } s && /^  [a-z]/ { exit } s' .github/workflows/ci.yml
+  run awk '/^  build:/ { s = 1; next } s && /^  [a-z]/ { exit } s' .github/workflows/ci.yml
   [[ $output == *"timeout-minutes: "* ]]
   [[ $output == *"RONINOS_DEB_CACHE: out/deb-cache"* ]]
   ! grep -q RONINOS_REPRO_CHECK .github/workflows/iso.yml || false
+}
+
+@test "the package tests split into groups leave none out, and the check main asks for is red unless all passed" {
+  ci=.github/workflows/ci.yml
+  job() { awk -v j="  $1:" '$0 == j { s = 1; print; next } s && /^  [a-z]/ { exit } s' "$ci"; }
+  job package-tests > "$BATS_TEST_TMPDIR/tests"
+  groups=$(sed -n 's/^ *group: \[\(.*\)\]$/\1/p' "$BATS_TEST_TMPDIR/tests" | tr -d ',')
+  [ -n "$groups" ]
+  # every step after the download names groups that exist, and every group has a step
+  steps=$(sed '1,/download-artifact@/d' "$BATS_TEST_TMPDIR/tests" | grep -c '^      - ')
+  sed -n "s/^        if: .*matrix\.group == '\([a-z0-9-]*\)'.*/\1/p; s/^        if: startsWith(matrix\.group, '\([a-z]*\)')$/\1/p" "$BATS_TEST_TMPDIR/tests" > "$BATS_TEST_TMPDIR/named"
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/named")" -eq "$steps" ]
+  while read -r g; do [[ " $groups " == *" $g "* ]] || { echo "no group $g"; false; }; done < "$BATS_TEST_TMPDIR/named"
+  for g in $groups; do grep -qx "$g" "$BATS_TEST_TMPDIR/named" || [[ $g == nvidia-* ]] || { echo "nothing runs in $g"; false; }; done
+  # no test file is forgotten: CI runs each one (the ISO's are run by iso.yml)
+  for f in tests/*.bats; do
+    grep -qF "$f" "$ci" .github/workflows/iso.yml tools/build-iso.sh 2>/dev/null || { echo "$f runs nowhere"; false; }
+  done
+  # the two halves of nvidia.bats are the whole file, and neither is empty
+  all=$(bats --count tests/nvidia.bats); a=$(bats --count --filter-tags second-half tests/nvidia.bats); b=$(bats --count --filter-tags '!second-half' tests/nvidia.bats)
+  [ "$a" -gt 0 ]
+  [ "$b" -gt 0 ]
+  [ $((a + b)) -eq "$all" ]
+  # they lean on what the test before left installed: the second half is one run of tests at the file's
+  # end, and starts with the one that puts its driver in (cut in two places, both halves failed)
+  [ "$(grep -A1 -xF '# bats test_tags=second-half' tests/nvidia.bats | grep -c '^@test ')" -eq "$a" ]
+  [ "$(sed -n '/^# bats test_tags=second-half$/,$p' tests/nvidia.bats | grep -c '^@test ')" -eq "$a" ]
+  grep -qF "TAGS: \${{ matrix.group == 'nvidia-second-half' && 'second-half' || '!second-half' }}" "$BATS_TEST_TMPDIR/tests"
+  # "packages" is the check main's ruleset asks for: it always runs, and only two successes make it pass
+  job packages > "$BATS_TEST_TMPDIR/last"
+  grep -qx '    if: always()' "$BATS_TEST_TMPDIR/last"
+  grep -qx '    needs: \[build, package-tests\]' "$BATS_TEST_TMPDIR/last"
+  script=$(ci_step_run "The packages were built and every group of their tests passed")
+  [ -n "$script" ]
+  BUILD=success TESTS=success bash --noprofile --norc -eo pipefail -c "$script"
+  for r in "failure skipped" "success failure" "success cancelled" "success skipped" "skipped skipped" "cancelled success"; do
+    read -r x y <<<"$r"
+    ! BUILD=$x TESTS=$y bash --noprofile --norc -eo pipefail -c "$script" || { echo "passes with $r"; false; }
+  done
 }
 
 @test "CI runs the firewall's rules against real packets (audit 18 Dec)" {
