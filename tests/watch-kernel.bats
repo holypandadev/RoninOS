@@ -134,20 +134,47 @@ next() {
   [ "$(next '' '' 'zed uv' failure 1)" = "zed uv" ]
 }
 
+@test "a kernel run that was cancelled was no try: GitHub drops a waiting run when another check comes" {
+  command -v jq >/dev/null
+  mkdir -p "$W/bin"
+  cat > "$W/bin/gh" <<'SH'
+#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = -q ] && q=$2; shift; done
+jq -r "$q" "$RUNS"
+SH
+  chmod +x "$W/bin/gh"; export RUNS=$W/runs.json; printf 'zed\n' > "$W/parts"
+  run_of() { printf '{"displayTitle":"%s","conclusion":"%s","createdAt":"%s"}' "$1" "$2" "$(date -u -d "$3" +%Y-%m-%dT%H:%M:%SZ)"; }
+  try() { PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=cachyos-7.3.11-1 tools/watch/next-part.sh '' '' "$W/parts" success; }
+  K="Daily update check (kernel)"
+  echo "[$(run_of "$K" cancelled '-2 hours'), $(run_of "$K" failure '-30 hours'), $(run_of 'Daily update check (zed)' failure '-1 hour')]" > "$RUNS"
+  [ "$(try)" = "kernel " ]
+  # one that failed, passed or is still going was a try
+  for c in failure success ""; do
+    echo "[$(run_of "$K" cancelled '-1 hour'), $(run_of "$K" "$c" '-2 hours')]" > "$RUNS"
+    [ -z "$(try)" ] || { echo "tried again after: $c"; false; }
+  done
+}
+
 @test "the daily check builds the candidate's kernel with the Kernel workflow, on main, where its CI and ISO look for it" {
   python3 -I - <<'PY'
 import re
 w = open('.github/workflows/watch.yml').read()
 assert 'tools/watch/kernel.py move' in w
-assert re.search(r'if \[ "\$ONLY" = kernel \]; then\n\s+gh workflow run kernel\.yml --ref main -f ref=', w)
 assert 'KERNEL: ${{ needs.detect.outputs.kernel }}' in w
 # next-part.sh tells the kernel's runs by this title
 assert "run-name: Daily update check${{ inputs.only && format(' ({0})', inputs.only) || '' }}" in w
-detect = w[w.index('  detect:'):w.index('  iso:')]
-assert re.search(r'actions: write ', detect)
-k = open('.github/workflows/kernel.yml').read()
+# started by a small job with that permission alone and no code of the candidate's: detect builds every
+# package, so it cannot start workflows
+job = lambda n: re.search(r'\n  ' + n + r':\n(.*?)(?=\n  \S|\Z)', w, re.S).group(1)
+assert re.search(r'actions: read ', job('detect')) and 'actions: write' not in job('detect')
+k = job('kernel')
+assert re.search(r'permissions:\n      actions: write\n    \S', k), k
+assert 'checkout' not in k
+assert "if: needs.detect.outputs.branch != '' && inputs.only == 'kernel'" in k
+assert 'gh workflow run kernel.yml -R "$GITHUB_REPOSITORY" --ref main -f ref="$BRANCH"' in k
+y = open('.github/workflows/kernel.yml').read()
 # every checkout is the candidate's; run by hand on main it is no push, so it is built twice and compared
-assert k.count('uses: actions/checkout@') == k.count('ref: ${{ inputs.ref }}') == 3
+assert y.count('uses: actions/checkout@') == y.count('ref: ${{ inputs.ref }}') == 3
 PY
   # a run of the Kernel workflow on main is the one get.sh waits for, and takes, in the daily check
   grep -q '.head_branch == "main" and .head_repository_id == .repository_id' tools/kernel/get.sh
