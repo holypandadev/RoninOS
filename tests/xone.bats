@@ -232,6 +232,33 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   ! modprobe -S "$k" -c | grep -qE '^blacklist (xpad|mt76x2u)$' || false
 }
 
+@test "an update with every built driver makes the modules' index once, and the initramfs only if someone put a driver there" {
+  k=$(basename "$(ls "$DEBS"/roninos-xone-modules-*.deb)"); k=${k#roninos-xone-modules-}; k=${k%%_*}
+  mkdir -p "$W/bin" "$W/root" "$W/initramfs-tools"
+  # the real packages' scripts, on a folder of this test's
+  printf '#!/bin/sh\necho depmod >> %s/log\nsleep 0.1\ncd %s/root/lib/modules/$2 && find updates -name "*.ko.xz" -printf "%%p:\\n" > modules.dep\n' "$W" "$W" > "$W/bin/depmod"
+  printf '#!/bin/sh\necho initramfs >> %s/log\n' "$W" > "$W/bin/dpkg-trigger"; printf '#!/bin/sh\n' > "$W/bin/update-initramfs"
+  chmod +x "$W/bin/"*
+  for m in nvidia xone xpadneo v4l2loopback broadcom; do
+    deb=$(ls "$DEBS/roninos-$m-modules-$k"_*.deb); dpkg-deb -x "$deb" "$W/root"
+    dpkg-deb -I "$deb" postinst | sed "s,/lib/modules,$W/root/lib/modules,g; s,/etc/initramfs-tools,$W/initramfs-tools,g" > "$W/$m"
+  done
+  touch "$W/root/lib/modules/$k/modules.order"
+  all() { : > "$W/log"; for m in nvidia xone xpadneo v4l2loopback broadcom; do PATH="$W/bin:$PATH" sh -e "$W/$m" configure || return 1; done; sort "$W/log" | uniq -c | xargs; }
+  run all; echo "$output"; [ "$status" -eq 0 ]; [ "$output" = "1 depmod" ]
+  run all; [ -z "$output" ]
+  # a new version of one, with the same names: the index is made again, once
+  sleep 0.1; f=$W/root/lib/modules/$k/updates/dkms/nvidia.ko.xz; cp "$f" "$f.new"; mv "$f.new" "$f"
+  run all; [ "$output" = "1 depmod" ]
+  # an index that has not all of them, or one from the future
+  sed -i /xpadneo/d "$W/root/lib/modules/$k/modules.dep"; run all; [ "$output" = "1 depmod" ]
+  touch -d '+1 year' "$W/root/lib/modules/$k/modules.dep"; run all; [ "$output" = "1 depmod" ]
+  # no index at all
+  rm "$W/root/lib/modules/$k/modules.dep"; run all; [ "$output" = "1 depmod" ]
+  # Nvidia's driver loaded early, as some guides say (the names with _ too), and a line that is only a comment
+  printf '# xone_dongle\nnvidia_drm modeset=1\n' > "$W/initramfs-tools/modules"; run all; [ "$output" = "1 initramfs" ]
+}
+
 @test "Secure Boot refusing the adapter's driver is said with how to turn it off, and leaves no failed service at every start (audit 18 Dec)" {
   x=$(unpack roninos-xone)
   fake_cab FW_ACC_00U.bin "fw"; fake_net 02e6 FW_ACC_00U.bin
