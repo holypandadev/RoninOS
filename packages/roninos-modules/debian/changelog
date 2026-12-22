@@ -1,0 +1,7 @@
+roninos-modules (1) trixie; urgency=medium
+
+  * Nvidia's drivers (620 and 580), the Xbox adapter's, Xbox controllers' over Bluetooth, the virtual
+    camera's and Broadcom's WiFi one come built for the RoninOS kernel: nothing is built on the PC.
+    DKMS builds them only for another kernel.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 15:45:00 -0400

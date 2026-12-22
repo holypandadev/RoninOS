@@ -1,11 +1,10 @@
 #!/bin/sh
-# Nvidia's 620 driver on the USB stick for the installer (owner 19 Dec): live/nvidia-debs.sh put
-# its packages in the pool. Here the Debian packages it needs that the image lacks join them, the
-# pool gets its index, and its kernel module is built for the image's kernel: the install puts it in
-# with no internet and no build (roninos-install-nvidia). Nothing of it is installed here.
+# Nvidia's two drivers on the USB stick for the installer (owner 19 and 21 Dec): live/nvidia-debs.sh put
+# their packages in the pool, their kernel modules, built already, among them. Here the Debian packages
+# they need that the image lacks join them and the pool gets its index: the install puts either in with
+# no internet and no build (roninos-install-nvidia). Nothing of them is installed here.
 set -e
-d=/usr/share/roninos-installer/nvidia
-p=$d/pool
+p=/usr/share/roninos-installer/nvidia/pool
 ls "$p"/roninos-nvidia_*.deb >/dev/null
 index() {
   (cd "$p" && for f in *.deb; do
@@ -22,30 +21,25 @@ cp /etc/apt/sources.list.d/* "$w/parts/" 2>/dev/null || true
 [ -s /etc/apt/sources.list ] && cp /etc/apt/sources.list "$w/parts/main.list"
 o="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=$w/parts -o Dir::State::Lists=$w/lists -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
 apt-get -q $o update >/dev/null
-apt-get -y -q $o --download-only -o Dir::Cache::archives="$w/archives" install roninos-nvidia
-mv "$w"/archives/*.deb "$p/" 2>/dev/null || true
+# 580's version pin, as its own package puts it in (the pool has both branches, with the same names)
+mkdir -p "$w/pin" "$w/prefs"; dpkg-deb -x "$p"/roninos-nvidia-legacy-pin_*.deb "$w/pin"
+cp /etc/apt/preferences.d/* "$w/prefs/" 2>/dev/null || true
+cp -r "$w/prefs" "$w/prefs580"; cp "$w"/pin/etc/apt/preferences.d/* "$w/prefs580/"
+with() { [ "$1" = roninos-nvidia ] && echo "-o Dir::Etc::PreferencesParts=$w/prefs" || echo "-o Dir::Etc::PreferencesParts=$w/prefs580"; }
+for d in roninos-nvidia roninos-nvidia-legacy; do
+  apt-get -y -q $o $(with $d) --download-only -o Dir::Cache::archives="$w/archives" install $d
+done
+for f in "$w"/archives/*.deb; do [ ! -e "$f" ] || [ -e "$p/$(basename "$f")" ] || mv "$f" "$p/"; done
 index
-# the pool alone must be enough, as on a PC with no internet
+# the pool alone must be enough for each, as on a PC with no internet, with the modules for this kernel
 rm -rf "$w/parts"/* "$w/lists"; mkdir -p "$w/lists/partial"
 echo "deb [trusted=yes] file:$p ./" > "$w/parts/pool.list"
 apt-get -q $o update >/dev/null
-apt-get -s -q $o install roninos-nvidia > "$w/sim"
-grep -q '^Inst roninos-nvidia ' "$w/sim"
-# the kernel module, built for the image's kernel with the source the driver's own package carries,
-# and the compiler it asks for (g++) only while it builds: the image stays as it was
 k=$(ls /lib/modules | sort -V | tail -n 1)
-f=$(ls "$p"/nvidia-kernel-open-dkms_*.deb)
-dpkg-query -W -f='${binary:Package}\n' | sort > "$w/before"
-apt-get -y -q $o install --no-install-recommends g++ >/dev/null
-v=$(dpkg-deb -f "$f" Version); v=${v#*:}; v=${v%-*}
-dpkg-deb -x "$f" "$w/src"
-cp -a "$w/src/usr/src/nvidia-$v" /usr/src/
-dkms add -m nvidia -v "$v"
-dkms build -m nvidia -v "$v" -k "$k"
-dkms mktarball -m nvidia -v "$v" -k "$k" --archive "$d/nvidia-$v-$k.dkms.tar.gz"
-dkms remove -m nvidia -v "$v" --all
-dpkg-query -W -f='${binary:Package}\n' | sort | comm -13 "$w/before" - > "$w/added"
-[ ! -s "$w/added" ] || dpkg --purge $(cat "$w/added")
-rm -rf "/usr/src/nvidia-$v" "$w"
-tar -tzf "$d/nvidia-$v-$k.dkms.tar.gz" | grep -q "/$k/.*/nvidia\.ko"
-ls -la "$d"
+for d in roninos-nvidia roninos-nvidia-legacy; do
+  apt-get -s -q $o $(with $d) install $d > "$w/sim"
+  grep -q "^Inst $d " "$w/sim"
+  grep -q "^Inst $d-modules-$k " "$w/sim"
+done
+rm -rf "$w"
+du -sh "$p"

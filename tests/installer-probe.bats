@@ -342,12 +342,12 @@ EOS
   rm -rf "$T" "$fake" "$live"
 }
 
-@test "Nvidia's 620 driver goes in from the USB stick, built already, with no internet (owner 19 Dec)" {
+@test "both Nvidia drivers go in from the USB stick, built already, with no internet (owner 19 and 21 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
-  k=7.3.4+deb13-amd64
+  k=7.3.10.2-roninos
   T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/$k/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
-  off=$(mktemp -d); mkdir -p "$off/pool"; echo "Package: roninos-nvidia" > "$off/pool/Packages"; touch "$off/pool/roninos-nvidia_0.1_amd64.deb"
-  echo tarball > "$off/nvidia-620.70.10-$k.dkms.tar.gz"
+  off=$(mktemp -d); mkdir -p "$off/pool"
+  printf 'Package: %s\n\n' roninos-nvidia roninos-nvidia-modules-$k roninos-nvidia-legacy roninos-nvidia-legacy-modules-$k > "$off/pool/Packages"
   fake=$(mktemp -d); export CALLS="$fake/calls" T
   cat > "$fake/chroot" <<'EOS'
 #!/bin/sh
@@ -355,35 +355,37 @@ shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
 echo "$*" >> "$CALLS"
 case "$*" in *"Dir::Etc::SourceList"*update) [ -n "${LOCAL_FAILS:-}" ] && exit 100; exit 0 ;; esac
 case "$*" in *" update") [ -z "${OFFLINE:-}" ] || exit 100 ;; esac
-case "$*" in "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-"*) [ -e "$T/etc/dkms/no-autoinstall" ] || exit 9 ;; esac
-case "$*" in "dkms install -m nvidia -v 620.70.10 -k "*) touch "$T/lib/modules/$8/updates/dkms/nvidia.ko.xz" ;; esac
-case "$*" in *" install -- roninos-nvidia") [ -n "${OFFLINE:-}" ] || touch "$T/lib/modules/7.3.4+deb13-amd64/updates/dkms/nvidia.ko.xz" ;; esac
-case "$*" in "dpkg-query "*) echo bash; [ -n "${NEW_PKGS:-}" ] && [ -e "$T/after" ] && printf '%s\n' $NEW_PKGS; touch "$T/after" ;; esac
+case "$*" in *" -d install "*) exit 0 ;; *" install -- roninos-nvidia"|*" install -- roninos-nvidia-legacy") touch "$T/lib/modules/7.3.10.2-roninos/updates/dkms/nvidia.ko.xz" ;; esac
+case "$*" in "dpkg-query "*) echo bash; touch "$T/after" ;; esac
 exit 0
 EOS
   chmod +x "$fake/chroot"
-  run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
-  echo "$output"; cat "$CALLS"
-  [ "$status" -eq 0 ]
-  # the USB stick's packages only, DKMS's build turned off while they go in, its built driver loaded after
-  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*update' "$CALLS"
-  grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*install -- roninos-nvidia$' "$CALLS"
-  grep -qx "dkms ldtarball --archive /tmp/roninos-nvidia/nvidia-620.70.10-$k.dkms.tar.gz" "$CALLS"
-  grep -qx "dkms install -m nvidia -v 620.70.10 -k $k" "$CALLS"
-  [ ! -e "$T/etc/dkms/no-autoinstall" ]; [ ! -e "$T/tmp/roninos-nvidia.list" ]
-  [ -z "$(ls -A "$T/tmp/roninos-nvidia" 2>/dev/null)" ]
-  [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
-  [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  for f in nvidia nvidia-legacy; do
+    rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/* "$T/after"
+    run env PATH="$fake:$PATH" OFFLINE=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=$f RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+    echo "$output"; cat "$CALLS"
+    [ "$status" -eq 0 ]
+    # the USB stick's packages only, and nothing built or loaded with DKMS: the modules are packages too
+    grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*update' "$CALLS"
+    grep -q "apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*install -- roninos-$f\$" "$CALLS"
+    [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c 'SourceList=/tmp/roninos-nvidia.list .* install ' "$CALLS")" ]
+    ! grep -q '^dkms' "$CALLS" || false
+    [ ! -e "$T/tmp/roninos-nvidia.list" ]
+    [ -z "$(ls -A "$T/tmp/roninos-nvidia" 2>/dev/null)" ]
+    [ ! -e "$T/var/lib/roninos/nvidia-pending" ]
+    [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
+  done
+  # 580's version pin goes in before its driver: the stick has both branches, with the same package names
+  [ "$(grep -o -- 'install -- .*' "$CALLS" | tr '\n' ' ')" = "install -- roninos-nvidia-legacy-pin install -- roninos-nvidia-legacy " ]
   # the USB stick's copy fails: from the internet as before
   rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/* "$T/after"
   run env PATH="$fake:$PATH" LOCAL_FAILS=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
-  [ "$status" -eq 0 ]; grep -q 'apt-get .*install -- roninos-nvidia$' "$CALLS"
-  ! grep -q 'dkms ldtarball' "$CALLS" || false
-  [ ! -e "$T/etc/dkms/no-autoinstall" ]
-  # the 580 driver is not on the stick: the internet
-  rm -f "$CALLS" "$T/after"
-  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia-legacy RONINOS_SECURE_BOOT=0 bash "$s" "$T"
-  ! grep -q 'SourceList' "$CALLS" || false
+  [ "$status" -eq 0 ]; grep 'install -- roninos-nvidia$' "$CALLS" | grep -vq SourceList
+  # the stick's modules are another kernel's: not put in from it, never a driver without its module
+  rm -f "$CALLS" "$T"/lib/modules/*/updates/dkms/* "$T/after"; sed -i 's/7\.3\.10\.2/7.3.9.1/' "$off/pool/Packages"
+  run env PATH="$fake:$PATH" RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_SECURE_BOOT=0 bash "$s" "$T"
+  [ "$status" -eq 0 ]; [[ $output == *"no nvidia driver built for $k"* ]]
+  ! grep -q SourceList "$CALLS" || false
   rm -rf "$T" "$fake" "$off"
 }
 
@@ -409,19 +411,18 @@ EOS
   rm -rf "$T" "$fake"
 }
 
-@test "the Nvidia step never purges blind, and a stop half way leaves DKMS and the DNS file as they were (review 20 Dec)" {
+@test "the Nvidia step never purges blind, and a stop half way leaves the DNS file as it was (review 20 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-nvidia"
-  k=7.3.4+deb13-amd64
+  k=7.3.10.2-roninos
   T=$(mktemp -d); mkdir -p "$T/etc" "$T/lib/modules/$k/updates/dkms"; echo "nameserver 127.0.0.53" > "$T/etc/resolv.conf"
-  off=$(mktemp -d); mkdir -p "$off/pool"; echo "Package: roninos-nvidia" > "$off/pool/Packages"
-  echo tarball > "$off/nvidia-620.70.10-$k.dkms.tar.gz"
+  off=$(mktemp -d); mkdir -p "$off/pool"; printf 'Package: %s\n\n' roninos-nvidia "roninos-nvidia-modules-$k" > "$off/pool/Packages"
   fake=$(mktemp -d); export CALLS="$fake/calls" T
   cat > "$fake/chroot" <<'EOS'
 #!/bin/sh
 shift; while [ "${1#*=}" != "$1" ] || [ "$1" = env ]; do shift; done
 echo "$*" >> "$CALLS"
 case "$*" in "dpkg-query "*) [ -n "${NO_LIST:-}" ] && exit 1; [ -e "$T/after" ] && printf '%s\n' bash roninos-nvidia; [ -e "$T/after" ] || printf '%s\n' bash; touch "$T/after" ;; esac
-case "$*" in "dkms ldtarball "*) [ -n "${STOP:-}" ] && kill -TERM "$PPID" && sleep 1 ;; esac
+case "$*" in *SourceList*" install -- roninos-nvidia") [ -n "${STOP:-}" ] && kill -TERM "$PPID" && sleep 1 ;; esac
 case "$*" in *" install -- roninos-nvidia") exit 100 ;; esac
 exit 0
 EOS
@@ -434,13 +435,12 @@ EOS
   [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
   # and RoninHub offers the driver afterwards, as after any other failure (second review 20 Dec)
   [ "$(cat "$T/var/lib/roninos/nvidia-pending")" = nvidia ]
-  # stopped while the stick's driver goes in (DKMS's build turned off then): turned on again, DNS back
+  # stopped while the stick's driver goes in : DNS back
   rm -f "$CALLS" "$T/after"
   sed -i 's/exit 100 ;; esac/exit 0 ;; esac/' "$fake/chroot"
   run env PATH="$fake:$PATH" STOP=1 RONINOS_NVIDIA_OFFLINE="$off" RONINOS_NVIDIA_FLAVOUR=nvidia RONINOS_LIVE_RESOLV=/dev/null RONINOS_SECURE_BOOT=0 bash "$s" "$T"
   [ "$status" -ne 0 ]
-  grep -q '^dkms ldtarball ' "$CALLS"
-  [ ! -e "$T/etc/dkms/no-autoinstall" ]
+  grep -q 'SourceList.* install -- roninos-nvidia$' "$CALLS"
   [ "$(cat "$T/etc/resolv.conf")" = "nameserver 127.0.0.53" ]
   rm -rf "$T" "$fake" "$off"
 }

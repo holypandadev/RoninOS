@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: roninos-xone
 Architecture: all
-Depends: ${misc:Depends}, xone-dkms (>= 0.5.8), cabextract, curl, ca-certificates, kmod
+Depends: ${misc:Depends}, xone-dkms (>= 0.5.8), roninos-xone-modules (>= 0.5.8), cabextract, curl, ca-certificates, kmod
 Description: Xbox Wireless Adapter support for RoninOS
  Makes the Xbox Wireless Adapter (the USB dongle for Xbox One and Xbox Series
  controllers) work when it is plugged in: xone's xone_dongle driver loads

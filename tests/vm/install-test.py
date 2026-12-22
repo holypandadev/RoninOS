@@ -35,10 +35,11 @@ Secure Boot off for that step): the driver comes from the USB stick, or from the
 when the stick's copy cannot be used, and its modules must be in the new system with an initramfs
 made for them. INSTALL_TEST_NVIDIA=offline does the same with the VM cut off from the internet, and
 the driver must have come from the USB stick (review 20 Dec: with internet either way passed).
-INSTALL_TEST_NVIDIA=internet hides the stick's copy, so the 620 driver must come from the RoninOS
-repository; INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580
-branch, its version pin first, from the internet (audit 20 Dec: neither path was tested end to end).
-INSTALL_TEST_NVIDIA_DEBS=<dir> (internet and 580): the build's Nvidia packages in <dir>
+INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580 branch, its
+version pin first, from the USB stick with no internet too (owner 21 Dec). INSTALL_TEST_NVIDIA=internet
+hides the stick's copy, so the 620 driver must come from the RoninOS repository.
+In every case the kernel modules come built already: DKMS builds none.
+INSTALL_TEST_NVIDIA_DEBS=<dir> (internet): the build's Nvidia packages in <dir>
 replace the published ones the install took, so the test runs the change under test.
 
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
@@ -250,7 +251,7 @@ def qemu(name, code, vars_file, extra):
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_file}",
         "-m", "4096", "-smp", "4", "-drive", f"file={DISK},if=virtio,format=qcow2",
-        "-display", "none", "-device", "virtio-vga", "-nic", "user,model=virtio-net-pci" + (",restrict=on" if NVIDIA == "offline" else ""),
+        "-display", "none", "-device", "virtio-vga", "-nic", "user,model=virtio-net-pci" + (",restrict=on" if NVIDIA in ("offline", "580") else ""),
         "-device", "qemu-xhci", "-device", "usb-tablet",
         "-serial", f"file:{OUT}/serial-{name}.log", "-serial", f"unix:{OUT}/shell.sock,server,nowait",
         "-qmp", f"unix:{OUT}/qmp.sock,server,nowait", *XFER, *extra],
@@ -505,7 +506,7 @@ else:
     nv = ""
     if NVIDIA:
         nv = ("RONINOS_NVIDIA_FLAVOUR=" + ("nvidia-legacy" if NVIDIA == "580" else "nvidia") + " RONINOS_SECURE_BOOT=0 "
-              + ("RONINOS_NVIDIA_OFFLINE=/nonexistent " if NVIDIA in ("internet", "580") else ""))
+              + ("RONINOS_NVIDIA_OFFLINE=/nonexistent " if NVIDIA == "internet" else ""))
     out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
@@ -540,16 +541,21 @@ check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage
              "2>/dev/null | grep -c '^ii' || true").strip() == "0",
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
 if NVIDIA:
-    if NVIDIA == "offline":
+    if NVIDIA in ("offline", "580"):
         check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() not in ("", "0"),
               "with no internet, the NVIDIA driver came from the USB stick")
-    if NVIDIA in ("internet", "580"):
+    if NVIDIA == "internet":
         check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
               "the NVIDIA driver came from the internet, not the USB stick")
     LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia roninos-nvidia-legacy "
                      "roninos-nvidia-legacy-pin nvidia-kernel-open-dkms nvidia-kernel-dkms 2>/dev/null | tail -n 5") + "\n")
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
-          "the NVIDIA driver's modules were built into the new system")
+          "the NVIDIA driver's modules are in the new system")
+    # built already (packages/roninos-modules): the install spends no time on it, and needs no compiler
+    if NVIDIA in ("offline", "580"):
+        check(sh.run("ls -d /mnt/t/var/lib/dkms/nvidia/*/*-roninos 2>/dev/null | wc -l").strip() == "0"
+              and sh.run(f"chroot /mnt/t dpkg -S /lib/modules/$(ls /mnt/t/lib/modules | tail -n 1)/updates/dkms/nvidia.ko.xz").startswith(NV_PKG + "-modules-"),
+              "they came built already: DKMS built none during the install")
     check(sh.run(f"chroot /mnt/t dpkg -l {NV_PKG} 2>/dev/null | grep -c '^ii' || true").strip() == "1", f"{NV_PKG} is installed")
     if NVDEBS:
         # The internet gives the published RoninOS packages; the change under test may be in its own
@@ -563,6 +569,10 @@ if NVIDIA:
         out = sh.run("mkdir -p /mnt/x; mountpoint -q /mnt/x || mount -t 9p -o trans=virtio xfer /mnt/x; "
                      "mount -o remount,rw /mnt/t || echo 'NOT writable /mnt/t'; "
                      "for d in dev proc sys; do mount --bind /$d /mnt/t/$d; done; "
+                     # its kernel modules first: the published driver may be from before they had a package
+                     "cp /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia-modules*.deb /mnt/t/tmp/ && "
+                     "chroot /mnt/t sh -c 'dpkg -i /tmp/nvidia-kernel-open-dkms_*.deb /tmp/roninos-nvidia-modules*.deb; r=$?; rm -f /tmp/nvidia-kernel-open-dkms_*.deb /tmp/roninos-nvidia-modules*.deb; exit $r' >/tmp/nv-dpkg.log 2>&1 "
+                     "|| { echo 'NOT the modules'; tail -n 5 /tmp/nv-dpkg.log; }; "
                      "for f in /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "
                      "chroot /mnt/t dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'install ok installed' || continue; "
                      "if cp $f /mnt/t/tmp/nv.deb && chroot /mnt/t dpkg -i /tmp/nv.deb >/tmp/nv-dpkg.log 2>&1; then "
@@ -795,7 +805,7 @@ log("boot time: " + sh.run("systemd-analyze time 2>&1 | head -n 2", 60))
 log("slowest units:\n" + sh.run("systemd-analyze blame 2>&1 | head -n 12", 60))
 log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 25", 60))
 LOG.write(sh.run("systemctl --failed --no-legend --plain 2>&1; journalctl -b -p err --no-pager 2>&1 | tail -n 30") + "\n")
-if NVDEBS and NVIDIA in ("internet", "580"):
+if NVDEBS and NVIDIA == "internet":
     # the count below is of this start, the first one with this build's Nvidia packages in
     running = sh.run("dpkg-query -W -f='${Package}=${Version}\\n' 'roninos-nvidia*' nvidia-kernel-open-dkms 2>/dev/null")
     log("Nvidia packages in the started system: " + running.replace("\n", " "))

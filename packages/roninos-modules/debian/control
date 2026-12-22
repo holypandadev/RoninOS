@@ -1,0 +1,13 @@
+Source: roninos-modules
+Section: non-free/kernel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: dkms, build-essential, kmod, xz-utils, linux-headers-roninos
+Standards-Version: 4.7.0
+
+Package: roninos-modules
+Architecture: amd64
+Description: the drivers outside the kernel, built for the RoninOS kernel
+ debian/build.sh makes two packages for each driver instead of this one:
+ roninos-<driver>-modules-<kernel>, the modules, and roninos-<driver>-modules,
+ which always depends on the ones for the newest RoninOS kernel.

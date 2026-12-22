@@ -298,27 +298,42 @@ teardown() { rm -rf "${W:-}"; }
   ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list" || false
 }
 
-@test "Nvidia's 620 driver is on the stick for the installer, built for the ISO's kernel, and not installed (owner 19 Dec)" {
+@test "both Nvidia drivers are on the stick for the installer, built for the ISO's kernel, and not installed (owner 19 and 21 Dec)" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   n=squashfs-root/usr/share/roninos-installer/nvidia
   grep -q "^$n/pool/Packages$" "$W/list"
   grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
+  grep -q "^$n/pool/roninos-nvidia-legacy_580[^/]*_all\.deb$" "$W/list"
+  grep -q "^$n/pool/roninos-nvidia-legacy-pin_580[^/]*_all\.deb$" "$W/list"
   # with RoninOS's patches, and not Nvidia's own beside it
   [ "$(grep -c "^$n/pool/nvidia-kernel-open-dkms_" "$W/list")" -eq 1 ]
   grep -q "^$n/pool/nvidia-kernel-open-dkms_620[^/]*+roninos[0-9]*_amd64\.deb$" "$W/list"
   grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
+  grep -q "^$n/pool/nvidia-driver-cuda_580[^/]*\.deb$" "$W/list"
   # /lib is a link to /usr/lib (merged /usr): the kernel's folder is listed under usr/lib
   k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
   [ -n "$k" ]
   [ "$(wc -l <<<"$k")" -eq 1 ]
-  grep -q "^$n/nvidia-620[.0-9]*-$k\.dkms\.tar\.gz$" "$W/list"
-  # only the installer puts it in: the live system runs on the basic driver, and the driver's source
-  # is not left behind (the image already carries a compiler for its other DKMS drivers)
+  # only the installer puts them in: the live system runs on the basic driver
   ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
   ! grep -q '^squashfs-root/usr/src/nvidia-' "$W/list" || false
   unsquashfs -d "$W/x" "$W/fs.squashfs" "${n#squashfs-root/}" >/dev/null
-  tar -tzf "$W/x/${n#squashfs-root/}"/nvidia-620*.dkms.tar.gz | grep -q "/$k/x86_64/module/nvidia\.ko"
+  for m in roninos-nvidia-modules roninos-nvidia-legacy-modules; do
+    [ "$(ls "$W/x/${n#squashfs-root/}/pool/$m-$k"_*_amd64.deb | wc -l)" -eq 1 ]
+    dpkg-deb -c "$W/x/${n#squashfs-root/}/pool/$m-$k"_*_amd64.deb > "$W/mod"
+    for f in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do grep -q "/$k/updates/dkms/$f\.ko\.xz$" "$W/mod"; done
+  done
+}
+
+@test "the drivers outside the kernel come built with it: the image built none itself (owner 21 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
+  unsquashfs -l "$W/fs.squashfs" > "$W/list"
+  k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
+  for f in wl v4l2loopback xone-dongle hid-xpadneo; do
+    [ "$(grep -cE "^squashfs-root/usr/lib/modules/$k/updates/dkms/${f//-/[-_]}\.ko" "$W/list")" -eq 1 ] || { echo "no $f"; false; }
+  done
+  ! grep -E "^squashfs-root/var/lib/dkms/[^/]+/[^/]+/$k(/|$)" "$W/list" || false
 }
 
 @test "the USB stick opens the installer first; the desktop comes after it" {

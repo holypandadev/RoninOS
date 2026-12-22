@@ -32,6 +32,13 @@ built_for_kernel() { # license
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx "$1"
 }
 
+# they are the ones built with the kernel (packages/roninos-modules): DKMS skipped it (owner 21 Dec)
+prebuilt() { # <driver package>
+  local k; k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  dpkg -S "/lib/modules/$k/updates/dkms/nvidia.ko.xz" | grep -q "^$1-modules-$k:" || { echo "nvidia.ko is not $1-modules-$k's"; return 1; }
+  [ -z "$(ls -d /var/lib/dkms/nvidia/*/"$k" 2>/dev/null)" ] || { echo "DKMS built it too"; return 1; }
+}
+
 # 620's kernel modules' package is RoninOS's: Nvidia's, with packages/nvidia-kernel-open-dkms/patches
 ours=$(dpkg-parsechangelog -l packages/nvidia-kernel-open-dkms/debian/changelog -S Version)
 patched_620() {
@@ -184,7 +191,7 @@ persistenced_rules_in_force() {
   (cd "$w/b" && md5sum --quiet -c DEBIAN/md5sums)
 }
 
-@test "apt-get install roninos-nvidia installs 620 whole and builds its modules for the RoninOS kernel" {
+@test "apt-get install roninos-nvidia installs 620 whole, its modules built already for the RoninOS kernel" {
   repo
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
@@ -193,6 +200,7 @@ persistenced_rules_in_force() {
   k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
+  run prebuilt roninos-nvidia; echo "$output"; [ "$status" -eq 0 ]
   command -v nvidia-smi
   # the persistence daemon: not enabled for every boot, and only RoninOS's rule asks for it (on the driver)
   [ ! -e /etc/systemd/system/multi-user.target.wants/nvidia-persistenced.service ]
@@ -217,6 +225,8 @@ mapping_code() {
   repo   # 620 is in, from the test before
   read -r url sha v < <(sed -n 's/^# patched by RoninOS (packages\/nvidia-kernel-open-dkms): //p' packages/roninos-nvidia/mirror.list)
   w=$(mktemp -d); mapping_code "$w/ours"
+  # as on a kernel RoninOS gives no modules for: DKMS builds them (packages/roninos-modules)
+  mv /usr/share/roninos-modules "$w/marks"
   tools/fetch-pinned "$url" "$w/nvidia.deb" "$sha"
   # as before this package: Nvidia's own (roninos-nvidia of today asks for ours, hence the force)
   run env DEBIAN_FRONTEND=noninteractive dpkg -i --force-downgrade --force-depends "$w/nvidia.deb"
@@ -230,6 +240,12 @@ mapping_code() {
   built_for_kernel 'Dual MIT/GPL'
   mapping_code "$w/updated"
   cmp "$w/ours" "$w/updated"
+  mv "$w/marks" /usr/share/roninos-modules
+  # and back to the modules built already: nothing of DKMS's own stays
+  k=$(ls /usr/share/roninos-modules)
+  dkms remove -m nvidia -v "${v%-*}" -k "$k" >/dev/null 2>&1 || true
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall "roninos-nvidia-modules-$k" >/dev/null
+  run prebuilt roninos-nvidia; echo "$output"; [ "$status" -eq 0 ]
   apt-get check -qq
 }
 
@@ -245,6 +261,7 @@ mapping_code() {
   k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx NVIDIA
+  run prebuilt roninos-nvidia-legacy; echo "$output"; [ "$status" -eq 0 ]
   command -v nvidia-smi
   # the persistence daemon is not started at every boot (it fails with no card): udev starts it, as 620's
   [ ! -e /etc/systemd/system/multi-user.target.wants/nvidia-persistenced.service ]
@@ -277,6 +294,7 @@ mapping_code() {
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   patched_620
   built_for_kernel 'Dual MIT/GPL'
+  run prebuilt roninos-nvidia; echo "$output"; [ "$status" -eq 0 ]
 }
 
 # From here on CI runs the tests in a machine of their own (tag "second-half", .github/workflows/ci.yml):
@@ -300,6 +318,7 @@ mapping_code() {
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   built_for_kernel NVIDIA
+  run prebuilt roninos-nvidia-legacy; echo "$output"; [ "$status" -eq 0 ]
 }
 
 # review 20 Dec: "It's installed but didn't start. Install it again": RoninHub's last step puts the

@@ -1,3 +1,10 @@
+roninos-installer (0.1.23) trixie; urgency=medium
+
+  * Both Nvidia drivers are installed from the USB stick, already built:
+    neither internet nor compiling is needed.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 16:03:00 -0400
+
 roninos-installer (0.1.22) trixie; urgency=medium
 
   * no module signing: RoninOS's own kernel takes modules unsigned (it runs only
