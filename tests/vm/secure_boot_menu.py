@@ -26,6 +26,9 @@ SETTINGS = "Restart into your PC's settings (BIOS or UEFI)"
 OFF = "Turn off the PC"
 STEPS = "RoninOS needs Secure Boot turned off, and kept off."
 ESC_LINE = "Press Esc to go back to the menu."
+# RoninOS's own entries, and a kernel starting. Not another Linux's: os-prober gives it an "Advanced
+# options for <its name>" entry too, which stays (ISO round of PR 86)
+RONINOS_ENTRY = re.compile(r"Start RoninOS|RoninOS GNU/Linux|safe graphics|Earlier versions of RoninOS")
 ANSI = re.compile(r"\x1b(\[[0-9;=?]*[A-Za-z]|[()][A-Za-z0-9]|[=>78])")
 
 
@@ -110,7 +113,7 @@ def run(out, vars_src, drive, log, check, others=()):
         for name in others:
             check(name in text[text.find(NOTICE):] if NOTICE in text else False,
                   f"with Secure Boot on, the menu still offers {name}")
-        check(not re.search(r"Start RoninOS|RoninOS GNU/Linux|Advanced options|safe graphics", text),
+        check(not RONINOS_ENTRY.search(text),
               "no entry that starts RoninOS is in the menu (shim would refuse its kernel)")
         menus = text.count(OFF)
         vm.qmp.key("ret")
@@ -133,7 +136,7 @@ def run(out, vars_src, drive, log, check, others=()):
         pos = len(vm.text())
         vm.qmp.key("esc"); time.sleep(4); vm.qmp.shot(f"{out}/sb-3b-esc-on-menu")
         later = vm.text()[pos:]
-        check(vm.q.poll() is None and not re.search(r"Start RoninOS|RoninOS GNU/Linux|Advanced options|safe graphics|Loading Linux", later),
+        check(vm.q.poll() is None and not RONINOS_ENTRY.search(later) and "Loading Linux" not in later,
               "Esc on the menu leads to no entry that starts RoninOS")
         # the menu comes back on the notice: two entries down is Turn off the PC
         vm.qmp.key("down"); vm.qmp.key("down"); time.sleep(1); vm.qmp.shot(f"{out}/sb-4-turn-off-chosen")
