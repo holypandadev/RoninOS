@@ -626,9 +626,13 @@ PY
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
   # avahi-daemon: libnss-mdns asks it (it came only by chance, through ipp-usb); dnsmasq-base:
   # NetworkManager's hotspot and shared connections (both Recommends, dropped: audit 17 Dec)
-  for p in libnss-mdns avahi-daemon dnsmasq-base switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools; do
+  for p in libnss-mdns avahi-daemon dnsmasq-base switcheroo-control fprintd libpam-fprintd pipewire-libcamera spice-vdagent qemu-guest-agent open-vm-tools xfsprogs f2fs-tools \
+           bolt usb-modeswitch modemmanager libmtp-runtime firmware-zd1211 atmel-firmware bluez-firmware; do
     grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; false; }
   done
+  # Thunderbolt docks (bolt lets them in), USB WiFi adapters and modems that first show up as a CD
+  # (usb-modeswitch), laptops with 4G, phones over USB, older WiFi and Bluetooth (reviewed 22 Dec
+  # against what CachyOS and Bazzite install)
   # nothing that listens on the network unasked: nfs-common would start rpcbind on port 111
   ! grep -qw -- nfs-common <<<"$deps" || false
   # not lvm2: its udev rules switch on an old system's volume groups in the live system, and the

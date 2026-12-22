@@ -3,6 +3,8 @@ roninos-desktop (0.7.20) trixie; urgency=medium
   * The drivers outside the kernel (Broadcom's Wi-Fi, Xbox controllers and
     adapter, the virtual camera) come built for RoninOS's kernel. Xbox
     controllers over Bluetooth get xpadneo, with rumble and battery.
+  * Thunderbolt docks, laptops with 4G, USB WiFi adapters that first show up as
+    a CD, phones over USB, and older WiFi and Bluetooth chips work.
   * Kernels nobody needs any more are removed by themselves; the one in use and
     the two newest stay.
 
