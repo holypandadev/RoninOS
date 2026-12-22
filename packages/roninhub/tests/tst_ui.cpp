@@ -13,6 +13,7 @@
 #include "desktopsettings.h"
 #include "pcsettings.h"
 #include "disklist.h"
+#include "systeminfo.h"
 #include <QTemporaryDir>
 
 Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
@@ -32,6 +33,8 @@ class TstUi : public QObject
     PcSettings *pc = nullptr;
     FakeDiskHelper *diskHelper = nullptr;
     QList<Disk> disks;   // set before open()
+    SystemInfo *system = nullptr;
+    SystemReading reading;   // what "About this System" reads; set before open()
     QTemporaryDir *home = nullptr;
     QString welcomeFile;   // set before open() to have a first run with the welcome
     QTemporaryDir welcomeDir;
@@ -65,7 +68,8 @@ class TstUi : public QObject
         if (!welcomeFile.isEmpty())
             hub->setWelcomeState(welcomeFile);
         diskHelper = new FakeDiskHelper;
-        registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }));
+        system = new SystemInfo([r = reading] { return r; });
+        registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }), system);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
         QVERIFY(!engine->rootObjects().isEmpty());
@@ -189,10 +193,13 @@ private slots:
         hub = nullptr;
         delete desktop;
         delete pc;
+        delete system;
         delete cmd;
         delete home;
         desktop = nullptr;
         pc = nullptr;
+        system = nullptr;
+        reading = {};
         cmd = nullptr;
         home = nullptr;
     }
@@ -370,7 +377,7 @@ private slots:
     void no_flathub_text_anywhere()
     {
         open(false);
-        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
+        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
             window->setProperty("page", QString::fromLatin1(page));
             QCoreApplication::processEvents();
             for (const QString &t : visibleTexts())
@@ -855,11 +862,95 @@ private slots:
     void sidebar_has_store_and_this_pc_groups()
     {
         open(false);
-        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-disks", "nav-settings"})
+        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-disks", "nav-settings", "nav-about"})
             QVERIFY2(shown(find(n)), n);
         QVERIFY(shownTexts().contains("This PC"));
         QVERIFY(QMetaObject::invokeMethod(find("nav-settings"), "clicked"));
         QCOMPARE(window->property("page").toString(), QStringLiteral("settings"));
+    }
+    // "About this System": the logo centred on top, then software, then hardware.
+    static SystemReading laptop()
+    {
+        const auto file = [](const QString &path) {
+            QFile f(QStringLiteral(FIXTURES "/") + path);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        SystemReading r;
+        r.osRelease = file("os/roninos-os-release");
+        r.kernel = "7.4.0-roninos";
+        r.hyprctl = file("hyprland/version.txt");
+        r.waylandDisplay = "wayland-1";
+        r.cpuinfo = file("machines/laptop-hybrid/cpuinfo");
+        r.meminfo = file("machines/laptop-hybrid/meminfo");
+        r.lspci = file("machines/laptop-hybrid/lspci");
+        r.vendor = "To Be Filled By O.E.M.";
+        r.product = file("machines/laptop-hybrid/product_name");
+        r.productVersion = file("machines/laptop-hybrid/product_version");
+        return r;
+    }
+    void openAbout(int width, int height)
+    {
+        reading = laptop();
+        open(false);
+        window->resize(width, height);
+        QVERIFY(QMetaObject::invokeMethod(find("nav-about"), "clicked"));
+        QCOMPARE(window->property("page").toString(), QStringLiteral("about"));
+        QTRY_VERIFY(shownTexts().contains("7.4.0-roninos"));
+        QTest::qWait(100);
+    }
+    void about_shows_the_logo_then_software_then_hardware()
+    {
+        openAbout(1280, 800);
+        const QStringList texts = shownTexts();
+        for (const char *t : {"About this System", "Software", "Hardware", "0.1 (experimental)", "0.57.2", "Wayland", "16 GB",
+                              "Intel Iris Xe Graphics\nGeForce RTX 3050 Mobile", "Not available"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        QQuickItem *page = find("aboutPage"), *logo = find("aboutLogo"), *software = find("aboutSoftware"), *hardware = find("aboutHardware");
+        QVERIFY(shown(page) && shown(logo) && shown(software) && shown(hardware));
+        const auto rect = [](QQuickItem *i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
+        QVERIFY(rect(logo).center().y() + 50 <= rect(software).top());   // 100 px tall as drawn
+        QVERIFY(rect(software).bottom() <= rect(hardware).top());
+        QVERIFY(qAbs(rect(logo).center().x() - rect(software).center().x()) <= 0.5);
+        QVERIFY(qAbs(rect(logo).center().x() - rect(hardware).center().x()) <= 0.5);
+    }
+    // a PC with one graphics card and short names: all of it in sight at the default size
+    void about_fits_the_default_window()
+    {
+        reading = laptop();
+        reading.lspci = reading.lspci.section("\n", 0, 1);
+        reading.productVersion = "1.0";
+        open(false);
+        window->resize(1280, 800);
+        window->setProperty("page", QStringLiteral("about"));
+        QTRY_VERIFY(shownTexts().contains("7.4.0-roninos"));
+        QTest::qWait(100);
+        QQuickItem *page = find("aboutPage");
+        QVERIFY2(page->property("contentHeight").toReal() <= page->height(),
+                 qPrintable(QStringLiteral("%1 > %2").arg(page->property("contentHeight").toReal()).arg(page->height())));
+    }
+    // long names wrap inside the card, in the narrowest window too
+    void about_texts_stay_inside_their_cards()
+    {
+        for (int width : {1280, 720}) {
+            openAbout(width, 560);
+            int texts = 0;
+            for (const char *name : {"aboutSoftware", "aboutHardware"}) {
+                QQuickItem *card = find(name);
+                QList<QQuickItem *> todo{card};
+                while (!todo.isEmpty()) {
+                    QQuickItem *i = todo.takeLast();
+                    todo << i->childItems();
+                    if (!i->property("text").isValid() || !shown(i))
+                        continue;
+                    ++texts;
+                    const QRectF r = i->mapRectToItem(card, QRectF(0, 0, i->width(), i->height()));
+                    QVERIFY2(r.left() >= 16 && r.right() <= card->width() - 16 && r.bottom() <= card->height(), qPrintable(i->property("text").toString()));
+                    QVERIFY2(i->property("contentWidth").toReal() <= i->width() + 0.5, qPrintable(i->property("text").toString()));
+                    QVERIFY2(!i->property("truncated").toBool(), qPrintable(i->property("text").toString()));
+                }
+            }
+            QCOMPARE(texts, 20);
+        }
     }
     // The looks sit in one horizontal row (the owner's choice), every card whole; only a very
     // narrow window makes the row slide.
@@ -1120,7 +1211,7 @@ private slots:
     {
         open(false);
         const auto fits = [this] {
-            QQuickItem *last = find("nav-settings"), *card = find("thisPc");
+            QQuickItem *last = find("nav-about"), *card = find("thisPc");
             return last->mapToScene(QPointF(0, last->height())).y() <= card->mapToScene(QPointF(0, 0)).y();
         };
         window->resize(1100, 560);
@@ -1135,9 +1226,9 @@ private slots:
         QTRY_VERIFY(fits());
         window->resize(900, 560);
         QTRY_VERIFY(shown(find("thisPcRail")));
-        QTRY_VERIFY(find("nav-settings")->mapToScene(QPointF(0, find("nav-settings")->height())).y() <= find("thisPcRail")->mapToScene(QPointF(0, 0)).y());
+        QTRY_VERIFY(find("nav-about")->mapToScene(QPointF(0, find("nav-about")->height())).y() <= find("thisPcRail")->mapToScene(QPointF(0, 0)).y());
         window->resize(1100, 800);
-        QTRY_COMPARE(find("nav-settings")->height(), 38.0);
+        QTRY_COMPARE(find("nav-about")->height(), 38.0);
     }
     void sidebar_is_a_rail_below_960()
     {
@@ -1160,7 +1251,7 @@ private slots:
         QStringList problems;
         for (int w : {720, 900, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);
@@ -1213,7 +1304,7 @@ private slots:
         QCOMPARE(window->minimumWidth(), 720);
         for (int w : {720, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);  // layouts and animations settle

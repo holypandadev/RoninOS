@@ -48,6 +48,20 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   [ ! -e "$H/.local/state/roninhub/welcome-seen" ]
 }
 
+# "About this System" reads the PC as the installed package does, with no Hyprland and no session here.
+@test "a screenshot of the About this System page can be taken" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  H=$(mktemp -d)
+  HOME=$H QT_QPA_PLATFORM=offscreen timeout 60 /usr/bin/roninhub --screenshot about "$H/about.png" 2>"$H/err"
+  [ -s "$H/about.png" ]
+  # a page RoninHub doesn't have draws an empty window: this one must not look like that
+  HOME=$H QT_QPA_PLATFORM=offscreen timeout 60 /usr/bin/roninhub --screenshot nowhere "$H/nowhere.png"
+  run cmp -s "$H/about.png" "$H/nowhere.png"
+  [ "$status" -eq 1 ]
+  run grep -E 'qrc:|\.qml:' "$H/err"
+  [ "$status" -eq 1 ]
+}
+
 # A downloaded bundle often names no source for its runtime: RoninHub gets the runtime from the
 # system's sources (Flathub; here the "test" remote) as for a store app, then installs the app
 # for the user. Cleaning up unused runtimes afterwards must not take it away.
@@ -185,7 +199,7 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     timeout 20 /usr/bin/roninhub --page nowhere
     [ "$(page)" = "s \"updates\"" ]
     # the This PC pages open too
-    for p in desktop drivers disks settings; do
+    for p in desktop drivers disks settings about; do
       timeout 20 /usr/bin/roninhub --page $p
       [ "$(page)" = "s \"$p\"" ]
     done

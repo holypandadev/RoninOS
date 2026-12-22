@@ -1,3 +1,11 @@
+roninhub (0.1.30) trixie; urgency=medium
+
+  * New page, "About this System": the RoninOS logo, the versions of RoninOS,
+    the kernel and Hyprland, the graphics platform, and this PC's processor,
+    memory, graphics cards, manufacturer, product name and system version.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 13:22:46 -0400
+
 roninhub (0.1.29) trixie; urgency=medium
 
   * Disks, a new page under This PC: see the PC's disks, mount and unmount

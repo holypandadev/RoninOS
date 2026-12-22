@@ -35,7 +35,8 @@ Rectangle {
         { page: "desktop", label: "Desktop", icon: "desktop" },
         { page: "drivers", label: "Drivers", icon: "drivers" },
         { page: "disks", label: "Disks", icon: "disk" },
-        { page: "settings", label: "Settings", icon: "settings" }
+        { page: "settings", label: "Settings", icon: "settings" },
+        { page: "about", label: "About this System", icon: "info" }
     ]
     // In a low window the rows get closer, so the last page stays above the foot, which grows with
     // its Restart. 180 and 146: all that isn't a row (logo, search, labels), less the 2 px gaps.
