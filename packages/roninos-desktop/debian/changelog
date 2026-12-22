@@ -3,6 +3,8 @@ roninos-desktop (0.7.20) trixie; urgency=medium
   * The drivers outside the kernel (Broadcom's Wi-Fi, Xbox controllers and
     adapter, the virtual camera) come built for RoninOS's kernel. Xbox
     controllers over Bluetooth get xpadneo, with rumble and battery.
+  * Kernels nobody needs any more are removed by themselves; the one in use and
+    the two newest stay.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 16:03:00 -0400
 
