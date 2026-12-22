@@ -195,6 +195,43 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -qx uv "$d/out/watch-parts"      # it did run and move the rest
 }
 
+@test "a newer kernel, a series without more fixes and a newer Debian image are said, never moved (review of 22 Dec)" {
+  d=$(mktemp -d); cat > "$d/t.py" <<'PY'
+import sys, json; sys.path.insert(0, 'tools/watch'); import upstream as u
+old = 'sha256:' + 'a' * 64
+open(sys.argv[1] + '/image', 'w').write('debian:trixie@' + old)
+open(sys.argv[1] + '/k', 'w').write('[linux]\nversion = "7.3.10"\n[cachyos]\ntag = "cachyos-7.3.10-1"\n')
+def look(tags, org, digest=old):
+    def get(url, accept=None):
+        if 'kernel.org' in url:
+            return json.dumps({'releases': [{'version': v, 'iseol': e} for v, e in org]}).encode()
+        return json.dumps([{'tag_name': t} for t in tags]).encode()
+    u.get = get
+    return u.kernel_report(sys.argv[1] + '/k', sys.argv[1] + '/image', lambda: digest)
+now = ['cachyos-7.4.0-1', 'cachyos-7.3.10-1', 'cachyos-6.18.70-1', 'cachyos-7.4-rc7-1', 'cachyos-7.3.9-1']
+# 22 Dec as it was: nothing to do, 7.4 waits for its third release
+assert look(now, [('7.4', False), ('7.3.10', False), ('6.18.70', False), ('next-20261221', False)]) == []
+assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == ['kernel: cachyos-7.3.10-1 → cachyos-7.3.11-2']
+assert look(['cachyos-7.3.10-2'], [('7.3.10', False)]) == ['kernel: cachyos-7.3.10-1 → cachyos-7.3.10-2']
+assert look(now, [('7.3.11', False)]) == ['kernel: kernel.org has 7.3.11, CachyOS not yet (pinned: 7.3.10)']
+assert look(now, [('7.3.10', True)]) == look(now, [('7.4.1', False)]) == ['kernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.10)']
+assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', False)]) == ['kernel, a new series: cachyos-7.3.10-1 → cachyos-7.4.3-1']
+assert look(now, [('7.3.10', False)], 'sha256:' + 'b' * 64)[0].startswith('Debian base image (debian:trixie): sha256:aaaa')
+# an answer it cannot read is an error, never "nothing newer"
+for bad in (([], [('7.3.10', False)]), (now, [])):
+    try: look(*bad)
+    except ValueError: continue
+    raise SystemExit('read as nothing newer')
+PY
+  python3 -I "$d/t.py" "$d"
+  # could not look: no report, so the workflow leaves the issue as it is
+  upstream_fake "$d"
+  [ ! -e "$d/out/kernel-report.md" ]
+  [ -s "$d/out/upstream-report.md" ]
+  grep -q 'elif \[ -e out/kernel-report.md \]; then' .github/workflows/watch.yml
+  grep -q 'tools/issue.sh open "$t" out/kernel-issue.md' .github/workflows/watch.yml
+}
+
 @test "a Decibels that needs a libadwaita newer than Debian stable's is not listed to try; one that can be built is" {
   # 17 Dec: issue #26 sat open for days over Decibels 49, which no one can build on Debian 13
   d=$(mktemp -d); upstream_fake "$d"
