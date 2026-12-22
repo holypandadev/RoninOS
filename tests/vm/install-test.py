@@ -38,7 +38,7 @@ the driver must have come from the USB stick (review 20 Dec: with internet eithe
 INSTALL_TEST_NVIDIA=internet hides the stick's copy, so the 620 driver must come from the RoninOS
 repository; INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580
 branch, its version pin first, from the internet (audit 20 Dec: neither path was tested end to end).
-INSTALL_TEST_NVIDIA_DEBS=<dir> (internet and 580): the build's roninos-nvidia* packages in <dir>
+INSTALL_TEST_NVIDIA_DEBS=<dir> (internet and 580): the build's Nvidia packages in <dir>
 replace the published ones the install took, so the test runs the change under test.
 
 INSTALL_TEST_UI=1 (whole only) installs through the installer's own screens instead, typing with
@@ -563,16 +563,19 @@ if NVIDIA:
         out = sh.run("mkdir -p /mnt/x; mountpoint -q /mnt/x || mount -t 9p -o trans=virtio xfer /mnt/x; "
                      "mount -o remount,rw /mnt/t || echo 'NOT writable /mnt/t'; "
                      "for d in dev proc sys; do mount --bind /$d /mnt/t/$d; done; "
-                     "for f in /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "
+                     "for f in /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "
                      "chroot /mnt/t dpkg-query -W -f='${Status}' $p 2>/dev/null | grep -q 'install ok installed' || continue; "
                      "if cp $f /mnt/t/tmp/nv.deb && chroot /mnt/t dpkg -i /tmp/nv.deb >/tmp/nv-dpkg.log 2>&1; then "
                      "[ \"$(chroot /mnt/t dpkg-query -W -f='${Version}' $p)\" = \"$v\" ] && echo \"$p=$v\" || echo \"NOT $p=$v\"; "
                      "else echo \"NOT $p=$v (install failed)\"; tail -n 5 /tmp/nv-dpkg.log; fi; rm -f /mnt/t/tmp/nv.deb; done; "
-                     "for d in sys proc dev; do umount /mnt/t/$d; done; mount -o remount,ro /mnt/t || echo 'NOT read-only again /mnt/t'", 600)
+                     "for d in sys proc dev; do umount /mnt/t/$d; done; mount -o remount,ro /mnt/t || echo 'NOT read-only again /mnt/t'", 1800)   # 620's kernel modules are built again
         log("this build's Nvidia packages: " + out.replace("\n", " "))
-        NV_BUILT = re.findall(r"^(roninos-nvidia\S*)=(\S+)$", out, re.M)
+        NV_BUILT = re.findall(r"^(roninos-nvidia\S*|nvidia-kernel-open-dkms)=(\S+)$", out, re.M)
         check(re.search(re.escape(NV_PKG) + "=", out) is not None and "NOT " not in out,
               "this build's own roninos-nvidia packages replace the published ones")
+    if NVIDIA != "580":
+        check("+roninos" in sh.run("chroot /mnt/t dpkg-query -W -f='${Version}' nvidia-kernel-open-dkms"),
+              "620's kernel modules are the ones with RoninOS's patches")
     if NVIDIA == "580":
         check(sh.run("chroot /mnt/t dpkg -l roninos-nvidia-legacy-pin roninos-nvidia nvidia-kernel-open-dkms 2>/dev/null | grep '^ii' | awk '{print $2}' | tr '\\n' ' '").strip()
               == "roninos-nvidia-legacy-pin", "580's version pin is in, and nothing of 620")
@@ -794,7 +797,7 @@ log("critical chain:\n" + sh.run("systemd-analyze critical-chain 2>&1 | head -n 
 LOG.write(sh.run("systemctl --failed --no-legend --plain 2>&1; journalctl -b -p err --no-pager 2>&1 | tail -n 30") + "\n")
 if NVDEBS and NVIDIA in ("internet", "580"):
     # the count below is of this start, the first one with this build's Nvidia packages in
-    running = sh.run("dpkg-query -W -f='${Package}=${Version}\\n' 'roninos-nvidia*' 2>/dev/null")
+    running = sh.run("dpkg-query -W -f='${Package}=${Version}\\n' 'roninos-nvidia*' nvidia-kernel-open-dkms 2>/dev/null")
     log("Nvidia packages in the started system: " + running.replace("\n", " "))
     check(bool(NV_BUILT) and all(f"{p}={v}" in running.split() for p, v in NV_BUILT),
           "the started system runs this build's roninos-nvidia packages")

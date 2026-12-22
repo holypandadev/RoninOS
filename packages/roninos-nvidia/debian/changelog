@@ -1,3 +1,10 @@
+roninos-nvidia (620.70.10+8) trixie; urgency=medium
+
+  * the kernel modules are Nvidia's with a fix for the desktop freezing when
+    the video memory is almost full (nvidia-kernel-open-dkms +roninos1).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 11:35:00 -0400
+
 roninos-nvidia (620.70.10+7) trixie; urgency=medium
 
   * the driver is built by DKMS for RoninOS's own kernel (linux-headers-roninos).

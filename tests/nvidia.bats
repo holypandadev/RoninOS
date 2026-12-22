@@ -12,7 +12,7 @@ repo() {
   # driver change relies on what it downloaded before removing anything
   rm -f /etc/apt/apt.conf.d/docker-clean
   R=$(mktemp -d); chmod 755 "$R"
-  cp "$DEBS"/roninos-nvidia*_*.deb "$NVDEBS"/*.deb "$R"/
+  cp "$DEBS"/roninos-nvidia*_*.deb "$DEBS"/nvidia-kernel-open-dkms_*.deb "$NVDEBS"/*.deb "$R"/
   cp "$DEBS"/linux-*.deb "$R"/ 2>/dev/null || true   # the kernel RoninOS serves, as the gate allows
   (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
   # copy:, not file: apt copies the packages into its cache as from a real mirror, so a download
@@ -32,6 +32,12 @@ built_for_kernel() { # license
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx "$1"
 }
 
+# 620's kernel modules' package is RoninOS's: Nvidia's, with packages/nvidia-kernel-open-dkms/patches
+ours=$(dpkg-parsechangelog -l packages/nvidia-kernel-open-dkms/debian/changelog -S Version)
+patched_620() {
+  [ "$(dpkg-query -W -f='${db:Status-Abbrev}${Version}' nvidia-kernel-open-dkms)" = "ii $ours" ] || { dpkg-query -W nvidia-kernel-open-dkms; return 1; }
+}
+
 # every package of the branch's mirror list is installed at that version, 64- and 32-bit
 all_at() { # list: each package at the version the list gives
   while read -r url sha want; do
@@ -49,7 +55,8 @@ all_at() { # list: each package at the version the list gives
   lv=$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia-legacy/mirror.list)
   [[ $lv == 580.* ]]
   d=$(dpkg-deb -f "$DEBS"/roninos-nvidia_*_all.deb Depends)
-  [[ "$d" == *"nvidia-kernel-open-dkms (= $v)"* ]]; [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
+  [[ "$d" == *"nvidia-kernel-open-dkms (>= $v+roninos1)"* ]]
+  [[ "$d" == *"libglx-nvidia0:i386 (= $v)"* ]]
   [[ "$d" == *"linux-headers-roninos"* ]]; [[ "$d" == *"nvidia-vaapi-driver"* ]]
   # nvidia-smi (owner 19 Dec: missing; Nvidia's package of that name is an empty one, the command is in
   # nvidia-driver-cuda), and NVDEC and NVENC: nothing in Nvidia's repository pulls them in, and
@@ -154,11 +161,35 @@ persistenced_rules_in_force() {
   run udevadm verify --resolve-names=never "$x/broken.rules"; [ "$status" -ne 0 ]
 }
 
+# 22 Dec: with the video memory almost full a failed mapping took a node out of a tree still using it, and
+# closing the game locked the driver for good (NVIDIA/open-gpu-kernel-modules#1542)
+@test "620's kernel modules are Nvidia's own package with RoninOS's patches: its scripts and the rest unchanged" {
+  v=$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)
+  [[ $ours =~ ^"$v"\+roninos[1-9][0-9]*$ ]]
+  read -r url sha _v < <(sed -n 's/^# patched by RoninOS (packages\/nvidia-kernel-open-dkms): //p' packages/roninos-nvidia/mirror.list)
+  # the build takes the file make-list.sh checked against Nvidia's signed index
+  grep -qF "{ url = \"$url\", sha256 = \"$sha\", dest = \"fetched/nvidia.deb\" }" versions.toml
+  w=$(mktemp -d); tools/fetch-pinned "$url" "$w/nvidia.deb" "$sha"
+  echo "$sha  $w/nvidia.deb" | sha256sum -c --quiet -
+  d=$(echo "$DEBS"/nvidia-kernel-open-dkms_*.deb); [ "$(dpkg-deb -f "$d" Version)" = "$ours" ]
+  # the driver's other packages ask for exactly Nvidia's version
+  [[ "$(dpkg-deb -f "$d" Provides)" == *"nvidia-kernel-open-dkms (= $v)"* ]]
+  [ "$(dpkg-deb -f "$d" Depends)" = "$(dpkg-deb -f "$w/nvidia.deb" Depends)" ]
+  dpkg-deb -R "$w/nvidia.deb" "$w/a"; dpkg-deb -R "$d" "$w/b"
+  for p in packages/nvidia-kernel-open-dkms/patches/*.patch; do patch -s -d "$(echo "$w"/a/usr/src/nvidia-*)" -p1 --fuzz=0 --no-backup-if-mismatch < "$p"; done
+  run diff -rq "$w/a" "$w/b"; echo "$output"
+  [ "$(sed "s|$w/||g" <<<"$output" | sort)" = "$(printf '%s\n' 'Files a/DEBIAN/control and b/DEBIAN/control differ' \
+    'Files a/DEBIAN/md5sums and b/DEBIAN/md5sums differ' 'Only in b/usr/share/doc/nvidia-kernel-open-dkms: roninos-patches' | sort)" ]
+  # each file is the one its md5sums names
+  (cd "$w/b" && md5sum --quiet -c DEBIAN/md5sums)
+}
+
 @test "apt-get install roninos-nvidia installs 620 whole and builds its modules for the RoninOS kernel" {
   repo
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  patched_620
   k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1); [ -n "$k" ] && [ -d /lib/modules/$k ]
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   modinfo -F license /lib/modules/$k/updates/dkms/nvidia.ko* | grep -qx 'Dual MIT/GPL'
@@ -168,10 +199,44 @@ persistenced_rules_in_force() {
   run persistenced_rules_in_force; echo "$output"; [ "$output" = /usr/lib/udev/rules.d/61-roninos-nvidia-persistenced.rules ]
 }
 
+# the code of the function the patch changes, as it is in the module DKMS built (addresses left out)
+mapping_code() {
+  local k f; k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
+  f=$(mktemp --suffix=.ko)
+  # DKMS compresses the module or not, as the kernel does its own
+  case $(echo /lib/modules/$k/updates/dkms/nvidia.ko*) in
+    *.xz) xz -dc /lib/modules/$k/updates/dkms/nvidia.ko.xz > "$f" ;;
+    *.zst) zstd -qdc /lib/modules/$k/updates/dkms/nvidia.ko.zst > "$f" ;;
+    *) cp /lib/modules/$k/updates/dkms/nvidia.ko "$f" ;;
+  esac
+  objdump -d --no-show-raw-insn --no-addresses --disassemble=intermapRegisterDmaMapping "$f" | grep -oE '^[[:space:]]+[a-z]+' > "$1"
+  [ "$(wc -l < "$1")" -gt 50 ]
+}
+
+@test "a PC with Nvidia's own 620 module package takes RoninOS's as an update: nothing removed, the module built again" {
+  repo   # 620 is in, from the test before
+  read -r url sha v < <(sed -n 's/^# patched by RoninOS (packages\/nvidia-kernel-open-dkms): //p' packages/roninos-nvidia/mirror.list)
+  w=$(mktemp -d); mapping_code "$w/ours"
+  tools/fetch-pinned "$url" "$w/nvidia.deb" "$sha"
+  # as before this package: Nvidia's own (roninos-nvidia of today asks for ours, hence the force)
+  run env DEBIAN_FRONTEND=noninteractive dpkg -i --force-downgrade --force-depends "$w/nvidia.deb"
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  [ "$(dpkg-query -W -f='${Version}' nvidia-kernel-open-dkms)" = "$v" ]
+  mapping_code "$w/nvidias"
+  ! cmp -s "$w/ours" "$w/nvidias" || false
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold --no-remove --only-upgrade install nvidia-kernel-open-dkms
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
+  patched_620
+  built_for_kernel 'Dual MIT/GPL'
+  mapping_code "$w/updated"
+  cmp "$w/ours" "$w/updated"
+  apt-get check -qq
+}
+
 @test "apt-get install roninos-nvidia-legacy installs 580 whole, even with 620 in the same repository" {
   repo
   # the 620 test ran in this container first: take every package it installed back out
-  DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq roninos-nvidia $(dpkg-query -W -f='${binary:Package} ${Version}\n' | awk -v v="$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)" '$2 == v {print $1}') >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq roninos-nvidia $(dpkg-query -W -f='${binary:Package} ${Version}\n' | awk -v v="$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)" '$2 == v || index($2, v "+roninos") == 1 {print $1}') >/dev/null
   # RoninHub's two steps: apt cannot pick 580 while 620 is in the same repository until the pin is in
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq roninos-nvidia-legacy-pin >/dev/null
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends roninos-nvidia-legacy
@@ -210,6 +275,7 @@ persistenced_rules_in_force() {
   run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  patched_620
   built_for_kernel 'Dual MIT/GPL'
 }
 
@@ -328,6 +394,7 @@ persistenced_rules_in_force() {
   # the change held: 620 whole, built for the running kernel
   [[ $r == "bbs true true "* ]]
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
+  patched_620
   built_for_kernel 'Dual MIT/GPL'
   # and DKMS really left the older kernel without it
   ! ls /lib/modules/$old/updates/dkms/nvidia.ko* 2>/dev/null || false

@@ -932,13 +932,21 @@ EOF
 @test "the ISO gets every RoninOS package except the Nvidia drivers, which RoninHub installs for the card" {
   d=$(mktemp -d); o=$(mktemp -d)
   touch "$d"/roninos-desktop_1_all.deb "$d"/roninos-nvidia_620_all.deb "$d"/roninos-nvidia-legacy_580_all.deb \
-        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-7.3.10-roninos_7.3.10-1_amd64.deb
+        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-7.3.10-roninos_7.3.10-1_amd64.deb \
+        "$d"/nvidia-kernel-open-dkms_620.70.10-1+roninos1_amd64.deb
   while read -r url sha ver; do case $url in \#*|"") continue ;; esac; touch "$d/${url##*/}"; done < packages/roninos-nvidia/mirror.list
   live/select-debs.sh "$d" "$o"
   ls "$o" | sort > "$o.list"
   grep -qx roninos-desktop_1_all.deb "$o.list"
   grep -qx linux-image-7.3.10-roninos_7.3.10-1_amd64.deb "$o.list"
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
+  # and the installer's copy of the 620 driver has RoninOS's kernel modules, not a set without them
+  p=$(mktemp -d); live/nvidia-debs.sh "$d" "$p"
+  [ -e "$p"/nvidia-kernel-open-dkms_620.70.10-1+roninos1_amd64.deb ]
+  rm "$d"/nvidia-kernel-open-dkms_*.deb
+  run live/nvidia-debs.sh "$d" "$(mktemp -d)"
+  [ "$status" -ne 0 ]
+  [[ $output == *"nvidia-kernel-open-dkms"* ]]
 }
 
 @test "a package named the way Mozilla names it reaches the ISO: live-build takes only <name>_<version>_<arch>.deb" {

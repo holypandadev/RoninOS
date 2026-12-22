@@ -117,6 +117,14 @@ list = "mirror/backports.list"
 version = "620.70.10-1"
 list = "packages/roninos-nvidia/mirror.list"
 
+# the one package of that branch RoninOS changes: its kernel modules' source, with
+# packages/nvidia-kernel-open-dkms/patches (tools/watch/update.sh moves it with the branch)
+[files.nvidia-kernel-open-dkms]
+version = "620.70.10-1"
+fetch = [
+  { url = "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-kernel-open-dkms_620.70.10-1_amd64.deb", sha256 = "03eb780b920db6b731b87346a76f761c777fa379479145b35861e544f965083f", dest = "fetched/nvidia.deb" },
+]
+
 [mirrorset.nvidia-580]
 version = "580.196.11-1"
 list = "packages/roninos-nvidia-legacy/mirror.list"

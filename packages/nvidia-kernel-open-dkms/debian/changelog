@@ -1,0 +1,8 @@
+nvidia-kernel-open-dkms (620.70.10-1+roninos1) trixie; urgency=medium
+
+  * Nvidia's 620.70.10-1 with a fix for a driver lock that never ends: with the
+    video memory almost full, a mapping that failed took a node out of a tree
+    still using it, and closing the game froze the desktop
+    (NVIDIA/open-gpu-kernel-modules#1542, as CachyOS carries it).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 11:30:00 -0400

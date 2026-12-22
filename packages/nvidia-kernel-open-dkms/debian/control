@@ -1,0 +1,12 @@
+Source: nvidia-kernel-open-dkms
+Section: non-free/kernel
+Priority: optional
+Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Build-Depends: patch, xz-utils
+Standards-Version: 4.7.0
+
+Package: nvidia-kernel-open-dkms
+Architecture: amd64
+Description: Nvidia's open kernel modules, with RoninOS's patches
+ Nvidia's own package, opened, patched and closed again by debian/rules, which
+ takes its control file and maintainer scripts as they are.

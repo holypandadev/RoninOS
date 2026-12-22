@@ -48,7 +48,9 @@ core is an object file Broadcom built, linked into a module for our kernel on th
 loads only on PCs with one of the older Broadcom cards that no free driver handles.
 
 The Nvidia driver comes from NVIDIA's own apt repository, signed by NVIDIA, with its versions pinned in
-`packages/roninos-nvidia*/mirror.list`.
+`packages/roninos-nvidia*/mirror.list`. One package of the 620 driver is changed: the source of its open
+kernel modules (`files.nvidia-kernel-open-dkms`, MIT or GPL-2), with the patches in `packages/nvidia-kernel-open-dkms/patches`. The rest of
+that package is NVIDIA's, and its version ends in `+roninos`.
 
 Firefox, the web browser, and its language packs come from Mozilla's own apt repository
 (`[mirrorset.firefox]`, `mirror/firefox.list`, written by `tools/firefox/make-list.sh`): its index must be

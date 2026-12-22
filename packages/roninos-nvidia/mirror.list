@@ -53,7 +53,7 @@ https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-driver-libs_620.70.10-1_i386.deb 361c253723874247f7e08eecedce50046cdba3cd5f327d67f6dc827eefdce48f 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-egl-icd_620.70.10-1_amd64.deb 7f9336671124b479900fe117f914e337652ff1f91da3439be03dcc8dd1c3e386 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-egl-icd_620.70.10-1_i386.deb 2f10e586157106c9e73ad5541e889b4e7a0aca323109c38cf1b3b6af4f4bd34b 620.70.10-1
-https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-kernel-open-dkms_620.70.10-1_amd64.deb 03eb780b920db6b731b87346a76f761c777fa379479145b35861e544f965083f 620.70.10-1
+# patched by RoninOS (packages/nvidia-kernel-open-dkms): https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-kernel-open-dkms_620.70.10-1_amd64.deb 03eb780b920db6b731b87346a76f761c777fa379479145b35861e544f965083f 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-kernel-support_620.70.10-1_amd64.deb 795bb57e07ad9fcb48b932781012d7332dc5443ef09ec132df8cd9f976da8363 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-modprobe_620.70.10-1_amd64.deb dacc3083b56cf7b43dd996b19bd450a3675e12b88def16dc30c39f4c6db088c0 620.70.10-1
 https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/nvidia-opencl-icd_620.70.10-1_amd64.deb 670f3ba4cbba112511467406b0cb21e79bcaaaec85cac0c70b7ee795839a5612 620.70.10-1

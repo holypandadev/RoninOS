@@ -11,7 +11,7 @@ skip=$(cat "$here"/packages/roninos-nvidia*/mirror.list | grep -v '^#' | awk '{p
 mkdir -p "$dest"
 for f in "$repo"/*.deb; do
   b=${f##*/}
-  case $b in roninos-nvidia*) continue ;; esac
+  case $b in roninos-nvidia*|nvidia-kernel-open-dkms_*) continue ;; esac
   grep -qxF "$b" <<<"$skip" && continue
   case $b in
     *_amd64.deb|*_all.deb|*_i386.deb) cp "$f" "$dest"/ ;;
