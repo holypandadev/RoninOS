@@ -6,7 +6,10 @@
 #include <QScopeGuard>
 #include <cstdio>
 
+#include "appsdisks.h"
 #include "defaultloader.h"
+#include "disks.h"
+#include "job.h"
 #include "notifier.h"
 #include <QTimer>
 
@@ -74,6 +77,47 @@ QVariantMap readFile(Hub *hub, const QString &path)
     return hub->file();
 }
 
+// disks | mount-disk <uuid> | unmount-disk <uuid> | disk-at-start <uuid> on|off | apps-disk [<uuid>|main]
+int diskCommand(Hub *hub, const QStringList &args)
+{
+    const QString cmd = args.value(0), uuid = args.value(1);
+    if (cmd == QLatin1String("disks")) {
+        bool ok = false;
+        for (const Disk &d : readDisks(&ok)) {
+            QStringList is;
+            for (const auto &[on, word] : {std::pair{d.system, "system"}, {d.managed, "fstab"}, {d.encrypted, "encrypted"}, {d.missing, "missing"},
+                                           {d.atStart, "at-start"}, {d.readOnly, "read-only"}, {d.uuid == chosenAppsDisk(), "apps"}})
+                if (on)
+                    is << QLatin1String(word);
+            out(QStringList{d.uuid, d.name, d.fstype, d.mountPoint, is.join(QLatin1Char(','))}.join(QLatin1Char('\t')));
+        }
+        return ok ? 0 : fail(QStringLiteral("Couldn't read this PC's disks. Try again."));
+    }
+    if (cmd == QLatin1String("apps-disk") && uuid.isEmpty()) {
+        out(chosenAppsDisk().isEmpty() ? QStringLiteral("main") : chosenAppsDisk());
+        return 0;
+    }
+    auto *helper = dynamic_cast<IDiskHelper *>(hub->debs());
+    Job *job = nullptr;
+    const QString on = args.value(2);
+    if (!helper || uuid.isEmpty())
+        return fail(QStringLiteral("Say which disk: roninhub --cli disks lists them."));
+    if (cmd == QLatin1String("mount-disk"))
+        job = helper->mountDisk(uuid);
+    else if (cmd == QLatin1String("unmount-disk"))
+        job = helper->unmountDisk(uuid);
+    else if (cmd == QLatin1String("disk-at-start") && (on == QLatin1String("on") || on == QLatin1String("off")))
+        job = helper->setDiskAtStart(uuid, on == QLatin1String("on"));
+    else if (cmd == QLatin1String("apps-disk"))
+        job = helper->setAppsDisk(uuid == QLatin1String("main") ? QString() : uuid);
+    else
+        return fail(QStringLiteral("usage: roninhub --cli disks | mount-disk <uuid> | unmount-disk <uuid> | disk-at-start <uuid> on|off | apps-disk [<uuid>|main]"));
+    QEventLoop loop;
+    QObject::connect(job, &Job::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return job->ok() ? 0 : fail(job->message());
+}
+
 } // namespace
 
 int lingerSeconds()
@@ -126,6 +170,8 @@ int runCli(int argc, char *argv[])
         const QString error = f.value(QStringLiteral("error")).toString();
         return error.isEmpty() ? 0 : fail(error);
     }
+    if (cmd.startsWith(QLatin1String("disk")) || cmd == QLatin1String("mount-disk") || cmd == QLatin1String("unmount-disk") || cmd == QLatin1String("apps-disk"))
+        return diskCommand(hub, args);
     hub->load();
     if (hub->state() == QLatin1String("error"))
         return fail(hub->message());

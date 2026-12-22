@@ -7,13 +7,19 @@
 #include "applistmodel.h"
 #include "commands.h"
 #include "desktopsettings.h"
+#include "disklist.h"
 #include "hub.h"
 #include "pcsettings.h"
 
-void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc)
+void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *disks)
 {
     qmlRegisterUncreatableType<AppListModel>("RoninHub.Core", 1, 0, "AppListModel", QStringLiteral("Comes from Hub"));
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Hub", hub);
+    if (!disks) {
+        auto *commands = new ProcessCommands;
+        disks = new DiskList(dynamic_cast<IDiskHelper *>(hub->debs()), commands, readDisks, hub);
+        QObject::connect(disks, &QObject::destroyed, [commands] { delete commands; });
+    }
     if (!desktop || !pc) {
         auto *commands = new ProcessCommands;
         QObject::connect(hub, &QObject::destroyed, [commands] { delete commands; });
@@ -33,4 +39,5 @@ void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc)
     }
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "DesktopSettings", desktop);
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "PcSettings", pc);
+    qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Disks", disks);
 }

@@ -242,6 +242,11 @@ QList<AptSource> HelperClient::externalSources() const
 
 Job *HelperClient::removeSource(const QString &file) { return call(QStringLiteral("RemoveSource"), {file}); }
 
+Job *HelperClient::mountDisk(const QString &uuid) { return call(QStringLiteral("MountDisk"), {uuid}); }
+Job *HelperClient::unmountDisk(const QString &uuid) { return call(QStringLiteral("UnmountDisk"), {uuid}); }
+Job *HelperClient::setDiskAtStart(const QString &uuid, bool on) { return call(QStringLiteral("SetDiskAtStart"), {uuid, on}); }
+Job *HelperClient::setAppsDisk(const QString &uuid) { return call(QStringLiteral("SetAppsDisk"), {uuid}); }
+
 void HelperClient::onProgress(const QString &job, int percent, const QString &phase)
 {
     if (Job *j = m_jobs.value(job))

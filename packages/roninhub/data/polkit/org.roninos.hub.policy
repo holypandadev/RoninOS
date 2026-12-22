@@ -46,4 +46,14 @@
     <message>Authentication is required to change how you log in</message>
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
   </action>
+  <action id="org.roninos.hub.mount">
+    <description>Mount or unmount a disk</description>
+    <message>Authentication is required to mount or unmount a disk</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  </action>
+  <action id="org.roninos.hub.disks">
+    <description>Choose the disks that mount at start and where apps install</description>
+    <message>Authentication is required to change which disks mount when the PC starts and where apps install</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  </action>
 </policyconfig>

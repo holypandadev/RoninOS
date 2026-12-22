@@ -1,6 +1,6 @@
 # RoninHub: disks, and where apps install
 
-Status: waiting for approval.
+Status: approved by the owner on 2026-12-22.
 
 ## Why
 
@@ -64,7 +64,8 @@ disks inside RoninHub (it opens GNOME Disks, already on RoninOS).
   disk. The empty mount folder must refuse writes, and RoninHub checks the mount before an install.
 - An app on the disk that shares a runtime with the main disk loses it to `uninstall --unused` there.
   So the disk carries its own runtimes.
-- `roninos-session` lists two Flatpak folders for the app menu; it needs the disk's too.
+- `roninos-session` lists two Flatpak folders for the app menu, read only at login. RoninHub links the
+  disk's launchers into the person's `~/.local/share` instead: an app shows at once, with no new login.
 
 ## Tests
 

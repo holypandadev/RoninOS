@@ -113,6 +113,10 @@ ApplicationWindow {
             anchors.fill: parent
             visible: window.page === "drivers"
         }
+        DisksPage {
+            anchors.fill: parent
+            visible: window.page === "disks"
+        }
         SettingsPage {
             anchors.fill: parent
             visible: window.page === "settings"
@@ -172,6 +176,12 @@ ApplicationWindow {
     Connections {
         target: DesktopSettings
         function onFailed(message) { window.confirm(message, false) }
+    }
+    Connections {
+        target: Disks
+        function onFailed(message) { window.confirm(message, false) }
+        function onDone(message) { window.confirm(message) }
+        function onAppsMoved() { Hub.disksChanged() }
     }
     Popup {
         id: removeAsk

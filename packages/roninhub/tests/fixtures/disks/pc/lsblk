@@ -1,0 +1,6 @@
+#!/bin/sh
+at() { sed -n "s/^$1 //p" @S@/mounts | head -n1; }
+row() { [ -e @S@/gone-$1 ] || printf '%s{"path":"/dev/%s","type":"part","uuid":"%s","label":"%s","fstype":"%s","size":2000000000000,"fssize":2000000000000,"fsavail":1000,"hotplug":false,"rm":false,"ro":%s,"mountpoints":["%s"]}' "$sep" "$1" "$1" "$2" "$3" "$([ -e @S@/ro-$1 ] && echo true || echo false)" "$(at $1)"; sep=,; }
+echo '{"blockdevices":['; sep=
+row root RoninOS btrfs; row mine Data ext4; row games "My Games" ext4; row other "My Games" ext4; row win Windows ntfs; row lock Locked crypto_LUKS
+echo ']}'

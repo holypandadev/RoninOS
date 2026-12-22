@@ -14,6 +14,7 @@
 #include "cli.h"
 #include "windowbus.h"
 #include "defaultloader.h"
+#include "flatpakbackend.h"
 #include "hub.h"
 #include "imagenetwork.h"
 #include <QQmlNetworkAccessManagerFactory>
@@ -92,6 +93,10 @@ int main(int argc, char *argv[])
         }
         if (std::strcmp(argv[i], "--cli") == 0)
             return runCli(argc, argv);
+        if (std::strcmp(argv[i], "--flatpak-disk") == 0) {
+            QCoreApplication app(argc, argv);
+            return runFlatpakDiskWorker(app.arguments().mid(i + 1));
+        }
     }
     timingStart();
     QGuiApplication app(argc, argv);

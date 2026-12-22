@@ -1,0 +1,7 @@
+# RoninOS: btrfs root, home, snapshots, Flathub apps, logs and the swap file (subvolumes @, @home,
+# @snapshots, @flatpak, @log, @swap), EFI system partition.
+UUID=257d721f-0000-410a-8862-79994febbaef /         btrfs subvol=@,compress=zstd:1,noatime     0 0
+UUID=257d721f-0000-410a-8862-79994febbaef /home     btrfs subvol=@home,compress=zstd:1,noatime 0 0
+UUID=257d721f-0000-410a-8862-79994febbaef /swap     btrfs subvol=@swap,noatime 0 0
+UUID=9A9A-0003  /boot/efi vfat  umask=0077,noauto,x-systemd.automount,x-systemd.idle-timeout=1min 0 2
+/swap/swapfile none swap defaults,pri=10 0 0

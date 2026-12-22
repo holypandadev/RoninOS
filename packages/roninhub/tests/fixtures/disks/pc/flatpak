@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "flatpak $*" >> @S@/log
+[ ! -e @S@/flatpak-fails ]

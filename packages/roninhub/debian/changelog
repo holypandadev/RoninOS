@@ -1,3 +1,15 @@
+roninhub (0.1.29) trixie; urgency=medium
+
+  * Disks, a new page under This PC: see the PC's disks, mount and unmount
+    them, and choose which ones mount when the PC starts. A disk that is
+    missing or damaged never stops the start, and the disks RoninOS uses are
+    only shown.
+  * Settings: "Install new apps on" another disk. The apps already installed
+    stay where they are. While that disk is away its apps wait in Library, and
+    a new app is never put on another disk without saying so.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 09:21:53 -0400
+
 roninhub (0.1.28) trixie; urgency=medium
 
   * The automatic check tries again in minutes when RoninHub was busy, and a

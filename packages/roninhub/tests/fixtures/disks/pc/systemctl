@@ -1,0 +1,7 @@
+#!/bin/sh
+echo "systemctl $*" >> @S@/log
+case $1 in
+  start) [ -e @S@/broken ] && exit 1; u=$(sed -n "s#^UUID=\([^ ]*\) $2 .*#\1#p" @S@/fstab); [ -n "$u" ] || exit 5; echo "$u $2" >> @S@/mounts;;
+  stop) case $2 in /*) [ -e @S@/busy ] && exit 1; grep -v " $2\$" @S@/mounts > @S@/m; mv @S@/m @S@/mounts;; esac;;
+esac
+@S@/sync

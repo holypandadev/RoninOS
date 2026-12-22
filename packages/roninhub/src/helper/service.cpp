@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSysInfo>
+#include <QThread>
 
 #include <algorithm>
 #include <memory>
@@ -323,7 +324,7 @@ HubService::HubService(QObject *parent) : QObject(parent)
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (!m_apt.isRunning() && !repairing() && m_asking == 0)
+        if (!m_apt.isRunning() && !repairing() && m_asking == 0 && !m_diskBusy)
             QCoreApplication::quit();
         else
             m_idle.start();   // still busy: look again in a minute
@@ -355,7 +356,7 @@ void HubService::checkStop()
     // a password still being typed is not waited for: nothing has started yet. Only installs are
     // waited for: a download (a job of apt-get -d or update alone) is cut off, as the next try
     // downloads again (audit 18 Dec)
-    if (!m_stop || repairing())
+    if (!m_stop || repairing() || m_diskBusy)
         return;
     const bool downloading = m_currentDownloadOnly && m_apt.isRunning() && m_apt.mode() == AptMode::DownloadOnly;
     if ((m_apt.isRunning() || !m_current.isEmpty()) && !downloading)
@@ -388,7 +389,8 @@ QString HubService::authorize(const QString &action, bool interactive, const std
     // shutting down (stopWhenIdle): nothing new starts, or it would push the stop back
     if (m_stop)
         return reject(QStringLiteral("ShuttingDown"), QStringLiteral("The PC is shutting down.")), QString();
-    if (repairing() && action != QLatin1String("org.roninos.hub.settings"))
+    static const QStringList notApt{QStringLiteral("org.roninos.hub.settings"), QStringLiteral("org.roninos.hub.mount"), QStringLiteral("org.roninos.hub.disks")};
+    if (repairing() && !notApt.contains(action))
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is finishing an install that was cut off. Try again in a minute.")), QString();
     QVariant now;
     if (allowThen(action, interactive, [next] { return QVariant(next()); }, &now))
@@ -1430,6 +1432,55 @@ QString HubService::SetAutologin(bool on)
     sendFinished(id);
     return id;
     });
+}
+
+// Runs `work` on a thread of its own once polkit allows `action`, as a job whose end the caller is told.
+QString HubService::diskJob(const QString &action, const std::function<DiskJobs::Result(uid_t, gid_t)> &work)
+{
+    touch();
+    const uint uid = callerUid();
+    const struct passwd *pw = uid == uint(-1) ? nullptr : ::getpwuid(uid);
+    if (!pw)
+        return reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QString();
+    const gid_t gid = pw->pw_gid;
+    return authorize(action, true, [=, this] {
+        if (m_diskBusy)
+            return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is still working on a disk. Try again in a moment.")), QString();
+        m_diskBusy = true;
+        const QString id = jobId(helperInstance(), m_next++);
+        m_jobs.insert(id, newJob());
+        auto result = std::make_shared<DiskJobs::Result>();
+        QThread *thread = QThread::create([=] { *result = work(uid, gid); });
+        connect(thread, &QThread::finished, this, [=, this] {
+            thread->deleteLater();
+            m_diskBusy = false;
+            HelperJob &job = m_jobs[id];
+            job.finished = true;
+            job.ok = result->ok;
+            job.message = result->message;
+            sendFinished(id);
+            touch();
+        });
+        thread->start();
+        return id;
+    });
+}
+
+QString HubService::MountDisk(const QString &uuid)
+{
+    return diskJob(QStringLiteral("org.roninos.hub.mount"), [uuid](uid_t uid, gid_t gid) { return DiskJobs::mount(uuid, uid, gid); });
+}
+QString HubService::UnmountDisk(const QString &uuid)
+{
+    return diskJob(QStringLiteral("org.roninos.hub.mount"), [uuid](uid_t, gid_t) { return DiskJobs::unmount(uuid); });
+}
+QString HubService::SetDiskAtStart(const QString &uuid, bool on)
+{
+    return diskJob(QStringLiteral("org.roninos.hub.disks"), [uuid, on](uid_t uid, gid_t gid) { return DiskJobs::setAtStart(uuid, on, uid, gid); });
+}
+QString HubService::SetAppsDisk(const QString &uuid)
+{
+    return diskJob(QStringLiteral("org.roninos.hub.disks"), [uuid](uid_t uid, gid_t gid) { return DiskJobs::setAppsDisk(uuid, uid, gid); });
 }
 
 bool HubService::Busy()

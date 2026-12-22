@@ -3,6 +3,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
+#include <QScopeGuard>
 #include <QtTest>
 #include <cmath>
 
@@ -11,6 +12,7 @@
 #include "register.h"
 #include "desktopsettings.h"
 #include "pcsettings.h"
+#include "disklist.h"
 #include <QTemporaryDir>
 
 Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
@@ -28,6 +30,8 @@ class TstUi : public QObject
     FakeCommands *cmd = nullptr;
     DesktopSettings *desktop = nullptr;
     PcSettings *pc = nullptr;
+    FakeDiskHelper *diskHelper = nullptr;
+    QList<Disk> disks;   // set before open()
     QTemporaryDir *home = nullptr;
     QString welcomeFile;   // set before open() to have a first run with the welcome
     QTemporaryDir welcomeDir;
@@ -60,7 +64,8 @@ class TstUi : public QObject
         pc->addStartupApp("com.discordapp.Discord");
         if (!welcomeFile.isEmpty())
             hub->setWelcomeState(welcomeFile);
-        registerHub(hub, desktop, pc);
+        diskHelper = new FakeDiskHelper;
+        registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }));
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
         QVERIFY(!engine->rootObjects().isEmpty());
@@ -365,7 +370,7 @@ private slots:
     void no_flathub_text_anywhere()
     {
         open(false);
-        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
+        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
             window->setProperty("page", QString::fromLatin1(page));
             QCoreApplication::processEvents();
             for (const QString &t : visibleTexts())
@@ -850,7 +855,7 @@ private slots:
     void sidebar_has_store_and_this_pc_groups()
     {
         open(false);
-        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-settings"})
+        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-disks", "nav-settings"})
             QVERIFY2(shown(find(n)), n);
         QVERIFY(shownTexts().contains("This PC"));
         QVERIFY(QMetaObject::invokeMethod(find("nav-settings"), "clicked"));
@@ -1028,6 +1033,112 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(find("systemSettings"), "clicked"));
         QVERIFY(cmd->calls.contains("dms ipc call settings open"));
     }
+    static QList<Disk> someDisks()
+    {
+        Disk main, games, windows, locked, away;
+        main.uuid = "main"; main.name = "RoninOS"; main.fstype = "btrfs"; main.mountPoint = "/"; main.size = 1000000000000; main.free = 412000000000; main.system = true;
+        games.uuid = "games"; games.name = "My Games"; games.fstype = "ext4"; games.mountPoint = "/media/My-Games"; games.size = 2000000000000; games.free = 1600000000000; games.atStart = true;
+        windows.uuid = "win"; windows.name = "Windows"; windows.fstype = "ntfs"; windows.size = 500000000000;
+        locked.uuid = "lock"; locked.name = "1 TB disk"; locked.fstype = "crypto_LUKS"; locked.size = 1000000000000; locked.encrypted = true;
+        away.uuid = "away"; away.name = "Backup"; away.fstype = "ext4"; away.missing = away.atStart = true;
+        return {main, games, windows, locked, away};
+    }
+    void disks_page_mounts_and_sets_what_mounts_at_start()
+    {
+        disks = someDisks();
+        open(false);
+        window->setProperty("page", QStringLiteral("disks"));
+        QTRY_VERIFY(shown(find("diskButton-win")));
+        const QStringList texts = shownTexts();
+        for (const char *t : {"RoninOS", "412 GB free of 1 TB · RoninOS uses this disk", "My Games", "1.6 TB free of 2 TB", "500 GB · Not mounted",
+                              "1 TB · Encrypted. Unlock it in the Disks app.", "Not connected"})
+            QVERIFY2(texts.contains(QString::fromUtf8(t)), t);
+        // RoninOS's own disk has no controls; one that isn't connected can only be forgotten
+        QVERIFY(!shown(find("diskButton-main")) && !shown(find("diskAtStart-main")));
+        QVERIFY(shown(find("diskAtStart-away")) && !shown(find("diskButton-away")));
+        QVERIFY(!shown(find("diskAtStart-lock")));
+        QCOMPARE(find("diskButton-win")->property("text").toString(), QStringLiteral("Mount"));
+        QVERIFY(QMetaObject::invokeMethod(find("diskButton-win"), "clicked"));
+        QCOMPARE(diskHelper->calls, QStringList{"mount win"});
+        // while it works nothing else can be asked; a failure stays on its row
+        QVERIFY(!find("diskButton-games")->isEnabled());
+        diskHelper->jobs.last()->finish(false, "Windows didn't shut down fully.");
+        QTRY_VERIFY(shown(find("diskProblem-win")));
+        QCOMPARE(find("diskButton-win")->property("text").toString(), QStringLiteral("Try again"));
+        QVERIFY(QMetaObject::invokeMethod(find("diskAtStart-games"), "clicked"));
+        QCOMPARE(diskHelper->calls.last(), QStringLiteral("at-start games off"));
+        diskHelper->jobs.last()->finish(false, "no");
+        QTRY_VERIFY(find("diskAtStart-games")->isEnabled());
+        QVERIFY(find("diskAtStart-games")->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(find("diskButton-games"), "clicked"));
+        QCOMPARE(diskHelper->calls.last(), QStringLiteral("unmount games"));
+        diskHelper->jobs.last()->finish(true);
+        QTRY_VERIFY(find("diskButton-lock")->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(find("diskButton-lock"), "clicked"));
+        QVERIFY(cmd->calls.contains("gio launch /usr/share/applications/org.gnome.DiskUtility.desktop"));
+        disks.clear();
+    }
+    void settings_choose_where_new_apps_install()
+    {
+        disks = someDisks();
+        open(false);
+        window->setProperty("page", QStringLiteral("settings"));
+        QQuickItem *box = find("appsDisk");
+        QVERIFY(shown(box));
+        QCOMPARE(box->property("displayText").toString(), QStringLiteral("This PC's main disk"));
+        QTRY_COMPARE(box->property("count").toInt(), 4);   // not the encrypted one
+        auto *popup = box->property("popup").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        QTRY_VERIFY(find("option-games"));
+        QVERIFY(find("option-games")->isEnabled());
+        QVERIFY(!find("option-win")->isEnabled());
+        QVERIFY(shownTexts().contains("Can't hold apps: it uses a Windows format"));
+        QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 1)));
+        QCOMPARE(diskHelper->calls.size(), 1);
+        QVERIFY(diskHelper->calls.first().startsWith("apps "));
+        disks.clear();
+    }
+    // The list is read again every time the page shows: the box went back to its first choice.
+    void settings_show_the_chosen_disk_after_reading_the_disks()
+    {
+        QTemporaryDir state;
+        QFile f(state.path() + "/apps-disk");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("games\n") > 0);
+        f.close();
+        const QByteArray before = qgetenv("RONINHUB_STATE_DIR");
+        qputenv("RONINHUB_STATE_DIR", QFile::encodeName(state.path()));
+        const auto back = qScopeGuard([before, this] { before.isEmpty() ? qunsetenv("RONINHUB_STATE_DIR") : qputenv("RONINHUB_STATE_DIR", before); disks.clear(); });
+        disks = someDisks();
+        open(false);
+        window->setProperty("page", QStringLiteral("settings"));
+        QQuickItem *box = find("appsDisk");
+        QTRY_COMPARE(box->property("count").toInt(), 4);
+        QTRY_COMPARE(box->property("displayText").toString(), QStringLiteral("My Games"));
+    }
+    // At the lowest window every page stays above the foot, also when it holds Restart, and in the rail too.
+    void the_sidebar_fits_the_lowest_window()
+    {
+        open(false);
+        const auto fits = [this] {
+            QQuickItem *last = find("nav-settings"), *card = find("thisPc");
+            return last->mapToScene(QPointF(0, last->height())).y() <= card->mapToScene(QPointF(0, 0)).y();
+        };
+        window->resize(1100, 560);
+        QTRY_COMPARE(find("sidebar")->height(), 560.0);
+        QTRY_VERIFY(shown(find("thisPc")) && fits());
+        QFile restart(home->path() + "/restart");
+        QVERIFY(restart.open(QIODevice::WriteOnly));
+        restart.write("boot-1\nRestart your PC to finish");
+        restart.close();
+        hub->setRestartState(restart.fileName(), "boot-1");
+        QTRY_VERIFY(shown(find("restartButton")));
+        QTRY_VERIFY(fits());
+        window->resize(900, 560);
+        QTRY_VERIFY(shown(find("thisPcRail")));
+        QTRY_VERIFY(find("nav-settings")->mapToScene(QPointF(0, find("nav-settings")->height())).y() <= find("thisPcRail")->mapToScene(QPointF(0, 0)).y());
+        window->resize(1100, 800);
+        QTRY_COMPARE(find("nav-settings")->height(), 38.0);
+    }
     void sidebar_is_a_rail_below_960()
     {
         open(false);
@@ -1049,7 +1160,7 @@ private slots:
         QStringList problems;
         for (int w : {720, 900, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);
@@ -1102,7 +1213,7 @@ private slots:
         QCOMPARE(window->minimumWidth(), 720);
         for (int w : {720, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "settings"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);  // layouts and animations settle

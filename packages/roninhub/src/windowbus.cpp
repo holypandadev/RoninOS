@@ -14,7 +14,7 @@ const QString path = QStringLiteral("/org/roninos/Hub");
 bool isLaunchPage(const QString &page)
 {
     static const QStringList pages = {QStringLiteral("discover"), QStringLiteral("library"), QStringLiteral("updates"),
-                                      QStringLiteral("desktop"), QStringLiteral("drivers"), QStringLiteral("settings")};
+                                      QStringLiteral("desktop"), QStringLiteral("drivers"), QStringLiteral("disks"), QStringLiteral("settings")};
     return pages.contains(page);
 }
 

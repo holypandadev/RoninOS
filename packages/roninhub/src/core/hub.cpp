@@ -513,7 +513,11 @@ void Hub::rebuildLibrary()
     };
     for (const auto &f : m_installedFlatpaks) {
         add(f.id, AppPackage::Flatpak, f.version);
-        if (!f.updatable)
+        if (!f.disk.isEmpty())
+            rows.last().detail += QStringLiteral(" · ") + f.diskName;
+        if (!f.available)
+            rows.last().summary = QStringLiteral("On %1, which isn't connected").arg(f.diskName);
+        else if (!f.updatable)
             rows.last().summary = websiteUpdates();
     }
     for (const auto &a : m_catalog.apps())
@@ -663,7 +667,16 @@ void Hub::install(const QString &id, const QString &kind)
     const AppPackage p = *e->package(kindFrom(kind));
     const QString name = e->name;
     Pending job{id, [this, p, name]() -> Job * {
-                    return p.kind == AppPackage::Flatpak ? m_flatpak->install(p.ref, p.remote, name) : m_debs->install(p.ref, name);
+                    if (p.kind != AppPackage::Flatpak)
+                        return m_debs->install(p.ref, name);
+                    // never quietly on another disk than the one chosen
+                    const AppsTarget to = m_flatpak->appsTarget();
+                    if (!to.ready) {
+                        auto *refused = new Job;
+                        refused->finish(false, QStringLiteral("New apps install on %1, which isn't connected. Connect it, or choose another disk in Settings.").arg(to.name));
+                        return refused;
+                    }
+                    return m_flatpak->install(p.ref, p.remote, name, to.disk);
                 },
                 [this, p, name](bool ok) {
                     refreshInstalled();
@@ -694,6 +707,10 @@ void Hub::remove(const QString &id, const QString &kind)
     // Part of RoninOS: never removed from here (the helper refuses it too)
     if (!removable(id, kind))
         return;
+    if (const InstalledFlatpak *away = kind == QLatin1String("flatpak") ? onMissingDisk(id) : nullptr) {
+        setMessage(QStringLiteral("This app is on %1, which isn't connected. Connect it to remove the app.").arg(away->diskName));
+        return;
+    }
     // An open app would keep running from deleted files: close it first (the question said so).
     if (kind == QLatin1String("flatpak") && flatpakRunning(id))
         m_commands->run(QStringLiteral("flatpak"), {QStringLiteral("kill"), id});
@@ -787,9 +804,22 @@ bool Hub::flatpakRunning(const QString &id) const
     return false;
 }
 
+// The app, when it is installed on a disk that isn't connected.
+const InstalledFlatpak *Hub::onMissingDisk(const QString &id) const
+{
+    for (const auto &f : m_installedFlatpaks)
+        if (f.id == id && !f.available)
+            return &f;
+    return nullptr;
+}
+
 bool Hub::open(const QString &id, const QString &kind)
 {
     bool started = false;
+    if (const InstalledFlatpak *away = kind == QLatin1String("flatpak") ? onMissingDisk(id) : nullptr) {
+        setMessage(QStringLiteral("This app is on %1, which isn't connected. Connect it to open the app.").arg(away->diskName));
+        return false;
+    }
     if (kind == QLatin1String("flatpak")) {  // works for installed apps the catalogue doesn't know too
         started = QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
     } else if (kind == QLatin1String("appimage")) {
@@ -1254,7 +1284,7 @@ void Hub::runChoice(const Choice &choice)
     };
     QList<Pending> jobs;
     for (const auto &f : choice.apps)
-        jobs << Pending{f.id, [this, f] { return m_flatpak->update(f.ref, f.user); }, [this, appsOk, oneDone, id = f.id](bool ok) {
+        jobs << Pending{f.id, [this, f] { return m_flatpak->update(f.ref, f.user, f.disk); }, [this, appsOk, oneDone, id = f.id](bool ok) {
             *appsOk = *appsOk && ok;
             if (ok)
                 m_updates->setJob(id, QStringLiteral("updated"), 100);  // until the next list drops the row

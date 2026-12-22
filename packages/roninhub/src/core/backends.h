@@ -15,10 +15,12 @@ struct IFlatpak {
     virtual QString installationPath() const = 0;
     virtual QList<InstalledFlatpak> installedApps() const = 0;
     virtual QList<InstalledFlatpak> updates() const = 0;
-    virtual Job *install(const QString &ref, const QString &remote, const QString &name) = 0;
+    // disk: the Flatpak installation on another disk (appsTarget().disk); empty: the main disk
+    virtual Job *install(const QString &ref, const QString &remote, const QString &name, const QString &disk) = 0;
+    virtual AppsTarget appsTarget() const { return {}; }  // where new apps go
     virtual Job *remove(const QString &ref, const QString &name) = 0;
     virtual Job *updateAll() = 0;
-    virtual Job *update(const QString &ref, bool user) = 0;  // one app, in its own installation
+    virtual Job *update(const QString &ref, bool user, const QString &disk) = 0;  // one app, in its own installation
     virtual Job *removeUnused() = 0;  // runtimes no installed app uses any more
     virtual Job *refreshAppstream() = 0;
     // Downloaded files, into the user's own installation (no password; a new remote is the user's only).
