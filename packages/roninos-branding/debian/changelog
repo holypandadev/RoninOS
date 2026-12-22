@@ -1,3 +1,13 @@
+roninos-branding (0.6.15) trixie; urgency=medium
+
+  * With Secure Boot on, the installed system's boot menu keeps the PC's
+    other systems (Windows, another Linux) below the notice. Windows starts
+    with it on; another Linux may be refused, and starts with it off.
+  * Removing the package without purging it no longer makes update-grub
+    fail.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 16:55:25 -0400
+
 roninos-branding (0.6.14) trixie; urgency=medium
 
   * With Secure Boot on, the boot menu, on the USB stick and on the
