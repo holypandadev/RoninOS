@@ -24,7 +24,9 @@ private:
     QWindow *m_window;
 };
 
-// The pages `--page` takes: discover, library, updates, desktop, drivers, disks, settings.
+// Puts the window in front, back from minimized or hidden, at the size it has.
+void bringForward(QWindow *window);
+// The pages `--page` takes: discover, library, updates, desktop, drivers, disks, settings, about.
 bool isLaunchPage(const QString &page);
 // The value after --page, or empty.
 QString pageArgument(const QStringList &args);
