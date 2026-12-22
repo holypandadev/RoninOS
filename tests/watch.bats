@@ -81,6 +81,26 @@ fake_tree() {
   [ "$(sort "$t/out/watch-parts" | tr '\n' ' ')" = "backports firefox nvidia nvidia-legacy " ]
 }
 
+@test "the daily check moves the Nvidia package RoninOS patches with its branch: the file it is made from, its version, its changelog" {
+  fake_tree
+  mkdir -p "$t/packages/nvidia-kernel-open-dkms/debian"
+  printf 'nvidia-kernel-open-dkms (620.70.10-1+roninos3) trixie; urgency=medium\n\n  * x\n\n -- a <a@b>  Sun, 13 Dec 2026 00:00:00 +0000\n' > "$t/packages/nvidia-kernel-open-dkms/debian/changelog"
+  printf '\n[files.nvidia-kernel-open-dkms]\nversion = "620.70.10-1"\nfetch = [\n  { url = "https://x/nvidia-kernel-open-dkms_620.70.10-1_amd64.deb", sha256 = "%s", dest = "fetched/nvidia.deb" },\n]\n\n[pkg.after]\nversion = "1"\n' "$(printf 'a%.0s' $(seq 64))" >> "$t/versions.toml"
+  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\n[ "$1" != 13 ] || echo "# patched by RoninOS (packages/nvidia-kernel-open-dkms): https://x/nvidia-kernel-open-dkms_$2_amd64.deb %s $2"\n' "$(printf 'd%.0s' $(seq 64))" > "$t/tools/nvidia/make-list.sh"
+  git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm patched
+  run env WATCH_ONLY=nvidia "$t/tools/watch/update.sh" "$t"
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(head -n1 "$t/packages/nvidia-kernel-open-dkms/debian/changelog")" = "nvidia-kernel-open-dkms (620.80.01-1+roninos1) trixie; urgency=medium" ]
+  grep -qx "  { url = \"https://x/nvidia-kernel-open-dkms_620.80.01-1_amd64.deb\", sha256 = \"$(printf 'd%.0s' $(seq 64))\", dest = \"fetched/nvidia.deb\" }," "$t/versions.toml"
+  [ "$(git -C "$t" diff -U0 versions.toml | grep -c '^[-+] *[v{]')" -eq 4 ]
+  grep -qx 'version = "620.80.01-1"' "$t/versions.toml"
+  # the 580 branch has nothing patched: it moves alone
+  git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm moved
+  run env WATCH_ONLY=nvidia-legacy "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]
+  git -C "$t" diff --quiet -- versions.toml packages/nvidia-kernel-open-dkms
+}
+
 @test "the daily check moves Firefox to Mozilla's newest release, and the version of its source code with it" {
   fake_tree
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"

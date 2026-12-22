@@ -304,6 +304,9 @@ teardown() { rm -rf "${W:-}"; }
   n=squashfs-root/usr/share/roninos-installer/nvidia
   grep -q "^$n/pool/Packages$" "$W/list"
   grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
+  # with RoninOS's patches, and not Nvidia's own beside it
+  [ "$(grep -c "^$n/pool/nvidia-kernel-open-dkms_" "$W/list")" -eq 1 ]
+  grep -q "^$n/pool/nvidia-kernel-open-dkms_620[^/]*+roninos[0-9]*_amd64\.deb$" "$W/list"
   grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
   # /lib is a link to /usr/lib (merged /usr): the kernel's folder is listed under usr/lib
   k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')

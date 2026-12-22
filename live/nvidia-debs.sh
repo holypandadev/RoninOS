@@ -12,6 +12,9 @@ for b in $(grep -v '^#' "$here"/packages/roninos-nvidia/mirror.list | awk '{prin
   [ -f "$repo/$b" ] || { echo "nvidia-debs: $b is not in $repo" >&2; exit 1; }
   cp "$repo/$b" "$dest/"; n=$((n + 1))
 done
-ls "$repo"/roninos-nvidia_*.deb >/dev/null || { echo "nvidia-debs: no roninos-nvidia in $repo" >&2; exit 1; }
-cp "$repo"/roninos-nvidia_*.deb "$dest/"
-echo "nvidia-debs: $((n + 1)) packages"
+# the two built here: the driver's own package, and Nvidia's kernel modules with RoninOS's patches
+for p in nvidia-kernel-open-dkms roninos-nvidia; do
+  ls "$repo/$p"_*.deb >/dev/null 2>&1 || { echo "nvidia-debs: no $p in $repo" >&2; exit 1; }
+  cp "$repo/$p"_*.deb "$dest/"; n=$((n + 1))
+done
+echo "nvidia-debs: $n packages"

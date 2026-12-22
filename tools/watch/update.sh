@@ -34,6 +34,12 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
   want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || want=$have
   if [ "$want" != "$have" ]; then
     tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
+    # the packages of it RoninOS patches are built from the file the new list names; a patch that no
+    # longer applies fails the build, and the branch waits (an issue says so)
+    while read -r p url sum v; do
+      bump "packages/$p" "$v+roninos1" "Nvidia $v, with RoninOS's patches."
+      sed -i "/^\[files\.$p\]\$/,/^\]/ { s/^version = .*/version = \"$v\"/; s|^  { url = .*, dest = |  { url = \"$url\", sha256 = \"$sum\", dest = | }" versions.toml
+    done < <(sed -n 's/^# patched by RoninOS (packages\/\([^)]*\)): /\1 /p' "packages/$pkg/mirror.list")
     bump "packages/$pkg" "${want%-*}" "Nvidia ${want%-*} driver (was ${have%-*}), built and tested by the daily check."
     echo "- Nvidia ($pkg): ${have%-*} → ${want%-*}" >> out/watch.md
     echo "${pkg#roninos-}" >> out/watch-parts

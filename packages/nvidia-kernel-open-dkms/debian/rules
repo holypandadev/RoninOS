@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+# Nvidia's nvidia-kernel-open-dkms (fetched/nvidia.deb, pinned in versions.toml) with patches/*.patch on its
+# source: the rest of the package, its scripts included, is Nvidia's. Its version is Nvidia's with +roninos<N>,
+# so a PC with Nvidia's own takes it as an update and DKMS builds the module again; the Provides answers the
+# driver's other packages, which ask for exactly Nvidia's version.
+# tools/build-package.sh always builds in a new folder, so there is nothing to clean.
+SHELL := /bin/bash
+VERSION := $(shell dpkg-parsechangelog -S Version)
+NVIDIA := $(shell dpkg-deb -f fetched/nvidia.deb Version)
+export SOURCE_DATE_EPOCH := $(shell dpkg-parsechangelog -S Timestamp)
+T := debian/pkg
+
+clean build build-arch build-indep binary-indep:
+binary: binary-arch
+binary-arch:
+	[[ "$(VERSION)" =~ ^"$(NVIDIA)"\+roninos[1-9][0-9]*$$ ]] || { echo "the changelog says $(VERSION), Nvidia's package is $(NVIDIA)" >&2; exit 1; }
+	dpkg-deb -R fetched/nvidia.deb $(T)
+	set -euo pipefail; s=$$(echo $(T)/usr/src/nvidia-*); [ -f "$$s/dkms.conf" ]; \
+	  for p in patches/*.patch; do patch -d "$$s" -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$$p"; done
+	install -Dm644 -t $(T)/usr/share/doc/nvidia-kernel-open-dkms/roninos-patches patches/*.patch
+	sed -i -e 's/^Version: .*/Version: $(VERSION)/' \
+	  -e 's/^Maintainer: .*/Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>/' \
+	  -e 's/^Provides: .*/&, nvidia-kernel-open-dkms (= $(NVIDIA))/' $(T)/DEBIAN/control
+	grep -q '^Provides: .*nvidia-kernel-open-dkms (= $(NVIDIA))$$' $(T)/DEBIAN/control
+	set -euo pipefail; cd $(T); find . -type f ! -path './DEBIAN/*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums
+	find $(T) -newermt "@$(SOURCE_DATE_EPOCH)" -exec touch --no-dereference --date="@$(SOURCE_DATE_EPOCH)" {} +
+	dpkg-deb --root-owner-group -Zxz -b $(T) ..
+	dpkg-distaddfile nvidia-kernel-open-dkms_$(VERSION)_amd64.deb non-free/kernel optional
+.PHONY: clean build build-arch build-indep binary binary-arch binary-indep

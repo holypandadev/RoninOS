@@ -29,5 +29,7 @@ echo "# Nvidia $ver from $(repo "$deb") (signature and sha256 checked by tools/n
 PREFER=$([ "$deb" = 13 ] || echo "$t/Packages13") python3 -I "$here/closure.py" "$t/Packages$deb" "$ver" "$kmod" \
     nvidia-driver nvidia-driver-libs:i386 nvidia-settings nvidia-persistenced nvidia-driver-cuda libnvcuvid1 libnvidia-encode1 |
   while read -r name arch v sha fn from; do
-    echo "$(repo "$([ -n "$from" ] && echo 13 || echo "$deb")")/${fn#./} $sha $v"
+    # a package RoninOS patches is not served as Nvidia made it: it is built from this file instead
+    note=; [ ! -d "$here/../../packages/$name/patches" ] || note="# patched by RoninOS (packages/$name): "
+    echo "$note$(repo "$([ -n "$from" ] && echo 13 || echo "$deb")")/${fn#./} $sha $v"
   done
