@@ -12,7 +12,7 @@ mkdir -p "$dest"
 for f in "$repo"/*.deb; do
   b=${f##*/}
   case $b in roninos-nvidia*|nvidia-kernel-open-dkms_*) continue ;; esac
-  case $b in *-dev_*) continue ;; esac   # to build programs with: nothing in the image asks for them
+  case $b in *-dev_*|*-dbgsym_*) continue ;; esac   # to build or debug programs with: nothing in the image asks for them
   grep -qxF "$b" <<<"$skip" && continue
   case $b in
     *_amd64.deb|*_all.deb|*_i386.deb) cp "$f" "$dest"/ ;;
