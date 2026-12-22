@@ -200,10 +200,10 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   done
 }
 
-@test "installed with the RoninOS kernel's headers, DKMS builds xone for that kernel; modprobe takes the softdep" {
+@test "xone comes built for the RoninOS kernel, and DKMS builds it for a kernel it does not; modprobe takes the softdep" {
   rm -f /etc/apt/apt.conf.d/docker-clean
   R=$(mktemp -d); chmod 755 "$R"
-  cp "$DEBS"/xone-dkms_*.deb "$DEBS"/roninos-xone_*.deb "$R"/
+  cp "$DEBS"/xone-dkms_*.deb "$DEBS"/roninos-xone_*.deb "$DEBS"/roninos-xone-modules*.deb "$R"/
   cp "$DEBS"/linux-*.deb "$R"/ 2>/dev/null || true   # the kernel RoninOS serves, as the gate allows
   (cd "$R" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null)
   echo "deb [trusted=yes] copy:$R ./" > /etc/apt/sources.list.d/roninos-test.list
@@ -216,7 +216,13 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   echo "kernel $k"; [[ $k == 7.* ]]
   for m in xone_gip xone_dongle xone_wired xone_gip_gamepad; do
     f=$(find /lib/modules/$k -name "$m.ko*" | head -n1); [ -n "$f" ] || { echo "no $m for $k"; false; }
+    dpkg -S "$f" | grep -q "^roninos-xone-modules-$k:" || { echo "$f was built here"; false; }
   done
+  # as on a kernel RoninOS gives no modules for: without the mark and the files, DKMS builds them
+  w=$(mktemp -d); mv /usr/share/roninos-modules /lib/modules/$k/updates/dkms "$w"/
+  v=$(basename /usr/src/xone-*); run dkms install -m xone -v "${v#xone-}" -k "$k"
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 40; false; }
+  for m in xone_gip xone_dongle xone_wired xone_gip_gamepad; do ls /lib/modules/$k/updates/dkms/$m.ko*; done
   a=$(modinfo -F alias "$(find /lib/modules/$k -name 'xone_dongle.ko*' | head -n1)")
   for p in 02E6 02FE 02F9 091E; do grep -q "^usb:v045Ep${p}d" <<<"$a"; done
   # why the softdep is needed: the kernel's WiFi driver lists two of the adapters too
