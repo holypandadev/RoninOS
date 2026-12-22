@@ -1,0 +1,28 @@
+# The RoninOS kernel.
+# Everything tools/kernel/build.sh downloads is pinned here by sha256, and the two signatures are checked
+# against the keys in keys/ (kernel.org's release signers; CachyOS's, as their PKGBUILD lists them). The
+# signatures themselves are in signatures/: linux-<version>.tar.sign and <tag>.tar.gz.asc.
+[linux]
+version = "7.3.10"
+url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"
+sha256 = "42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1"
+# the release's own date (its last commit), as the build's timestamp: the same file every build;
+# written as date -R writes it, which date -d and the kernel's build read (git's own form they do not)
+date = "Sat, 19 Dec 2026 13:51:56 +0100"
+
+[cachyos]
+tag = "cachyos-7.3.10-1"
+url = "https://github.com/CachyOS/linux/releases/download/cachyos-7.3.10-1/cachyos-7.3.10-1.tar.gz"
+sha256 = "b894c1f27a8698f5679a2e2b92f5cba5474be528d4511257f7e09dbef83d978a"
+
+[config]
+# Debian's config of the newest kernel of the series (proposal 3b), from its package
+url = "http://deb.debian.org/debian/pool/main/l/linux/linux-base-7.3.4%2bdeb13-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb"
+sha256 = "5663505495b5c90be94af42105c7b28629802516779102dac48d5a00cc00fccf"
+path = "usr/lib/modules/7.3.4+deb13-amd64/config"
+
+[package]
+# raised for a new build of the same kernel version (a config or patch change)
+revision = 1
+# the compiler and tools, as Debian had them on this date (snapshot.debian.org)
+snapshot = "20261221T000000Z"
