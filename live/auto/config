@@ -9,7 +9,7 @@ lb config noauto \
   --security true --updates true \
   --apt-recommends false \
   --linux-packages linux-image \
-  --linux-flavours amd64 \
+  --linux-flavours roninos \
   --firmware-chroot false --firmware-binary false \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi" \
@@ -19,5 +19,6 @@ lb config noauto \
   --iso-volume RoninOS \
   --image-name roninos \
   --bootappend-live "boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate" \
+  --chroot-squashfs-compression-type zstd --chroot-squashfs-compression-level 15 \
   --cache false \
   "$@"

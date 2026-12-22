@@ -21,13 +21,31 @@ teardown() { rm -rf "${W:-}"; }
   [[ "$output" == *"Microsoft"* ]]
 }
 
-@test "the live system holds DMS, the RoninOS session and the backports kernel" {
+@test "every kernel on the ISO has its initrd, and the boot menu starts one of them" {
+  # run 50914527108: the kernel was set up before initramfs-tools, no initrd was made and nothing noticed
+  # until here ("Skip installing missing initrd")
+  xorriso -indev "$ISO" -find /live -type f 2>/dev/null | tr -d "'" > "$W/live"
+  grep -q '^/live/vmlinuz-.*-roninos$' "$W/live"
+  while read -r k; do
+    grep -qxF "/live/initrd.img-${k#/live/vmlinuz-}" "$W/live" || { echo "$k has no initrd"; false; }
+  done < <(grep '^/live/vmlinuz-' "$W/live")
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
+  n=0
+  for f in $(sed -nE 's/^[[:space:]]*(linux|initrd)[[:space:]]+(\/live\/[^ ]+).*/\2/p' "$W/grub.cfg"); do
+    grep -qxF "$f" "$W/live" || { echo "the menu asks for $f, which is not on the ISO"; false; }
+    n=$((n + 1))
+  done
+  [ "$n" -ge 2 ]
+}
+
+@test "the live system holds DMS, the RoninOS session and the RoninOS kernel, and no other" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   grep -q '^squashfs-root/usr/share/quickshell/dms/shell.qml$' "$W/list"
   grep -q '^squashfs-root/usr/bin/roninos-session$' "$W/list"
   ! grep -q '^squashfs-root/usr/share/roninde' "$W/list" || false   # RoninDE is gone
-  grep -q '^squashfs-root/boot/vmlinuz-7\.3' "$W/list"
+  grep -qE '^squashfs-root/boot/vmlinuz-7\.[0-9.]+-roninos$' "$W/list"
+  [ "$(grep -c '^squashfs-root/boot/vmlinuz-' "$W/list")" -eq 1 ]
   grep -q '^squashfs-root/usr/bin/firefox$' "$W/list"
   grep -q '^squashfs-root/usr/lib/firefox/distribution/extensions/langpack-es-ES@firefox.mozilla.org.xpi$' "$W/list"
   ! grep -q '^squashfs-root/usr/bin/helium$' "$W/list" || false

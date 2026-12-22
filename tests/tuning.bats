@@ -395,22 +395,6 @@ hdmi_awake() { # <chassis type> → whether the setting is on after the helper r
   [ "$(sed -n 2p "$W/notes")" = "-u critical -a RoninOS Memory was full RoninOS closed &lt;b&gt;x&amp;y&lt;/b&gt; so the PC would not freeze." ]
 }
 
-@test "kernel TLS (the tls module) cannot load, not even on demand, while the kernel lacks the fix for CVE-2026-145930 (owner 18 Dec)" {
-  f="$X/usr/lib/modprobe.d/roninos-no-ktls.conf"
-  grep -qx 'blacklist tls' "$f"      # stops loading on demand (tests/ktls-block.sh, on a real kernel)
-  # never "install tls /bin/false": bonding, cxgb4 and nfp need tls and could not load (audit 18 Dec)
-  ! grep -q '^install tls' "$f" || false
-  # the kernel it is for: once the daily check moves the kernel, this fails, and the change that moves
-  # it removes the block (or, if that kernel still lacks the fix, says so here with its version)
-  for=$(sed -n 's/^# for the kernel: //p' "$f")
-  now=$(sed -n 's|.*/linux-image-amd64_[^ ]* [0-9a-f]\{64\} \(.*\)$|\1|p' mirror/backports.list)
-  [ -n "$now" ]
-  [ "$for" = "$now" ] || { echo "the kernel is now $now: if it has the fix for CVE-2026-145930, remove roninos-no-ktls.conf (packages/roninos-tuning) in this change"; false; }
-  # what modprobe makes of it, the package installed
-  apt-get update -qq; apt-get install -y -qq --no-install-recommends kmod "$deb" >/dev/null
-  modprobe -c 2>/dev/null | grep -qx 'blacklist tls'
-}
-
 # a fake firmware: efibootmgr prints $W/entries (and $W/order as BootOrder); -c adds an entry unless
 # $W/refuse exists and puts it first in the order, as the real one; -o sets the order. This PC is
 # $W/dmi/product_uuid; boot_seen records that RoninOS's entry was seen on it (first or later in the order).
@@ -573,4 +557,23 @@ EOS
   grep -qx 'ExecStart=/usr/lib/roninos/boot-entry' "$u"
   dpkg-deb -e "$deb" "$W/ctl"; grep -q 'roninos-boot-entry.service' "$W/ctl/postinst"
   dpkg-deb -f "$deb" Depends | tr ',' '\n' | grep -qx ' *efibootmgr'
+}
+
+@test "what Debian's own kernel carried as patches stays with RoninOS's kernel (21 Dec)" {
+  # WiFi regions: Debian's default database is signed with Debian's key, which only Debian's kernel
+  # knows; RoninOS's (kernel.org's keys) would refuse it and keep every card to the worldwide minimum
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends "$deb" >/dev/null
+  [ "$(readlink -f /lib/firmware/regulatory.db)" = /usr/lib/firmware/regulatory.db-upstream ]
+  [ "$(readlink -f /lib/firmware/regulatory.db.p7s)" = /usr/lib/firmware/regulatory.db.p7s-upstream ]
+  # links in shared folders cannot be used against another user's files, and ping works without root
+  dpkg -s linux-sysctl-defaults | grep -qx 'Status: install ok installed'
+  grep -qx 'fs.protected_symlinks = 1' /usr/lib/sysctl.d/50-default.conf
+  # sockets no desktop uses, with a record of security holes, are not loaded because a program asks
+  # (RDS, 802.15.4); the PC speaker does not appear as a sound card; and two drivers that name far more
+  # hardware than they serve stay out (fjes would load on nearly every PC)
+  c=$(modprobe --showconfig 2>/dev/null || cat /usr/lib/modprobe.d/*.conf)
+  for l in 'alias net[-_]pf[-_]21 off' 'alias net[-_]pf[-_]36 off' 'blacklist snd[-_]pcsp' 'blacklist fjes' 'blacklist viafb'; do
+    grep -qxE "$l" <<<"$c" || { echo "missing: $l"; return 1; }
+  done
 }

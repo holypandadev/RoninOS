@@ -11,6 +11,11 @@ if [ "$1" = configure ]; then
     systemctl enable fstrim.timer >/dev/null 2>&1 || true
   fi
 fi
+# WiFi regions: of the two copies wireless-regdb brings, the one signed with the key RoninOS's kernel
+# knows (kernel.org's). Debian's is its default, and only Debian's own kernel accepts it.
+if [ "$1" = configure ]; then
+  update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream >/dev/null
+fi
 # The kernel options in /etc/default/grub.d/roninos-tuning.cfg take effect at the next boot.
 if [ "$1" = configure ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
   update-grub >/dev/null 2>&1 || true

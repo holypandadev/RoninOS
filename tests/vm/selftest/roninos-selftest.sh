@@ -212,8 +212,17 @@ check() {
   touch /run/roninos-selftest/measure
   for i in $(seq 1 200); do [ -s /run/roninos-selftest/idle.json ] && break; sleep 1; done
   [ -s /run/roninos-selftest/idle.json ] || fail measure "the root measurement wrote nothing"
-  # kernel TLS stays off until the kernel has the fix for CVE-2026-145930 (asked as root, in measure)
-  [ "$(cat /run/roninos-selftest/ktls 2>/dev/null)" = blocked ] || fail tuning "the tls module loaded or was not asked for: $(cat /run/roninos-selftest/ktls 2>/dev/null) (CVE-2026-145930)"
+  # the RoninOS kernel, not Debian's
+  case "$(uname -r)" in *-roninos) ;; *) fail kernel "the running kernel is $(uname -r), not RoninOS's" ;; esac
+  # with CachyOS's settings: 1000 Hz (2 s of jiffies, give or take scheduling) and full preemption
+  khz=$(jq -r .kernel_hz /run/roninos-selftest/idle.json)
+  [ "$khz" -ge 900 ] && [ "$khz" -le 1100 ] 2>/dev/null || fail kernelhz "the kernel ticks at $khz Hz, not 1000"
+  kpre=$(jq -r .preempt /run/roninos-selftest/idle.json)
+  [ "$kpre" = full ] || fail preempt "the kernel's preemption is $kpre, not full"
+  kreg=$(jq -r .wifi_country /run/roninos-selftest/idle.json)
+  [ "$kreg" = US ] || fail wifiregion "the kernel refuses the WiFi regions: country $kreg after asking for US"
+  klinks=$(jq -r .protected_links /run/roninos-selftest/idle.json)
+  [ "$klinks" = "1 1" ] || fail links "links in shared folders are not protected: $klinks"
   # Hyprland logs "Vendor: <GL vendor>" and then "Renderer: <GL renderer>" when its OpenGL
   # renderer starts. Other lines carry "Renderer: " too (EGL notes), so take the one after Vendor.
   hlog="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
@@ -224,11 +233,6 @@ check() {
 }
 
 measure() {
-  # Kernel TLS asked for as root: the kernel loads a module on demand only for a caller that may
-  # (CAP_NET_ADMIN), so a user asking proves nothing. "loaded" without the block in no-ktls.conf.
-  python3 -c "import socket; socket.socket().setsockopt(6, 31, b'tls')" 2>/dev/null || true
-  sleep 1
-  if grep -q '^tls ' /proc/modules; then echo loaded; else echo blocked; fi > /run/roninos-selftest/ktls
   # Where the boot time goes (owner: slow boot). Root sees every unit.
   say "RONINOS-BOOT: $(systemd-analyze time 2>&1 | head -n1)"
   systemd-analyze blame --no-pager 2>/dev/null | head -n 15 | while read -r l; do say "RONINOS-BOOT: blame $l"; done
@@ -240,8 +244,19 @@ measure() {
   hz=$(getconf CLK_TCK); t0=$(( $(ticks hyprland) + $(ticks shell) )); sleep 60
   t1=$(( $(ticks hyprland) + $(ticks shell) ))
   cpu=$(awk -v d=$((t1 - t0)) -v hz="$hz" 'BEGIN{printf "%.2f", d / hz / 60 * 100}')
-  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" \
-    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c}' > /run/roninos-selftest/idle.tmp
+  # the kernel as it runs (CachyOS's settings, proposal 2): its tick rate, jiffies counted over 2 s
+  # (/proc/timer_list, root only), and the preemption the kernel says it chose at boot
+  local j0 j1 khz preempt
+  j0=$(awk '/^jiffies:/{print $2; exit}' /proc/timer_list); sleep 2; j1=$(awk '/^jiffies:/{print $2; exit}' /proc/timer_list)
+  khz=$(( (j1 - j0) / 2 ))
+  preempt=$(journalctl -k -b --no-pager 2>/dev/null | sed -n 's/.*Dynamic Preempt: \([a-z]*\).*/\1/p' | tail -n 1)
+  # what Debian's kernel carried as patches: the WiFi regions load (no card needed), links are protected
+  local reg links
+  modprobe cfg80211; iw reg set US; sleep 2
+  reg=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9]*\):.*/\1/p' | head -n 1)
+  links="$(cat /proc/sys/fs/protected_symlinks) $(cat /proc/sys/fs/protected_hardlinks)"
+  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" --argjson k "$khz" --arg p "${preempt:-unknown}" --arg r "${reg:-none}" --arg l "$links" \
+    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c, kernel_hz:$k, preempt:$p, wifi_country:$r, protected_links:$l}' > /run/roninos-selftest/idle.tmp
   mv /run/roninos-selftest/idle.tmp /run/roninos-selftest/idle.json
 }
 

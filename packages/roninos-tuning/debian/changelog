@@ -1,3 +1,15 @@
+roninos-tuning (0.1.12) trixie; urgency=medium
+
+  * no block of the kernel's TLS: RoninOS's own kernel (7.3.10) has the fix for
+    CVE-2026-145930 (7.3.9, commit 80a141905909).
+  * What Debian's kernel did with its own patches stays: WiFi regions from the
+    database signed with kernel.org's key, protected links in shared folders
+    (linux-sysctl-defaults), and no RDS or 802.15.4 sockets nor PC speaker
+    sound card on their own; fjes and viafb, which name far more hardware
+    than they serve, do not load on it.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 21 Dec 2026 14:51:48 -0400
+
 roninos-tuning (0.1.11) trixie; urgency=medium
 
   * boot-entry --record: the installer records the PC it installed on, so an

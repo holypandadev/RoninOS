@@ -474,7 +474,7 @@ PY
   mods=$(sed 's#^ *//.*##' "$c" | jq -r '.modules[] | if type == "object" then .type else . end')
   # The kernel line names the kernel without Debian's "+debNN" build tag
   sed 's#^ *//.*##' "$c" | jq -e '[.modules[] | objects | select(.key == "Kernel")] | length == 1 and (.[0].type == "command") and (.[0].text | test("deb"))' >/dev/null
-  [ "$(echo 7.3.4+deb13-amd64 | sh -c "$(sed 's#^ *//.*##' "$c" | jq -r '.modules[] | objects | select(.key == "Kernel") | .text' | sed 's/uname -r/cat/')")" = 7.3.4-amd64 ]
+  [ "$(echo 7.3.10-roninos | sh -c "$(sed 's#^ *//.*##' "$c" | jq -r '.modules[] | objects | select(.key == "Kernel") | .text' | sed 's/uname -r/cat/')")" = 7.3.10-roninos ]
   for m in os host uptime packages shell de wm terminal cpu gpu memory swap disk display; do
     grep -qx "$m" <<<"$mods"
   done
@@ -779,7 +779,7 @@ PY
 @test "the ISO's boot menu: the logo, the menu centred under it, no stock title, a red countdown, not a white bar (owner 17 Dec)" {
   d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g/live-theme"
   printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
-  printf 'menuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"
+  printf 'menuentry "Live system (roninos)" {\n}\n' > "$g/grub.cfg"
   printf 'title-text: "Live Boot Menu with GRUB"\n+ progress_bar {\n fg_color = "#ffffff"\n}\n' > "$g/live-theme/theme.txt"
   (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
   t="$g/live-theme/theme.txt"
@@ -804,13 +804,13 @@ PY
 source /boot/grub/config.cfg
 
 # Live boot
-menuentry "Live system (amd64)" --hotkey=l {
-	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}
-	initrd	/live/initrd.img-7.3.4+deb13-amd64
+menuentry "Live system (roninos)" --hotkey=l {
+	linux	/live/vmlinuz-7.3.10-roninos boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}
+	initrd	/live/initrd.img-7.3.10-roninos
 }
-menuentry "Live system (amd64 fail-safe mode)" {
-	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components memtest noapic noapm nodma nomce nosmp nosplash vga=788
-	initrd	/live/initrd.img-7.3.4+deb13-amd64
+menuentry "Live system (roninos fail-safe mode)" {
+	linux	/live/vmlinuz-7.3.10-roninos boot=live components memtest noapic noapm nodma nomce nosmp nosplash vga=788
+	initrd	/live/initrd.img-7.3.10-roninos
 }
 EOF
   cp "$g/grub.cfg" "$g/loopback.cfg"
@@ -818,10 +818,10 @@ EOF
   (cd "$d" && sh "${HOOK:-$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary}")
   for f in "$g/grub.cfg" "$g/loopback.cfg"; do
     safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$f" | grep -E '^[[:space:]]*linux[[:space:]]')
-    [ "$safe" = "$(printf '\tlinux\t/live/vmlinuz-7.3.4+deb13-amd64 boot=live components username=ronin hostname=roninos nohibernate findiso=${iso_path} nomodeset roninos.text')" ] || { echo "$f: $safe"; false; }
+    [ "$safe" = "$(printf '\tlinux\t/live/vmlinuz-7.3.10-roninos boot=live components username=ronin hostname=roninos nohibernate findiso=${iso_path} nomodeset roninos.text')" ] || { echo "$f: $safe"; false; }
     # the normal entry is untouched, and so is the initrd line
     grep -qF 'boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate findiso=${iso_path}' "$f"
-    [ "$(grep -c 'initrd	/live/initrd.img-7.3.4+deb13-amd64' "$f")" -eq 2 ]
+    [ "$(grep -c 'initrd	/live/initrd.img-7.3.10-roninos' "$f")" -eq 2 ]
   done
 }
 
@@ -834,9 +834,9 @@ EOF
 source /boot/grub/config.cfg
 
 # Live boot
-menuentry "Live system (amd64)" --hotkey=l {
-	linux	/live/vmlinuz-7.3.4+deb13-amd64 boot=live components quiet splash
-	initrd	/live/initrd.img-7.3.4+deb13-amd64
+menuentry "Live system (roninos)" --hotkey=l {
+	linux	/live/vmlinuz-7.3.10-roninos boot=live components quiet splash
+	initrd	/live/initrd.img-7.3.10-roninos
 }
 submenu 'Utilities...' --hotkey=u {
 	menuentry "UEFI Firmware Settings" --hotkey=f {
@@ -856,9 +856,23 @@ EOF
     grep -q '^menuentry "Start RoninOS"' "$f"
   done
   # without branding's notice the build stops: the stick would show only the entries that fail
-  printf 'source /boot/grub/config.cfg\nmenuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"; rm -f "$g/loopback.cfg" "$g/secure-boot.cfg"
+  printf 'source /boot/grub/config.cfg\nmenuentry "Live system (roninos)" {\n}\n' > "$g/grub.cfg"; rm -f "$g/loopback.cfg" "$g/secure-boot.cfg"
   rm "$d/chroot/usr/share/roninos/grub/secure-boot.cfg"
   ! (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary") 2>/dev/null || false
+}
+
+@test "a boot menu without RoninOS's entry stops the ISO's build" {
+  # live-build names the entry after the kernel's flavour: with another name the menu kept live-build's
+  # titles and a safe graphics entry that starts nothing (run 50914527108)
+  d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g"
+  printf 'set default=0\nset gfxmode=auto\n' > "$g/config.cfg"
+  printf 'menuentry "Live system (other)" {\n}\n' > "$g/grub.cfg"
+  run bash -c "cd '$d' && sh '$PWD/live/config/hooks/normal/0200-boot-menu.hook.binary'"
+  [ "$status" -ne 0 ]
+  [[ $output == *'no "Start RoninOS" entry'* ]]
+  # the flavour the hook looks for is the one live-build is given
+  fl=$(sed -n 's/^ *--linux-flavours \([^ ]*\).*/\1/p' live/auto/config)
+  grep -qF "\"Live system ($fl)\"" live/config/hooks/normal/0200-boot-menu.hook.binary
 }
 
 @test "the ISO says it is RoninOS, and its boot menu makes no beep (audit 18 Dec)" {
@@ -866,7 +880,7 @@ EOF
   # and GRUB's "play" beeped at every start from the stick
   d=$(mktemp -d); g="$d/binary/boot/grub"; mkdir -p "$g" "$d/binary/.disk"
   printf 'set default=0\nset gfxmode=auto\ninsmod play\nplay 960 440 1 0 4 440 1\n' > "$g/config.cfg"
-  printf 'menuentry "Live system (amd64)" {\n}\n' > "$g/grub.cfg"
+  printf 'menuentry "Live system (roninos)" {\n}\n' > "$g/grub.cfg"
   echo 'Debian GNU/Linux 0.1 "Trixie" - Snapshot amd64 LIVE Binary 20261218' > "$d/binary/.disk/info"
   mkdir -p "$d/chroot/usr/lib"; cp packages/roninos-branding/files/os-release "$d/chroot/usr/lib/os-release"
   (cd "$d" && sh "$OLDPWD/live/config/hooks/normal/0200-boot-menu.hook.binary")
@@ -918,12 +932,12 @@ EOF
 @test "the ISO gets every RoninOS package except the Nvidia drivers, which RoninHub installs for the card" {
   d=$(mktemp -d); o=$(mktemp -d)
   touch "$d"/roninos-desktop_1_all.deb "$d"/roninos-nvidia_620_all.deb "$d"/roninos-nvidia-legacy_580_all.deb \
-        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-amd64_7_amd64.deb
+        "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-7.3.10-roninos_7.3.10-1_amd64.deb
   while read -r url sha ver; do case $url in \#*|"") continue ;; esac; touch "$d/${url##*/}"; done < packages/roninos-nvidia/mirror.list
   live/select-debs.sh "$d" "$o"
   ls "$o" | sort > "$o.list"
   grep -qx roninos-desktop_1_all.deb "$o.list"
-  grep -qx linux-image-amd64_7_amd64.deb "$o.list"
+  grep -qx linux-image-7.3.10-roninos_7.3.10-1_amd64.deb "$o.list"
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
 }
 
@@ -953,22 +967,32 @@ EOF
 @test "roninos-desktop has what streamers and musicians need: real-time audio, JACK and ALSA through PipeWire, OBS's virtual camera" {
   # owner 2026-12-11: download OBS and stream, or make music, without problems
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
-  for p in rtkit pipewire-jack pipewire-alsa v4l2loopback-dkms linux-headers-amd64; do grep -qw "$p" <<<"$deps"; done
+  for p in rtkit pipewire-jack pipewire-alsa v4l2loopback-dkms linux-headers-roninos; do grep -qw "$p" <<<"$deps"; done
   run tools/build-package.sh packages/roninos-desktop --out "$OUT"
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-desktop_*_all.deb)" "$x"
   # JACK programs (Ardour, Bitwig, Reaper...) load PipeWire's libjack
   grep -qx '/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack/' "$x/etc/ld.so.conf.d/pipewire-jack-x86_64-linux-gnu.conf"
   # OBS's virtual camera: the loopback device exists from boot (a Flatpak OBS cannot load the module),
-  # loaded by its own service: with Secure Boot on and the DKMS key not enrolled the kernel refuses the
+  # loaded by its own service: with Secure Boot on the kernel refuses the
   # module, and that must not fail systemd-modules-load (2026-12-12, VM round)
   [ ! -e "$x/usr/lib/modules-load.d/roninos-v4l2loopback.conf" ]
   grep -q '^ExecStart=/usr/lib/roninos/virtual-camera$' "$x/usr/lib/systemd/system/roninos-virtual-camera.service"
   [ -L "$x/etc/systemd/system/multi-user.target.wants/roninos-virtual-camera.service" ] || dpkg-deb -I "$(ls "$OUT"/roninos-desktop_*_all.deb)" postinst | grep -q 'roninos-virtual-camera.service'
   b=$(mktemp -d); printf '#!/bin/sh\necho "modprobe: ERROR: could not insert v4l2loopback: Key was rejected by service" >&2; exit 1\n' > "$b/modprobe"; chmod +x "$b/modprobe"
-  run env PATH="$b:$PATH" sh "$x/usr/lib/roninos/virtual-camera"
+  # it says why, and names Secure Boot only when that is on, as what to turn off (audit of PR 85)
+  v=$b/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c; mkdir -p "${v%/*}"
+  printf '\006\000\000\000\001' > "$v"
+  run env PATH="$b:$PATH" RONINOS_SYSFS="$b/sys" sh "$x/usr/lib/roninos/virtual-camera"
   [ "$status" -eq 0 ]
-  [[ $output == *"Secure Boot"* ]]
+  [[ $output == *"Key was rejected by service"* ]]; [[ $output == *"Turn Secure Boot off"* ]]
+  printf '\006\000\000\000\000' > "$v"
+  printf '#!/bin/sh\necho "modprobe: FATAL: Module v4l2loopback not found" >&2; exit 1\n' > "$b/modprobe"
+  for s in "$b/sys" "$b/no-uefi"; do
+    run env PATH="$b:$PATH" RONINOS_SYSFS="$s" sh "$x/usr/lib/roninos/virtual-camera"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Module v4l2loopback not found"* ]]; [[ $output != *"Secure Boot"* ]]
+  done
   printf '#!/bin/sh\necho "$*" > %s/args\n' "$b" > "$b/modprobe"
   run env PATH="$b:$PATH" sh "$x/usr/lib/roninos/virtual-camera"
   [ "$status" -eq 0 ]; [ "$(cat "$b/args")" = "v4l2loopback" ]
@@ -1010,7 +1034,7 @@ EOF
   [ "$(tail -n 1 "$w/calls")" = "wl" ]
   grep -qx -- '-r -q b43 b43legacy b44 brcmsmac bcma ssb' "$w/calls"
   [ ! -e "$w/run/roninos/broadcom-wifi.failed" ]
-  # wl refused (Secure Boot on, key not enrolled): the free drivers are let back, the boot goes on,
+  # wl refused (Secure Boot on): the free drivers are let back, the boot goes on,
   # and the person is told why when they log in, not only in the journal (audit 2026-12-15)
   rm "$w/calls"
   printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = wl ] && { echo "modprobe: ERROR: could not insert wl: $(cat %s/why)" >&2; exit 1; }\nexit 0\n' "$w" "$w" > "$w/bin/modprobe"

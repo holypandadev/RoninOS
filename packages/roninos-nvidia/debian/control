@@ -7,7 +7,7 @@ Standards-Version: 4.7.0
 
 Package: roninos-nvidia
 Architecture: all
-Depends: ${misc:Depends}, ${nvidia:Depends}, dkms, linux-headers-amd64 (>= 7.3~), nvidia-vaapi-driver
+Depends: ${misc:Depends}, ${nvidia:Depends}, dkms, linux-headers-roninos (>= 7.3~), nvidia-vaapi-driver
 Conflicts: roninos-nvidia-legacy
 Description: Nvidia driver for GeForce GTX 16 and RTX cards (Turing and newer)
  Installs Nvidia's driver 620.70.10 (kernel modules built with DKMS for the RoninOS
