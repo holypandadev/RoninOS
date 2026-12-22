@@ -93,7 +93,7 @@ jobs:
         # nvidia-offline: a whole-disk install as on a PC with a recent NVIDIA card, the VM cut off
         # from the internet; the driver must come from the USB stick (review 20 Dec). nvidia-internet:
         # the same with the stick's copy hidden, from the RoninOS repository; nvidia-580: an older card's
-        # 580 branch, from the internet (audit 20 Dec)
+        # 580 branch, from the stick too (owner 21 Dec)
         mode: [whole, alongside, free, free-new-esp, nvidia-offline, nvidia-internet, nvidia-580]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

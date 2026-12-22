@@ -7,10 +7,11 @@ setup() {
 }
 teardown() { rm -rf "${W:-}"; }
 
-# 4 GB, not GitHub's 2 GiB per release file: the ISO (about 2.9 GB) is published on SourceForge,
+# 4 GiB (4.29 GB), not GitHub's 2 GiB per release file: the ISO, with both Nvidia drivers built in it
+# (about 4.1 GB; owner 21 Dec), is published on SourceForge,
 # never as a GitHub release asset (tests/apt-repo.bats checks nothing uploads it there).
-@test "the ISO is smaller than 4 GB (FAT32 USB sticks cannot hold a 4 GiB file)" {
-  [ "$(stat -c %s "$ISO")" -lt 4000000000 ]
+@test "the ISO fits on a FAT32 USB stick, which cannot hold a 4 GiB file" {
+  [ "$(stat -c %s "$ISO")" -lt 4250000000 ]
 }
 
 @test "the ISO boots on UEFI through Debian's Microsoft-signed shim" {
