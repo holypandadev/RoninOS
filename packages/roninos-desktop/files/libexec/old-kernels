@@ -1,0 +1,27 @@
+#!/bin/bash
+# Removes the RoninOS kernels nobody needs any more, with their headers and drivers: more than 200 MB each.
+# apt says which: it keeps the one in use and the two newest. unattended-upgrades would do it, but only
+# knows Debian's kernel names (6.12.9-1-amd64). Runs after Debian's daily upgrade (roninos-old-kernels.conf).
+set -u
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+STATE=${RONINHUB_STATE_DIR:-/var/lib/roninhub}
+
+# an update is ready for the restart: what it was planned with stays as it is
+[ ! -s "$STATE/staged" ] || exit 0
+
+keep=$(uname -r; cat "$STATE/kernel-kept" 2>/dev/null)
+old=()
+while read -r p; do
+  [[ $p =~ ^(linux-(image|headers)|roninos-[a-z0-9-]+-modules)-([0-9]+(\.[0-9]+)+-roninos)$ ]] || continue
+  grep -qxF -- "${BASH_REMATCH[3]}" <<< "$keep" || old+=("$p")
+done < <(apt-get -s autoremove 2>/dev/null | awk '$1 == "Remv" {print $2}')
+[ ${#old[@]} -gt 0 ] || exit 0
+
+# never anything but these
+gone=$(apt-get -s purge -- "${old[@]}" 2>/dev/null | awk '$1 == "Purg" || $1 == "Remv" {print $2}' | sort)
+if [ "$gone" != "$(printf '%s\n' "${old[@]}" | sort)" ]; then
+  echo "old-kernels: left as they are; removing them would take more with them: $gone" >&2
+  exit 1
+fi
+echo "removing kernels not needed any more: ${old[*]}"
+exec apt-get -y -o DPkg::Lock::Timeout=300 purge -- "${old[@]}"

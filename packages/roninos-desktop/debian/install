@@ -12,6 +12,8 @@ files/libexec/virtual-camera usr/lib/roninos/
 files/libexec/broadcom-wifi usr/lib/roninos/
 files/libexec/broadcom-wifi-notice usr/lib/roninos/
 files/libexec/keyring-pam usr/lib/roninos/
+files/libexec/old-kernels usr/lib/roninos/
+files/apt-daily-upgrade.service.d/roninos-old-kernels.conf usr/lib/systemd/system/apt-daily-upgrade.service.d/
 files/roninos-broadcom-wifi-notice.service usr/lib/systemd/user/
 files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/
 files/apt/52roninos-security-updates etc/apt/apt.conf.d/
