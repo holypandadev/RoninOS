@@ -180,6 +180,8 @@ QStringList programsUsing(const QString &mountPoint)
             }
         }
     }
+    if (out.size() > 1)
+        out.removeAll(QStringLiteral("bwrap"));   // the sandbox around an app that is named too
     return out;
 }
 
