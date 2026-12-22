@@ -35,29 +35,42 @@ clone() {
   gpg --batch --quiet --passphrase '' --quick-gen-key "test <t@t>" ed25519 sign never
   gpg --export > "$W/key.pgp"
   v=$(awk -F' = ' '$1=="version"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
+  v=$v.$(awk -F' = ' '$1=="revision"{print $2; exit}' kernel/kernel.toml)-roninos
   r="$W/repo"; mkdir -p "$r"
   for p in linux-image linux-headers; do
-    mkdir -p "$W/p/$p/DEBIAN"; printf 'Package: %s-%s-roninos\nVersion: %s-1\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$v" "$v" > "$W/p/$p/DEBIAN/control"
-    dpkg-deb -b -Zxz "$W/p/$p" "$r/${p}-${v}-roninos_${v}-1_amd64.deb" >/dev/null
+    mkdir -p "$W/p/$p/DEBIAN"; printf 'Package: %s-%s\nVersion: %s-1\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$v" "$v" > "$W/p/$p/DEBIAN/control"
+    dpkg-deb -b -Zxz "$W/p/$p" "$r/${p}-${v}_${v}-1_amd64.deb" >/dev/null
   done
   (cd "$r" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release && gpg --batch --yes --clearsign -o InRelease Release)
   tools/kernel/key.sh > "$r/kernel.key"
   export REPO_URL="file://$r" REPO_KEYRING="$W/key.pgp"
   run tools/kernel/fetch.sh "$W/out"
   [ "$status" -eq 0 ]
-  [ -f "$W/out/linux-image-$v-roninos_$v-1_amd64.deb" ]
-  [ -f "$W/out/linux-headers-$v-roninos_$v-1_amd64.deb" ]
+  [ -f "$W/out/linux-image-${v}_$v-1_amd64.deb" ]
+  [ -f "$W/out/linux-headers-${v}_$v-1_amd64.deb" ]
   [ "$(cat "$W/out/kernel.key")" = "$(tools/kernel/key.sh)" ]
   # another key published: build it (3), take nothing
   echo 0000 > "$r/kernel.key"; rm -rf "$W/out"
   run tools/kernel/fetch.sh "$W/out"
   [ "$status" -eq 3 ]; [ ! -e "$W/out" ]
+  # nothing published there: build it. A site that does not answer: nobody knows, so an error, never
+  # "not published" (a second build of a kernel people already have; review of 22 Dec)
+  run env REPO_URL="file://$W/none" tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 3 ]
+  mkdir "$W/web"; (cd "$W/web" && exec python3 -u -m http.server --bind 127.0.0.1 0 > "$W/web.log" 2>&1) & web=$!
+  for _ in $(seq 50); do port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$W/web.log"); [ -z "$port" ] || break; sleep 0.1; done
+  run env REPO_URL="http://127.0.0.1:$port" tools/kernel/fetch.sh "$W/out"
+  kill "$web"; wait "$web" || true
+  [ "$status" -eq 3 ]
+  run env REPO_URL="http://127.0.0.1:$port" tools/kernel/fetch.sh "$W/out"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot tell"* ]]
   # a package that is not the one the index lists
-  tools/kernel/key.sh > "$r/kernel.key"; echo x >> "$r/linux-headers-$v-roninos_$v-1_amd64.deb"
+  tools/kernel/key.sh > "$r/kernel.key"; echo x >> "$r/linux-headers-${v}_$v-1_amd64.deb"
   run tools/kernel/fetch.sh "$W/out"
   [ "$status" -eq 1 ]; [[ $output == *"not the one the index lists"* ]]
   # an index the key did not sign
-  dpkg-deb -b -Zxz "$W/p/linux-headers" "$r/linux-headers-$v-roninos_$v-1_amd64.deb" >/dev/null
+  dpkg-deb -b -Zxz "$W/p/linux-headers" "$r/linux-headers-${v}_$v-1_amd64.deb" >/dev/null
   sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/InRelease"; grep -q '^Date: Thu, 01 Jan 2026' "$r/InRelease"
   run tools/kernel/fetch.sh "$W/out"
   [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]
@@ -85,7 +98,8 @@ clone() {
   grep -qx 'CONFIG_RUST=y' "$c"                     # Rust drivers and the panic screen's QR code
   grep -qx 'CONFIG_DRM_PANIC_SCREEN_QR_CODE=y' "$c"
   grep -qx '# CONFIG_X86_X32_ABI is not set' "$c"
-  grep -qx 'CONFIG_LOCALVERSION="-roninos"' "$c"
+  # the revision is in the kernel's own name: a new build installs beside the one that works (below)
+  grep -qx "CONFIG_LOCALVERSION=\".$(awk -F' = ' '$1=="revision"{print $2; exit}' kernel/kernel.toml)-roninos\"" "$c"
   # the performance settings of CachyOS's default kernel (linux-cachyos PKGBUILD 7.3.10-1, its defaults;
   # proposal 2): 1000 Hz, full preemption, -O3, full tickless, transparent huge pages always, schedutil
   grep -qx 'CONFIG_HZ_1000=y' "$c"
@@ -97,6 +111,9 @@ clone() {
   grep -qx 'CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y' "$c"
   grep -qx 'CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' "$c"
   grep -qx 'CONFIG_DEFAULT_TCP_CONG="cubic"' "$c"
+  # every driver of kernel/hardware.conf, as a module; the BIOS chip's stays out
+  for o in $(sed 's/[[:space:]]*#.*//; /^[[:space:]]*$/d' kernel/hardware.conf); do grep -qx "CONFIG_$o=m" "$c" || { echo "$o is not on"; false; }; done
+  grep -qx '# CONFIG_SPI_INTEL_PCI is not set' "$c"
   # EEVDF, as CachyOS's default kernel (no BORE), and every 64-bit PC (no CPU level)
   ! grep -q '^CONFIG_SCHED_BORE=y' "$c" || false
   grep -qx 'CONFIG_GENERIC_CPU=y' "$c"
@@ -107,9 +124,71 @@ clone() {
   v=$(awk -F' = ' '$1=="version"{gsub(/"/,"",$2); print $2; exit}' kernel/kernel.toml)
   r=$(awk -F' = ' '$1=="revision"{print $2; exit}' kernel/kernel.toml)
   c=packages/linux-roninos/debian/control
-  grep -q "^Depends: \${misc:Depends}, linux-image-$v-roninos (= $v-$r)$" "$c"
-  grep -q "^Depends: \${misc:Depends}, linux-headers-$v-roninos (= $v-$r)$" "$c"
+  grep -q "^Depends: \${misc:Depends}, linux-image-$v.$r-roninos (= $v-$r)$" "$c"
+  grep -q "^Depends: \${misc:Depends}, linux-headers-$v.$r-roninos (= $v-$r)$" "$c"
   [ "$(dpkg-parsechangelog -l packages/linux-roninos/debian/changelog -S Version)" = "$v-$r" ]
+}
+
+@test "a new build of the same kernel version installs beside the old one, never over it (review of 22 Dec)" {
+  # DKMS takes the old kernel's modules out before the new files land: over it, a driver that then does not
+  # build left a PC with Nvidia with no driver and no earlier kernel to start
+  grep -q -- '--set-str LOCALVERSION ".$rev-roninos"' kernel/config.sh
+  grep -q 'linux-image-"$ver.$rev-roninos"_' tools/kernel/build.sh
+  # and it is the one GRUB starts (sort -V, as RoninHub and the earlier versions do): after the first one published,
+  # which had no revision in its name, and after any lower revision or version
+  now=$(sed -n 's/^Depends: .*linux-image-\([^ ]*\) (.*/\1/p' packages/linux-roninos/debian/control)
+  v=${now%-roninos}; n=${v##*.}; v=${v%.*}
+  [ "$n" -ge 1 ]
+  for old in 7.3.10-roninos 7.3.9.12-roninos "$v.$((n - 1))-roninos"; do
+    [ "$(printf '%s\n' "$now" "$old" | sort -V | tail -n 1)" = "$now" ] || { echo "GRUB would start $old, not $now"; false; }
+  done
+  [ "$(printf '%s\n' "$v.9-roninos" "$v.10-roninos" | sort -V | tail -n 1)" = "$v.10-roninos" ]
+  # and every check that wants RoninOS's kernel by its name takes this one: live-build finds the ISO's by its
+  # flavour, as the end of the name; the VM's self-test and the ISO's and the install's tests
+  touch "$W/vmlinuz-$now"
+  [ -e "$W"/vmlinuz-*"$(sed -n 's/^ *--linux-flavours \([^ ]*\) .*/\1/p' live/auto/config)" ]
+  line=$(grep 'fail kernel "the running kernel' tests/vm/selftest/roninos-selftest.sh)
+  (uname() { echo "$now"; }; fail() { echo "$2"; exit 1; }; eval "$line")
+  ! (uname() { echo 7.3.4+deb13-amd64; }; fail() { exit 1; }; eval "$line") || false
+  re=$(sed -n "s/^ *grep -qE '^squashfs-root\(.*\)' .*/\1/p" tests/iso.bats | grep vmlinuz)
+  grep -qE "^$re" <<<"/boot/vmlinuz-$now"
+  re=$(sed -n 's/.*re.fullmatch(r"vmlinuz-\([^"]*\)".*/\1/p' tests/vm/install-test.py)
+  grep -qxE "$re" <<<"$now"
+}
+
+@test "the kernel's build starts from any of the three copies of Debian's image (review of 22 Dec)" {
+  grep -q 'base=$("$root/tools/pull-base")' tools/kernel/build.sh
+  ! grep -q 'cat "$root/tools/base-image"' tools/kernel/build.sh || false
+}
+
+@test "the headers' package runs DKMS's hook when it is set up, as Debian's does (review of 22 Dec)" {
+  # when dpkg set the kernel up before the headers, DKMS built nothing, said nothing and nobody tried again
+  b=${BUILDDEB:-$W/builddeb}
+  [ -n "${BUILDDEB:-}" ] || printf 'install_kernel_headers () {\n\tpdir=debian/$1\n\tversion=${1#linux-headers-}\n\tmkdir -p $pdir/lib/modules/$version\n\tln -s /usr/src/linux-headers-$version $pdir/lib/modules/$version/build\n}\n' > "$b"
+  cp "$b" "$W/b"; bash kernel/headers-postinst.sh "$W/b"
+  sh -n "$W/b"
+  # the function as the build runs it
+  sed -n '/^install_kernel_headers () {$/,/^}$/p' "$W/b" > "$W/f"
+  mkdir -p "$W/w/scripts/package"; printf '#!/bin/sh\n' > "$W/w/scripts/package/install-extmod-build"; chmod +x "$W/w/scripts/package/install-extmod-build"
+  mkdir -p "$W/w/debian/linux-headers-1.2-3-t" "$W/hooks/header_postinst.d"
+  printf '#!/bin/sh\necho "$1 [$DEB_MAINT_PARAMS]" > %s/ran\n' "$W" > "$W/hooks/header_postinst.d/dkms"; chmod +x "$W/hooks/header_postinst.d/dkms"
+  (cd "$W/w" && CROSS_COMPILE= srctree=. sh -euc '. "$1"; install_kernel_headers linux-headers-1.2-3-t' sh "$W/f")
+  p="$W/w/debian/linux-headers-1.2-3-t/DEBIAN/postinst"
+  [ -x "$p" ]
+  sed "s#/etc/kernel/header_postinst.d#$W/hooks/header_postinst.d#; s#/usr/share/kernel/header#$W/none/header#" "$p" > "$W/post"
+  sh "$W/post" abort-upgrade 1
+  [ ! -e "$W/ran" ]
+  sh "$W/post" configure 1.2-2
+  grep -qx '1.2-3-t \[configure 1.2-2\]' "$W/ran"
+  # a hook that fails says so; no hooks folder is no error
+  printf '#!/bin/sh\nexit 1\n' > "$W/hooks/header_postinst.d/dkms"
+  ! sh "$W/post" configure 2>/dev/null || false
+  rm -r "$W/hooks"
+  sh "$W/post" configure
+  # another builddeb stops the build at its start
+  echo x > "$W/other"
+  ! bash kernel/headers-postinst.sh "$W/other" 2>/dev/null || false
+  grep -q '$k/headers-postinst.sh" scripts/package/builddeb' tools/kernel/build.sh
 }
 
 @test "the kernel's release date is one date reads: else every build has its own time inside (audit 21 Dec, run 50875885666)" {
@@ -153,6 +232,9 @@ if [ "$1 $2" = "run download" ]; then
   id=$3; while [ $# -gt 0 ]; do [ "$1" = -D ] && o=$2; shift; done
   mkdir -p "$o"; echo "run $id" > "$o/k.deb"; cp "$d/key" "$o/kernel.key"; (cd "$o" && sha256sum k.deb > SHA256SUMS); exit
 fi
+# $W/errors: how many of the next questions GitHub answers with an error
+e=$(cat "$d/errors" 2>/dev/null || echo 0); echo x >> "$d/asked"
+[ "$e" -eq 0 ] || { echo $((e - 1)) > "$d/errors"; echo "gh: HTTP 502" >&2; exit 1; }
 u=$2; while [ $# -gt 0 ]; do [ "$1" = -q ] && q=$2; shift; done
 case $u in
   */artifacts*) n=$(cat "$d/looks" 2>/dev/null || echo 0); f=$d/artifacts.$n.json; [ -e "$f" ] || f=$d/artifacts.json ;;
@@ -200,6 +282,30 @@ get() { rm -rf "$W/out" "$W/looks"; run env PATH="$W/bin:$PATH" REPO_URL="file:/
   rm "$W"/runs.?.json "$W"/artifacts.?.json
   kruns "$(krun 9 main 2 zzz in_progress)" > "$W/runs.json"
   for e in push "" pull_request; do get "$e"; [ "$status" -ne 0 ]; [[ $output == *"no kernel of key"* ]]; [ "$(cat "$W/looks")" -le 5 ]; done
+}
+
+@test "an error from GitHub while waiting for the kernel counts as not yet; only several in a row end the wait (audit of PR 86)" {
+  fake_gh
+  arts "$(art 7 main 1 old)" > "$W/artifacts.json"
+  for n in 1 4; do
+    echo "$n" > "$W/errors"
+    get push
+    [ "$status" -eq 0 ]
+    grep -qx 'run 7' "$W/out/k.deb"
+  done
+  # GitHub down for good: said so, after a few looks, and not as a kernel nobody builds
+  echo 999 > "$W/errors"; rm -f "$W/asked"
+  get push
+  [ "$status" -ne 0 ]
+  [[ $output == *"GitHub does not answer"* ]]
+  [ "$(wc -l < "$W/asked")" -le 10 ]
+}
+
+@test "the wait for the kernel leaves the build job time for its packages (audit of PR 86)" {
+  looks=$(sed -n 's/^for _ in $(seq \([0-9]*\)); do$/\1/p' tools/kernel/get.sh)
+  step=$(sed -n 's/^  sleep \([0-9]*\)$/\1/p' tools/kernel/get.sh)
+  limit=$(sed -n '/^  build:$/,/^    steps:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' .github/workflows/ci.yml)
+  [ $((looks * step / 60 + 90)) -le "$limit" ]
 }
 
 @test "main compares its kernel with one a pull request of this repository built, never a fork's (audit of PR 85)" {

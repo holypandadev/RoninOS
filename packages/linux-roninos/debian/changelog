@@ -1,3 +1,15 @@
+linux-roninos (7.3.10-2) trixie; urgency=medium
+
+  * sched_ext schedulers (scx_lavd, scx_bpfland) can start: the kernel left out a function they
+    need and registered none of theirs.
+  * Drivers for more PC hardware: sound of laptops with AMD and of the Samsung Galaxy Book, handhelds
+    (Legion Go, MSI Claw, OneXPlayer, AYANEO), Surface, Razer and HyperX, Wi-Fi 7 of Realtek,
+    AMD X3D processors, Macs with the T2 chip.
+  * A new build of the same kernel version installs beside the earlier one, which stays to start from.
+  * Its headers have DKMS build the drivers when they are set up, whatever order dpkg takes.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 22 Dec 2026 07:00:00 -0400
+
 linux-roninos (7.3.10-1) trixie; urgency=medium
 
   * The RoninOS kernel 7.3.10: kernel.org 7.3.10 with CachyOS 7.3.10-1.

@@ -14,7 +14,13 @@ scripts/config -d CC_OPTIMIZE_FOR_PERFORMANCE -e CC_OPTIMIZE_FOR_PERFORMANCE_O3
 # RoninOS PC never has, so it is off here too (the lockdown= option on the command line goes with it).
 scripts/config -d SECURITY_LOCKDOWN_LSM -d SECURITY_LOCKDOWN_LSM_EARLY
 scripts/config -d MODULE_SIG -d MODULE_SIG_ALL --set-str MODULE_SIG_KEY "" --set-str SYSTEM_TRUSTED_KEYS ""
-scripts/config --set-str BUILD_SALT "" --set-str LOCALVERSION "-roninos" -d LOCALVERSION_AUTO
+# the revision ($rev, kernel.toml's) in the kernel's name: a new build of the same version installs beside the one that
+# works, as a new version does, and never over it. A fourth number: GRUB starts the
+# last in sort -V, and live-build looks for a kernel whose name ends in the flavour, roninos
+scripts/config --set-str BUILD_SALT "" --set-str LOCALVERSION ".$rev-roninos" -d LOCALVERSION_AUTO
+# drivers of PC hardware that Debian's config leaves out (kernel/hardware.conf says which and why)
+hardware() { sed 's/[[:space:]]*#.*//; /^[[:space:]]*$/d' "$k/hardware.conf"; }
+for o in $(hardware); do scripts/config -m "$o"; done
 # Options of Debian's config that only exist with Debian's own patches, which this kernel lacks:
 # - Android's binder (Waydroid) is a module there; here it can only be built in
 scripts/config -e ANDROID_BINDER_IPC --set-str ANDROID_BINDER_DEVICES "binder"

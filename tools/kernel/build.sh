@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds the RoninOS kernel packages into <out>: linux-image-X.Y.Z-roninos and linux-headers-X.Y.Z-roninos.
+# Builds the RoninOS kernel packages into <out>: linux-image-X.Y.Z.R-roninos and
+# linux-headers-X.Y.Z.R-roninos (R: kernel.toml's revision).
 #   tools/kernel/build.sh <out>
 # The same inputs give the same files, on any machine (the proposal, 7A): kernel.org's release and
 # CachyOS's tag, both checked against their signatures and pinned sha256, Debian's config with RoninOS's
@@ -14,8 +15,9 @@ if [ ! -e /.roninos-kernel ]; then
   mkdir -p "$out"; out=$(realpath "$out")
   # KERNEL_BUILD_DIR: a host folder for the build's 30 GB (CI: the runner's second disk); it is /build inside
   work=(); [ -z "${KERNEL_BUILD_DIR:-}" ] || { mkdir -p "$KERNEL_BUILD_DIR"; work=(-v "$(realpath "$KERNEL_BUILD_DIR"):/build"); }
+  base=$("$root/tools/pull-base")   # Docker Hub, or the same image from another copy when it refuses
   exec docker run --rm -v "$root:/src:ro" -v "$out:/out" "${work[@]}" -e KERNEL_CONFIG_ONLY -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-    "$(cat "$root/tools/base-image")" bash -c 'touch /.roninos-kernel && exec /src/tools/kernel/build.sh /out'
+    "$base" bash -c 'touch /.roninos-kernel && exec /src/tools/kernel/build.sh /out'
 fi
 
 k=/src/kernel
@@ -64,12 +66,20 @@ cd "$src"
 make -s olddefconfig
 ! grep -q '^CONFIG_MODULE_SIG=y' .config || die "module signing is still on"
 grep -q '^CONFIG_CACHY=y' .config || die "CONFIG_CACHY is not on"
+# a driver of the list that a new series renames, or that lacks another option, would be left out in silence
+for o in $(hardware); do grep -qx "CONFIG_$o=m" .config || die "kernel/hardware.conf: $o is not a module in the config"; done
 "$k/depends.sh" scripts/package/mkdebian || die "cannot give the packages their dependencies"
+"$k/headers-postinst.sh" scripts/package/builddeb || die "cannot give the headers their postinst"
 # KERNEL_CONFIG_ONLY=1: stop here and give the config (tests check it without a 95-minute build)
 if [ -n "${KERNEL_CONFIG_ONLY:-}" ]; then cp .config /out/config; [ -z "${HOST_UID:-}" ] || chown "$HOST_UID:${HOST_GID:-$HOST_UID}" /out/config; exit 0; fi
 # pahole writes BTF in parallel: without reproducible_build its order changes from build to build
 sed -i 's/consistent_func$/consistent_func,reproducible_build/' scripts/Makefile.btf
 grep -q 'consistent_func,reproducible_build$' scripts/Makefile.btf || die "cannot make BTF reproducible"
+# the file with sched_ext (sched_ext schedulers: scx_lavd, scx_bpfland) at -O2, the rest of the kernel at -O3: at
+# -O3 GCC inlines more into scx_bpf_error_bstr, pahole then keeps it out of BTF, and the kernel registers
+# none of sched_ext's functions (-22): no such scheduler would start
+grep -q '^CFLAGS_build_policy.o ' kernel/sched/Makefile || die "sched_ext is no longer built in kernel/sched/build_policy.o"
+echo 'CFLAGS_build_policy.o += -O2' >> kernel/sched/Makefile
 # the Debian changelog's date: mkdebian runs date -R, which knows no SOURCE_DATE_EPOCH
 # (an unreadable date left it empty, and each build had its own time inside: run 50875885666)
 SOURCE_DATE_EPOCH=$(date -d "$(toml linux date)" +%s) || die "kernel.toml's date is not one date reads: $(toml linux date)"
@@ -81,6 +91,8 @@ export KBUILD_BUILD_TIMESTAMP="$(toml linux date)" KBUILD_BUILD_USER=roninos KBU
 export KDEB_CHANGELOG_DIST=trixie DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com
 export DEB_BUILD_PROFILES=pkg.linux-upstream.nokerneldbg
 make -j"$(nproc)" bindeb-pkg KDEB_PKGVERSION="$ver-$rev" > "$b/build.log" 2>&1 || { tail -n 80 "$b/build.log"; die "the build failed"; }
+# a kernel function BPF programs may call, left out of BTF: the kernel boots and that part does not work
+! grep -F 'WARN: resolve_btfids' "$b/build.log" || die "functions missing from BTF"
 cd "$b"
 # no file in the packages is newer than the release date (dpkg-deb brings later ones back to it): a
 # build's own time inside would make every build differ
@@ -90,7 +102,7 @@ for d in linux-image-*.deb linux-headers-*.deb; do
   [ -z "$late" ] || die "$d has a file newer than the release date: $late"
 done
 # linux-libc-dev is not published: it would replace Debian's (proposal 1)
-cp linux-image-"$ver"-roninos_*.deb linux-headers-"$ver"-roninos_*.deb /out/ || die "no kernel packages"
+cp linux-image-"$ver.$rev-roninos"_*.deb linux-headers-"$ver.$rev-roninos"_*.deb /out/ || die "no kernel packages"
 cp build.log /out/build.log
 (cd /out && sha256sum -- *.deb > SHA256SUMS)
 [ -n "${HOST_UID:-}" ] && chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" /out

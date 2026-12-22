@@ -223,6 +223,8 @@ check() {
   [ "$kreg" = US ] || fail wifiregion "the kernel refuses the WiFi regions: country $kreg after asking for US"
   klinks=$(jq -r .protected_links /run/roninos-selftest/idle.json)
   [ "$klinks" = "1 1" ] || fail links "links in shared folders are not protected: $klinks"
+  kscx=$(jq -r .sched_ext /run/roninos-selftest/idle.json)
+  [ "$kscx" = ok ] || fail schedext "sched_ext schedulers cannot start: $kscx"
   # Hyprland logs "Vendor: <GL vendor>" and then "Renderer: <GL renderer>" when its OpenGL
   # renderer starts. Other lines carry "Renderer: " too (EGL notes), so take the one after Vendor.
   hlog="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/hyprland.log"
@@ -255,8 +257,12 @@ measure() {
   modprobe cfg80211; iw reg set US; sleep 2
   reg=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9]*\):.*/\1/p' | head -n 1)
   links="$(cat /proc/sys/fs/protected_symlinks) $(cat /proc/sys/fs/protected_hardlinks)"
-  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" --argjson k "$khz" --arg p "${preempt:-unknown}" --arg r "${reg:-none}" --arg l "$links" \
-    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c, kernel_hz:$k, preempt:$p, wifi_country:$r, protected_links:$l}' > /run/roninos-selftest/idle.tmp
+  # sched_ext: there, and the kernel registered its functions (at -O3 it registered none, 22 Dec)
+  local scx=ok
+  [ "$(cat /sys/kernel/sched_ext/state 2>/dev/null)" = disabled ] || scx="state $(cat /sys/kernel/sched_ext/state 2>&1)"
+  journalctl -k -b --no-pager 2>/dev/null | grep -q 'sched_ext: Failed' && scx=$(journalctl -k -b --no-pager | sed -n 's/.*\(sched_ext: Failed.*\)/\1/p' | head -n 1)
+  jq -cn --argjson u "$used" --argjson s "$shell" --argjson h "$hypr" --argjson c "$cpu" --argjson k "$khz" --arg p "${preempt:-unknown}" --arg r "${reg:-none}" --arg l "$links" --arg x "$scx" \
+    '{used_mb:$u, shell_pss_mb:$s, hyprland_pss_mb:$h, cpu_pct_60s:$c, kernel_hz:$k, preempt:$p, wifi_country:$r, protected_links:$l, sched_ext:$x}' > /run/roninos-selftest/idle.tmp
   mv /run/roninos-selftest/idle.tmp /run/roninos-selftest/idle.json
 }
 
