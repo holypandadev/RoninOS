@@ -1,12 +1,12 @@
 name: Daily update check
 
-# Every day: is there a newer kernel, Mesa, firmware, Wayland ... in Debian's trixie-backports,
+# Every day: is there a newer Mesa, firmware, Wayland ... in Debian's trixie-backports,
 # or a newer Nvidia driver? If so, RoninOS is built with it on a candidate branch and tested:
-# the packages install, both Nvidia drivers build their kernel modules against the new kernel,
+# the packages install, both Nvidia drivers build their modules against RoninOS's kernel,
 # the ISO builds and boots to the desktop. All green: main moves to it and the packages are
 # published, so people get the update. Anything red: nothing is published, people keep the
 # tested versions, and an issue says what was held back and why.
-# A candidate with several parts in it (an Nvidia branch, backports, an app, the base image ...)
+# A candidate with several parts in it (an Nvidia branch, backports, an app ...)
 # that fails is tried again one part at a time, each in a run of its own from the newest main,
 # one after the other (tools/watch/next-part.sh): the parts that pass are published, so one bad
 # part holds back only itself.
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Try only this part (nvidia, nvidia-legacy, firefox, backports, an app's name, base-image)"
+        description: "Try only this part (nvidia, nvidia-legacy, firefox, backports, an app's name)"
         type: string
         default: ""
       queue:

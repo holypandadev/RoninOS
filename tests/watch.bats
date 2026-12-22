@@ -30,7 +30,7 @@ flathub() { # the GL extensions the fake Flathub has
   [ "$status" -ne 0 ]
 }
 
-@test "the build containers' Debian image is pinned by digest, and the daily check moves the pin" {
+@test "the build containers' Debian image is pinned by digest, and upstream.py can move the pin" {
   grep -qE '^debian:trixie@sha256:[0-9a-f]{64}$' tools/base-image
   for f in tools/build/Dockerfile tools/dev/Dockerfile; do grep -qx 'FROM ${BASE}' "$f"; done
   for f in tools/build/run.sh tools/dev/run.sh; do grep -q -- '--build-arg BASE="$base"' "$f"; done
@@ -151,7 +151,7 @@ fake_tree() {
   ! grep -q 620 "$t/out/watch.md" || false
 }
 
-# upstream.py with the network faked: every MOVE entry has a newer version, the base image moved.
+# upstream.py with the network faked: every MOVE entry and the base image have a newer version.
 upstream_fake() { # <dir> [WATCH_ONLY]
   cp versions.toml "$1/"; mkdir -p "$1/tools"; cp tools/base-image "$1/tools/"
   local src=$PWD
@@ -171,7 +171,7 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
 @test "the apps, tools and sid rebuilds the daily check moves are each a part of their own" {
   d=$(mktemp -d); upstream_fake "$d"
   run sort "$d/out/watch-parts"
-  [[ "$output" == *uv* && "$output" == *zed* && "$output" == *libinput* && "$output" == *base-image* ]]
+  [[ "$output" == *uv* && "$output" == *zed* && "$output" == *libinput* ]]
   ! grep -qx hyprland "$d/out/watch-parts" || false     # the desktop is only listed for a person
   # watched since the audit of 2026-12-13: themes, the controller rules, the installer's pictures
   for p in adw-gtk3 darkly python3-textual-image game-devices-udev; do
@@ -180,6 +180,19 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
   grep -q 'game-devices-udev/archive/999.0.tar.gz' "$d/versions.toml"
   # never moved by the check: a GNOME app's new version is for a person to try
   ! grep -qx decibels "$d/out/watch-parts" || false
+}
+
+@test "nothing the daily check moves by itself changes the kernel's key: nobody would build that kernel" {
+  # audit of PR 86: it moved tools/base-image, which makes the kernel. A candidate takes only a kernel
+  # main built, so every check would have failed until a person moved the image on main
+  d=$(mktemp -d); git ls-files -z kernel tools/kernel tools/base-image versions.toml | xargs -0 cp --parents -t "$d"
+  git -C "$d" init -q; git -C "$d" add -A; k0=$("$d/tools/kernel/key.sh")
+  for only in '' base-image; do
+    upstream_fake "$d" "$only"; git -C "$d" add -A
+    [ "$("$d/tools/kernel/key.sh")" = "$k0" ] || { echo "WATCH_ONLY='$only' changes the kernel's key"; false; }
+    ! grep -qx base-image "$d/out/watch-parts" || false
+  done
+  grep -qx uv "$d/out/watch-parts"      # it did run and move the rest
 }
 
 @test "a Decibels that needs a libadwaita newer than Debian stable's is not listed to try; one that can be built is" {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # What the daily check tries next after a run (.github/workflows/watch.yml). A candidate that
-# failed with several parts in it (an Nvidia branch, backports, an app, the base image ...) is
+# failed with several parts in it (an Nvidia branch, backports, an app ...) is
 # tried again one part at a time, each on its own run from the newest main, one after the other:
 # a part that passes is published, so one bad part holds back only itself.
 #
