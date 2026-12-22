@@ -63,8 +63,26 @@ Replaces: roninos-$other-modules-$K
 }Description: $what, built for the kernel $K
  The modules $2 would build on the PC, built already.
 C
-  # in the initramfs only through the newest kernel's own; the trigger makes it once for the whole apt run
-  printf '#!/bin/sh\nset -e\nif [ "$1" = configure ] && [ -e /lib/modules/%s/modules.order ]; then\n  depmod -a %s\n  if command -v update-initramfs >/dev/null; then dpkg-trigger --by-package=%s update-initramfs || true; fi\nfi\n' "$K" "$K" "$name-$K" > "$t/DEBIAN/postinst"
+  # an update configures all of these one after another, and each depmod takes seconds: the first one's index
+  # already has every driver unpacked with it, so the others only check it. None goes in the initramfs
+  # (made without them, 22 Dec) unless the person asked for one there.
+  local kos early; kos=$(ls "$t/lib/modules/$K/updates/dkms" | xargs)
+  early=$(ls "$t/lib/modules/$K/updates/dkms" | sed 's/\.ko.*//; s/[-_]/[-_]/g' | paste -sd'|')
+  cat > "$t/DEBIAN/postinst" <<C
+#!/bin/sh
+set -e
+d=/lib/modules/$K
+if [ "\$1" = configure ] && [ -e \$d/modules.order ]; then
+  todo=
+  for m in $kos; do grep -q "^updates/dkms/\$m:" \$d/modules.dep 2>/dev/null || todo=1; done
+  # something put there since, or an index from the future (the clock was wrong)
+  [ -z "\$(find \$d/updates/dkms -cnewer \$d/modules.dep 2>&1; find \$d/modules.dep -newermt now 2>&1)" ] || todo=1
+  [ -z "\$todo" ] || depmod -a $K
+  if grep -qsE '^[[:space:]]*($early)([[:space:]]|\$)' /etc/initramfs-tools/modules; then
+    dpkg-trigger --by-package=$name-$K update-initramfs || true
+  fi
+fi
+C
   printf '#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -e /lib/modules/%s/modules.order ]; then depmod -a %s || true; fi\n' "$K" "$K" > "$t/DEBIAN/postrm"
   chmod 755 "$t/DEBIAN/postinst" "$t/DEBIAN/postrm"
   pack "$t"
