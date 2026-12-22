@@ -347,8 +347,8 @@ teardown() { rm -rf "${W:-}"; }
   auto "linux-headers-${k#linux-image-}"
   ! auto linux-image-roninos || false
   ! auto linux-headers-roninos || false
-  # nothing to develop RoninOS's own programs with
-  ! grep -qx 'Package: hyprland-dev' "$W/m/var/lib/dpkg/status" || false
+  # nothing to develop or debug RoninOS's own programs with
+  ! grep -E '^Package: (hyprland-dev|.*-dbgsym)$' "$W/m/var/lib/dpkg/status" || false
 }
 
 @test "the USB stick opens the installer first; the desktop comes after it" {

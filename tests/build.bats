@@ -977,9 +977,10 @@ EOF
 }
 
 @test "the ISO leaves out the packages to develop with: nothing in it asks for them, and they bring 200 more" {
-  # 22 Dec: hyprland-dev and 9 more put 300 MB on every PC, to copy at install and to update after
+  # 22 Dec: hyprland-dev and 21 more put 300 MB on every PC, to copy at install and to update after;
+  # and RoninHub's debugging symbols were on it too
   d=$(mktemp -d); o=$(mktemp -d)
-  touch "$d"/{hyprland_1_amd64,hyprland-dev_1_amd64,libaquamarine-dev_1_amd64,libhyprutils13_1_amd64}.deb
+  touch "$d"/{hyprland_1_amd64,hyprland-dev_1_amd64,libaquamarine-dev_1_amd64,libhyprutils13_1_amd64,roninhub-dbgsym_1_amd64}.deb
   live/select-debs.sh "$d" "$o"
   [ "$(ls "$o" | sort | tr '\n' ' ')" = "hyprland_1_amd64.deb libhyprutils13_1_amd64.deb " ]
 }
