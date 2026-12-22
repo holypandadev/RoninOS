@@ -33,6 +33,7 @@ Depends: ${misc:Depends},
  ufw, unattended-upgrades,
  ntfs-3g, exfatprogs, dosfstools, xfsprogs, f2fs-tools, libfuse2t64, 7zip, unrar-free, fwupd,
  console-setup, kbd, libnss-mdns, avahi-daemon, dnsmasq-base, switcheroo-control, fprintd, libpam-fprintd,
+ bolt, usb-modeswitch, modemmanager, libmtp-runtime, firmware-zd1211, atmel-firmware, bluez-firmware,
  spice-vdagent, qemu-guest-agent, open-vm-tools
 Recommends:
  firefox, zed, showtime, loupe, decibels, papers, flatseal, gnome-disk-utility, peazip
