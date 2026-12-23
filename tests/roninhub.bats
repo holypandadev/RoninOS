@@ -1450,7 +1450,8 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   dpkg -s app-dummy | grep -q '^Status: install ok installed'
   dpkg -s maker-libs | grep -q '^Status: install ok installed'
   not_installed maker-devices
-  apt-mark showauto maker-libs | grep -qx maker-libs
+  # both go when nothing needs them: neither counts as asked for by name (review 23 Dec)
+  [ "$(apt-mark showauto maker-libs app-dummy | sort | xargs)" = "app-dummy maker-libs" ]
   [ ! -e /var/lib/roninhub/own-sources ]
   [ ! -e /var/lib/roninhub/vendor ]
   [ -z "$(ls -A /var/lib/roninhub/spool)" ]
@@ -1524,6 +1525,22 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   dpkg -s ext-app | grep -q '^Status: install ok installed'
   dpkg -s solo-tool | grep -q '^Status: install ok installed'
   not_installed app-dummy
+}
+
+@test "a .deb installs without internet when it only recommends something, and RoninHub says what is missing (review 23 Dec)" {
+  helper_setup; ext_repo
+  sed -i '/^Description:/i Recommends: app-dummy' "$WORK/ext/pkg-1.0/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$WORK/ext/pkg-1.0" "$WORK/files/ext-app_1.0_all.deb" >/dev/null; chmod 644 "$WORK/files/ext-app_1.0_all.deb"
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  # the lists offer it, the server is gone
+  find "$SITE" -name 'app-dummy_*.deb' -delete; apt-get clean
+  kill "$(cat "$WORK/ext.pid")"
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"
+  [ "$r" = "true ext-app is installed, but some extra software it recommends couldn't be downloaded. If something in it doesn't work, remove it and install it again." ]
+  dpkg -s ext-app | grep -q '^Status: install ok installed'
+  not_installed app-dummy
+  [ ! -e /var/lib/roninhub/own-sources ]
+  [ -z "$(ls -A /var/lib/roninhub/spool)" ]
 }
 
 @test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {

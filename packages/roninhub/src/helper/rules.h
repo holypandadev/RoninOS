@@ -108,6 +108,9 @@ QString greetdWithAutologin(const QString &config, const QString &user, bool on)
 // What to say when a downloaded file couldn't be copied into the helper's spool (errno).
 QString copyFailureMessage(int error);
 
+// True when apt stopped because it couldn't download: nothing was changed.
+bool downloadFailed(const QString &aptOutput);
+
 // A maker's own .deb (vendorapps.h) comes from its maker's signed apt source, read apart from the
 // system's: `dir` holds everything of it. The configuration apt runs with (-c), and that one source.
 QString vendorAptConfig(const QString &dir);

@@ -111,8 +111,8 @@ private:
     void finishJob(const QString &id, bool ok, const QString &message);
     void fetchVendorApp(const QString &id, const VendorApp &app, bool haveLists);
     void installVendorApp(const QString &id, const VendorApp &app);
-    void installPrepared(const QString &id, const struct DebFile &file, const QString &failure);
-    void completeFromItsSources(const QString &id, const QString &package, const QString &copy, const QStringList &sources);
+    void installPrepared(const QString &id, const struct DebFile &file, const QString &failure, bool partly = false);
+    void completeFromItsSources(const QString &id, const QString &package, const QString &copy, const QStringList &sources, bool partly);
     // The part of the job's progress its current run fills.
     int m_progressFrom = 0, m_progressTo = 100;
     uint callerUid();

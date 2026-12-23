@@ -1467,14 +1467,14 @@ void Hub::runNext()
             job->deleteLater();
         m_running.clear();
         setJob(p.key, QString(), 0);
-        if (!ok && !message.isEmpty())
+        if (!message.isEmpty())   // one that ended well may have a word to say too
             setMessage(message);
         m_doneMessage = message;  // for p.done: why it failed
         m_doneRefusal = job->isFinished() && !ok ? job->refusal() : QString();
         if (p.done)
             p.done(ok);
         if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())
-            announce(title, ok ? QString() : message, p.page, p.app);
+            announce(title, message, p.page, p.app);
         emit jobFinished(p.key, ok, message);
         runNext();
     };

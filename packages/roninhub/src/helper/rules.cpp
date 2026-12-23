@@ -424,6 +424,12 @@ Dir::Etc::SourceParts "%1/sources";
 )").arg(dir);
 }
 
+bool downloadFailed(const QString &aptOutput)
+{
+    static const QRegularExpression failed(QStringLiteral("^E: (Failed to fetch|Unable to fetch some archives)"), QRegularExpression::MultilineOption);
+    return failed.match(aptOutput).hasMatch();
+}
+
 QStringList simulatedVersions(const QString &simulation, const QString &package)
 {
     // Inst name[:arch] [old version] (version origin... [arch]) ...

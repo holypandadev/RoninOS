@@ -47,6 +47,8 @@ hl = setmetatable({
   end }),
   get_monitors = function() return monitors end,
   get_windows = function() return windows end,
+  -- HL_CURSOR: where the mouse is, the same way
+  get_cursor_pos = function() return os.getenv("HL_CURSOR") and load("return " .. os.getenv("HL_CURSOR"))() or nil end,
   env = function(k, v) env[#env + 1] = k .. "=" .. v end,
   bind = function(keys, _, opts) binds[#binds + 1] = keys .. ((opts and opts.release) and " release" or "") end,
   plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action end } }, { __index = function() return proxy() end }),
