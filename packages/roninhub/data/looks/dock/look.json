@@ -12,7 +12,7 @@
       "barLengthMode": "full",
       "barLengthPadding": 0,
       "barLengthPercent": 80,
-      "batteryColorMode": "theme",
+      "batteryColorMode": "lowcharging",
       "borderColor": "surfaceText",
       "borderEnabled": false,
       "borderOpacity": 1,

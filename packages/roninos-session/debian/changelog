@@ -2,6 +2,8 @@ roninos-session (0.1.22) trixie; urgency=medium
 
   * Each app opened from the menu, the dock or a key goes to a group of its
     own, apart from the desktop, whose memory is kept (roninos-tuning).
+  * A new desktop's settings are written as the shell keeps them, so RoninHub
+    knows its look.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 18:31:48 -0400
 
