@@ -12,6 +12,7 @@
 #include <QThread>
 
 #include "appimages.h"
+#include "dpkgstatus.h"
 #include "flatpakbackend.h"
 #include "boundedrun.h"
 
@@ -111,15 +112,29 @@ FileInfo inspectDeb(const QString &path, int timeoutMs)
     }
     info.addsSource = addsAptSource(paths, scripts);
     // What apt would pull in with it; a simulation, run as the user.
-    const QString sim = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--no-remove"),
-                                                        QStringLiteral("--"), deb},
-                            timeoutMs, kSimulationCap, &rc, true);
+    auto simulate = [&](const QStringList &options) {
+        return run(QStringLiteral("apt-get"), QStringList{QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install")} + options + QStringList{QStringLiteral("--"), deb},
+                   timeoutMs, kSimulationCap, &rc, true);
+    };
+    QString sim = simulate({QStringLiteral("--no-remove")});
+    QStringList lost;
+    if (rc != 0 && sim.contains(QLatin1String("remove is disabled"))) {
+        // it removes something: fine when it takes its place (the helper checks the same again)
+        const QString status = qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status"));
+        const QString with = simulate({});
+        info.replaces = simulatedRemovals(with);
+        lost = lostWith(info.replaces, fields, protectedPackageList() + preinstalledPackageList() + importantInstalledPackages(status) + roninosPackages(status));
+        if (rc == 0 && !info.replaces.isEmpty() && lost.isEmpty())
+            sim = with;
+        else
+            rc = -1;
+    }
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
         if (!missing.isEmpty())
             info.error = QStringLiteral("This app needs software RoninOS doesn't have: %1.").arg(missing.join(QStringLiteral(", ")));
-        else if (sim.contains(QLatin1String("remove is disabled")))
-            info.error = QStringLiteral("Installing this would remove other software, so RoninHub won't.");
+        else if (!lost.isEmpty())
+            info.error = QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost));
         else
             qWarning("apt simulation: %s", qPrintable(sim.right(2000)));
         return info;

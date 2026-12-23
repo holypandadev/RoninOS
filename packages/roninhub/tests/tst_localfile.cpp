@@ -241,6 +241,40 @@ private slots:
         QVERIFY(missingFromSimulation(sim).isEmpty());
     }
 
+    // Valve's steam_latest.deb on the owner's PC, 23 Dec: it takes the place of steam-devices, which
+    // RoninOS installs. RoninHub called that "removing other software".
+    void a_package_the_file_takes_the_place_of_is_not_lost()
+    {
+        const QString sim = QStringLiteral(
+            "The following packages will be REMOVED:\n  steam-devices\n"
+            "0 upgraded, 14 newly installed, 1 to remove and 0 not upgraded.\n"
+            "Remv steam-devices [1:1.0.0.83~ds-3] [roninos-desktop:amd64 ]\n"
+            "Inst steam-launcher (1:1.0.0.87 local-deb [amd64])\n");
+        QHash<QString, QString> steam{{"Package", "steam-launcher"},
+                                      {"Conflicts", "steam-devices, steam-installer"},
+                                      {"Replaces", "steam, steam-devices, steam-installer, steam64"},
+                                      {"Provides", "steam, steam-devices, steam-installer"}};
+        QCOMPARE(simulatedRemovals(sim), QStringList{"steam-devices"});
+        QVERIFY(lostWith(simulatedRemovals(sim), steam, {}).isEmpty());
+        // another package goes with it: that one is lost
+        QCOMPARE(lostWith(simulatedRemovals(sim + "Remv roninos-desktop [0.7]\nPurg libfoo:i386 [1]\n"), steam, {}), (QStringList{"roninos-desktop", "libfoo"}));
+        // versions and alternatives in the fields
+        steam["Replaces"] = "steam-devices (<< 2)";
+        steam["Provides"] = "other, steam-devices (= 1:1.0.0.87)";
+        QVERIFY(lostWith({"steam-devices"}, steam, {}).isEmpty());
+        // it says it replaces it, not that it does its work; and the other way round
+        steam["Provides"] = "steam";
+        QCOMPARE(lostWith({"steam-devices"}, steam, {}), QStringList{"steam-devices"});
+        steam["Provides"] = "steam-devices";
+        steam["Replaces"] = "steam";
+        QCOMPARE(lostWith({"steam-devices"}, steam, {}), QStringList{"steam-devices"});
+        // a file can't take the place of RoninOS's own, whatever it says of itself
+        const QHash<QString, QString> bad{{"Provides", "dms, roninos-session, linux-image-6.12, steam-devices"},
+                                          {"Replaces", "dms, roninos-session, linux-image-6.12, steam-devices"}};
+        QCOMPARE(lostWith({"dms", "roninos-session", "linux-image-6.12", "steam-devices"}, bad, {"dms"}),
+                 (QStringList{"dms", "roninos-session", "linux-image-6.12"}));
+    }
+
     // An older .deb than the one installed: apt would downgrade it, and the page says why it
     // can't be installed instead of failing at the end.
     void older_deb_than_the_installed_one_is_found()

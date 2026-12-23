@@ -2,6 +2,7 @@
 #include <QUrl>
 #include <QByteArray>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -20,6 +21,7 @@ struct FileInfo {
     QString name, version, summary, publisher, iconPath;
     qint64 size = 0;    // the file's size in bytes
     QStringList pullsIn;      // other packages a .deb installs with it
+    QStringList replaces;     // installed packages a .deb takes the place of
     QStringList permissions;  // a Flatpak app's permissions, in plain words
     bool addsSource = false;  // a new apt source or Flatpak remote
     QString error;
@@ -35,6 +37,16 @@ bool addsAptSource(const QStringList &dataPaths, const QHash<QString, QByteArray
 QStringList simulatedInstalls(const QString &simulation, const QString &self);
 // From a failed simulation: the dependencies apt can't satisfy, e.g. "libfoo1 (>= 2)".
 QStringList missingFromSimulation(const QString &simulation);
+// The packages a simulation removes ("Remv name [version]", or "Purg" for a purge), without the architecture.
+QStringList simulatedRemovals(const QString &simulation);
+// The names in a field like Depends or Provides ("a (>= 1) | b, c"): a, b, c.
+QStringList relationNames(const QString &field);
+// Of the packages installing a .deb removes, the ones it leaves the PC without: all but those it takes
+// the place of (its control fields name them in both Provides and Replaces). Kernels, RoninOS's own
+// and `keep` never can be replaced by a file.
+QStringList lostWith(const QStringList &removed, const QHash<QString, QString> &fields, const QSet<QString> &keep);
+// "a", "a and b", "a, b and c".
+QString nameList(const QStringList &names);
 // From a simulation: the installed version of `self` when apt would replace it with an older one.
 QString downgradedFrom(const QString &simulation, const QString &self);
 
