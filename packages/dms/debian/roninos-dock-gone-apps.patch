@@ -1,0 +1,110 @@
+A pin whose app is gone leaves the dock and stays in the settings: its icon is back, in its place,
+when the app is (an update, a disk mounted late, the app installed again). Applied on DMS's QML.
+--- a/Common/settings/DockPins.js
++++ b/Common/settings/DockPins.js
+@@ -61,3 +61,23 @@
+     next.splice(next.indexOf(folder), 1, ...folder.apps);
+     return next;
+ }
++
++// RoninOS: a pin whose app is gone stays in the settings and is left out of the dock, so it is there
++// again when the app is (an update, a disk mounted late, the app installed again). A folder shows
++// while one of its apps is there.
++function shown(pins, isPresent) {
++    return pins.filter(pin => isFolder(pin) ? pin.apps.some(isPresent) : isPresent(pin));
++}
++
++// A new list for the pins shown, put back among the ones that are not: each of those keeps its place.
++function withHidden(pins, shownPins, next) {
++    const rest = next.slice();
++    const result = [];
++    for (const pin of pins) {
++        if (!shownPins.includes(pin))
++            result.push(pin);
++        else if (rest.length)
++            result.push(rest.shift());
++    }
++    return result.concat(rest);
++}
+--- a/Modules/Dock/DockBody.qml
++++ b/Modules/Dock/DockBody.qml
+@@ -47,9 +47,9 @@
+         const next = DockConfig.move(current, current.indexOf(from), current.indexOf(to));
+         if (next === current)
+             return;
+-        const pins = strip ? DockConfig.reorderPins(strip.pinnedApps, apps, next) : null;
++        const pins = strip ? DockConfig.reorderPins(strip.shownPins, apps, next) : null;
+         if (pins)
+-            strip.setPinnedApps(pins);
++            strip.setShownPins(pins);
+         SettingsData.updateDockConfig(config.id, {
+             order: next
+         });
+--- a/Modules/SurfaceWidgets/ApplicationStrip.qml
++++ b/Modules/SurfaceWidgets/ApplicationStrip.qml
+@@ -211,6 +211,25 @@
+     }
+     readonly property bool barHosted: surfaceContext.kind === "bar"
+     readonly property var pinnedApps: barHosted ? SessionData.barPinnedApps : SessionData.getDockPins(surfaceContext.configId)
++    // RoninOS: the pins whose app is there; the dock draws these and moves these.
++    readonly property var shownPins: {
++        desktopRevision;
++        settingsAppIdSubstitutions;
++        return DockPins.shown(pinnedApps, isAppPresent);
++    }
++    function isAppPresent(id) {
++        const appId = Paths.moddedAppId(id);
++        // no app read yet (the shell is starting): nothing is known to be gone
++        if (!DesktopEntries.applications.values.length || searchCoreApps.some(app => app.builtInPluginId === appId))
++            return true;
++        // a Steam game has no launcher unless one was asked for
++        if (appId.startsWith("steam_icon_") || DesktopEntries.heuristicLookup(appId))
++            return true;
++        return CompositorService.sortedToplevels.some(toplevel => Paths.moddedAppId(toplevel.appId || "") === appId);
++    }
++    function setShownPins(pins) {
++        setPinnedApps(DockPins.withHidden(pinnedApps, shownPins, pins));
++    }
+     function setPinnedApps(apps) {
+         if (barHosted)
+             SessionData.setBarPinnedApps(apps);
+@@ -243,7 +262,7 @@
+     }
+     function folderMembers(folder, limit = folder.apps.length) {
+         desktopRevision;
+-        return folder.apps.slice(0, limit).map(id => {
++        return folder.apps.filter(isAppPresent).slice(0, limit).map(id => {
+             const appId = Paths.moddedAppId(id);
+             const core = searchCoreApps.find(app => app.builtInPluginId === appId);
+             const entry = core ? null : DesktopEntries.heuristicLookup(appId);
+@@ -333,9 +352,9 @@
+         }
+     }
+     function movePinnedApp(fromDockIndex, toDockIndex) {
+-        const next = ApplicationModel.movePin(pinnedApps, items, fromDockIndex, toDockIndex);
+-        if (next !== pinnedApps)
+-            setPinnedApps(next);
++        const next = ApplicationModel.movePin(shownPins, items, fromDockIndex, toDockIndex);
++        if (next !== shownPins)
++            setShownPins(next);
+     }
+ 
+     Item {
+@@ -397,7 +416,7 @@
+                 }
+ 
+                 function buildBaseItems() {
+-                    const pinnedApps = [...(root.pinnedApps || [])];
++                    const pinnedApps = [...(root.shownPins || [])];
+                     const allToplevels = root.visibleWindows;
+                     const sortedToplevels = (root.options.isolateDisplays && root.dockScreen) ? allToplevels.filter(t => isOnScreen(t, root.dockScreen.name)) : allToplevels;
+ 
+@@ -730,7 +749,7 @@
+ 
+     onSettingsAppIdSubstitutionsChanged: modelUpdate.schedule()
+ 
+-    onPinnedAppsChanged: modelUpdate.schedule()
++    onShownPinsChanged: modelUpdate.schedule()
+     readonly property string modelOptions: JSON.stringify({
+         separatePinnedAndRunningApps: options.separatePinnedAndRunningApps,
+         showRunningApps: options.showRunningApps,
