@@ -55,6 +55,29 @@ class TestPcSettings : public QObject
     }
 
 private slots:
+    // Review, 23 Dec: an app installed after RoninHub was opened was not offered as a default app, nor
+    // to open at start, until RoninHub was opened again; nor was a lock time changed in Dux Shell seen.
+    void refresh_sees_what_changed_outside()
+    {
+        QTemporaryDir data;
+        PcSettings s(&cmd, home.path(), {data.path()});
+        QSignalSpy changed(&s, &PcSettings::changed);
+        s.refresh();
+        QCOMPARE(changed.size(), 1);
+        s.refresh();
+        QCOMPARE(changed.size(), 1);   // nothing changed: the page is not drawn again
+        writeText(data.path() + "/applications/new.browser.desktop",
+                  "[Desktop Entry]\nType=Application\nName=New Browser\nExec=new\nMimeType=x-scheme-handler/http;\n");
+        s.refresh();
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(s.installed().size(), 1);
+        writeText(home.path() + "/.config/dms/settings.json", "{\"acLockTimeout\": 600}");
+        s.refresh();
+        QCOMPARE(changed.size(), 3);
+        QCOMPARE(s.lockMinutes(), 10);
+        QVERIFY(QFile::remove(home.path() + "/.config/dms/settings.json"));
+    }
+
     void notify_off_disables_the_update_widget()
     {
         QDir().mkpath(home.path() + "/.config/dms");

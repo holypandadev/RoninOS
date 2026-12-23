@@ -14,7 +14,8 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
-    onVisibleChanged: if (visible) Disks.refresh()
+    onVisibleChanged: if (visible) { Disks.refresh(); PcSettings.refresh() }
+    Window.onActiveChanged: if (visible && Window.active) PcSettings.refresh()  // back from Dux Shell's settings
 
     component Section: Item {
         property alias title: label.text

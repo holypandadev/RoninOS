@@ -134,6 +134,16 @@ QVariantList PcSettings::installed() const
     return out;
 }
 
+// An app installed or removed since, or a setting changed in Dux Shell's own window.
+void PcSettings::refresh()
+{
+    QVariantList now{QVariant(startupApps()), QVariant(installed()), QVariant(defaultApps()), notifyUpdates(), lockMinutes(), autologin()};
+    if (now == m_shown)
+        return;
+    m_shown = std::move(now);
+    emit changed();
+}
+
 void PcSettings::addStartupApp(const QString &id)
 {
     for (const DesktopEntry &e : installedApps(m_dataDirs)) {

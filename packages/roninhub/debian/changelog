@@ -6,8 +6,10 @@ roninhub (0.1.33) trixie; urgency=medium
   * Desktop page: Light and Dark follow the desktop at once and stay right:
     switched to Dark, RoninHub could stay light until it was opened again. A
     theme or look changed in Dux Shell's own settings is marked at once too.
+  * Settings shows apps installed or removed since RoninHub was opened, and
+    settings changed elsewhere.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:33:40 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:33:52 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 

@@ -35,6 +35,7 @@ public:
     bool autologin() const;
     void setAutologin(bool on);
 
+    Q_INVOKABLE void refresh();  // apps and settings as they are now; changed() only when one differs
     Q_INVOKABLE void addStartupApp(const QString &id);
     Q_INVOKABLE void setStartupEnabled(const QString &id, bool on);
     Q_INVOKABLE void setDefaultApp(const QString &category, const QString &id);
@@ -57,4 +58,5 @@ private:
     QString m_greetd = QStringLiteral("/etc/greetd/config.toml");
     QString m_user = qEnvironmentVariable("USER");
     IDebs *m_debs = nullptr;
+    QVariantList m_shown;
 };
