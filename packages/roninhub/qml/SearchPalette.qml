@@ -83,11 +83,11 @@ Popup {
         onHoveredChanged: if (hovered) root.chosen = at
         background: Rectangle { radius: 8; color: row.on ? Theme.hover : "transparent" }
         contentItem: Item {
-            Icon { visible: row.iconName !== ""; name: row.iconName; size: 18; x: 5; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
-            AppIcon { visible: row.iconName === ""; size: 28; appId: row.appId; name: row.label; source: row.iconSource; anchors.verticalCenter: parent.verticalCenter }
+            Icon { visible: row.iconName !== ""; name: row.iconName; size: 18; x: 13; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
+            AppIcon { visible: row.iconName === ""; size: 28; x: 8; appId: row.appId; name: row.label; source: row.iconSource; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 textFormat: Text.PlainText
-                x: 40
+                x: 48
                 width: parent.width - x - tag.width - 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.label

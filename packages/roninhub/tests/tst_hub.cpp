@@ -178,6 +178,55 @@ private slots:
         hub->load();
         QCOMPARE(hub->app(steam).value("preferredKind").toString(), QStringLiteral("flatpak"));
     }
+    // Owner, 23 Dec: what the Flatpak has as add-ons, Steam's .deb has as packages. One click makes one job.
+    void steams_deb_has_its_addons()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        qputenv("RONINHUB_EXTRA_PACKAGES", SHIPPED_DATA "/extra-packages.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); qunsetenv("RONINHUB_EXTRA_PACKAGES"); });
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        debs->archList = {"mangohud", "vkbasalt"};
+        hub = new Hub(fp, debs, [](Catalog &c) { return c.load({FIXTURES "/catalog/search"}, {}); });
+        hub->load();
+        const QString steam = "com.valvesoftware.Steam";
+        QVERIFY(hub->programAddons(steam).isEmpty());   // not installed
+        hub->install(steam, "deb");
+        hub->install(steam, "deb");
+        QCOMPARE(debs->calls, QStringList("install steam-launcher"));
+        debs->installedList.insert("steam-launcher", "1:1.0.0.87");
+        finish(debs->jobs.last());
+        QCOMPARE(debs->calls.size(), 1);
+        const auto addon = [&](const QString &id) {
+            for (const QVariant &v : hub->programAddons(steam))
+                if (v.toMap().value("id") == id)
+                    return v.toMap();
+            return QVariantMap();
+        };
+        QCOMPARE(hub->programAddons(steam).size(), 3);
+        QVERIFY(addon("mangohud").value("installed").toBool() && addon("mangohud").value("automatic").toBool());   // RoninOS's
+        QVERIFY(!addon("vkbasalt").value("installed").toBool());   // without its 32-bit half
+        hub->changeProgramAddon(steam, "gamescope", true);
+        hub->changeProgramAddon(steam, "gamescope", true);
+        QCOMPARE(debs->calls.count("install gamescope"), 1);
+        QVERIFY(!addon("gamescope").value("status").toString().isEmpty());
+        debs->archList << "gamescope";
+        debs->addedList.insert("gamescope", {"gamescope"});
+        finish(debs->jobs.last());
+        QCOMPARE(debs->calls.count("install gamescope"), 1);
+        QVERIFY(addon("gamescope").value("installed").toBool() && !addon("gamescope").value("automatic").toBool());
+        hub->changeProgramAddon(steam, "mangohud", false);
+        hub->changeProgramAddon(steam, "cowsay", true);
+        QCOMPARE(debs->calls.last(), QStringLiteral("install gamescope"));
+        hub->changeProgramAddon(steam, "gamescope", false);
+        QCOMPARE(debs->calls.last(), QStringLiteral("remove gamescope"));
+        finish(debs->jobs.last());
+        // Steam gone: nothing to offer
+        debs->installedList.clear();
+        hub->load();
+        QVERIFY(hub->programAddons(steam).isEmpty());
+    }
     // Valve's launcher isn't called like the app in Flathub: Open uses the one the package installed.
     void the_makers_own_deb_opens_its_own_launcher()
     {

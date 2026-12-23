@@ -684,45 +684,186 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // Asks the real helper over the bus and says yes when it asks polkit.
+    std::unique_ptr<QDBusPendingCallWatcher> askFor(const char *method, const QString &package)
+    {
+        QDBusMessage call = callHelper(method);
+        call << package;
+        polkit.asked.clear();
+        auto w = std::make_unique<QDBusPendingCallWatcher>(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        QTest::qWaitFor([&] { return w->isFinished() || !polkit.asked.isEmpty(); }, 10000);
+        polkit.answerWaiting(true);
+        QTest::qWaitFor([&] { return w->isFinished(); }, 10000);
+        return w;
+    }
+    // apt's lists: a source RoninOS signed, and one a .deb added that says it is RoninOS
+    void extrasReady(const QString &sim, const QByteArray &list = {}, const QByteArray &dpkg = {})
+    {
+        fakeApt(sim);
+        const QString lists = state.path() + "/extra-lists";
+        QDir().mkpath(lists);
+        QFile::setPermissions(state.path(), QFile::permissions(state.path()) | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
+        const auto put = [](const QString &path, const QByteArray &data) {
+            QFile::remove(path);
+            QFile f(path);
+            if (f.open(QIODevice::WriteOnly))
+                f.write(data);
+            f.close();
+            f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+        };
+        const auto bytes = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        put(lists + "/ours.example_InRelease", bytes(FIXTURES "/signed/roninos_InRelease"));
+        put(lists + "/ours.example_Packages", "x");
+        put(lists + "/evil.example_InRelease", bytes(FIXTURES "/signed/other_InRelease"));
+        put(lists + "/evil.example_Packages", "x");
+        put(state.path() + "/ring.pgp", bytes(FIXTURES "/signed/roninos-test.pgp"));
+        put(state.path() + "/extras.json", list.isEmpty() ? bytes(SHIPPED_DATA "/extra-packages.json") : list);
+        put(state.path() + "/dpkg-status", dpkg);
+        qputenv("RONINHUB_APT_LISTS", QFile::encodeName(lists));
+        qputenv("RONINHUB_RONINOS_KEYRING", QFile::encodeName(state.path() + "/ring.pgp"));
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(state.path() + "/dpkg-status"));
+        service->setExtraPackagesFile(state.path() + "/extras.json");
+    }
+    void extrasDone()
+    {
+        for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_APT_LISTS", "RONINHUB_RONINOS_KEYRING", "RONINHUB_DPKG_STATUS", "RONINHUB_EXTRA_PACKAGES"})
+            qunsetenv(v);
+        service->setExtraPackagesFile(QLatin1String(kExtraPackagesFile));
+    }
+    static QByteArray dpkgHas(const QStringList &packages)
+    {
+        QByteArray out;
+        for (const QString &p : packages)
+            out += "Package: " + p.section(':', 0, 0).toUtf8() + "\nStatus: install ok installed\nArchitecture: "
+                 + (p.contains(':') ? p.section(':', 1).toUtf8() : QByteArray("amd64")) + "\nVersion: 1\n\n";
+        return out;
+    }
+    QString aptLog() { return text(state.path() + "/apt.log"); }
+
     // What a plugin needs: a package of the shipped list, named exactly, and never at the cost of another.
     void a_plugins_program_is_only_one_on_the_list()
     {
-        const auto ask = [this](const QString &package) {
-            QDBusMessage call = callHelper("InstallDeb");
-            call << package;
-            auto w = std::make_unique<QDBusPendingCallWatcher>(QDBusConnection::sessionBus().asyncCall(call, 20000));
-            QTest::qWaitFor([&] { return w->isFinished() || !polkit.asked.isEmpty(); }, 10000);
-            polkit.answerWaiting(true);
-            QTest::qWaitFor([&] { return w->isFinished(); }, 10000);
-            return w;
-        };
-        fakeApt("Inst wtype [] (0.4 Debian:13 [amd64])");
-        polkit.asked.clear();
+        extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])");
         // the environment says nothing here
         QFile mine(state.path() + "/mine.json");
         QVERIFY(mine.open(QIODevice::WriteOnly));
-        mine.write("{\"packages\":{\"x\":\"cowsay\"}}");
+        mine.write("{\"plugins\":[{\"package\":\"cowsay\",\"names\":[\"x\"],\"why\":\"x\"}],\"apps\":[]}");
         mine.close();
-        qputenv("RONINHUB_PLUGIN_NEEDS", QFile::encodeName(mine.fileName()));
-        QCOMPARE(ask("cowsay")->error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
-        qunsetenv("RONINHUB_PLUGIN_NEEDS");
-        QCOMPARE(ask("wtype:i386")->error().name(), QStringLiteral("org.roninos.Hub1.Error.InvalidName"));
+        qputenv("RONINHUB_EXTRA_PACKAGES", QFile::encodeName(mine.fileName()));
+        QCOMPARE(askFor("InstallDeb", "cowsay")->error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
         QVERIFY(polkit.asked.isEmpty());
+        for (const char *bad : {"wtype:i386", "wtype=1", "wtype/trixie", "wtype+", "wtype-", "-wtype", "wtyp*", "wtype ", "vkbasalt:i386", ""}) {
+            const auto refused = askFor("InstallDeb", QString::fromLatin1(bad));
+            QVERIFY2(refused->isError(), bad);
+            QVERIFY2(polkit.asked.isEmpty(), bad);
+        }
+        QVERIFY2(aptLog().isEmpty(), qPrintable(aptLog()));
         QSignalSpy finished(service, &HubService::Finished);
-        const auto ok = ask("wtype");
+        const auto ok = askFor("InstallDeb", "wtype");
         QVERIFY2(!ok->isError(), qPrintable(ok->error().message()));
         QCOMPARE(polkit.asked.size(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
-        QVERIFY2(text(state.path() + "/apt.log").contains("-y install --no-remove -- wtype"), qPrintable(text(state.path() + "/apt.log")));
+        QVERIFY2(aptLog().contains("-y install --no-remove -- wtype\n"), qPrintable(aptLog()));
         // on the list, but something would go for it
-        fakeApt("Inst wtype [] (0.4 Debian:13 [amd64])\\nRemv firefox [140]");
-        polkit.asked.clear();
-        const auto removes = ask("wtype");
+        extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])\\nRemv firefox [140]");
+        const auto removes = askFor("InstallDeb", "wtype");
         QCOMPARE(removes->error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
         QVERIFY2(removes->error().message().contains("would remove firefox"), qPrintable(removes->error().message()));
-        QVERIFY2(!text(state.path() + "/apt.log").contains("-y install"), qPrintable(text(state.path() + "/apt.log")));
-        qunsetenv("RONINHUB_APT_GET");
-        qunsetenv("RONINHUB_APT_LISTS");
+        QVERIFY2(!aptLog().contains("-y install"), qPrintable(aptLog()));
+        // on the list, but the system has it: nothing to install, and nobody gets to upgrade it by itself
+        extrasReady("Inst coreutils [1] (2 Debian:13 [amd64])", {}, dpkgHas({"coreutils", "gamescope", "vkbasalt"}));
+        const auto here = askFor("InstallDeb", "coreutils");
+        QCOMPARE(here->error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
+        QCOMPARE(askFor("InstallDeb", "gamescope")->error().message(), QStringLiteral("gamescope is already installed."));
+        QVERIFY(polkit.asked.isEmpty());
+        QVERIFY2(aptLog().isEmpty(), qPrintable(aptLog()));
+        extrasDone();
+    }
+
+    // The list is read on every request, and one that isn't right has nobody on it.
+    void a_list_that_isnt_right_refuses_everything()
+    {
+        const QByteArray good = R"({"plugins":[{"package":"wtype","names":["wtype"],"why":"x"}],"apps":[]})";
+        const auto refused = [this] { return askFor("InstallDeb", "wtype")->error().name() == QLatin1String("org.roninos.Hub1.Error.NotAnApp") && polkit.asked.isEmpty(); };
+        const QString file = state.path() + "/extras.json";
+        extrasReady("Remv firefox [140]", good);
+        QCOMPARE(askFor("InstallDeb", "wtype")->error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));   // taken from the list
+        for (const char *bad : {"", "[]", "{", R"({"plugins":[]})", R"({"plugins":[{"package":"wtype","names":["wtype"]}],"apps":[]})",
+                                R"({"plugins":[{"package":"wtype","names":["wtype"],"why":"x"},{"package":"jq=1","names":["jq"],"why":"x"}],"apps":[]})",
+                                R"({"plugins":[{"package":"wtype","names":["wtype"],"why":"x"},{"package":"jq-","names":["jq"],"why":"x"}],"apps":[]})",
+                                R"({"plugins":[{"package":"wtype","names":["wtype"],"why":"x"},{"package":"wtype","names":["w"],"why":"x"}],"apps":[]})",
+                                R"({"plugins":[{"package":"wtype","names":["wtype"],"why":"x"}],"apps":[{"package":"a1","also":["b1:i386"],"app":"x","name":"A","why":"x"}]})"}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(bad);
+            f.close();
+            QVERIFY2(refused(), bad);
+        }
+        extrasReady("Remv firefox [140]", good);
+        QVERIFY(!refused());
+        QVERIFY(QFile::setPermissions(file, QFile::permissions(file) | QFile::WriteOther));
+        QVERIFY(refused());
+        QVERIFY(QFile::rename(file, state.path() + "/real.json"));
+        QVERIFY(QFile::setPermissions(state.path() + "/real.json", QFile::ReadOwner | QFile::WriteOwner));
+        QVERIFY(QFile::link(state.path() + "/real.json", file));
+        QVERIFY(refused());
+        QFile::remove(file);
+        QVERIFY(refused());
+        if (geteuid() == 0) {
+            extrasReady("Remv firefox [140]", good);
+            QCOMPARE(chown(QFile::encodeName(file).constData(), 1000, 1000), 0);
+            QVERIFY(refused());
+        }
+        extrasDone();
+    }
+
+    // With Steam's .deb: the 64 and 32-bit ones go in together, from Debian's and RoninOS's lists alone, and
+    // what the person had before is never taken out.
+    void an_apps_addon_goes_in_and_out_in_one_go()
+    {
+        extrasReady("Inst vkbasalt (1 Debian:13 [amd64])");
+        const QString trusted = state.path() + "/trusted-lists";
+        const auto run = [this](const char *method, const QString &package) {
+            QSignalSpy finished(service, &HubService::Finished);
+            const auto w = askFor(method, package);
+            if (w->isError())
+                return w->error().name().section('.', -1);
+            QTest::qWaitFor([&] { return finished.size() == 1; }, 10000);
+            return finished.size() == 1 && finished.first().at(1).toBool() ? QStringLiteral("done") : QStringLiteral("failed");
+        };
+        QCOMPARE(run("InstallDeb", "vkbasalt"), QStringLiteral("done"));
+        QVERIFY2(aptLog().contains("-y install --no-remove -- vkbasalt vkbasalt:i386\n"), qPrintable(aptLog()));
+        for (const QString &line : aptLog().split('\n', Qt::SkipEmptyParts))
+            QVERIFY2(line.contains("Dir::State::lists=" + trusted + "/"), qPrintable(line));
+        QCOMPARE(QDir(trusted).entryList(QDir::Files), QStringList({"ours.example_InRelease", "ours.example_Packages"}));
+        QCOMPARE(text(state.path() + "/added/vkbasalt"), QStringLiteral("vkbasalt\nvkbasalt:i386\n"));
+        // out again, both
+        extrasReady("Remv vkbasalt [1]\\nRemv vkbasalt:i386 [1]", {}, dpkgHas({"vkbasalt", "vkbasalt:i386"}));
+        QCOMPARE(run("RemoveDeb", "vkbasalt"), QStringLiteral("done"));
+        QVERIFY2(aptLog().contains("-y remove -- vkbasalt vkbasalt:i386\n"), qPrintable(aptLog()));
+        QVERIFY(!QFile::exists(state.path() + "/added/vkbasalt"));
+        // the person's own: RoninHub leaves it, and with half of it theirs takes only the half it brought
+        QCOMPARE(run("RemoveDeb", "vkbasalt"), QStringLiteral("NotAnApp"));
+        extrasReady("Inst vkbasalt:i386 (1 Debian:13 [i386])", {}, dpkgHas({"vkbasalt"}));
+        QCOMPARE(run("InstallDeb", "vkbasalt"), QStringLiteral("done"));
+        QCOMPARE(text(state.path() + "/added/vkbasalt"), QStringLiteral("vkbasalt:i386\n"));
+        extrasReady("Remv vkbasalt:i386 [1]", {}, dpkgHas({"vkbasalt", "vkbasalt:i386"}));
+        QCOMPARE(run("RemoveDeb", "vkbasalt"), QStringLiteral("done"));
+        QVERIFY2(aptLog().contains("-y remove -- vkbasalt:i386\n"), qPrintable(aptLog()));
+        // something else needs it now
+        extrasReady("Inst gamescope (3 Debian:13 [amd64])");
+        QCOMPARE(run("InstallDeb", "gamescope"), QStringLiteral("done"));
+        extrasReady("Remv gamescope [3]\\nRemv their-game [1]", {}, dpkgHas({"gamescope", "their-game"}));
+        QCOMPARE(run("RemoveDeb", "gamescope"), QStringLiteral("WouldRemove"));
+        // a plugin's program isn't taken out this way
+        QCOMPARE(run("RemoveDeb", "wtype"), QStringLiteral("NotAnApp"));
+        // no list of Debian or RoninOS: nothing to install from
+        extrasReady("Inst gamescope (3 Debian:13 [amd64])");
+        QFile::remove(state.path() + "/extra-lists/ours.example_InRelease");
+        QCOMPARE(run("InstallDeb", "gamescope"), QStringLiteral("NotAvailable"));
+        QVERIFY2(aptLog().isEmpty(), qPrintable(aptLog()));
+        QFile::remove(state.path() + "/added/gamescope");
+        extrasDone();
     }
 
     // An update that would remove a program is never staged: the restart installs only upgrades.

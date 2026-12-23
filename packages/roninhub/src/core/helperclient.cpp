@@ -177,10 +177,16 @@ Job *HelperClient::restartToUpdate() { return call(QStringLiteral("RestartToUpda
 
 // Written by the helper: one file per package installed from a downloaded .deb, listing the apt
 // source files it added.
-QHash<QString, QStringList> HelperClient::installedFromFiles() const
+QHash<QString, QStringList> HelperClient::installedFromFiles() const { return records(QStringLiteral("/files")); }
+QHash<QString, QStringList> HelperClient::addedPrograms() const { return records(QStringLiteral("/added")); }
+QSet<QString> HelperClient::installedByArch() const
+{
+    return ::installedByArch(qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")));
+}
+QHash<QString, QStringList> HelperClient::records(const QString &kind) const
 {
     QHash<QString, QStringList> out;
-    const QDir dir(stateDir() + QStringLiteral("/files"));
+    const QDir dir(stateDir() + kind);
     for (const QString &name : dir.entryList(QDir::Files)) {
         QFile f(dir.filePath(name));
         QStringList sources;

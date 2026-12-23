@@ -12,7 +12,8 @@ Frame {
     title: "Package type"
     note: locked ? "Remove this copy to switch to the other type." : "Both work the same way. You can switch later."
 
-    Row {
+    readonly property bool narrow: width < 680   // one over the other: beside each other, their texts don't fit
+    Flow {
         width: parent.width
         Repeater {
             model: root.packages
@@ -22,13 +23,13 @@ Frame {
                 readonly property bool checked: root.chosen === modelData.kind
                 readonly property bool available: !root.locked || root.locked === modelData.kind
                 objectName: "option-" + modelData.kind
-                width: parent.width / 2
+                width: root.narrow ? parent.width : Math.floor(parent.width / 2)
                 height: 64
                 opacity: available ? 1 : 0.5
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData.label
                 Accessible.checked: checked
-                Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                Rectangle { visible: index > 0; width: root.narrow ? parent.width : 1; height: root.narrow ? 1 : parent.height; color: Theme.line }
                 Rectangle {
                     x: 16
                     anchors.verticalCenter: parent.verticalCenter

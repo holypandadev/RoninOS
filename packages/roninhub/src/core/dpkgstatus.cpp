@@ -80,6 +80,17 @@ QHash<QString, QString> installedDebs(const QString &statusFile)
     return out;
 }
 
+QSet<QString> installedByArch(const QString &statusFile)
+{
+    QSet<QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        const QString package = s.value(QStringLiteral("Package")), arch = s.value(QStringLiteral("Architecture"));
+        if (isInstalled(s) && !package.isEmpty())
+            out.insert(arch.isEmpty() || arch == QLatin1String("amd64") || arch == QLatin1String("all") ? package : package + QLatin1Char(':') + arch);
+    });
+    return out;
+}
+
 QSet<QString> presentDebs(const QString &statusFile)
 {
     QSet<QString> out;

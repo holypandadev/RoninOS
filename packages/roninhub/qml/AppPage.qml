@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls.Basic
 import RoninHub
 import RoninHub.Core
@@ -6,6 +7,7 @@ import RoninHub.Core
 // One app: what it is, which package type to install, and install / open / remove.
 Flickable {
     id: root
+    objectName: "appPage"
     property string appId
     signal back()
     readonly property var info: Hub.revision, Hub.app(appId)
@@ -17,14 +19,20 @@ Flickable {
         for (const p of packages) if (p.kind === kind) return p
         return packages.length ? packages[0] : {}
     }
-    readonly property var addons: Hub.revision, Hub.addons(appId)
+    readonly property bool deb: installedChosen && kind === "deb"
+    readonly property var addons: Hub.revision, deb ? Hub.programAddons(appId) : Hub.addons(appId)
     property bool allAddons: false
     readonly property int addonsShown: allAddons ? addons.length : Math.min(addons.length, 8)
     // The others are on once installed; this one has a window size and more to choose, per game.
     readonly property var launchOptions: appId !== "com.valvesoftware.Steam" ? ({}) : ({
-        "org.freedesktop.Platform.VulkanLayer.gamescope": "gamescope -- %command%"
+        "org.freedesktop.Platform.VulkanLayer.gamescope": "gamescope -W {width} -H {height} -f -- %command%"
     })
-    onAppIdChanged: { chosen = ""; allAddons = false; Hub.readAddons(appId) }
+    // gamescope draws at 1280 x 720 unless it is told this screen's size
+    function launchLine(addon) {
+        return (addon.launch || launchOptions[addon.id] || "").replace("{width}", Math.round(Screen.width * Screen.devicePixelRatio))
+                                                              .replace("{height}", Math.round(Screen.height * Screen.devicePixelRatio))
+    }
+    onAppIdChanged: { contentY = 0; chosen = ""; allAddons = false; Hub.readAddons(appId) }
     contentHeight: column.height + 8
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -144,7 +152,8 @@ Flickable {
                         id: addonRow
                         required property int index
                         readonly property var addon: root.addons[index] || {}
-                        readonly property string launch: addon.installed ? root.launchOptions[addon.id] || "" : ""
+                        readonly property string launch: addon.installed ? root.launchLine(addon) : ""
+                        readonly property string note: addon.note || (launch !== "" && !root.deb ? "With an Nvidia card, some games have problems in it." : "")
                         objectName: "addon-" + (addon.id || "")
                         width: parent.width
                         height: Math.max(60, addonText.height + 24)
@@ -154,10 +163,12 @@ Flickable {
                             x: 16
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 32 - 112
-                            spacing: 2
+                            spacing: 3
                             Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: addonRow.addon.name || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                             Text { textFormat: Text.PlainText; visible: text !== ""; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: addonRow.addon.summary || ""; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
-                            Text { objectName: "addonLaunch"; textFormat: Text.PlainText; visible: addonRow.launch !== ""; width: parent.width; wrapMode: Text.WordWrap; text: "To use it, put this in the game's launch options: " + addonRow.launch; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
+                            Text { objectName: "addonNote"; textFormat: Text.PlainText; visible: addonRow.note !== ""; width: parent.width; wrapMode: Text.WordWrap; text: addonRow.note; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
+                            Text { visible: addonRow.launch !== ""; topPadding: 6; bottomPadding: 3; textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: "For each game you want it in: Steam, the game's Properties, Launch Options"; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
+                            CopyLine { objectName: "addonLaunch"; visible: addonRow.launch !== ""; width: parent.width; line: addonRow.launch }
                         }
                         Item {
                             anchors.right: parent.right
@@ -172,7 +183,7 @@ Flickable {
                                 kind: addonRow.addon.installed ? "secondary" : "primary"
                                 text: addonRow.addon.installed ? "Remove" : "Install"
                                 Accessible.name: text + " " + (addonRow.addon.name || "")
-                                onClicked: addonRow.addon.installed ? Hub.removeAddon(root.appId, addonRow.addon.id) : Hub.installAddon(root.appId, addonRow.addon.id)
+                                onClicked: root.deb ? Hub.changeProgramAddon(root.appId, addonRow.addon.id, !addonRow.addon.installed) : addonRow.addon.installed ? Hub.removeAddon(root.appId, addonRow.addon.id) : Hub.installAddon(root.appId, addonRow.addon.id)
                             }
                             ProgressPill {
                                 anchors.fill: parent

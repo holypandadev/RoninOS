@@ -94,6 +94,10 @@ struct FakeDebs : IDebs {
     QHash<QString, QString> installed() const override { return installedList; }
     QHash<QString, QStringList> fileList;  // package -> the apt sources it added
     QHash<QString, QStringList> installedFromFiles() const override { return fileList; }
+    QHash<QString, QStringList> addedList;
+    QHash<QString, QStringList> addedPrograms() const override { return addedList; }
+    QSet<QString> archList;
+    QSet<QString> installedByArch() const override { return archList; }
     QList<SkippedSource> skipped;
     QList<SkippedSource> skippedSources() const override { return skipped; }
     QList<AptSource> sourcesList;

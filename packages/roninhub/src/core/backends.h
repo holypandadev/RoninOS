@@ -1,6 +1,7 @@
 #pragma once
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 
 #include "addons.h"
@@ -56,6 +57,9 @@ struct IDebs {
     virtual Job *installFile(const QString &path, const QString &name) = 0;  // a downloaded .deb; asks for the password
     // Packages installed that way, each with the apt source files it added (none: no updates).
     virtual QHash<QString, QStringList> installedFromFiles() const = 0;
+    // Add-ons installed from an app's page (extrapackages.h) and what came with each: those can be removed.
+    virtual QHash<QString, QStringList> addedPrograms() const { return {}; }
+    virtual QSet<QString> installedByArch() const { return {}; }   // "vkbasalt", "vkbasalt:i386"
     virtual QList<SkippedSource> skippedSources() const = 0;  // left out of the last staged batch
     // when the system last fetched apt's lists (seconds since the epoch; 0: unknown)
     virtual qint64 listsFetchedAt() const { return 0; }

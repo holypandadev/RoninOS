@@ -6,6 +6,9 @@
 // package -> version for every package dpkg reports as "install ok installed".
 QHash<QString, QString> installedDebs(const QString &statusFile);
 
+// The same packages by name and architecture as apt says them: "vkbasalt" the PC's own, "vkbasalt:i386" another.
+QSet<QString> installedByArch(const QString &statusFile);
+
 // Every package dpkg has on the system: installed, but also unpacked, half configured or half
 // installed (dpkg stopped on it). Not one with only its configuration files left (rc).
 QSet<QString> presentDebs(const QString &statusFile);

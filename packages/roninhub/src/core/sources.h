@@ -20,6 +20,11 @@ struct StoreCandidate {
 };
 StoreCandidate roninosCandidate(const QString &aptListsDir, const QString &package);
 
+// Fills `into` with links to the apt lists of the sources Debian or RoninOS signed, and no other: apt
+// told to read its lists there knows of nothing a source added by a .deb has, under any name or version.
+// False when there are none.
+bool linkTrustedLists(const QString &aptListsDir, const QString &into);
+
 // remote -> <installation>/appstream/<remote>/<arch>/active, for remotes that have AppStream data.
 QMap<QString, QString> flatpakAppstreamDirs(const QString &installationPath, const QString &arch);
 

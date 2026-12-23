@@ -12,6 +12,7 @@
 #include "notifier.h"
 #include "gpu.h"
 #include "catalog.h"
+#include "extrapackages.h"
 
 // The command that opens RoninHub on a page; in a scope of its own when systemd-run is there.
 QStringList pageLaunchCommand(const QString &page, bool haveSystemdRun);
@@ -165,6 +166,8 @@ public:
     // An installed Flatpak app's add-ons: readAddons() looks them up in the background, then revision changes.
     Q_INVOKABLE void readAddons(const QString &appId);
     Q_INVOKABLE QVariantList addons(const QString &appId) const;
+    Q_INVOKABLE QVariantList programAddons(const QString &appId) const;
+    Q_INVOKABLE void changeProgramAddon(const QString &appId, const QString &package, bool install);
     Q_INVOKABLE void installAddon(const QString &appId, const QString &addonId);
     Q_INVOKABLE void removeAddon(const QString &appId, const QString &addonId);
     // False for a .deb that is part of RoninOS (the protected list): Library offers no Remove for it.
@@ -356,6 +359,9 @@ private:
     QList<QFutureWatcher<QList<FlatpakAddon>> *> m_bringing;
     QStringList m_installedSeen;   // installedNow() at the last refresh
     QHash<QString, QString> m_installedDebs;  // store apps only
+    QHash<QString, QStringList> m_added;      // add-ons RoninHub installed as packages
+    QSet<QString> m_byArch;
+    QList<ExtraPackage> m_extras = extraPackages();
     QList<UpgradeInfo> m_upgrades;
     int m_systemUpgrades = 0;
     INotifier *m_notifier = nullptr;
