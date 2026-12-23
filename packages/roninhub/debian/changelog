@@ -28,6 +28,7 @@ roninhub (0.1.34) trixie; urgency=medium
   * An app's screenshots are loose on the page, each as wide as its picture, no
     frame or black around them; a click shows one large, and arrows go on.
   * An app opened from another app's page starts at the top.
+  * Desktop shows again which look is in use.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:56:04 -0400
 

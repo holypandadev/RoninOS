@@ -810,6 +810,22 @@ PY
   done
 }
 
+@test "DMS leaves every look as it is written, so RoninHub shows which one is in use" {
+  # 23 Dec: DMS renamed one battery setting when it started, and no card showed as the one in use
+  s=$(mktemp -d); dpkg-deb -x "$(ls "$DEBS"/dms_*_amd64.deb)" "$s"
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  t="$BATS_TEST_DIRNAME/fixtures/looks-migration-test.js"
+  c="$s/usr/share/quickshell/dms/Common"
+  d=packages/roninos-session/files/home/.config/dms/settings.json
+  run node "$t" "$c" "$d" packages/roninhub/data/looks/*/look.json
+  echo "$output"; [ "$status" -eq 0 ]
+  # and it sees one that DMS would change
+  sed 's/"lowcharging"/"theme"/' packages/roninhub/data/looks/frame/look.json > "$s/look.json"
+  run node "$t" "$c" "$d" "$s/look.json"
+  [ "$status" -eq 1 ]
+  grep -q batteryColorMode <<<"$output"
+}
+
 @test "a new account has its bin from the start, so the dock sees it fill and empty (owner 23 Dec)" {
   setup_home
   [ "$(stat -c %a "$home/.local/share/Trash" "$home/.local/share/Trash/files" "$home/.local/share/Trash/info" | sort -u)" = 700 ]
