@@ -36,6 +36,13 @@ setup() { [ -n "${SELFTEST_ISO:-}" ] || skip "set SELFTEST_ISO to a self-test IS
   for s in 1-menu 2-steps 3-menu-after-esc 5-firmware-settings; do [ -s "out/vm-secure-boot/sb-$s.png" ]; done
 }
 
+@test "a graphics driver that arrives while the splash shows gets its first order from the console, not the splash (owner 23 Dec: no signal)" {
+  run tests/vm/boot-test.sh "$SELFTEST_ISO" --late-driver --out out/vm-late-driver
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"RONINOS-LATE-DRIVER: PASS"* ]]
+}
+
 @test "a dead shell is reported as a failure" {
   run tests/vm/boot-test.sh "$SELFTEST_ISO" --break=shell --out out/vm-break-shell
   [ "$status" -eq 1 ]

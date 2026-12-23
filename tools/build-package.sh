@@ -66,7 +66,7 @@ if name in data.get("pkg", {}):
 elif name in data.get("git", {}):
     e = data["git"][name]; print("git", e["repo"], e["commit"], "-", sep="\t")
 elif name in data.get("deb", {}):
-    e = data["deb"][name]; print("deb", e["dsc"], e["sha256"], f'{e.get("rev", 1)}|{e.get("patches", "")}', sep="\t")
+    e = data["deb"][name]; print("deb", e["dsc"], e["sha256"], f'{e.get("rev", 1)}|{e.get("patches", "")}|{e.get("suite", "sid")}', sep="\t")
 elif name in data.get("files", {}):
     print("files", "-", "-", "-", sep="\t")
     for f in data["files"][name]["fetch"]:
@@ -118,7 +118,16 @@ case $kind in
     # The rebuild is <version>~roninos13+<rev>. Its patches are recorded by their sum: a change to
     # them stops the build until rev is raised, or an installed PC would see no new version and keep
     # the old build (audit 20 Dec: Hyprland's new patch stayed ~roninos13+1).
-    rev=${c%%|*}; want=${c#*|}
+    # From sid (the default) it sorts below that same version, so Debian's own takes over once it
+    # reaches trixie. With suite = "trixie" Debian already has that version there, without our patch:
+    # <version>+roninos13+<rev> sorts above it, and above its security updates (+deb13u1), which the
+    # daily check brings with the patch on.
+    IFS='|' read -r rev want suite <<<"$c"
+    case $suite in
+      sid) mark="~" ;;
+      trixie) mark="+"; [ -n "$want" ] || die "$name comes from trixie without a patch: Debian's own package does" ;;
+      *) die "bad suite '$suite' for $name in versions.toml (sid or trixie)" ;;
+    esac
     [[ $rev =~ ^[1-9][0-9]*$ ]] || die "bad rev '$rev' for $name in versions.toml"
     have=
     if compgen -G "$dir/patches/*.patch" >/dev/null; then
@@ -127,7 +136,7 @@ case $kind in
     [ "$have" = "$want" ] || die "the patches of $name changed: raise rev (now $rev) in its [deb.$name] entry in versions.toml and set patches = \"$have\""
     v=$(dpkg-parsechangelog -l "$src/debian/changelog" -S Version)
     (cd "$src" && DEBFULLNAME=holypanda.dev DEBEMAIL=239265931+holypandadev@users.noreply.github.com \
-      dch -b -v "${v}~roninos13+${rev}" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
+      dch -b -v "${v}${mark}roninos13+${rev}" -D trixie --force-distribution "Rebuilt for RoninOS on Debian 13 trixie." >/dev/null 2>&1) \
       || die "cannot add the RoninOS changelog entry to $name"
     # The entry takes the date of Debian's own, not the time of this build: the date sets
     # SOURCE_DATE_EPOCH, so the same pinned source gives the same .deb in every job (audit 9, 16 Dec:

@@ -200,6 +200,20 @@ teardown() { rm -rf "${W:-}"; }
   grep -rqx 'Theme=roninos' "$W/i" --include=plymouthd.conf
 }
 
+@test "the splash is the one that lets the console set a new graphics card's mode, in the initrd and in the system (owner 23 Dec: no signal)" {
+  # plymouthd starts in the initrd: Debian's there would take the card first even with ours in the system
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" -extract /live/filesystem.packages "$W/plist" >/dev/null 2>&1
+  for p in plymouth libplymouth5; do
+    grep -qE "^$p(:amd64)?[[:space:]].*\+roninos13\+" "$W/plist" || { grep plymouth "$W/plist"; false; }
+  done
+  initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)
+  xorriso -osirrox on -indev "$ISO" -extract "$initrd" "$W/initrd.img" >/dev/null 2>&1
+  mkdir "$W/pi"; (cd "$W/pi" && unmkinitramfs "$W/initrd.img" . >/dev/null 2>&1)
+  lib=$(find "$W/pi" -name 'libply-splash-core.so.5*' -type f | head -n1)
+  [ -n "$lib" ]
+  grep -aq 'waiting for the console to set its mode' "$lib"
+}
+
 @test "the splash draws on the EFI framebuffer: no GPU drivers or GPU firmware in the initrd" {
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
   initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)

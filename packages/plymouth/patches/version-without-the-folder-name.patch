@@ -1,0 +1,12 @@
+tools/build-package.sh builds in a folder named plymouth; upstream reads the version from its name.
+
+--- a/meson.build
++++ b/meson.build
+@@ -1,6 +1,6 @@
+ project('plymouth', 'c',
+   meson_version: '>= 0.61',
+-  version: run_command(['scripts/generate-version.sh'], check: true).stdout().strip(),
++  version: '24.004.60',
+ )
+ 
+ # Modules

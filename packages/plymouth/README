@@ -1,0 +1,2 @@
+Debian 13's own plymouth source package, rebuilt by tools/build-package.sh with one fix (patches/).
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.plymouth].

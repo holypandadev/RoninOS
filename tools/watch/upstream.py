@@ -21,7 +21,7 @@ Network errors skip an entry, never fail the check.
 import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
+        'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
 # The desktop (owner 22 Dec: it moves by itself too), each a part of its own, what goes together in one:
 # a fix release once it is SETTLE_DAYS old, a new series from its first fix release on (2.3.1, never 2.3.0).
@@ -121,8 +121,8 @@ def latest(url):
     return github_latest(url)
 
 
-def sid_version(source):
-    out = json.loads(get(f"https://api.ftp-master.debian.org/madison?package={urllib.parse.quote(source)}&s=unstable&f=json"))
+def sid_version(source, suite="unstable"):
+    out = json.loads(get(f"https://api.ftp-master.debian.org/madison?package={urllib.parse.quote(source)}&s={suite}&f=json"))
     for table in out:
         for pkg in table.values():
             for suite in pkg.values():
@@ -130,6 +130,11 @@ def sid_version(source):
                     if "source" in info.get("architectures", ["source"]) or info.get("source"):
                         return version
     return None
+
+
+def trixie_version(source):
+    """The version of a Debian source in trixie itself, whole (24.004.60-5+deb13u1)."""
+    return sid_version(source, "trixie")
 
 
 def stable_version(source):
@@ -230,14 +235,21 @@ def release_fields(release):
     return fields
 
 
-def check_sid_release(release, where):
-    """sid's index and a current one: Suite unstable, Codename sid, Valid-Until still ahead. An index
-    of another suite, or an old one served again after Debian replaced it, is a ChecksumMismatch."""
+SUITES = {"sid": "unstable", "trixie": "stable"}      # codename: suite
+
+
+def check_release(release, where, codename="sid"):
+    """The index of <codename> and a current one: its Suite and Codename, and Valid-Until still ahead.
+    An index of another suite, or an old one served again after Debian replaced it, is a
+    ChecksumMismatch. trixie's has no Valid-Until: an old one served again lists only versions trixie
+    had, so the version the check moves to is not in it and stays unpinned."""
     import datetime
     import email.utils
     f = release_fields(release)
-    if f.get("Suite") != "unstable" or f.get("Codename") != "sid":
-        raise ChecksumMismatch(f"{where}: not sid's index (Suite {f.get('Suite')}, Codename {f.get('Codename')})")
+    if f.get("Suite") != SUITES[codename] or f.get("Codename") != codename:
+        raise ChecksumMismatch(f"{where}: not {codename}'s index (Suite {f.get('Suite')}, Codename {f.get('Codename')})")
+    if codename == "trixie" and "Valid-Until" not in f:
+        return
     try:
         until = email.utils.parsedate_to_datetime(f["Valid-Until"])
     except (KeyError, TypeError, ValueError) as err:
@@ -248,27 +260,28 @@ def check_sid_release(release, where):
         raise ChecksumMismatch(f"{where}: valid only until {f['Valid-Until']}")
 
 
-def debian_dsc_sha256(url):
-    """The sha256 Debian's signed index gives for a .dsc of deb.debian.org's pool: sid's InRelease,
+def debian_dsc_sha256(url, codename="sid"):
+    """The sha256 Debian's signed index gives for a .dsc of deb.debian.org's pool: the InRelease of
+    sid (or of trixie, for a source followed there),
     signed by Debian's archive key (debian-archive-keyring.gpg beside this file, from Debian's
     debian-archive-keyring), names Sources.xz's sha256, and Sources lists the .dsc's. None for other
-    URLs. A bad signature, an index that is not sid's or no longer valid, a changed Sources.xz or a
-    .dsc sid does not list is a ChecksumMismatch."""
+    URLs. A bad signature, an index of another suite or no longer valid, a changed Sources.xz or a
+    .dsc it does not list is a ChecksumMismatch."""
     m = DEBIAN_POOL_DSC.match(url)
     if not m:
         return None
     base, comp, name = m.groups()
-    if comp not in _debian_sources:
+    if (codename, comp) not in _debian_sources:
         import lzma
         import tempfile
-        where = f"{base}/dists/sid/InRelease"
+        where = f"{base}/dists/{codename}/InRelease"
         with tempfile.TemporaryDirectory() as d:
             signed = os.path.join(d, "InRelease")
             with open(signed, "wb") as f:
                 f.write(get(where))
             verify_debian_signature(signed, os.path.join(d, "Release"), d, where)
             release = open(os.path.join(d, "Release"), encoding="utf-8", errors="replace").read()
-        check_sid_release(release, where)
+        check_release(release, where, codename)
         want, section = None, False
         for line in release.splitlines():
             if not line.startswith(" "):
@@ -277,9 +290,9 @@ def debian_dsc_sha256(url):
             f = line.split()
             if section and len(f) == 3 and f[2] == f"{comp}/source/Sources.xz":
                 want = f[0]
-        xz = get(f"{base}/dists/sid/{comp}/source/Sources.xz")
+        xz = get(f"{base}/dists/{codename}/{comp}/source/Sources.xz")
         if not want or hashlib.sha256(xz).hexdigest() != want:
-            raise ChecksumMismatch(f"{base}/dists/sid/{comp}/source/Sources.xz: not the file sid's signed index names")
+            raise ChecksumMismatch(f"{base}/dists/{codename}/{comp}/source/Sources.xz: not the file {codename}'s signed index names")
         sums = {}
         field = ""
         for line in lzma.decompress(xz).decode("utf-8", errors="replace").splitlines():
@@ -289,10 +302,10 @@ def debian_dsc_sha256(url):
                 f = line.split()
                 if len(f) == 3 and f[2].endswith(".dsc"):
                     sums[f[2]] = f[0]
-        _debian_sources[comp] = sums
-    if name not in _debian_sources[comp]:
-        raise ChecksumMismatch(f"{url}: sid's signed index does not list it")
-    return _debian_sources[comp][name]
+        _debian_sources[codename, comp] = sums
+    if name not in _debian_sources[codename, comp]:
+        raise ChecksumMismatch(f"{url}: {codename}'s signed index does not list it")
+    return _debian_sources[codename, comp][name]
 
 
 def published_sha256(url):
@@ -326,9 +339,9 @@ def published_sha256(url):
     return None
 
 
-def sha256(url):
+def sha256(url, codename="sid"):
     """The file's sha256; it must match the one published with its release (published_sha256)."""
-    want = debian_dsc_sha256(url)
+    want = debian_dsc_sha256(url, codename)
     if want is None and debian_hosted(url):
         # fail closed: a Debian source at a URL the signed index cannot vouch for is never pinned
         # on the hash of the download itself
@@ -393,7 +406,9 @@ def move_deb_entry(text, header, url, new):
         raise ChecksumMismatch(f"{nurl}: not a deb.debian.org pool URL, cannot check it against sid's signed index")
     a, b = section_span(text, header)
     body = text[a:b].replace(url, nurl)
-    body = re.sub(r'sha256 = "[0-9a-f]{64}"', f'sha256 = "{sha256(nurl)}"', body)
+    suite = re.search(r'(?m)^suite = "([a-z]+)"$', body)
+    pin = sha256(nurl, suite[1]) if suite else sha256(nurl)
+    body = re.sub(r'(?m)^sha256 = "[0-9a-f]{64}"', f'sha256 = "{pin}"', body)
     return text[:a] + body + text[b:]
 
 
@@ -562,9 +577,10 @@ def main():
         try:
             if kind == "deb":
                 have = dsc_version(e)
-                want = sid_version(e["dsc"].rsplit("/", 1)[1].split("_")[0])
+                suite = e.get("suite", "sid")
+                want = (trixie_version if suite == "trixie" else sid_version)(e["dsc"].rsplit("/", 1)[1].split("_")[0])
                 is_newer = want and want.split(":", 1)[-1] != have and newer(want.split(":", 1)[-1], have)
-                line = f"{name.strip(chr(34))} (Debian sid): {have} → {want}"
+                line = f"{name.strip(chr(34))} (Debian {suite}): {have} → {want}"
                 if is_newer:
                     text = move_deb_entry(text, header, e["dsc"], want)
             else:

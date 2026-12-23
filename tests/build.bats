@@ -387,6 +387,25 @@ cache_pkg() {
   [ -f "$OUT/deb-dummy_2.0~roninos13+2_all.deb" ]
 }
 
+@test "[deb.*] a package patched from trixie sorts above Debian's own and its security updates (23 Dec: plymouth)" {
+  # ~roninos13 sorts below the same version of Debian: the ISO or an update would take Debian's, unpatched
+  src=$(mktemp -d); echo one > "$src/one.txt"
+  s1=$(sha256sum "$src/one.txt" | cut -d' ' -f1)
+  sd=$(make_dsc "$src")
+  sum=$(cat tests/fixtures/deb-patched/patches/*.patch | sha256sum | cut -d' ' -f1)
+  printf '[files.files-dummy]\nversion = "1.0"\nfetch = [ { url = "file://%s/one.txt", sha256 = "%s", dest = "fetched/one.txt" } ]\n\n[deb.deb-patched]\nsuite = "trixie"\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\npatches = "%s"\n\n[deb.deb-dummy]\nsuite = "trixie"\ndsc = "file://%s/deb-dummy_2.0.dsc"\nsha256 = "%s"\n' "$src" "$s1" "$src" "$sd" "$sum" "$src" "$sd" > "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/files-dummy --out "$OUT"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  v=$(dpkg-deb -f "$OUT"/deb-dummy_2.0+roninos13+1_all.deb Version)
+  dpkg --compare-versions "$v" gt 2.0
+  dpkg --compare-versions "$v" gt 2.0+deb13u1
+  dpkg --compare-versions "$v" lt 2.1
+  # without a patch there is no reason to rebuild what trixie has
+  VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"without a patch"* ]]
+}
+
 @test "every [deb.*] package with patches records their sum in versions.toml" {
   python3 - <<'PY'
 import tomllib, glob, hashlib, os, sys

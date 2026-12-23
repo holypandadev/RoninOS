@@ -185,9 +185,9 @@ upstream.github_latest = lambda url: '999.0.0'
 upstream.github_releases = lambda url: []
 upstream.codeberg_latest = lambda url: '999.0'
 upstream.gnome_latest = lambda url: '${FAKE_GNOME:-999.0}'
-upstream.sid_version = lambda source: '999.0-1'
+upstream.sid_version = lambda source, suite=None: '999.0-1'
 upstream.stable_version = lambda source: '${FAKE_STABLE:-1.7.6-1~deb13u1}'
-upstream.sha256 = lambda url: 'f' * 64
+upstream.sha256 = lambda url, codename='sid': 'f' * 64
 upstream.registry_digest = lambda: 'sha256:' + 'e' * 64
 upstream.get = lambda *a, **k: b'[{\"version\": \"go1.25.999\"}, {\"version\": \"go1.99.0\"}]'
 sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
@@ -918,6 +918,41 @@ for why, text in [("another suite", release(suite="testing", codename="forky")),
                   ("expired a day ago", release(days=-1)), ("no Valid-Until", release(days=None))]:
     sign(text, "good"); check(False, why)
 sign(release(days=1), "good"); check(True, "valid one more day")
+print("ok")
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "a package patched from trixie follows trixie, not sid, and is checked against trixie's index (23 Dec: plymouth)" {
+  signed_index
+  run python3 -I - "$PWD/tools/watch" "$d" <<'PY'
+import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; from fx import *
+import os, tempfile
+def t(ok, why):
+    upstream._debian_sources.clear()
+    try:
+        assert upstream.sha256(URL, "trixie") == DSC
+    except upstream.ChecksumMismatch as e:
+        assert not ok, f"{why}: {e}"; return
+    assert ok, why
+files[f"{B}/dists/trixie/InRelease"] = "InRelease"; files[f"{B}/dists/trixie/main/source/Sources.xz"] = "Sources.xz"
+stable = dict(suite="stable", codename="trixie")
+sign(release(**stable, days=None), "good"); t(True, "trixie's, which has no Valid-Until")
+check(False, "trixie's index served as sid's")
+sign(release(), "good"); t(False, "sid's index served as trixie's")
+sign(release(**stable, days=-1), "good"); t(False, "an expired one")
+sign(release(**stable, days=None), "other"); t(False, "another key")
+# the move: trixie's version is asked for, and the pin comes from trixie's index
+asked = []
+upstream.sid_version = lambda source, suite="unstable": asked.append(suite) or "0.5-1"
+sign(release(**stable, days=None), "good"); upstream._debian_sources.clear()
+old = URL.replace("0.5-1", "0.4-1"); os.chdir(tempfile.mkdtemp()); os.environ["WATCH_ONLY"] = "xone-dkms"
+zero, one = "0" * 64, "1" * 64
+open("versions.toml", "w").write(f'[deb.xone-dkms]\nsuite = "trixie"\ndsc = "{old}"\nsha256 = "{zero}"\npatches = "{one}"\n')
+sys.argv = ["upstream.py", "versions.toml"]; upstream.main()
+got = open("versions.toml").read()
+assert asked == ["trixie"], asked
+assert URL in got and f'sha256 = "{DSC}"' in got and f'patches = "{one}"' in got, got
 print("ok")
 PY
   echo "$output"; [ "$status" -eq 0 ]
