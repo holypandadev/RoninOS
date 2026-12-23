@@ -51,6 +51,7 @@ jobs:
       kernel: ${{ steps.look.outputs.kernel }}
       branch: ${{ steps.push.outputs.branch }}
       parts: ${{ steps.push.outputs.parts }}
+      unpublished: ${{ steps.unpublished.outputs.why }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,12 +88,18 @@ jobs:
           if [ -z "$WATCH_ONLY" ]; then
             # only whether one is due: it is tried after today's other updates (the "next" job). GitHub or
             # CachyOS out of reach leaves it for the next check
-            tools/watch/kernel.py || echo "::warning::could not look for a newer kernel"
+            tools/watch/kernel.py || { echo "::warning::could not look for a newer kernel"; echo kernel >> out/update-skipped.txt; }
             [ ! -s out/kernel-next ] || echo "kernel=$(cat out/kernel-next)" >> "$GITHUB_OUTPUT"
           fi
           # what versions.toml pins by hand: apps, tools and sid rebuilds move; the desktop too, once settled
           tools/watch/upstream.py versions.toml
           { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Look whether main's packages reached people
+        id: unpublished
+        if: inputs.only == '' || inputs.only == 'republish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "why=$(tools/watch/unpublished.sh)" >> "$GITHUB_OUTPUT"
       - name: Say when Firefox is held back
         # only says it: a GitHub error here must not stop the day's candidate
         continue-on-error: true
@@ -127,7 +134,7 @@ jobs:
           fi
           t="Kernel to update"
           if [ -s out/kernel-report.md ]; then
-            { echo "The daily check moves the kernel by itself; this it cannot: change kernel/kernel.toml (or tools/base-image) in a pull request, which builds and tests the kernel."
+            { echo "The daily check moves the kernel by itself, and this has kept it from doing so for too long. People keep the kernel they have, which works; look at whether what is missing fixes a security problem."
               echo; cat out/kernel-report.md; } > out/kernel-issue.md
             tools/issue.sh open "$t" out/kernel-issue.md
           elif [ -e out/kernel-report.md ]; then
@@ -138,15 +145,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ONLY: ${{ inputs.only }}
+          UNPUBLISHED: ${{ steps.unpublished.outputs.why }}
         run: |
+          if git diff --quiet && [ -n "$UNPUBLISHED" ]; then   # with something new, that candidate takes it along
+            echo "- main again: $UNPUBLISHED" > out/watch.md; echo republish > out/watch-parts
+          fi
           echo "parts=$(paste -sd, out/watch-parts)" >> "$GITHUB_OUTPUT"
-          if git diff --quiet; then echo "Nothing new." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if git diff --quiet && [ -z "$UNPUBLISHED" ]; then echo "Nothing new." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
           # only on the main this check started from: a merge meanwhile means nothing is tried today
           BASE=$(git rev-parse HEAD) BRANCH="watch/$(date -u +%Y%m%d)-${GITHUB_RUN_ID}${ONLY:+-$ONLY}" \
             REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             tools/watch/push-candidate.sh > out/push.txt
           cat out/push.txt
           grep -h '^branch=' out/push.txt >> "$GITHUB_OUTPUT" || cat out/push.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Settle the issue of what was held back, once nothing waits
+        # each part that failed was published on its own since: the check looked at everything and there is
+        # nothing newer than what people have
+        if: inputs.only == '' && steps.push.outputs.parts == ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -e out/firefox-trusted ] && [ ! -s out/upstream-skipped.txt ] && [ ! -s out/upstream-report.md ] \
+             && [ ! -s out/update-skipped.txt ] && [ ! -s out/kernel-next ]; then
+            tools/issue.sh close "Update held back: a new version failed the daily check" \
+              "Nothing waits any more: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
       - name: Settle the issue of a check that stopped early
         # this one ran to the end
         continue-on-error: true
@@ -202,6 +227,8 @@ jobs:
       actions: write
       issues: write
       statuses: write
+    outputs:
+      commit: ${{ steps.move.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,6 +236,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Move main to the tested candidate and publish
+        id: move
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.detect.outputs.branch }}
@@ -220,6 +248,8 @@ jobs:
   publish:
     needs: release
     uses: ./.github/workflows/publish.yml
+    with:
+      commit: ${{ needs.release.outputs.commit }}
     permissions:
       contents: write
       actions: read
@@ -289,6 +319,7 @@ jobs:
           QUEUE: ${{ inputs.queue }}
           PARTS: ${{ needs.detect.outputs.parts }}
           KERNEL: ${{ needs.detect.outputs.kernel }}
+          UNPUBLISHED: ${{ needs.detect.outputs.unpublished }}
           # a failed release is no part's fault (hold says why): only a failed test splits the parts
           RESULT: ${{ (needs.detect.result == 'failure' || needs.iso.result == 'failure' || needs.tests.result == 'failure') && 'failure' || 'success' }}
         run: |

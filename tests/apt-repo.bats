@@ -401,6 +401,40 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   [ "$status" -ne 0 ]
 }
 
+@test "after a publish that was cut short, the next one keeps the batch people had, and nothing goes back to a draft" {
+  # rehearsal 29 Dec: a publish killed while it uploaded left a draft, and one killed before marking its batch
+  # left that batch. The next publish kept the newest of them and deleted the one people had until then
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/gh" <<SH
+#!/bin/sh
+echo "\$*" >> "$BATS_TEST_TMPDIR/calls"
+case "\$*" in
+  *'release view'*) echo roninos-1.0-iso ;;
+  *'release list'*) case "\$*" in *--exclude-drafts*) ;; *) echo batch-20261229-3 ;; esac
+                    printf '%s\n' sources \$FULL batch-20261228-1 batch-20261227-1 ;;
+esac
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"; export PATH="$BATS_TEST_TMPDIR/bin:$PATH" FULL="batch-20261229-4 batch-20261229-2"
+  run tools/prune-batches.sh holypandadev/RoninOS batch-20261229-4 batch-20261228-1
+  echo "$output"; cat "$BATS_TEST_TMPDIR/calls"; [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^release delete \([^ ]*\) .*/\1/p' "$BATS_TEST_TMPDIR/calls" | sort | xargs)" = "batch-20261227-1 batch-20261229-2 batch-20261229-3" ]
+  # a draft has no tag, and asking to clean it up fails
+  ! grep 'release delete batch-20261229-3 ' "$BATS_TEST_TMPDIR/calls" | grep -q -- --cleanup-tag || false
+  # not told which one people had: the newest that is not a draft
+  : > "$BATS_TEST_TMPDIR/calls"; FULL=batch-20261229-4 run tools/prune-batches.sh holypandadev/RoninOS batch-20261229-4
+  [ "$(sed -n 's/^release delete \([^ ]*\) .*/\1/p' "$BATS_TEST_TMPDIR/calls" | sort | xargs)" = "batch-20261227-1 batch-20261229-3" ]
+  # the list without drafts comes back empty, with no error: the batch people had stays all the same
+  sed -i 's/\*--exclude-drafts\*) ;;/*--exclude-drafts*) exit 0 ;;/' "$BATS_TEST_TMPDIR/bin/gh"
+  : > "$BATS_TEST_TMPDIR/calls"; run tools/prune-batches.sh holypandadev/RoninOS batch-20261229-4 batch-20261228-1
+  [ "$status" -eq 0 ]
+  ! grep -q '^release delete batch-20261228-1 ' "$BATS_TEST_TMPDIR/calls" || false
+  sed -i 's/\*--exclude-drafts\*) exit 0 ;;/*--exclude-drafts*) ;;/' "$BATS_TEST_TMPDIR/bin/gh"
+  # the new batch taken down: "latest" goes back to a whole one
+  FULL="" run tools/keep-batch-latest.sh holypandadev/RoninOS
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -qx 'release edit batch-20261228-1 -R holypandadev/RoninOS --latest' "$BATS_TEST_TMPDIR/calls"
+}
+
 @test "batches are named by the UTC time they are published, so a later one always sorts after" {
   grep -q 'tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"' .github/workflows/publish.yml
   ! grep -q 'GITHUB_RUN_NUMBER' .github/workflows/publish.yml || false
@@ -696,6 +730,9 @@ EOS
   grep -q '^upload carried.txt$' "$CALLS"
   latest=$(grep -n '^release edit batch-20261221-2 .*--latest' "$CALLS" | cut -d: -f1)
   [ -n "$up" ]; [ -n "$latest" ]; [ "$up" -lt "$latest" ]
+  # the clean-up keeps the batch people had, not a newer one that was never marked latest
+  grep -q '^release delete batch-20261221-9 ' "$CALLS"
+  ! grep -q '^release delete batch-20261221-1 ' "$CALLS" || false
   # a batch before with no carried.txt (every one published before carrying) and a file it lists that
   # can't be fetched: published all the same, that file left out and said
   carry_pkg "$d/b3" 3; rm -f "$s/batch-20261221-1/carried.txt" "$s"/batch-20261221-1/roninos-carry-test_1_all.deb; : > "$CALLS"

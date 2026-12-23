@@ -8,7 +8,8 @@ set -euo pipefail
 repo=${1:?owner/repo}
 latest=$(gh release view -R "$repo" --json tagName -q .tagName 2>/dev/null || true)
 [[ $latest =~ ^batch-[0-9]{8}-[0-9]+$ ]] && { echo "latest is $latest"; exit 0; }
-newest=$(gh release list -R "$repo" --limit 200 --json tagName -q '.[].tagName' \
+# (not a draft: a publish that was cut short left it, with part of its files)
+newest=$(gh release list -R "$repo" --limit 200 --exclude-drafts --json tagName -q '.[].tagName' \
   | grep -E '^batch-[0-9]{8}-[0-9]+$' | sort -t- -k2,2n -k3,3n | tail -n 1)
 [ -n "$newest" ] || { echo "keep-batch-latest: no package batch to mark latest" >&2; exit 1; }
 gh release edit "$newest" -R "$repo" --latest

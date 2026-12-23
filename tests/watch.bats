@@ -222,12 +222,12 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
 
 @test "what the daily check cannot do for the kernel by itself is said: a release CachyOS lacks, a series that ended" {
   d=$(mktemp -d); cat > "$d/t.py" <<'PY'
-import sys, json; sys.path.insert(0, 'tools/watch'); import upstream as u
+import sys, json, time; sys.path.insert(0, 'tools/watch'); import upstream as u
 open(sys.argv[1] + '/k', 'w').write('[linux]\nversion = "7.3.10"\n[cachyos]\ntag = "cachyos-7.3.10-1"\n')
-def look(tags, org):
+def look(tags, org, days=11):
     def get(url, accept=None):
         if 'kernel.org' in url:
-            return json.dumps({'releases': [{'version': v, 'iseol': e} for v, e in org]}).encode()
+            return json.dumps({'releases': [{'version': v, 'iseol': e, 'released': {'timestamp': time.time() - days * 86400}} for v, e in org]}).encode()
         return json.dumps([{'tag_name': t} for t in tags]).encode()
     u.get = get
     return u.kernel_report(sys.argv[1] + '/k')
@@ -235,7 +235,9 @@ now = ['cachyos-7.4.0-1', 'cachyos-7.3.10-1', 'cachyos-6.18.70-1', 'cachyos-7.4-
 assert look(now, [('7.4', False), ('7.3.10', False), ('6.18.70', False), ('next-20261221', False)]) == []
 # a newer one comes in by itself (tools/watch/kernel.py): nothing for a person
 assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == []
-assert look(now, [('7.3.11', False)]) == ['kernel: kernel.org has 7.3.11; RoninOS takes it when its patches for it are out (pinned: 7.3.10)']
+assert look(now, [('7.3.11', False)]) == ["kernel: kernel.org has had 7.3.11 for more than 10 days and its patches are still not out; it comes in by itself once they are (pinned: 7.3.10)"]
+# only days old, there is nothing for a person to do (issue 90, 23 Dec: it asked for a pull request)
+assert look(now, [('7.3.11', False)], days=2) == []
 assert look(now, [('7.3.10', True)]) == look(now, [('7.4.1', False)]) == ['kernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.10)']
 # ended, and the next one is on its way in
 assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', True)]) == []
@@ -304,6 +306,110 @@ for bad in ([], {'error': 'x'}, [{'libadwaita-1': {'stable': {'1.8.rc1-1': {}, '
   [ -z "$(tools/watch/next-part.sh '' '' "$p" success)" ]
   printf 'nvidia\n' > "$p"
   [ -z "$(tools/watch/next-part.sh '' '' "$p" failure)" ]
+}
+
+@test "main's packages that never reached people go out first when the candidate that would have taken them fails" {
+  p=$(mktemp); next() { UNPUBLISHED=$1 tools/watch/next-part.sh "$2" "$3" "$p" "$4"; }
+  printf 'nvidia\nuv\n' > "$p"
+  [ "$(next why '' '' failure)" = "republish nvidia,uv" ]
+  [ -z "$(next why '' '' success)" ]          # it took them along
+  printf 'nvidia\n' > "$p"; [ "$(next why '' '' failure)" = "republish " ]
+  printf 'republish\n' > "$p"; [ -z "$(next why '' '' failure)" ]     # itself: the next check tries again
+}
+
+# a clone of a main that is <hours> old, whose batch says it is of <commit | none>
+published_from() { # <hours> <what the commit after changes>
+  r=$(mktemp -d); trunk=main; git init -q -b "$trunk" "$r/o"; mkdir "$r/bin"
+  c() { GIT_COMMITTER_DATE="@$(( $(date +%s) - $1 * 3600 )) +0000" git -C "$r/o" -c user.name=t -c user.email=t@t commit -q -m x; }
+  mkdir -p "$r/o/packages" "$r/o/docs"; echo 1 > "$r/o/packages/a"; echo 1 > "$r/o/docs/a"; git -C "$r/o" add -A; c 90
+  first=$(git -C "$r/o" rev-parse HEAD)
+  echo 2 > "$r/o/$2/a"; git -C "$r/o" add -A; c "$1"
+  git clone -q --depth=1 "file://$r/o" "$r/w"      # as the workflow's checkout: no history
+  printf '#!/bin/sh\n[ -e "%s/notes" ] || exit 1\ncat "%s/notes"\n' "$r" "$r" > "$r/bin/gh"; chmod +x "$r/bin/gh"
+}
+unpublished() { (cd "$r/w" && PATH="$r/bin:$PATH" GITHUB_REPOSITORY=o/r "$BATS_TEST_DIRNAME/../tools/watch/unpublished.sh" 2>/dev/null); }
+
+@test "a publish that failed after main moved is seen by the next check, not left for a person (review 23 Dec)" {
+  published_from 7 packages
+  echo "RoninOS package batch x. Packages of commit $first" > "$r/notes"
+  [ "$(unpublished)" = "the published batch is of ${first:0:7}, and the packages changed since" ]
+  # main's own batch is out
+  echo "Packages of commit $(git -C "$r/o" rev-parse HEAD)" > "$r/notes"; [ -z "$(unpublished)" ]
+  # one from before batches said it
+  echo "RoninOS package batch x." > "$r/notes"; [ -n "$(unpublished)" ]
+  # GitHub not answering is no answer
+  rm "$r/notes"; run unpublished; [ "$status" -eq 0 ]; [ -z "$output" ]
+  # its own publish may still be running
+  published_from 1 packages; echo "Packages of commit $first" > "$r/notes"; [ -z "$(unpublished)" ]
+  # nothing that makes a package changed: there is nothing to publish
+  published_from 7 docs; echo "Packages of commit $first" > "$r/notes"; [ -z "$(unpublished)" ]
+}
+
+@test "main published again is a candidate like any other: an empty commit on it, built, tested and published" {
+  python3 -I - <<'PY'
+import re
+w = open('.github/workflows/watch.yml').read()
+step = lambda name: re.search(r'      - name: ' + re.escape(name) + r'\n(.*?)(?=\n      - |\n  \S|\Z)', w, re.S).group(1)
+look, put = step("Look whether main's packages reached people"), step('Put them on a candidate branch')
+assert 'tools/watch/unpublished.sh' in look and "inputs.only == '' || inputs.only == 'republish'" in look
+assert 'UNPUBLISHED: ${{ steps.unpublished.outputs.why }}' in put
+assert 'UNPUBLISHED: ${{ needs.detect.outputs.unpublished }}' in step('Try the next part on its own')
+# every batch says its commit, or the check would publish the same one for ever
+p = open('.github/workflows/publish.yml').read()
+assert 'SOURCE_COMMIT: ${{ inputs.commit || github.event.workflow_run.head_sha }}' in p
+assert 'commit: ${{ needs.release.outputs.commit }}' in w and 'commit: ${{ steps.move.outputs.commit }}' in w
+PY
+  grep -q 'Packages of commit $SOURCE_COMMIT' tools/publish-apt.sh
+  # the step as written, with nothing new and with main waiting
+  body=$(sed -n '/- name: Put them on a candidate branch/,/- name: Settle the issue of what was held back/p' .github/workflows/watch.yml | sed -n '/run: |/,$p' | sed '1d;$d' | sed 's/^          //')
+  r=$(mktemp -d); trunk=main; git init -q --bare -b "$trunk" "$r/o.git"; git init -q -b "$trunk" "$r/w"
+  mkdir -p "$r/w/tools/watch" "$r/w/out"; cp tools/watch/push-candidate.sh "$r/w/tools/watch/"; echo out > "$r/w/.gitignore"; git -C "$r/w" add -A
+  git -C "$r/w" -c user.name=t -c user.email=t@t commit -q -m base; base=$(git -C "$r/w" rev-parse HEAD)
+  git --git-dir="$r/o.git" fetch -q "$r/w" "+$base:refs/heads/$trunk"
+  body=${body//https:\/\/x-access-token:\$\{GH_TOKEN\}@github.com\/\$\{GITHUB_REPOSITORY\}.git/$r/o.git}
+  put() { : > "$r/out"; : > "$r/w/out/watch-parts"; (cd "$r/w" && env UNPUBLISHED="$1" ONLY= GH_TOKEN=x GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 GITHUB_OUTPUT="$r/out" GITHUB_STEP_SUMMARY="$r/sum" bash -e -c "$body"); }
+  put ""; ! grep -q '^branch=' "$r/out" || false
+  put "the published batch is of abc"; cat "$r/out"
+  grep -qx 'parts=republish' "$r/out"
+  b=$(sed -n 's/^branch=//p' "$r/out"); [ -n "$b" ]
+  [ "$(git --git-dir="$r/o.git" rev-parse "$b^")" = "$base" ]
+  git --git-dir="$r/o.git" diff --quiet "$base" "$b"
+}
+
+@test "Hyprland's libraries of a new series: it, its plugins and roninos-snap are built again, each with a version of its own" {
+  fake_tree; mkdir -p "$t/packages/roninos-snap/debian"
+  cp packages/roninos-snap/debian/{control,changelog} "$t/packages/roninos-snap/debian/"; cp tools/watch/upstream.py "$t/tools/watch/"
+  sed -n '/^\[deb.hyprland\]/,/^rev/p;/^\[deb.hyprland-plugins\]/,/^rev/p' versions.toml >> "$t/versions.toml"
+  l='http://d/libaquamarine-dev_0.16.0-3%7ebpo13%2b1_amd64.deb 11 0.16.0-3~bpo13+1'
+  printf '# gate\nhttp://x/libfoo_1.0_amd64.deb 11 1.0\n%s\n' "$l" > "$t/mirror/backports.list"
+  git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm hypr
+  moves() { # <the library's new line>
+    printf '#!/bin/sh\nr=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)\nprintf "# gate\\nhttp://x/libfoo_2.0_amd64.deb 11 2.0\\n%%s\\n" "%s" > "$r/mirror/backports.list"\n' "$1" > "$t/tools/stack/make-list.sh"
+    git -C "$t" checkout -q -- mirror packages versions.toml
+    run env WATCH_ONLY=backports "$t/tools/watch/update.sh" "$t"; echo "$output"; [ "$status" -eq 0 ]
+    revs=$(sed -n 's/^rev = //p' "$t/versions.toml" | xargs); snap=$(dpkg-parsechangelog -l "$t/packages/roninos-snap/debian/changelog" -S Version)
+  }
+  was=$(sed -n 's/^rev = //p' "$t/versions.toml" | xargs); old=$(dpkg-parsechangelog -l packages/roninos-snap/debian/changelog -S Version)
+  read -r h p <<<"$was"
+  # a fix of the same series keeps the plugins' ABI: nothing to do
+  moves "${l//0.16.0/0.16.1}"; [ "$revs $snap" = "$was $old" ]
+  moves "${l//0.16.0/0.17.0}"; [ "$revs" = "$((h + 1)) $((p + 1))" ]; dpkg --compare-versions "$snap" gt "$old"
+  cmp packages/roninos-snap/debian/control "$t/packages/roninos-snap/debian/control"
+}
+
+@test "Go moves to a new series at its first fix release: the older ones stop getting fixes" {
+  go() { python3 -I - "$1" "$2" <<'PY'
+import sys; sys.path.insert(0, 'tools/watch'); import upstream as u, re
+src = open('tools/watch/upstream.py').read()
+have, rel = sys.argv[1], sys.argv[2].split()
+cands = [v for v in rel if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v) and u.ripe(have, v)]
+assert 'cands = [v for v in rel if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", v) and ripe(have, v)]' in src
+print(max(cands, key=u.vkey) if cands else have)
+PY
+  }
+  [ "$(go 1.27.5 '1.28.0 1.27.7')" = 1.27.7 ]
+  [ "$(go 1.27.5 '1.28 1.27.7')" = 1.27.7 ]
+  [ "$(go 1.27.5 '1.28.1 1.27.7')" = 1.28.1 ]
 }
 
 @test "the daily check is scheduled three times a day, hours apart, and goes on with the queued parts" {
@@ -744,6 +850,14 @@ SH
   : > "$d/out/upstream-skipped.txt"
   (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=6 bash -e -c "$step")
   [ -e "$b/closed-3" ]
+  # "Update held back": only when every part was looked at and nothing newer waits
+  echo x > "$b/body"; PATH="$b:$PATH" GH_REPO=o/r tools/issue.sh open "Update held back: a new version failed the daily check" "$b/body" >/dev/null
+  held=$(ls "$b/issues" | sort -n | tail -n 1)
+  step=$(sed -n '/- name: Settle the issue of what was held back/,/- name: Settle the issue of a check/p' .github/workflows/watch.yml | sed -n '/run: |/,$p' | sed '1d;$d' | sed 's/^          //')
+  settle() { (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=6 bash -e -c "$step"); }
+  : > "$d/out/firefox-trusted"; echo cachyos-7.3.11-1 > "$d/out/kernel-next"; settle; [ ! -e "$b/closed-$held" ]
+  rm "$d/out/kernel-next"; echo nvidia > "$d/out/update-skipped.txt"; settle; [ ! -e "$b/closed-$held" ]
+  : > "$d/out/update-skipped.txt"; settle; [ -e "$b/closed-$held" ]
   # a release that moved main
   r=$(mktemp -d); trunk=main
   git init -q --bare -b "$trunk" "$r/o.git"; git init -q -b "$trunk" "$r/w"; cd "$r/w"

@@ -4,7 +4,7 @@
 # GitHub refuses a branch that changes a workflow file: nothing is pushed, nothing fails, and the
 # next check starts from the new main (audit 2026-12-16).
 #   env: BASE (the commit of main the check started from), BRANCH, REMOTE (URL with its token).
-# Commits the staged and changed files with out/watch.md as the message; prints branch=<name> when
+# Commits the staged and changed files (none, when main itself is published again) with out/watch.md as the message; prints branch=<name> when
 # it pushed one.
 set -euo pipefail
 # one check runs at a time (concurrency group "watch"): any watch/ branch left by an earlier one
@@ -20,6 +20,6 @@ if [ "$now" != "$BASE" ]; then
 fi
 msg=$(printf 'Update the tested system packages\n\n%s\n' "$(cat out/watch.md 2>/dev/null || true)")
 git -c user.name=holypanda.dev -c user.email=239265931+holypandadev@users.noreply.github.com \
-  commit -qa -m "$msg"
+  commit -qa --allow-empty -m "$msg"
 git push -q "$REMOTE" "HEAD:refs/heads/$BRANCH"
 echo "branch=$BRANCH"

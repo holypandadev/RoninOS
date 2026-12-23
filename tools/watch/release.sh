@@ -23,6 +23,7 @@ git push -q "$REMOTE" HEAD:refs/heads/main || {
   git push -q "$REMOTE" --delete "refs/heads/$BRANCH"
   exit 1
 }
+[ -z "${GITHUB_OUTPUT:-}" ] || echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 # main has moved: from here on nothing may fail this step, or the publish that follows would not run
 # (eighth audit, 16 Dec). What cannot be done is said, and a later check or a person finishes it.
 git push -q "$REMOTE" --delete "refs/heads/$BRANCH" \
