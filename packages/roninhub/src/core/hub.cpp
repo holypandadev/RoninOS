@@ -840,8 +840,8 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
     else {
         keeps = QStringLiteral("Its settings in your home folder stay.");
         const QStringList sources = m_debs ? m_debs->installedFromFiles().value(id) : QStringList{};
-        const QStringList shipped = shippedSources(id);   // these go with the package (RemoveDeb purges it)
-        if (std::any_of(sources.begin(), sources.end(), [&](const QString &s) { return !shipped.contains(s); }))
+        const QStringList gone = sourcesGoneWith(id);   // RemoveDeb takes these too
+        if (std::any_of(sources.begin(), sources.end(), [&](const QString &s) { return !gone.contains(s); }))
             keeps += QStringLiteral(" The app source it added stays. You can remove it in Library, under App sources.");
     }
     // Firefox comes as RoninOS's web browser: without it, links open nowhere until another one is in

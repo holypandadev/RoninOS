@@ -14,7 +14,10 @@ struct VendorApp {
 };
 QList<VendorApp> vendorApps();
 
-// The apt source files `package` ships as its own configuration (dpkg's conffiles). `remove` leaves
-// them behind while the key that signs them goes with the package, and from then on every check for
-// updates complains (Valve's steam-stable.list): such a package is purged.
-QStringList shippedSources(const QString &package);
+bool isVendorPackage(const QString &package);
+
+// The apt source files that go when `package` is removed. dpkg's `remove` leaves the ones shipped as
+// configuration, while the key that signs them goes with the package's files, and from then on every
+// check for updates complains (Valve's steam-stable.list). A maker's package of the list above is
+// purged; for any other only the source goes, as a purge may delete data it keeps in /var/lib.
+QStringList sourcesGoneWith(const QString &package);
