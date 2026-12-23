@@ -145,6 +145,18 @@ ask_check() {   # <roninos-install-check to use>
   [ "$output" = "$(printf '/dev/sda1\n/dev/dm-0\n/mnt/a b/swapfile')" ]
 }
 
+@test "a swap file that cannot be found any more does not stop the install, nor say it failed" {
+  f="$B/roninos-install"
+  printf 'Filename Type Size Used Priority\n/gone/x/swapfile file 1 0 -1\n/dev/sda1 partition 1 0 -2\n' > "$M/swaps"
+  mkdir "$M/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$M/bin/findmnt"; printf '#!/bin/sh\necho /dev/sda1\n' > "$M/bin/lsblk"; chmod +x "$M/bin"/*
+  fn=$(sed -n '/^swap_on_disk() {/,/^}/p' "$f")
+  # as in the script: with its ERR trap, which functions and subshells inherit
+  run env PATH="$M/bin:$PATH" RONINOS_SWAPS="$M/swaps" bash -c "set -Eeuo pipefail; trap 'echo FAILED; exit 1' ERR; disk=/dev/sda; $fn"$'\nswap_on_disk | cat; echo after'
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '/dev/sda1\nafter')" ]
+}
+
 @test "the log says how long each step took" {
   fn=$(sed -n '/^t0=/,/^}/p' "$B/roninos-install")
   run bash -c "$fn"$'\nstep first; sleep 0.3; step second; step ""'
