@@ -1,9 +1,10 @@
 """The installer's own pieces: logo, step dots, choice lists, cards, the split bar and the progress line."""
 import os
+import re
 
 from rich.table import Table
 from rich.text import Text
-from textual import events
+from textual import _xterm_parser, events
 from textual.binding import Binding
 from textual.message import Message
 from textual.reactive import reactive
@@ -21,6 +22,22 @@ LINE = "#2e2e2e"
 GREEN = "#4ade80"
 AMBER = "#e0b341"
 WINDOWS_BLUE = "#2b3a55"
+
+
+def _read_a_pointer_outside_the_screen() -> None:
+    """foot reports a pointer on another monitor at negative coordinates. Textual doesn't know those
+    reports and types them, as text, in the search box: here they count as the nearest edge."""
+    _xterm_parser._re_mouse_event = re.compile(r"^\x1b\[(<?[\d;-]+[mM]|M...)\Z")
+    read = _xterm_parser.XTermParser.parse_mouse_code
+
+    def parse_mouse_code(self, code):
+        return read(self, re.sub(r";-\d+", ";1", code))
+
+    _xterm_parser.XTermParser.parse_mouse_code = parse_mouse_code
+
+
+_read_a_pointer_outside_the_screen()
+
 
 def image_method() -> str:
     """How this terminal draws pictures: "sixel" (foot, the USB installer), "tgp" (kitty) or "" (none).

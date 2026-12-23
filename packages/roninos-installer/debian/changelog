@@ -1,3 +1,9 @@
+roninos-installer (0.1.24) trixie; urgency=medium
+
+  * The mouse on another monitor no longer writes odd text in the installer.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 12:06:19 -0400
+
 roninos-installer (0.1.23) trixie; urgency=medium
 
   * Both Nvidia drivers are installed from the USB stick, already built:
