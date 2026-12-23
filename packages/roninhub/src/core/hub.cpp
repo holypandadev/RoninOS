@@ -160,6 +160,24 @@ QString desktopName(const QString &file)
     return {};
 }
 
+// The icon a package's launcher names, as the desktop shows it.
+QString launcherIcon(const QString &package)
+{
+    const QString launcher = debDesktopFile(package);
+    return launcher.isEmpty() ? QString()
+                              : iconFile(readDesktopEntry(launcher).icon, QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation));
+}
+
+// The store's icon; for an installed RoninOS app it has none for, the launcher's.
+QString iconOf(const AppEntry &e)
+{
+    if (e.iconPath.isEmpty())
+        for (const auto &p : e.packages)
+            if (p.kind == AppPackage::Deb && p.installed)
+                return launcherIcon(p.ref);
+    return e.iconPath;
+}
+
 } // namespace
 
 Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
@@ -456,7 +474,7 @@ AppListModel::Row Hub::rowFor(const AppEntry &e) const
     r.appId = e.id;
     r.name = e.name;
     r.summary = e.summary;
-    r.icon = e.iconPath;
+    r.icon = iconOf(e);
     r.addon = e.isAddon;
     for (const auto &p : e.packages) {
         r.kinds << kindName(p.kind);
@@ -553,7 +571,7 @@ void Hub::rebuildLibrary()
         r.name = name.isEmpty() ? desktopName(debDesktopFile(pkg)) : name;
         if (r.name.isEmpty())
             r.name = pkg;
-        r.icon = icon;
+        r.icon = icon.isEmpty() ? launcherIcon(pkg) : icon;
         r.kind = QStringLiteral("deb");
         r.kinds = {r.kind};
         r.version = m_installedDebs.value(pkg);
@@ -574,7 +592,7 @@ void Hub::rebuildLibrary()
         AppListModel::Row r;
         r.appId = pkg;
         r.name = launcher.name.isEmpty() ? pkg : launcher.name;
-        r.icon = iconFile(launcher.icon, QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation));
+        r.icon = launcherIcon(pkg);
         r.kind = QStringLiteral("deb");
         r.kinds = {r.kind};
         r.version = m_installedDebs.value(pkg);
@@ -667,7 +685,7 @@ QVariantMap Hub::app(const QString &id) const
         {QStringLiteral("description"), e->description},
         {QStringLiteral("developer"), e->developer},
         {QStringLiteral("license"), e->license},
-        {QStringLiteral("icon"), e->iconPath},
+        {QStringLiteral("icon"), iconOf(*e)},
         {QStringLiteral("categories"), e->storeCategories},
         {QStringLiteral("isAddon"), e->isAddon},
         {QStringLiteral("packages"), packages},

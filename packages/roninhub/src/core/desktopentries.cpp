@@ -80,7 +80,8 @@ QString iconFile(const QString &icon, const QStringList &dataDirs)
         return {};
     if (QFileInfo(icon).isAbsolute())
         return QFileInfo::exists(icon) ? icon : QString();
-    static const QStringList sizes = {QStringLiteral("scalable"), QStringLiteral("256x256"), QStringLiteral("128x128"),
+    static const QStringList sizes = {QStringLiteral("scalable"), QStringLiteral("256x256"), QStringLiteral("512x512"),
+                                      QStringLiteral("1024x1024"), QStringLiteral("128x128"),
                                       QStringLiteral("96x96"), QStringLiteral("64x64"), QStringLiteral("48x48"), QStringLiteral("32x32")};
     for (const QString &dir : dataDirs) {
         for (const QString &size : sizes)

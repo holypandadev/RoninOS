@@ -242,6 +242,13 @@ private slots:
         QCOMPARE(iconFile("com.discordapp.Discord", dataDirs()), QStringLiteral(FIXTURES "/icons/hicolor/48x48/apps/com.discordapp.Discord.png"));
         QCOMPARE(iconFile("dev.zed.Zed", dataDirs()), QStringLiteral(FIXTURES "/icons/hicolor/scalable/apps/dev.zed.Zed.svg"));
         QCOMPARE(iconFile("no-such-icon", dataDirs()), QString());
+        // Zed installs its icon only in the largest sizes (owner's PC, 23 Dec: a letter in its place)
+        QTemporaryDir data;
+        for (const char *size : {"1024x1024", "512x512"}) {
+            const QString path = data.path() + "/icons/hicolor/" + size + "/apps/zed.png";
+            writeText(path, "png");
+            QCOMPARE(iconFile("zed", {data.path()}), path);
+        }
         QCOMPARE(iconFile(FIXTURES "/icons/hicolor/scalable/apps/dev.zed.Zed.svg", {}), QStringLiteral(FIXTURES "/icons/hicolor/scalable/apps/dev.zed.Zed.svg"));
         PcSettings s(&cmd, home.path(), dataDirs());
         s.addStartupApp("com.discordapp.Discord");

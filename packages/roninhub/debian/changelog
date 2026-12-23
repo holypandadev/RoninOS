@@ -13,8 +13,10 @@ roninhub (0.1.33) trixie; urgency=medium
     stay when reading the store's list again fails.
   * Lists keep their place when an app is installed or removed, and search
     results say at once what is installed.
+  * Library shows the icons of Zed, NVIDIA X Server Settings and RoninHub
+    itself instead of a letter.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:37:42 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:41:22 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 
