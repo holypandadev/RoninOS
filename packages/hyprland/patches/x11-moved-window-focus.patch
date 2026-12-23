@@ -1,0 +1,110 @@
+Description: a window moved to another desktop keeps its place and the keyboard
+ Moved to another desktop or screen, a window with its corner over the screen's edge (a game's
+ borderless window) was moved twice and ended up between two screens: the layout takes the corner
+ for the screen the window comes from. And the desktop it goes to first gave the focus to the
+ window it had: an X11 app such as Steam then takes the keyboard a moment later, when the game has
+ the focus again, and Hyprland did not give it back (focusWindow() does nothing for the window it
+ has as focused). Owner's PC, 23 Dec: a game moved to another desktop stopped getting keys.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/config/shared/actions/ConfigActions.cpp
++++ b/src/config/shared/actions/ConfigActions.cpp
+@@ -429,6 +429,8 @@
+         else if (POLDWS->type() == Workspace::eWorkspaceType::SPECIAL)
+             POLDWS->m_monitor.lock()->setSpecialWorkspace(nullptr);
+ 
++        // RoninOS: the desktop opens with this window focused, not first with the one it had
++        ws->rememberFocusedWindow(window);
+         pMonitor->changeWorkspace(ws);
+ 
+         Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_KEYBIND);
+@@ -439,7 +441,10 @@
+ }
+ 
+ ActionResult Actions::moveToWorkspace(const std::string& ws, bool silent, std::optional<PHLWINDOW> w) {
+-    const auto WORKSPACE = findOrCreateWorkspace(ws, false);
++    // RoninOS: "the next desktop" is the one after the window's, on the window's screen: the mouse may be on another
++    const auto WINDOW    = xtract(w);
++    const auto MONITOR   = WINDOW ? WINDOW->m_monitor.lock() : nullptr;
++    const auto WORKSPACE = findOrCreateWorkspace(State::Workspace::resolver()->getWorkspaceTargetFromString(ws, MONITOR ? std::optional<PHLMONITOR>{MONITOR} : std::nullopt), false);
+     const auto res       = Actions::moveToWorkspace(WORKSPACE, silent, w);
+     if (WORKSPACE)
+         WORKSPACE->ready();
+--- a/src/desktop/state/GlobalWindowController.cpp
++++ b/src/desktop/state/GlobalWindowController.cpp
+@@ -8,6 +8,8 @@
+ #include "../../output/Monitor.hpp"
+ #include "../../layout/LayoutManager.hpp"
+ #include "../../layout/target/Target.hpp"
++#include "../../layout/space/Space.hpp"
++#include "../../layout/supplementary/DragController.hpp"
+ #include "../../managers/fullscreen/FullscreenController.hpp"
+ 
+ using namespace Desktop;
+@@ -57,6 +59,10 @@
+     const int       visibleWindowsOnWorkspace = pWorkspace->getWindowCount(true, std::nullopt, true);
+     const auto      POSTOMON                  = pWindow->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) - (pWindow->m_monitor ? pWindow->m_monitor->m_position : Vector2D{});
+     const auto      PWORKSPACEMONITOR         = pWorkspace->m_monitor.lock();
++    const bool      NEWMONITOR                = pWindow->m_monitor != pWorkspace->m_monitor;
++    // RoninOS: a game's borderless window, as big as its screen (give or take its hidden border)
++    const auto      GOAL                      = CBox{pWindow->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), pWindow->size(Desktop::View::IGeometric::GEOMETRIC_GOAL)};
++    const bool      FILLED                    = pWindow->m_monitor && pWindow->m_monitor->logicalBox().expand(-4).noNegativeSize().inside(GOAL);
+ 
+     pWindow->moveToWorkspace(pWorkspace);
+     pWindow->m_monitor = pWorkspace->m_monitor;
+@@ -79,6 +85,24 @@
+ 
+     g_layoutManager->newTarget(pWindow->layoutTarget(), pWorkspace->space());
+ 
++    // RoninOS: the same place it had on its screen (the layout takes the window's corner for the screen
++    // it comes from: over the edge, as a game's is, it was moved twice, to between two screens). On
++    // another screen, inside its free area, as that one may be smaller; what filled its screen fills
++    // the new one.
++    if (pWindow->isFloating() && !pWindow->grouping().group() && PWORKSPACEMONITOR && g_layoutManager->dragController()->target() != pWindow->layoutTarget()) {
++        CBox box{POSTOMON + PWORKSPACEMONITOR->m_position, pWindow->layoutTarget()->position().size()};
++        if (NEWMONITOR && FILLED)
++            box = PWORKSPACEMONITOR->logicalBox();
++        else if (NEWMONITOR) {
++            const auto AREA    = pWorkspace->space()->workArea(true);
++            const auto EXTENTS = pWindow->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS);
++            const auto MIN     = AREA.pos() + EXTENTS.topLeft;
++            box.x              = std::max(MIN.x, std::min(box.x, AREA.x + AREA.w - EXTENTS.bottomRight.x - box.w));
++            box.y              = std::max(MIN.y, std::min(box.y, AREA.y + AREA.h - EXTENTS.bottomRight.y - box.h));
++        }
++        g_layoutManager->setTargetGeom(box, pWindow->layoutTarget());
++    }
++
+     if (FULLSCREEN)
+         Fullscreen::controller()->setFullscreenMode(pWindow, FULLSCREENMODE, std::nullopt, LAYOUT_AWARE);
+ 
+--- a/src/layout/algorithm/floating/default/DefaultFloatingAlgorithm.cpp
++++ b/src/layout/algorithm/floating/default/DefaultFloatingAlgorithm.cpp
+@@ -162,7 +162,8 @@
+         // calculate new position
+         const auto THIS_MON_POS = m_parent->space()->workspace()->m_monitor->m_position;
+         const auto OLD_POS      = target->position().pos();
+-        const auto MON_FROM_OLD = State::monitorState()->query().vec(OLD_POS).run();
++        // RoninOS: the screen its middle is on, not its corner, which can be over the edge
++        const auto MON_FROM_OLD = State::monitorState()->query().vec(target->position().middle()).run();
+         const auto NEW_POS      = MON_FROM_OLD ? OLD_POS - MON_FROM_OLD->m_position + THIS_MON_POS : OLD_POS;
+ 
+         wantPos = CBox{NEW_POS, LAST_SIZE};
+--- a/src/xwayland/XWM.cpp
++++ b/src/xwayland/XWM.cpp
+@@ -526,8 +526,13 @@
+ 
+     if (m_focusedSurface && m_focusedSurface->m_pid == XSURF->m_pid && e->sequence - m_lastFocusSeq <= 255)
+         focusWindow(XSURF);
+-    else
+-        focusWindow(m_focusedSurface.lock());
++    else if (m_focusedSurface && XSURF != m_focusedSurface) {
++        // RoninOS: another window took the keyboard by itself (Steam does, late, after a moment with the
++        // focus): give it back. focusWindow() alone does nothing for the window already focused.
++        const auto SURF = m_focusedSurface.lock();
++        m_focusedSurface.reset();
++        focusWindow(SURF);
++    }
+ }
+ 
+ void CXWM::handleFocusOut(xcb_focus_out_event_t* e) {
