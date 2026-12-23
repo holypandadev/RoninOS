@@ -1,3 +1,10 @@
+roninos-snap (0.2.3) trixie; urgency=medium
+
+  * Built against Hyprland 0.57.2+ds-1~roninos13+4: it depends on that exact
+    build, so it needs a version of its own to update.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 18:16:12 -0400
+
 roninos-snap (0.2.2) trixie; urgency=medium
 
   * Built against Hyprland 0.57.2+ds-1~roninos13+2 (its new patch): it

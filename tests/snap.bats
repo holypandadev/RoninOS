@@ -99,3 +99,31 @@ EOL
   out=$(HOME="$h" QT_QPA_PLATFORM=offscreen timeout 20 qs -p "$p" 2>&1 | grep -o 'SNAPOFF .*'); echo "$out"
   [ "$(printf '%s\n' "$out" | tr '\n' ,)" = "SNAPOFF start false,SNAPOFF after-tiling-on true,SNAPOFF after-tiling-off false," ]
 }
+
+# It loads only into the Hyprland it was built against. With a new Hyprland and the same version of its
+# own, installed PCs were offered nothing and apt held Hyprland back (found 23 Dec).
+@test "a new Hyprland comes with a new roninos-snap, built against it" {
+  v=$(sed -n '/^\[deb\.hyprland\]/,/^\[deb\.quickshell\]/s/^dsc = .*hyprland_\(.*\)\.dsc"$/\1/p' versions.toml)
+  rev=$(sed -n '/^\[deb\.hyprland\]/,/^\[deb\.quickshell\]/s/^rev = //p' versions.toml)
+  [ -n "$v" ]; [ -n "$rev" ]
+  sed '/^ -- /q' packages/roninos-snap/debian/changelog | grep -qF "Hyprland $v~roninos13+$rev:"
+  [ "$(dpkg-deb -f "$DEBS"/roninos-snap_*.deb Depends | grep -oE 'hyprland \(= [^)]*\)')" = "hyprland (= $v~roninos13+$rev)" ]
+  # and its own number is above the one the last Hyprland came with
+  dpkg --compare-versions "$(dpkg-parsechangelog -l packages/roninos-snap/debian/changelog -S Version)" gt 0.2.2
+}
+
+# Hyprland's plugins read its classes directly: with a class changed and the same ABI name, a plugin built
+# before would load and end the session (review 23 Dec).
+@test "a patch that changes what Hyprland's plugins see comes with a new ABI name" {
+  # the lines the patches change in Hyprland's headers, but the ABI name itself
+  headers=$(cat packages/hyprland/patches/*.patch | awk '/^--- /{next} /^\+\+\+ /{h=($2 ~ /\.hpp$/); if (h) print $2; next} h && /^[-+]/' | grep -v '_hlg_{}')
+  names=$(grep -ohE '_roninos[0-9]+' packages/hyprland/patches/*.patch | sort | uniq -c | xargs)
+  # one of these changed: raise the number in own-title-bar.patch (both places), rev of [deb.hyprland] and
+  # [deb.hyprland-plugins] and roninos-snap's version, then write the new sum here
+  [ "$(sha256sum <<<"$headers" | cut -c1-16) $names" = "98d3bf9a513a1a15 3 _roninos1" ]
+  for d in "$DEBS"/hyprland-plugin-*.deb; do
+    dpkg-deb -f "$d" Depends | tr ',' '\n' | tr -d ' ' | grep -E '^hyprland-abi-' | grep -qxF "$(dpkg-deb -f "$DEBS"/hyprland_*_amd64.deb Provides | tr ',' '\n' | tr -d ' ' | grep '^hyprland-abi-')"
+  done
+  # not the name of Debian's own build, nor of ours before the change
+  ! dpkg-deb -f "$DEBS"/hyprland_*_amd64.deb Provides | grep -q 'hyprland-abi-5f53af4' || false
+}
