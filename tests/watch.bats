@@ -235,7 +235,7 @@ now = ['cachyos-7.4.0-1', 'cachyos-7.3.10-1', 'cachyos-6.18.70-1', 'cachyos-7.4-
 assert look(now, [('7.4', False), ('7.3.10', False), ('6.18.70', False), ('next-20261221', False)]) == []
 # a newer one comes in by itself (tools/watch/kernel.py): nothing for a person
 assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == []
-assert look(now, [('7.3.11', False)]) == ['kernel: kernel.org has 7.3.11, CachyOS not yet (pinned: 7.3.10)']
+assert look(now, [('7.3.11', False)]) == ['kernel: kernel.org has 7.3.11; RoninOS takes it when its patches for it are out (pinned: 7.3.10)']
 assert look(now, [('7.3.10', True)]) == look(now, [('7.4.1', False)]) == ['kernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.10)']
 # ended, and the next one is on its way in
 assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', True)]) == []

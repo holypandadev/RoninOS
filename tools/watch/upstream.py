@@ -477,7 +477,7 @@ def kernel_report(toml="kernel/kernel.toml"):
     in_series = [r for r in org if of(r["version"]) == series]
     for r in in_series:
         if newer(r["version"], reached):
-            lines.append(f"kernel: kernel.org has {r['version']}, CachyOS not yet (pinned: {have})")
+            lines.append(f"kernel: kernel.org has {r['version']}; RoninOS takes it when its patches for it are out (pinned: {have})")
     # a new series that is ready but cannot come in yet (tools/watch/kernel.py)
     waits = open("out/kernel-waits").read().splitlines() if os.path.exists("out/kernel-waits") else []
     lines += waits
