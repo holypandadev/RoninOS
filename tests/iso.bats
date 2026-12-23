@@ -359,7 +359,8 @@ teardown() { rm -rf "${W:-}"; }
     [ ! -s "$d/etc/machine-id" ]
     [ -z "$(find "$d" -name 'mok.*' -o -name 'ssh_host_*' -o -name random-seed)" ]
     [ ! -e "$d/etc/resolv.conf" ]
-    [ ! -e "$d/var/log" ]
+    [ -z "$(find "$d/var/log" -type f 2>/dev/null)" ]
+    [ "$f" = open ] || [ -d "$d/var/log/nvidia-mps" ]
     [ ! -e "$d/home" ]
     # nothing in it is also unpacked from the live system
     unsquashfs -l "$W/r/$f.sfs" | sed 's|^squashfs-root/||' | sort > "$W/new"
