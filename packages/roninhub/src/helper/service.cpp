@@ -206,22 +206,22 @@ QStringList chosenCommand(const QStringList &packages)
     return QStringList{QStringLiteral("--no-remove")} + batchOptions() + QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
 }
 
-// The packages a simulation removes ("Remv name [version]", or "Purg" for a purge).
-QStringList removedIn(const QString &simulation)
+// What `package` stands for (its Provides) that the other packages going with it depend on.
+QStringList neededInPlaceOf(const QString &package, const QStringList &going)
 {
-    static const QRegularExpression remv(QStringLiteral("^(?:Remv|Purg) (\\S+)"), QRegularExpression::MultilineOption);
+    const QStringList provides = relationNames(installedFields(statusFile(), package).value(QStringLiteral("Provides")));
     QStringList out;
-    for (auto it = remv.globalMatch(simulation); it.hasNext();)
-        out << it.next().captured(1);
+    if (provides.isEmpty())
+        return out;
+    for (const QString &p : going) {
+        if (p == package)
+            continue;
+        const auto fields = installedFields(statusFile(), p);
+        for (const QString &need : relationNames(fields.value(QStringLiteral("Depends")) + QLatin1Char(',') + fields.value(QStringLiteral("Pre-Depends"))))
+            if (need != package && provides.contains(need) && !out.contains(need))
+                out << need;
+    }
     return out;
-}
-
-// "a", "a and b", "a, b and c".
-QString nameList(const QStringList &names)
-{
-    if (names.size() < 2)
-        return names.join(QString());
-    return QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")) + QStringLiteral(" and ") + names.last();
 }
 
 // Said for the whole batch and for a choice alike: what would go, and that leaving out the update
@@ -833,12 +833,28 @@ QString HubService::RemoveDeb(const QString &name)
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    const RemovalVerdict verdict = checkRemoval(AptRunner::simulate({QStringLiteral("remove"), QStringLiteral("--"), name}),
-                                                protectedPackages(), importantInstalledPackages(statusFile()));
+    QStringList remove{QStringLiteral("remove"), QStringLiteral("--"), name};
+    QString sim = AptRunner::simulate(remove);
+    RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
+    bool putsBack = false;
+    if (!verdict.allowed) {
+        // It took the place of a package RoninOS needs when it was installed: that one comes back.
+        const QStringList back = neededInPlaceOf(name, simulatedRemovals(sim));
+        if (!back.isEmpty()) {
+            for (const QString &p : back)
+                remove << p + QLatin1Char('+');
+            int rc = 0;
+            sim = AptRunner::simulate(remove, &rc);
+            if (rc == 0)
+                verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
+            putsBack = verdict.allowed;
+        }
+    }
     if (!verdict.allowed)
         return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
-    return startJob({QStringLiteral("-y"), QStringLiteral("remove"), QStringLiteral("--"), name}, AptMode::Remove,
-                    QStringLiteral("Couldn't remove %1. Try again later.").arg(appName(name)), [name] {
+    return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove,
+                    (putsBack ? QStringLiteral("Couldn't remove %1. Check your internet connection and try again.")
+                              : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name] {
         QFile::remove(filesDir() + QLatin1Char('/') + name);
     });
     });
@@ -906,21 +922,30 @@ QString HubService::InstallFile(const QString &path)
     run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
     if (rc != 0)  // a download cut short: its header still reads, its files don't
         return reject(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again.")), QString();
-    const QString sim = AptRunner::simulate({QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy}, &rc);
+    QStringList install{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy};
+    QString sim = AptRunner::simulate(install, &rc);
+    if (rc != 0 && sim.contains(QLatin1String("remove is disabled"))) {
+        // Something goes: allowed only when the file takes its place, as Valve's Steam does with
+        // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
+        install.removeAll(QStringLiteral("--no-remove"));
+        sim = AptRunner::simulate(install, &rc);
+        const QStringList lost = lostWith(simulatedRemovals(sim), parseControl(fields),
+                                          protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
+        if (rc == 0 && !lost.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost))), QString();
+    }
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
         if (!missing.isEmpty())
             return reject(QStringLiteral("Unsatisfiable"),
                           QStringLiteral("This app needs software RoninOS doesn't have: %1.").arg(missing.join(QStringLiteral(", ")))), QString();
-        if (sim.contains(QLatin1String("remove is disabled")))
-            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove other software, so RoninHub won't.")), QString();
         qWarning("apt simulation failed:\n%s", qPrintable(sim.right(2000)));
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't check this package. Try again later.")), QString();
     }
     drop.dismiss();
     const QString name = verdict.package;
     const QStringList sourcesBefore = sourceFiles();
-    return startJob({QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy}, AptMode::Install,
+    return startJob(QStringList{QStringLiteral("-y")} + install, AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(name), [name, sourcesBefore] {
         // The apt sources it brought: files it ships there, and files its scripts wrote there.
         QStringList added = newFiles(sourcesBefore, sourceFiles());
@@ -1025,13 +1050,13 @@ bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out)
         return reject(QStringLiteral("InvalidName"), problem), false;
     int rc = 0;
     const QString sim = AptRunner::simulate(chosenCommand(packages), &rc);
-    if (rc == 0 && !removedIn(sim).isEmpty())
-        return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removedIn(sim))), false;
+    if (rc == 0 && !simulatedRemovals(sim).isEmpty())
+        return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(simulatedRemovals(sim))), false;
     if (rc != 0) {
         // --no-remove only makes apt say it can't; asked without it, apt shows what would go.
         QStringList command = chosenCommand(packages);
         command.removeAll(QStringLiteral("--no-remove"));
-        const QStringList removed = removedIn(AptRunner::simulate(command));
+        const QStringList removed = simulatedRemovals(AptRunner::simulate(command));
         if (!removed.isEmpty())
             return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), false;
         return reject(QStringLiteral("CantSplit"), QStringLiteral("These system updates can't be installed without the others. Choose all system updates, or none.")), false;
@@ -1108,7 +1133,7 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     // The restart installs upgrades only: a batch that would remove a program is never staged.
     // (A choice of updates is checked the same way by plan() below.)
     if (packages.isEmpty()) {
-        const QStringList removed = removedIn(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}));
+        const QStringList removed = simulatedRemovals(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}));
         if (!removed.isEmpty())
             return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), QString();
     }

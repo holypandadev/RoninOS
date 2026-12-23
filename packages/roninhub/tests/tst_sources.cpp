@@ -182,6 +182,19 @@ private slots:
         QVERIFY2(QFileInfo::exists(b->iconPath), qPrintable(b->iconPath));
         QVERIFY(!cat.find("org.gimp.GIMP")); // Debian's own apps never enter the store
     }
+    void dpkg_status_tells_roninos_packages_and_a_packages_fields()
+    {
+        const QString file = tmp.path() + "/status-fields";
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("Package: decibels\nStatus: install ok installed\nMaintainer: holypanda.dev <x>\n\n"
+                "Package: gone\nStatus: deinstall ok config-files\nMaintainer: holypanda.dev <x>\n\n"
+                "Package: steam-launcher\nStatus: install ok installed\nMaintainer: Valve <v>\nProvides: steam,\n steam-devices\nVersion: 1\n");
+        f.close();
+        QCOMPARE(roninosPackages(file), QSet<QString>{"decibels"});
+        QCOMPARE(installedFields(file, "steam-launcher").value("Provides"), QStringLiteral("steam, steam-devices"));
+        QVERIFY(installedFields(file, "gone").isEmpty());
+    }
     void dpkg_status_lists_installed_only()
     {
         const auto debs = installedDebs(FIXTURES "/dpkg/status");

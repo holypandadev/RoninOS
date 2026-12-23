@@ -1,4 +1,5 @@
 #include "hub.h"
+#include "dpkgstatus.h"
 #include "aptsources.h"
 
 #include <QNetworkInformation>
@@ -41,21 +42,6 @@ QStringList loadFeatured()
     QStringList out;
     for (const auto &v : QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("popular")).toArray())
         out << v.toString();
-    return out;
-}
-
-// A list of package names, one per line, # comments: the protected packages, the removable apps.
-QSet<QString> readPackageList(const QString &file)
-{
-    QSet<QString> out;
-    QFile f(file);
-    if (!f.open(QIODevice::ReadOnly))
-        return out;
-    for (const QByteArray &line : f.read(1 << 20).split('\n')) {
-        const QString name = QString::fromUtf8(line).trimmed();
-        if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
-            out.insert(name);
-    }
     return out;
 }
 
@@ -184,8 +170,8 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
     : QObject(parent), m_flatpak(flatpak), m_debs(debs), m_loader(std::move(loader)),
       m_discover(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
       m_updates(new AppListModel(this)), m_featured(loadFeatured()),
-      m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages")))),
-      m_preinstalled(readPackageList(qEnvironmentVariable("RONINHUB_REMOVABLE_APPS", QStringLiteral("/usr/share/roninhub/removable-apps"))) - m_protected)
+      m_protected(protectedPackageList()),
+      m_preinstalled(preinstalledPackageList() - m_protected)
 {
 }
 
@@ -1652,6 +1638,9 @@ QVariantMap Hub::file() const
     QStringList warnings{QStringLiteral("This app doesn't come from RoninOS. Only install apps from sites you trust.")};
     if (f.addsSource && f.kind != FileKind::AppImage)
         warnings << QStringLiteral("It also adds its own app source, so it will get updates from there.");
+    if (!f.replaces.isEmpty())
+        warnings << QStringLiteral("It includes %1, so the %2 removed.")
+                        .arg(nameList(f.replaces), f.replaces.size() == 1 ? QStringLiteral("one you have is") : QStringLiteral("ones you have are"));
     if (f.kind == FileKind::AppImage)
         warnings << QStringLiteral("AppImages aren't sandboxed: it can read and change all your files.");
     QString typeLabel;

@@ -99,6 +99,46 @@ QStringList missingFromSimulation(const QString &simulation)
     return out;
 }
 
+QStringList simulatedRemovals(const QString &simulation)
+{
+    static const QRegularExpression remv(QStringLiteral("^(?:Remv|Purg) ([^\\s:]+)"), QRegularExpression::MultilineOption);
+    QStringList out;
+    for (auto it = remv.globalMatch(simulation); it.hasNext();)
+        out << it.next().captured(1);
+    out.removeDuplicates();
+    return out;
+}
+
+QStringList relationNames(const QString &field)
+{
+    static const QRegularExpression separator(QStringLiteral("[,|]"));
+    static const QRegularExpression name(QStringLiteral("^\\s*([a-z0-9][a-z0-9+.-]*)"));
+    QStringList out;
+    for (const QString &part : field.split(separator, Qt::SkipEmptyParts))
+        if (const auto m = name.match(part); m.hasMatch())
+            out << m.captured(1);
+    return out;
+}
+
+QStringList lostWith(const QStringList &removed, const QHash<QString, QString> &fields, const QSet<QString> &keep)
+{
+    const QStringList provides = relationNames(fields.value(QStringLiteral("Provides")));
+    const QStringList replaces = relationNames(fields.value(QStringLiteral("Replaces")));
+    QStringList out;
+    for (const QString &p : removed)
+        if (!provides.contains(p) || !replaces.contains(p) || keep.contains(p) || p.startsWith(QLatin1String("roninos-"))
+            || p.startsWith(QLatin1String("linux-image-")))
+            out << p;
+    return out;
+}
+
+QString nameList(const QStringList &names)
+{
+    if (names.size() < 2)
+        return names.join(QString());
+    return QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")) + QStringLiteral(" and ") + names.last();
+}
+
 namespace {
 
 // Lines of one keyfile group, key -> value.

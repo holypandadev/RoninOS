@@ -7,13 +7,14 @@ namespace {
 
 using Stanza = QHash<QString, QString>;
 
-// Calls `each` with the fields of every stanza in dpkg's status file (continuation lines skipped).
+// Calls `each` with the fields of every stanza in dpkg's status file (continuation lines skipped, but in relationships).
 void readStanzas(const QString &statusFile, const std::function<void(const Stanza &)> &each)
 {
     QFile f(statusFile);
     if (!f.open(QIODevice::ReadOnly))
         return;
     Stanza s;
+    QString last;
     while (!f.atEnd()) {
         QString line = QString::fromUtf8(f.readLine());
         while (line.endsWith(QLatin1Char('\n')) || line.endsWith(QLatin1Char('\r')))
@@ -24,11 +25,16 @@ void readStanzas(const QString &statusFile, const std::function<void(const Stanz
             s.clear();
             continue;
         }
-        if (line.front().isSpace())
+        if (line.front().isSpace()) {
+            // a relationship split over lines; the long ones (Conffiles, Description) are not needed
+            if (last == QLatin1String("Provides") || last == QLatin1String("Depends") || last == QLatin1String("Pre-Depends"))
+                s[last] += QLatin1Char(' ') + line.trimmed();
             continue;
+        }
         const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        last = line.left(qMax(qsizetype(0), colon));
         if (colon > 0)
-            s.insert(line.left(colon), line.mid(colon + 1).trimmed());
+            s.insert(last, line.mid(colon + 1).trimmed());
     }
     if (!s.isEmpty())
         each(s);
@@ -36,7 +42,33 @@ void readStanzas(const QString &statusFile, const std::function<void(const Stanz
 
 bool isInstalled(const Stanza &s) { return s.value(QStringLiteral("Status")) == QLatin1String("install ok installed"); }
 
+
+// One name per line, # comments.
+QSet<QString> readPackageList(const QString &file)
+{
+    QSet<QString> out;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    for (const QByteArray &line : f.read(1 << 20).split('\n')) {
+        const QString name = QString::fromUtf8(line).trimmed();
+        if (!name.isEmpty() && !name.startsWith(QLatin1Char('#')))
+            out.insert(name);
+    }
+    return out;
+}
+
 } // namespace
+
+QSet<QString> protectedPackageList()
+{
+    return readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages")));
+}
+
+QSet<QString> preinstalledPackageList()
+{
+    return readPackageList(qEnvironmentVariable("RONINHUB_REMOVABLE_APPS", QStringLiteral("/usr/share/roninhub/removable-apps")));
+}
 
 QHash<QString, QString> installedDebs(const QString &statusFile)
 {
@@ -58,6 +90,26 @@ QSet<QString> presentDebs(const QString &statusFile)
         if (status.size() == 3 && status.at(2) != QLatin1String("not-installed") && status.at(2) != QLatin1String("config-files")
             && !s.value(QStringLiteral("Package")).isEmpty())
             out.insert(s.value(QStringLiteral("Package")));
+    });
+    return out;
+}
+
+QSet<QString> roninosPackages(const QString &statusFile)
+{
+    QSet<QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        if (isInstalled(s) && s.value(QStringLiteral("Maintainer")).startsWith(QLatin1String("holypanda.dev ")))
+            out.insert(s.value(QStringLiteral("Package")));
+    });
+    return out;
+}
+
+QHash<QString, QString> installedFields(const QString &statusFile, const QString &package)
+{
+    QHash<QString, QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        if (out.isEmpty() && isInstalled(s) && s.value(QStringLiteral("Package")) == package)
+            out = s;
     });
     return out;
 }

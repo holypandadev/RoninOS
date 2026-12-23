@@ -655,6 +655,17 @@ private slots:
         hub->disksChanged();
         QVERIFY(!hub->file().value("installed").toBool());
     }
+    void a_file_says_what_it_takes_the_place_of()
+    {
+        FileInfo i = steam();
+        i.replaces = {"steam-devices"};
+        files->infos["/d/steam.deb"] = i;
+        hub->load();
+        QVERIFY(opened("/d/steam.deb").value("warnings").toStringList().contains("It includes steam-devices, so the one you have is removed."));
+        i.replaces = {"a", "b", "c"};
+        files->infos["/d/steam.deb"] = i;
+        QVERIFY(opened("/d/steam.deb").value("warnings").toStringList().contains("It includes a, b and c, so the ones you have are removed."));
+    }
     void installing_each_kind_uses_its_backend()
     {
         const QList<QPair<QString, FileKind>> cases{{"/d/steam.deb", FileKind::Deb},
