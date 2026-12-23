@@ -20,7 +20,7 @@
       "centerWidgets": [
         "clock",
         {
-          "enabled": true,
+          "enabled": false,
           "id": "music"
         }
       ],
