@@ -1,6 +1,7 @@
 #include "disks.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -56,13 +57,20 @@ QList<FstabLine> fstabLines(const QString &fstab)
         const QString line = fstab.mid(at, end - at).simplified();
         if (!line.isEmpty() && !line.startsWith(QLatin1Char('#'))) {
             const QStringList f = line.split(QLatin1Char(' '));
-            FstabLine l{at, end, f.value(0), unescape(f.value(1)), f.value(2), f.value(3).split(QLatin1Char(','))};
+            FstabLine l{at, end, unescape(f.value(0)), unescape(f.value(1)), f.value(2), f.value(3).split(QLatin1Char(','))};
             l.spec.remove(QLatin1Char('"'));
             out << l;
         }
         at = end;
     }
     return out;
+}
+
+// The device a path leads to: udev's links (/dev/disk/by-id, by-path, by-label...) and /dev/mapper's
+// names. Empty when it isn't there.
+QString deviceOf(const QString &path)
+{
+    return path.startsWith(QLatin1Char('/')) ? QFileInfo(path).canonicalFilePath() : QString();
 }
 
 // The folders RoninOS itself is made of. A disk mounted in one is part of the system.
@@ -123,8 +131,10 @@ struct Reader {
                 mounts << m.toString();
         bool system = std::any_of(mounts.begin(), mounts.end(), systemFolder);
         bool managed = false, atStart = false;
+        const QString device = deviceOf(path);
         for (const auto &l : std::as_const(fstab)) {
-            const bool same = l.spec == path || (!uuid.isEmpty() && l.spec == QLatin1String("UUID=") + uuid)
+            const bool same = l.spec == path || (!device.isEmpty() && deviceOf(l.spec) == device)
+                || (!uuid.isEmpty() && l.spec == QLatin1String("UUID=") + uuid)
                 || (!text("label").isEmpty() && l.spec == QLatin1String("LABEL=") + text("label"))
                 || (!text("partuuid").isEmpty() && l.spec == QLatin1String("PARTUUID=") + text("partuuid"))
                 || (!text("partlabel").isEmpty() && l.spec == QLatin1String("PARTLABEL=") + text("partlabel"))
