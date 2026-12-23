@@ -136,7 +136,7 @@ while read -r what n; do
     CHECK) if [ "$n" -lt 100 ]; then floor=$((n * 40 / 100)); progress 0 "Checking the USB stick"; fi ;;
     RC) check_rc=$n ;;
   esac
-done < <(RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-check"; echo "RC $?")
+done < <(rc=0; RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-check" || rc=$?; echo "RC $rc")
 [ "$check_rc" != 2 ] || fail "The USB stick could not be checked. Nothing on this PC was changed. Restart from the USB stick and try again."
 [ "$check_rc" = 0 ] || fail "The USB stick is damaged: the copy of RoninOS on it has errors. Nothing on this PC was changed. Write RoninOS to the stick again, or use another stick, and try again."
 # the ready-made difference for this PC's driver, when the stick has it (checked with the rest)

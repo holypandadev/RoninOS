@@ -96,6 +96,40 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
   grep -q 'fail "The USB stick is damaged:.*Nothing on this PC was changed' "$f"
 }
 
+# The install's own lines up to the check, run as it runs them: set -E and its ERR trap included.
+ask_check() {   # <roninos-install-check to use>
+  mkdir -p "$M/b"; ln -sf "$1" "$M/b/roninos-install-check"
+  { echo 'set -Eeuo pipefail; READY_DIR=$LIVE_MEDIUM/roninos; exec 3>&1 >>"$LOG" 2>&1'
+    sed -n '/^say() /,/^trap .fail .*ERR$/p' "$B/roninos-install"
+    sed -n '/^# ---- the stick: checked/,/^# the ready-made difference/p' "$B/roninos-install"
+    echo 'say "goes on, $flavour"'; } > "$M/part"
+  grep -q 'roninos-install-check' "$M/part"; grep -q '^trap ' "$M/part"
+  LOG="$M/log" LIVE_MEDIUM="$M" run bash -c "$(cat "$M/part")" "$M/b/roninos-install"
+  echo "$output"; cat "$M/log"
+}
+
+@test "what the person is told about the stick is true: good goes on, damaged says so, once (review 23 Dec)" {
+  # set -E gave the check's own subshell the ERR trap: a damaged stick was "could not be checked", so
+  # the person tried again and again with the same one
+  ask_check "$B/roninos-install-check"
+  [ "$status" -eq 0 ]
+  grep -qx 'goes on, nvidia' <<<"$output"
+  [ "$(grep -c FAILED <<<"$output" || true)" = 0 ]
+
+  rm -rf "$M/state"
+  printf '\001' | dd of="$M/live/filesystem.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
+  ask_check "$B/roninos-install-check"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c FAILED <<<"$output")" = 1 ]
+  grep -q '^FAILED The USB stick is damaged' <<<"$output"
+
+  printf '#!/bin/sh\nexit 2\n' > "$M/cannot"; chmod +x "$M/cannot"
+  ask_check "$M/cannot"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c FAILED <<<"$output")" = 1 ]
+  grep -q '^FAILED The USB stick could not be checked' <<<"$output"
+}
+
 @test "only the chosen disk's swap is turned off: the live system's in memory stays (a PC with little of it needs it)" {
   f="$B/roninos-install"
   ! grep -qE '^[^#]*swapoff -a' "$f" || false
