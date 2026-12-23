@@ -463,6 +463,31 @@ private slots:
         QCOMPARE(window->property("page").toString(), QStringLiteral("drivers"));
     }
 
+    // The mouse left where a result shows up doesn't choose it: Enter opens the first ("steam" opened
+    // Rolisteam in the VM). Once it moves, it chooses.
+    void a_still_mouse_chooses_nothing_in_search()
+    {
+        open(false);
+        QVERIFY(QMetaObject::invokeMethod(find("searchButton"), "clicked"));
+        QTRY_VERIFY(find("searchField") && find("searchField")->hasActiveFocus());
+        QObject *palette = window->findChild<QObject *>("searchPalette");
+        QVERIFY(palette);
+        QTest::qWait(250);
+        QQuickItem *third = find("searchPage-updates");
+        const QPoint over = third->mapToScene(QPointF(120, 20)).toPoint();
+        QTest::mouseMove(window, over - QPoint(6, 0));
+        QTest::mouseMove(window, over - QPoint(3, 0));
+        QTest::mouseMove(window, over);
+        QTRY_COMPARE(palette->property("chosen").toInt(), 2);
+        find("searchField")->setProperty("text", QStringLiteral("e"));
+        QTest::qWait(400);
+        QVERIFY(palette->property("count").toInt() > 2);
+        QCOMPARE(palette->property("chosen").toInt(), 0);
+        QTest::mouseMove(window, over + QPoint(3, 0));
+        QTest::mouseMove(window, over + QPoint(6, 0));
+        QTRY_COMPARE(palette->property("chosen").toInt(), 2);
+    }
+
     // Owner, 23 Dec: MangoHud and the like needed a terminal. A game launcher's page lists the add-ons that
     // work with it; driver files and the like, which have no name in the catalogue, are left out.
     void app_page_installs_and_removes_addons()

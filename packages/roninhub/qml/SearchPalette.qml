@@ -32,6 +32,17 @@ Popup {
     readonly property int count: pagesFound.length + list.count
     property int chosen: 0
 
+    // Where the mouse was over the rows. One that shows up under a still mouse isn't chosen by it: Enter
+    // opened the app that happened to be there. Only a mouse that moves chooses.
+    property point mouseAt: still
+    readonly property point still: Qt.point(-1, -1)
+    function mouseOver(row, spot) {
+        const moved = mouseAt.x >= 0 && (spot.x !== mouseAt.x || spot.y !== mouseAt.y)
+        mouseAt = spot
+        if (moved)
+            chosen = row
+    }
+
     function move(step) {
         if (count === 0)
             return
@@ -60,7 +71,7 @@ Popup {
     padding: 5
     modal: true
     focus: true
-    onAboutToShow: { field.text = ""; chosen = 0 }
+    onAboutToShow: { field.text = ""; chosen = 0; mouseAt = still }
     onOpened: field.forceActiveFocus()
     onClosed: field.text = ""
     Overlay.modal: Rectangle { color: Theme.scrim }
@@ -80,7 +91,7 @@ Popup {
         height: 44
         hoverEnabled: true
         Accessible.name: label
-        onHoveredChanged: if (hovered) root.chosen = at
+        HoverHandler { onPointChanged: if (hovered) root.mouseOver(row.at, point.scenePosition) }
         background: Rectangle { radius: 8; color: row.on ? Theme.hover : "transparent" }
         contentItem: Item {
             Icon { visible: row.iconName !== ""; name: row.iconName; size: 18; x: 13; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
@@ -125,6 +136,7 @@ Popup {
             onTextChanged: {
                 Hub.search(text)
                 root.chosen = 0
+                root.mouseAt = root.still
                 list.positionViewAtBeginning()
             }
             Keys.onDownPressed: root.move(1)
