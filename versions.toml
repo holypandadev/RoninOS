@@ -150,6 +150,18 @@ source_sha256 = { "https://archive.mozilla.org/pub/firefox/releases/162.0.2/sour
 dsc = "https://deb.debian.org/debian/pool/main/l/lua5.5/lua5.5_5.5.1-2.dsc"
 sha256 = "7e29c1b75cf1906f899102b5f0211db24a3527e1ee05d40005753932b5a44be5"
 
+[deb.plymouth]
+# Debian 13's own version with our patch: numbered above Debian's, and followed in trixie
+suite = "trixie"
+dsc = "https://deb.debian.org/debian/pool/main/p/plymouth/plymouth_24.004.60-5.dsc"
+sha256 = "381d5538d6b1e634de0ccf80e40494a68fda92636375fb8ef6929f507408dcc6"
+# sha256 of packages/plymouth/patches/*.patch (name order); a change to them needs rev raised
+patches = "fc87e796adc872701557672d7452dbb593ba247768bd79222eb2aaa1de8f67a4"
+rev = 1
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): GPL-2+
+source = "dsc"
+
 [deb.libinput]
 dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.1-1.dsc"
 sha256 = "03761a5ceb264b82a37aaf2801522defce99d7afe36d8cdc17b56302354d9816"

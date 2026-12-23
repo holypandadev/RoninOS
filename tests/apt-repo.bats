@@ -182,7 +182,7 @@ list_sources() { # what publish-sources.sh would publish: <entry> <kind> <file> 
 import re, sys
 need = {"pkg.fnm", "files.matugen", "files.zed", "mirrorset.firefox", "mirror.peazip", "pkg.dux-qt-runtime",
         "pkg.python3-textual-image", "pkg.adw-gtk3", "pkg.darkly", "pkg.decibels", "deb.quickshell",
-        "deb.v4l2loopback", "deb.xone-dkms", "deb.hyprland", "deb.libinput", "files.roninos-themes"}
+        "deb.v4l2loopback", "deb.xone-dkms", "deb.hyprland", "deb.libinput", "deb.plymouth", "files.roninos-themes"}
 rows = [l.split("\t") for l in sys.argv[1].splitlines() if l]
 assert all(len(r) == 5 and re.fullmatch(r"[0-9a-f]{64}", r[4]) for r in rows), rows
 have = {r[0] for r in rows}

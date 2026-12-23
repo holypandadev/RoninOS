@@ -1,0 +1,200 @@
+A graphics driver that arrives while the splash shows: let the kernel's console set the first mode.
+
+nouveau reads back the screen the firmware left lit, but not its mode. When the first request it gets
+is the splash's gamma table, its display engine stops for good: no signal, and no login screen or
+installer after it (RTX 3080, two monitors, 23 Dec 2026: "crtc 71: Can't calculate constants,
+dotclock = 0!", then "wndw-2: timeout"). The console sets every screen's mode when it moves to the new
+card, but only with the terminal in text mode, and the splash had it in graphics mode.
+
+--- a/src/libply-splash-core/ply-device-manager.c
++++ b/src/libply-splash-core/ply-device-manager.c
+@@ -45,6 +45,10 @@
+ #include "ply-input-device.h"
+ 
+ #define SUBSYSTEM_DRM "drm"
++
++/* How often, and how many times, to look for the console of a new graphics card */
++#define CONSOLE_CHECK_INTERVAL 0.05
++#define CONSOLE_MAX_CHECKS 40
+ #define SUBSYSTEM_FRAME_BUFFER "graphics"
+ #define SUBSYSTEM_INPUT "input"
+ 
+@@ -97,6 +101,9 @@
+         uint32_t                            device_timeout_elapsed : 1;
+         uint32_t                            found_drm_device : 1;
+         uint32_t                            found_fb_device : 1;
++        uint32_t                            waiting_for_console : 1;
++        uint32_t                            showing_before_wait : 1;
++        int                                 console_checks;
+ };
+ 
+ static void
+@@ -404,7 +411,9 @@
+                         renderer_type = PLY_RENDERER_TYPE_DRM;
+                 } else if (strcmp (subsystem, SUBSYSTEM_FRAME_BUFFER) == 0) {
+                         ply_trace ("found frame buffer device %s", device_path);
+-                        if (!fb_device_has_drm_device (manager, device))
++                        if (manager->waiting_for_console)
++                                ply_trace ("ignoring, since its DRM device is about to be used");
++                        else if (!fb_device_has_drm_device (manager, device))
+                                 renderer_type = PLY_RENDERER_TYPE_FRAME_BUFFER;
+                         else if (force_fb)
+                                 renderer_type = PLY_RENDERER_TYPE_FRAME_BUFFER;
+@@ -521,6 +530,116 @@
+         return found_device;
+ }
+ 
++static bool
++every_card_has_console (ply_device_manager_t *manager)
++{
++        struct udev_enumerate *cards;
++        struct udev_list_entry *entry;
++        bool ready = true;
++
++        cards = udev_enumerate_new (manager->udev_context);
++        udev_enumerate_add_match_subsystem (cards, SUBSYSTEM_DRM);
++        udev_enumerate_add_match_sysname (cards, "card[0-9]*");
++        udev_enumerate_scan_devices (cards);
++
++        udev_list_entry_foreach (entry, udev_enumerate_get_list_entry (cards)){
++                struct udev_device *card;
++                struct udev_enumerate *consoles;
++
++                card = udev_device_new_from_syspath (manager->udev_context, udev_list_entry_get_name (entry));
++                if (card == NULL)
++                        continue;
++
++                /* connectors (card0-DP-1) are in the subsystem too, without a node */
++                if (udev_device_get_devnode (card) != NULL &&
++                    ply_hashtable_lookup (manager->renderers, (void *) udev_device_get_devnode (card)) == NULL) {
++                        consoles = udev_enumerate_new (manager->udev_context);
++                        udev_enumerate_add_match_is_initialized (consoles);
++                        udev_enumerate_add_match_parent (consoles, udev_device_get_parent (card));
++                        udev_enumerate_add_match_subsystem (consoles, SUBSYSTEM_FRAME_BUFFER);
++                        udev_enumerate_scan_devices (consoles);
++                        if (udev_enumerate_get_list_entry (consoles) == NULL)
++                                ready = false;
++                        udev_enumerate_unref (consoles);
++                }
++                udev_device_unref (card);
++        }
++        udev_enumerate_unref (cards);
++
++        return ready;
++}
++
++static void
++on_console_check (ply_device_manager_t *manager)
++{
++        if (manager->showing_before_wait && !manager->renderers_activated) {
++                ply_trace ("the splash is over, leaving the new graphics card alone");
++                manager->waiting_for_console = false;
++                return;
++        }
++
++        if (!every_card_has_console (manager) && ++manager->console_checks < CONSOLE_MAX_CHECKS) {
++                ply_event_loop_watch_for_timeout (manager->loop, CONSOLE_CHECK_INTERVAL,
++                                                  (ply_event_loop_timeout_handler_t)
++                                                  on_console_check, manager);
++                return;
++        }
++
++        ply_trace ("console on the new graphics card after %d checks", manager->console_checks);
++
++        /* Takes the console lock, so a console still setting its mode ends first */
++        if (manager->local_console_terminal != NULL)
++                ply_terminal_set_mode (manager->local_console_terminal, PLY_TERMINAL_MODE_TEXT);
++
++        create_devices_for_subsystem (manager, SUBSYSTEM_DRM);
++        manager->waiting_for_console = false;
++
++        if (manager->showing_before_wait && manager->local_console_terminal != NULL)
++                ply_terminal_set_mode (manager->local_console_terminal, PLY_TERMINAL_MODE_GRAPHICS);
++
++        /* the device timeout may have come during the wait */
++        if (manager->device_timeout_elapsed && !manager->found_drm_device && !manager->found_fb_device)
++                create_devices_from_udev (manager);
++}
++
++/* A driver that takes over the firmware's screen may need a full mode set as its first request:
++ * nouveau reads back a lit screen without its mode, and stops for good (no signal) when the first
++ * request is ours, a gamma table. The kernel's console sets the mode of every screen when it moves
++ * to the new card, but only with the terminal in text mode. So go back to text mode, wait for that
++ * console, and only then open the card. The console moves once, to the first card: with one in use
++ * already (a laptop's second GPU, a screen plugged in) there is nothing to wait for.
++ */
++static void
++wait_for_console (ply_device_manager_t *manager)
++{
++        if (manager->waiting_for_console)
++                return;
++
++        ply_trace ("new graphics card, waiting for the console to set its mode");
++        manager->waiting_for_console = true;
++        manager->showing_before_wait = manager->renderers_activated;
++        manager->console_checks = 0;
++
++        if (manager->local_console_terminal != NULL)
++                ply_terminal_set_mode (manager->local_console_terminal, PLY_TERMINAL_MODE_TEXT);
++
++        ply_event_loop_watch_for_timeout (manager->loop, CONSOLE_CHECK_INTERVAL,
++                                          (ply_event_loop_timeout_handler_t)
++                                          on_console_check, manager);
++}
++
++static void
++stop_waiting_for_console (ply_device_manager_t *manager)
++{
++        if (!manager->waiting_for_console)
++                return;
++
++        ply_event_loop_stop_watching_for_timeout (manager->loop,
++                                                  (ply_event_loop_timeout_handler_t)
++                                                  on_console_check, manager);
++        manager->waiting_for_console = false;
++}
++
+ static void
+ on_drm_udev_add_or_change (ply_device_manager_t *manager,
+                            const char           *action,
+@@ -536,7 +655,11 @@
+                  * renderer creation fails when no outputs are connected and
+                  * this may have changed.
+                  */
+-                create_devices_for_udev_device (manager, device);
++                if (strcmp (udev_device_get_subsystem (device), SUBSYSTEM_DRM) == 0 &&
++                    verify_drm_device (device) && !manager->found_drm_device)
++                        wait_for_console (manager);
++                else
++                        create_devices_for_udev_device (manager, device);
+                 return;
+         }
+ 
+@@ -939,6 +1062,7 @@
+         ply_event_loop_stop_watching_for_timeout (manager->loop,
+                                                   (ply_event_loop_timeout_handler_t)
+                                                   create_devices_from_udev, manager);
++        stop_waiting_for_console (manager);
+ 
+         if (manager->udev_monitor != NULL)
+                 udev_monitor_unref (manager->udev_monitor);
+@@ -1234,6 +1358,11 @@
+                 return;
+         }
+ 
++        if (manager->waiting_for_console) {
++                ply_trace ("Timeout elapsed while waiting for a new graphics card's console, deferring execution");
++                return;
++        }
++
+         ply_trace ("Timeout elapsed, looking for devices from udev");
+ 
+         create_devices_for_subsystem (manager, SUBSYSTEM_INPUT);
+@@ -1434,6 +1563,7 @@
+         ply_trace ("ply_device_manager_pause() called, stopping watching for udev events");
+         manager->paused = true;
+ #ifdef HAVE_UDEV
++        stop_waiting_for_console (manager);
+         stop_watching_for_udev_events (manager);
+ #endif
+ }

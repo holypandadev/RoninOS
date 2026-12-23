@@ -39,7 +39,7 @@ sys.path.insert(0, src + '/tools/watch'); import upstream as u
 old = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
 rel = {'dux-shell': '2.2.9', 'dux-greeter': '2.2.9', 'dux-search': '2.2.9', 'dux-gop': '2.2.9', 'matugen': '4.2.9'}
 u.github_releases = lambda url: [(rel[url.split('/')[4]], old)]
-u.sid_version = lambda source: {'hyprland': hypr, 'hyprland-plugins': plug}.get(source, '0.0.1-1')
+u.sid_version = lambda source, suite='unstable': {'hyprland': hypr, 'hyprland-plugins': plug}.get(source, '0.0.1-1')
 u.github_latest = u.codeberg_latest = u.gnome_latest = lambda url: '0.0.1'
 u.sha256 = lambda url: 'f' * 64
 def get(url, accept=None):

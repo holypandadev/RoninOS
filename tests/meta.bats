@@ -101,6 +101,10 @@ repo_setup() {
   for p in hyprland libinput10 liblua5.5-0 quickshell; do   # quickshell 0.3.2 for Hyprland 0.57
     [[ $(cand "$p") == *~roninos13* ]] || { echo "$p candidate $(cand "$p") is not the RoninOS rebuild"; return 1; }
   done
+  # the splash with our fix (the owner's RTX 3080 lost its signal with Debian's), over the one Debian has
+  for p in plymouth libplymouth5 plymouth-label plymouth-themes; do
+    [[ $(cand "$p") == *+roninos13* ]] || { echo "$p candidate $(cand "$p") is not RoninOS's"; return 1; }
+  done
   [[ $(cand coreutils) != *~bpo* ]]
   [[ $(cand kitty) != *~bpo* ]]
   [ "$(apt-cache policy dms | awk '/Candidate/{print $2}')" != "(none)" ]
