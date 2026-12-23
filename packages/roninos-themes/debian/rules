@@ -13,6 +13,9 @@ override_dh_auto_install:
 	for v in Hatter-kde Hatter-kde-dark Hatter-kde-light; do cp -a $(HATTER)/$$v $(T)/; rm -f $(T)/$$v/icon-theme.cache; done
 	cp -a $(HATTER)/Hatter/scalable/apps/*.svg $(T)/Hatter-kde/apps/scalable/
 	for d in places places@2x; do [ -d $(T)/Hatter-kde/$$d/scalable ] && cp -a $(HATTER)/Hatter/scalable/places/folder-*.svg $(T)/Hatter-kde/$$d/scalable/; done; true
+	# The KDE editions have a big empty bin and only small one-colour full ones: the dock's changed to a
+	# white line drawing as soon as something was in it (owner 23 Dec)
+	for v in Hatter-kde Hatter-kde-dark; do cp -a $(HATTER)/Hatter/scalable/status/user-trash-full.svg $(T)/$$v/places/scalable/; done
 	cp -a fetched/bibata $(T)/Bibata-Modern-Classic
 	# Bibata writes Inherits="..." with quotes, which X11's cursor library takes as part of the name:
 	# as the system's default cursor (cursor.theme, via x-cursor-theme) it found nothing (audit 20 Dec)
