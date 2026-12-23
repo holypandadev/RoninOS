@@ -31,10 +31,12 @@ mount -o loop,ro "$base" "$W/lower"
 
 clean() {   # <upper>: what a package's script or a tool left that belongs to this machine or moment
   local u=$1
-  rm -rf "$u"/{run,tmp,proc,sys,dev,root,home,var/tmp,var/log} "$u"/var/cache/apt/{archives,*.bin} "$u"/var/cache/ldconfig \
+  rm -rf "$u"/{run,tmp,proc,sys,dev,root,home,var/tmp} "$u"/var/cache/apt/{archives,*.bin} "$u"/var/cache/ldconfig \
     "$u"/var/cache/debconf/*-old "$u"/var/lib/dpkg/*-old "$u"/etc/{resolv.conf,hostname,hosts,mtab,.pwd.lock} \
     "$u"/var/lib/systemd/random-seed "$u"/var/lib/dkms/mok.key "$u"/var/lib/dkms/mok.pub "$u"/var/lib/shim-signed/mok
   find "$u" -type s -delete
+  # logs: the live system's are empty and stay; the folders a driver's package brings are kept
+  [ ! -d "$u/var/log" ] || find "$u/var/log" ! -type d -delete
 }
 check() {   # <upper> <driver>: the build stops rather than ship something of this machine, or half a system
   local u=$1 f=$2 bad
