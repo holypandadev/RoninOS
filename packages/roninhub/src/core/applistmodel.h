@@ -41,6 +41,9 @@ public:
         QString jobKey;  // the job whose progress the row shows; empty: its appId
         bool selected = false;
         bool removable = true;
+        bool operator==(const Row &) const = default;
+        // The same line of the list, whatever it says now.
+        bool sameItem(const Row &o) const { return appId == o.appId && kind == o.kind && key == o.key; }
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -48,6 +51,8 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
+    // Changes the rows in place when the list stays or a few rows come or go: a view keeps its place
+    // and its items. Another list (a category, a search) starts from the top.
     void setRows(const QList<Row> &rows);
     const QList<Row> &rows() const { return m_rows; }
     void setJob(const QString &appId, const QString &status, int percent);

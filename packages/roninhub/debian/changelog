@@ -11,8 +11,10 @@ roninhub (0.1.33) trixie; urgency=medium
   * Discover keeps its banner in every category: choosing one took it away,
     and it stayed away on the way back from other pages. Apps already shown
     stay when reading the store's list again fails.
+  * Lists keep their place when an app is installed or removed, and search
+    results say at once what is installed.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:37:36 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:37:42 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 

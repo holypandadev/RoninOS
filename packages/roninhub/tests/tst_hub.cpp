@@ -507,6 +507,34 @@ private slots:
         QCOMPARE(hub->state(), QStringLiteral("error"));
         QVERIFY(!hub->message().isEmpty());
     }
+    // Review, 23 Dec: an app installed from the search results went on saying it was not installed, and
+    // the lists were made again (back to their top) at every change.
+    void lists_change_in_place()
+    {
+        withLargeCatalogue();
+        hub->load();
+        hub->search("krita");
+        QSignalSpy searchReset(hub->searchResults(), &QAbstractItemModel::modelReset);
+        QSignalSpy discoverReset(hub->discover(), &QAbstractItemModel::modelReset);
+        QVERIFY(!hub->searchResults()->rows().at(0).installed);
+        fp->installedList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        hub->disksChanged();
+        QVERIFY(hub->searchResults()->rows().at(0).installed);
+        QCOMPARE(searchReset.size(), 0);
+        QCOMPARE(discoverReset.size(), 0);
+        // Library: one app more, one less
+        QSignalSpy libraryReset(hub->library(), &QAbstractItemModel::modelReset);
+        QCOMPARE(hub->library()->rowCount(), 1);
+        fp->installedList.prepend(InstalledFlatpak{"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.1"});
+        hub->disksChanged();
+        QCOMPARE(hub->library()->rowCount(), 2);
+        QCOMPARE(hub->library()->rows().at(0).appId, QStringLiteral("org.blender.Blender"));
+        fp->installedList.removeLast();
+        hub->disksChanged();
+        QCOMPARE(hub->library()->rowCount(), 1);
+        QCOMPARE(hub->library()->rows().at(0).appId, QStringLiteral("org.blender.Blender"));
+        QCOMPARE(libraryReset.size(), 0);
+    }
 
     // --- downloaded files ---
     FileInfo steam()
