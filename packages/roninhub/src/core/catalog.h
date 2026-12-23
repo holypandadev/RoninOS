@@ -26,6 +26,7 @@ public:
 
 private:
     bool parse(const QStringList &flatpakDirs, const QStringList &roninosDirs);
+    void addVendorApps();
     QList<AppEntry> search(const QStringList &words, bool typos) const;
     bool readCache(const QString &file, const QByteArray &stamp);
     void writeCache(const QString &file, const QByteArray &stamp) const;

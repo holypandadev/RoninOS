@@ -237,6 +237,42 @@ private slots:
         QCOMPARE(storeCategoriesFor({"Game", "Utility"}), (QStringList{"Games", "Utilities"}));
         QCOMPARE(ids(cat.inCategory("Create & Design")), (QStringList{"org.blender.Blender", "org.kde.krita"}));
     }
+    // Owner, 23 Dec: Steam from Discover is Valve's own .deb, in one click; Flathub's is the other choice.
+    void the_makers_own_deb_is_offered_beside_flathubs_and_preferred()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        QTemporaryDir dir;
+        const QString cache = dir.filePath("apps.cache");
+        for (int round = 0; round < 2; ++round) {   // parsed, then from the cache
+            Catalog c;
+            QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}, cache));
+            QCOMPARE(c.loadedFromCache(), round == 1);
+            const AppEntry *s = c.find("com.valvesoftware.Steam");
+            QVERIFY(s);
+            QCOMPARE(s->packages.size(), 2);
+            QCOMPARE(s->preferred()->kind, AppPackage::Deb);
+            QCOMPARE(s->preferred()->ref, QStringLiteral("steam-launcher"));
+            QCOMPARE(s->preferred()->vendor, QStringLiteral("Valve"));
+            // whoever has the Flatpak keeps it
+            c.markInstalled({s->package(AppPackage::Flatpak)->ref}, {});
+            QCOMPARE(c.find("com.valvesoftware.Steam")->preferred()->kind, AppPackage::Flatpak);
+        }
+        // a cache written without the list, or with an older one, holds nothing back
+        qputenv("RONINHUB_VENDOR_APPS", "/nonexistent");
+        Catalog without;
+        QVERIFY(without.load({QStringLiteral(FIXTURES "/catalog/search")}, {}, cache));
+        QCOMPARE(without.find("com.valvesoftware.Steam")->packages.size(), 1);
+    }
+    void no_flathub_no_app_from_the_makers_list()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        Catalog c;
+        QVERIFY(c.load({}, {QStringLiteral(FIXTURES "/catalog/roninos")}));
+        QVERIFY(!c.find("com.valvesoftware.Steam"));
+        QVERIFY(!c.debAppPackages().contains("steam-launcher"));
+    }
     void addons_are_marked()
     {
         QVERIFY(cat.find("org.localsend.localsend_app")->isAddon);

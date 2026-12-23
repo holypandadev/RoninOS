@@ -24,6 +24,8 @@ install(FILES data/org.roninos.Hub.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/
 install(FILES data/org.roninos.Hub.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(FILES data/org.roninos.Hub.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES data/featured.json data/protected-packages data/removable-apps DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub)
+install(FILES data/vendor-apps.json DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub)
+install(DIRECTORY data/keys/ DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub/keys)
 install(DIRECTORY data/looks/ DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub/looks)
 install(DIRECTORY data/themes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub/themes)
 install(FILES data/themes-NOTICE DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME NOTICE)

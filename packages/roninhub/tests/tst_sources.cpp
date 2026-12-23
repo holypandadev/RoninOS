@@ -2,6 +2,7 @@
 #include <QScopeGuard>
 #include <QtTest>
 
+#include "vendorapps.h"
 #include "catalog.h"
 #include "dpkgstatus.h"
 #include "sources.h"
@@ -28,6 +29,51 @@ class TstSources : public QObject
     QTemporaryDir tmp;
     QString lists, inst, cache;
 private slots:
+    // The list RoninHub ships: over https, a real package name, and its key beside it.
+    void the_makers_list_is_complete()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        const QList<VendorApp> apps = vendorApps();
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
+        QCOMPARE(apps[0].name, QStringLiteral("Steam"));
+        for (const VendorApp &v : apps) {
+            QVERIFY(v.url.startsWith("https://"));
+            QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty() && !v.component.isEmpty());
+            QCOMPARE(v.keyring, QStringLiteral(SHIPPED_DATA "/keys/steam.gpg"));
+            QVERIFY(QFileInfo(v.keyring).size() > 0);
+        }
+    }
+    // An entry without all it needs is left out: apt must never run with half a source.
+    void a_broken_entry_in_the_makers_list_is_left_out()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath("v.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QByteArray list = "{'apps': [{'app': 'a.b.C', 'name': 'C', 'vendor': 'V', 'package': 'cc', 'url': 'u', 'suite': 's', 'component': 'm'},"
+                          " {'app': 'a.b.D', 'name': 'D', 'vendor': 'V', 'package': '-o=x', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'},"
+                          " {'app': 'a.b.E', 'name': 'E', 'vendor': 'V', 'package': 'ee', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'}]}";
+        f.write(list.replace('\'', '"'));
+        f.close();
+        qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(f.fileName()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        QCOMPARE(vendorApps().size(), 1);
+        QCOMPARE(vendorApps().first().package, QStringLiteral("ee"));
+    }
+    void sources_a_package_ships_as_its_configuration()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath("steam-launcher.conffiles"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("/etc/apt/sources.list.d/steam-beta.list\n/etc/apt/sources.list.d/steam-stable.list\n/etc/steam.conf\n");
+        f.close();
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.path()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_DPKG_INFO"); });
+        QCOMPARE(shippedSources("steam-launcher"),
+                 (QStringList{"/etc/apt/sources.list.d/steam-beta.list", "/etc/apt/sources.list.d/steam-stable.list"}));
+        QVERIFY(shippedSources("google-chrome-stable").isEmpty());
+    }
     void initTestCase()
     {
         // as root (the container's tests) sqv runs as _apt, as apt does: it must be able to read the

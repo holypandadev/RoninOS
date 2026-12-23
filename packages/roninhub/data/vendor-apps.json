@@ -1,0 +1,14 @@
+{
+  "apps": [
+    {
+      "app": "com.valvesoftware.Steam",
+      "name": "Steam",
+      "vendor": "Valve",
+      "package": "steam-launcher",
+      "url": "https://repo.steampowered.com/steam",
+      "suite": "stable",
+      "component": "steam",
+      "keyring": "steam.gpg"
+    }
+  ]
+}

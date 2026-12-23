@@ -1,7 +1,7 @@
 import QtQuick
 import RoninHub
 
-// "Package type": Flatpak (recommended) or RoninOS package (.deb), for an app that exists as both.
+// "Package type": Flatpak or .deb (RoninOS's, or its maker's own), for an app that exists as both.
 Card {
     id: root
     objectName: "packageTypeCard"
@@ -59,6 +59,7 @@ Card {
                         spacing: 4
                         Row {
                             spacing: 8
+                            height: 22   // the chip's, with or without it: both options' lines stay level
                             Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                             Chip { visible: modelData.recommended; text: "Recommended"; textColor: Theme.accentText; fill: Theme.accentTint; height: 22 }
                         }

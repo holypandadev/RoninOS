@@ -23,6 +23,7 @@
 #include <algorithm>
 
 #include "categories.h"
+#include "vendorapps.h"
 
 namespace {
 
@@ -264,8 +265,11 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
 {
     m_fromCache = false;
     m_search.clear();
-    if (cacheFile.isEmpty())
-        return parse(flatpakDirs, roninosDirs);
+    if (cacheFile.isEmpty()) {
+        const bool ok = parse(flatpakDirs, roninosDirs);
+        addVendorApps();
+        return ok;
+    }
     const QByteArray stamp = sourceStamp(flatpakDirs, roninosDirs);
     if (readCache(cacheFile, stamp)) {
         m_fromCache = true;
@@ -277,9 +281,26 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
         writeCache(cacheFile, stamp);
         timingMark(QStringLiteral("catalogue: cache written"));
     }
+    addVendorApps();   // never in the cache: the list changes with the package, not with AppStream's files
     searchIndex();  // here, on the loading thread, not on the first key typed
     timingMark(QStringLiteral("catalogue: search index built"));
     return true;
+}
+
+// The makers' own .debs, beside the Flatpak of the app Flathub's catalogue describes: without that
+// entry there is no app to show. An app RoninOS packages itself keeps RoninOS's.
+void Catalog::addVendorApps()
+{
+    for (const VendorApp &v : vendorApps()) {
+        const auto at = m_index.constFind(v.app);
+        if (at == m_index.constEnd() || m_apps[*at].package(AppPackage::Deb))
+            continue;
+        AppPackage p;
+        p.kind = AppPackage::Deb;
+        p.ref = v.package;
+        p.vendor = v.vendor;
+        m_apps[*at].packages.append(p);
+    }
 }
 
 bool Catalog::readCache(const QString &file, const QByteArray &stamp)

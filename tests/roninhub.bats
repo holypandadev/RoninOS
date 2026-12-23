@@ -37,6 +37,9 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q libfuse2t64
   # the apps RoninOS preinstalls, which Library lets you keep or remove
   cmp packages/roninhub/data/removable-apps /usr/share/roninhub/removable-apps
+  # the makers whose own .deb it installs, and their keys
+  cmp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
+  cmp packages/roninhub/data/keys/steam.gpg /usr/share/roninhub/keys/steam.gpg
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 
@@ -458,8 +461,10 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /etc/apt/sources.list.d/theirs.list /etc/apt/sources.list.d/fake.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib breaker solo-tool >/dev/null 2>&1 || true
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib breaker solo-tool maker-app >/dev/null 2>&1 || true
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
+  rm -f /etc/apt/apt.conf.d/99loose /usr/share/roninhub/keys/maker.pgp
+  cp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
   rm -rf /var/lib/roninhub /var/lib/apt/lists/127.0.0.*
   HELPER_UP=
 }
@@ -1385,6 +1390,134 @@ chain_deb() {
   ! grep -q ext-app /var/lib/roninhub/staged || false
   grep -qxP "/etc/apt/sources.list.d/ext-app.list\tits updates conflict with the rest of the system" /var/lib/roninhub/skipped
   roninhub --cli updates | grep -qx "Skipped updates from ext-app (127.0.0.2): its updates conflict with the rest of the system."
+}
+
+# vendor_deb <version> [control lines]: a maker's own .deb as Valve's Steam is: it ships its apt source
+# (a conffile) and the key that signs it.
+vendor_deb() {
+  local d; d=$(mktemp -d); mkdir -p "$d/DEBIAN" "$d/etc/apt/sources.list.d" "$d/usr/share/keyrings" "$d/usr/share/applications" "$WORK/v/site/pool"
+  printf 'Package: maker-app\nVersion: %s\nArchitecture: all\nMaintainer: Maker <m@example.org>\n%bDescription: test\n test\n' "$1" "${2:-}" > "$d/DEBIAN/control"
+  echo /etc/apt/sources.list.d/maker-app.list > "$d/DEBIAN/conffiles"
+  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/maker-app.pgp] http://127.0.0.4:8770 stable main" > "$d/etc/apt/sources.list.d/maker-app.list"
+  cp "$WORK/v/maker.pgp" "$d/usr/share/keyrings/maker-app.pgp"
+  printf '[Desktop Entry]\nType=Application\nName=Maker App\nExec=true\n' > "$d/usr/share/applications/maker-app.desktop"
+  rm -f "$WORK"/v/site/pool/*; dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_$1_all.deb" >/dev/null; rm -rf "$d"
+}
+# vendor_publish [none]: the pool's lists, signed with the maker's key (or not at all).
+vendor_publish() (
+  cd "$WORK/v/site"; rm -rf dists; mkdir -p dists/stable/main/binary-amd64
+  apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
+  apt-ftparchive -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::Architectures=amd64 release dists/stable > "$WORK/v/Release"
+  cp "$WORK/v/Release" dists/stable/Release
+  [ "${1:-}" = none ] || GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --clearsign -o dists/stable/InRelease dists/stable/Release
+  chmod -R a+rX .
+)
+# The maker's server, and RoninHub's list naming it (the package's own names Valve's).
+vendor_repo() {
+  apt-get install -y -qq apt-utils >/dev/null
+  mkdir -p "$WORK/v/site"; install -d -m 700 "$WORK/v/gpg"
+  GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Maker" ed25519 sign 1d
+  GNUPGHOME=$WORK/v/gpg gpg --batch --export > "$WORK/v/maker.pgp"
+  vendor_deb 1.0; vendor_publish
+  (cd "$WORK/v/site" && exec python3 -m http.server 8770 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/vendor.pid"
+  install -m 644 "$WORK/v/maker.pgp" /usr/share/roninhub/keys/maker.pgp
+  cat > /usr/share/roninhub/vendor-apps.json <<EOF
+{"apps": [{"app": "org.roninos.TestApp", "name": "Maker App", "vendor": "Maker", "package": "maker-app",
+           "url": "http://127.0.0.4:8770", "suite": "stable", "component": "main", "keyring": "maker.pgp"}]}
+EOF
+  sleep 1
+}
+not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' || false; }
+
+# Owner, 23 Dec: Steam from Discover installs Valve's own .deb with one click.
+@test "a maker's own .deb installs from its signed source, updates from it, and leaves nothing behind when removed" {
+  helper_setup; vendor_repo
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  dpkg -s maker-app | grep -q '^Status: install ok installed'
+  [ ! -e /var/lib/roninhub/vendor ]
+  [ -z "$(ls -A /var/lib/roninhub/spool)" ]
+  grep -qx /etc/apt/sources.list.d/maker-app.list /var/lib/roninhub/files/maker-app
+  # RoninHub added no source: only the one the package brings, and apt is content with it
+  [ "$(grep -l 127.0.0.4 /etc/apt/sources.list.d/*)" = /etc/apt/sources.list.d/maker-app.list ]
+  run apt-get update
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run grep -E '^(W|E|Err)' <<<"$output"
+  [ "$status" -eq 1 ]
+  # an update of the maker's shows in Updates
+  vendor_deb 1.1; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\tFrom its own source · installs at restart$'
+  # removed: its source goes with its key, or every check for updates would complain from then on
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app
+  [ ! -e /etc/apt/sources.list.d/maker-app.list ]
+  [ ! -e /var/lib/roninhub/files/maker-app ]
+  run apt-get update
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run grep -E '^(W|E|Err)' <<<"$output"
+  [ "$status" -eq 1 ]
+}
+
+@test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {
+  helper_setup; vendor_repo
+  # whatever the system allows, RoninHub takes nothing unsigned
+  printf 'Acquire::AllowInsecureRepositories "true";\nAPT::Get::AllowUnauthenticated "true";\n' > /etc/apt/apt.conf.d/99loose
+  refused() {  # <the message>
+    j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"
+    [ "$r" = "false $1" ]
+    not_installed maker-app
+    [ ! -e /var/lib/roninhub/vendor ]
+    [ -z "$(ls -A /var/lib/roninhub/spool 2>/dev/null)" ]
+  }
+  theirs="Couldn't install Maker App: what Maker's server sent isn't signed by Maker, so nothing was installed. Try again later."
+  cp /usr/share/keyrings/roninos-archive-keyring.pgp /usr/share/roninhub/keys/maker.pgp
+  refused "$theirs"
+  install -m 644 "$WORK/v/maker.pgp" /usr/share/roninhub/keys/maker.pgp
+  vendor_publish none
+  refused "$theirs"
+  # the file changed after the lists were signed: longer, then of the same length
+  vendor_publish
+  cp "$WORK/v/site/pool/maker-app_1.0_all.deb" "$WORK/v/good.deb"
+  echo x >> "$WORK/v/site/pool/maker-app_1.0_all.deb"
+  refused "$theirs"
+  cp "$WORK/v/good.deb" "$WORK/v/site/pool/maker-app_1.0_all.deb"
+  printf 'X' | dd of="$WORK/v/site/pool/maker-app_1.0_all.deb" bs=1 seek=300 conv=notrunc status=none
+  refused "$theirs"
+  kill "$(cat "$WORK/vendor.pid")"; sleep 0.5
+  refused "Couldn't install Maker App: Maker's server isn't answering. Try again later."
+  sed -i 's|http://127.0.0.4:8770|http://maker.invalid|' /usr/share/roninhub/vendor-apps.json
+  refused "Couldn't install Maker App. Check your internet connection and try again."
+  # the caller gives a name, nothing else: one that isn't in the list is refused
+  run hub InstallDeb s maker-app-extra
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"maker-app-extra isn't a RoninOS app."* ]]
+}
+
+@test "a maker's own .deb is what installs by default for an app Flathub's catalogue has, unless its Flatpak is there" {
+  helper_setup; vendor_repo; flatpak_setup
+  unset RONINHUB_DPKG_STATUS
+  run roninhub --cli install org.roninos.TestApp
+  echo "$output"
+  [ "$status" -eq 0 ]
+  dpkg -s maker-app | grep -q '^Status: install ok installed'
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tdeb\t1.0$'
+  run roninhub --cli remove org.roninos.TestApp
+  echo "$output"
+  [ "$status" -eq 0 ]
+  not_installed maker-app
+  # the owner's case: the Flatpak, removed, then the .deb
+  run roninhub --cli install org.roninos.TestApp flatpak
+  [ "$status" -eq 0 ]
+  roninhub --cli installed | grep -qP '^org.roninos.TestApp\tflatpak\t'
+  run roninhub --cli remove org.roninos.TestApp
+  [ "$status" -eq 0 ]
+  not_installed maker-app
+  run roninhub --cli install org.roninos.TestApp
+  [ "$status" -eq 0 ]
+  dpkg -s maker-app | grep -q '^Status: install ok installed'
 }
 
 # independent audit of main 2026-12-16: between a driver change's apt runs apt is idle but the job

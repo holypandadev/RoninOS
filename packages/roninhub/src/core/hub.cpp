@@ -29,6 +29,7 @@
 
 #include "categories.h"
 #include "desktopentries.h"
+#include "vendorapps.h"
 
 namespace {
 
@@ -687,16 +688,22 @@ QVariantMap Hub::app(const QString &id) const
         return {};
     QVariantList packages;
     QString installedKind;
+    const AppPackage *deb = e->package(AppPackage::Deb);
+    const bool fromVendor = deb && !deb->vendor.isEmpty();
     for (const auto &p : e->packages) {
         const bool fp = p.kind == AppPackage::Flatpak;
+        const bool vendor = !p.vendor.isEmpty();   // its maker's own .deb: said plainly, never as RoninOS's
         packages << QVariantMap{
             {QStringLiteral("kind"), kindName(p.kind)},
-            {QStringLiteral("label"), fp ? QStringLiteral("Flatpak") : QStringLiteral("RoninOS package (.deb)")},
+            {QStringLiteral("label"), fp ? QStringLiteral("Flatpak")
+                                              : vendor ? QStringLiteral("%1's package (.deb)").arg(p.vendor)
+                                                       : QStringLiteral("RoninOS package (.deb)")},
             {QStringLiteral("detail"), fp ? QStringLiteral("Newest version · can't affect the rest of your system")
-                                          : QStringLiteral("Part of the system · updates with RoninOS")},
-            {QStringLiteral("version"), p.version},
+                                          : vendor ? QStringLiteral("From %1, not RoninOS · updates with the system").arg(p.vendor)
+                                                   : QStringLiteral("Part of the system · updates with RoninOS")},
+            {QStringLiteral("version"), vendor && p.installed ? m_installedDebs.value(p.ref) : p.version},
             {QStringLiteral("installed"), p.installed},
-            {QStringLiteral("recommended"), fp},
+            {QStringLiteral("recommended"), vendor || (fp && !fromVendor)},
         };
         if (p.installed && installedKind.isEmpty())
             installedKind = kindName(p.kind);
@@ -832,7 +839,9 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
         keeps = QStringLiteral("The AppImage file in your Applications folder is deleted. Its settings in your home folder stay.");
     else {
         keeps = QStringLiteral("Its settings in your home folder stay.");
-        if (m_debs && !m_debs->installedFromFiles().value(id).isEmpty())
+        const QStringList sources = m_debs ? m_debs->installedFromFiles().value(id) : QStringList{};
+        const QStringList shipped = shippedSources(id);   // these go with the package (RemoveDeb purges it)
+        if (std::any_of(sources.begin(), sources.end(), [&](const QString &s) { return !shipped.contains(s); }))
             keeps += QStringLiteral(" The app source it added stays. You can remove it in Library, under App sources.");
     }
     // Firefox comes as RoninOS's web browser: without it, links open nowhere until another one is in
@@ -893,7 +902,12 @@ bool Hub::open(const QString &id, const QString &kind)
                 started = QProcess::startDetached(a.path, {});
     } else {
         const AppEntry *e = m_catalog.find(id);
-        started = e ? launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
+        const AppPackage *deb = e ? e->package(AppPackage::Deb) : nullptr;
+        // the maker's own .deb brings its own launcher, not named like Flathub's app
+        if (deb && !deb->vendor.isEmpty())
+            started = launchDesktopFile(debDesktopFile(deb->ref), id);
+        else
+            started = e ? launchDesktopFile(QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
                                                                e->desktopId.isEmpty() ? e->id + QStringLiteral(".desktop") : e->desktopId), id)
                     : launchDesktopFile(debDesktopFile(id), id);  // a .deb installed from a file
     }
