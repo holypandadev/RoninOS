@@ -28,7 +28,6 @@
     { "type": "wm", "key": "Compositor" },
     { "type": "terminal", "key": "Terminal" },
     { "type": "display", "key": "Display" },
-    "break",
     { "type": "cpu", "key": "CPU" },
     { "type": "gpu", "key": "GPU" },
     { "type": "memory", "key": "Memory" },
