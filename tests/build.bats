@@ -517,6 +517,7 @@ PY
   for m in os host uptime packages shell de wm terminal cpu gpu memory swap disk display; do
     grep -qx "$m" <<<"$mods"
   done
+  [ "$(grep -cx break <<<"$mods")" -eq 1 ]   # one list: the only empty line is above the colours (owner 23 Dec)
   ! grep -qx localip <<<"$mods" || false    # no IP addresses in screenshots people share
   f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
   grep -q 'status is-interactive' "$f"
