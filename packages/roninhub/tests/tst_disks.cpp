@@ -51,6 +51,39 @@ private slots:
         QVERIFY(d.at(1).encrypted && !d.at(1).changeable());
     }
 
+    // fstab may name a disk through any link udev makes, or by a label with a space: it is that disk's
+    // line all the same, so RoninHub adds no second one and leaves the system's alone (review 23 Dec).
+    void fstab_names_a_disk_in_any_way_data()
+    {
+        QTest::addColumn<QString>("spec");
+        QTest::newRow("by-id") << "%1/by-id/ata-DISK_SERIAL-part1";
+        QTest::newRow("by-path") << "%1/by-path/pci-0000:00:17.0-ata-2-part1";
+        QTest::newRow("by-label") << "%1/by-label/My\\x20Games";
+        QTest::newRow("by-partlabel") << "%1/by-partlabel/games";
+        QTest::newRow("label with a space") << "LABEL=My\\040Games";
+    }
+    void fstab_names_a_disk_in_any_way()
+    {
+        QFETCH(QString, spec);
+        QTemporaryDir dev;
+        const QString disk = dev.filePath("sdb1");
+        QFile node(disk);
+        QVERIFY(node.open(QIODevice::WriteOnly));
+        for (const char *l : {"by-id/ata-DISK_SERIAL-part1", "by-path/pci-0000:00:17.0-ata-2-part1", "by-label/My\\x20Games", "by-partlabel/games"}) {
+            const QString link = dev.filePath(QString::fromLatin1(l));
+            QVERIFY(QDir().mkpath(QFileInfo(link).path()));
+            QVERIFY(QFile::link("../sdb1", link));
+        }
+        const QByteArray lsblk = read("lsblk.json").replace("/dev/sdb1", disk.toUtf8());
+        QVERIFY(lsblk.contains(disk.toUtf8()));
+        if (spec.contains("%1"))
+            spec = spec.arg(dev.path());
+        const Disk theirs = byUuid(parseDisks(lsblk, spec + " /data ext4 defaults 0 2\n"), kGames);
+        QVERIFY(theirs.managed && !theirs.changeable());
+        QVERIFY(byUuid(parseDisks(lsblk, spec + " /home ext4 defaults 0 2\n"), kGames).system);
+        QVERIFY(!byUuid(parseDisks(lsblk, "/dev/disk/by-id/another /data ext4 defaults 0 2\n"), kGames).managed);
+    }
+
     // Everything RoninOS is made of, however fstab names it and whether or not it is mounted.
     void the_system_is_protected_data()
     {
