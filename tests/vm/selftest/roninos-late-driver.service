@@ -8,7 +8,8 @@ Before=sysinit.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/roninos-selftest/late-driver.sh arrive
-ExecStart=/usr/bin/systemd-run --quiet --on-active=25 --unit=roninos-late-driver-verdict /usr/lib/roninos-selftest/late-driver.sh verdict
+# --no-block: the timer waits for sysinit.target, which waits for this service
+ExecStart=/usr/bin/systemd-run --no-block --quiet --on-active=25 --unit=roninos-late-driver-verdict /usr/lib/roninos-selftest/late-driver.sh verdict
 
 [Install]
 WantedBy=sysinit.target
