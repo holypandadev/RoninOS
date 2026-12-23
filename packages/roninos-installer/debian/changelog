@@ -1,6 +1,8 @@
 roninos-installer (0.1.24) trixie; urgency=medium
 
   * The mouse on another monitor no longer writes odd text in the installer.
+  * On small screens (13-inch laptops, handhelds) the letters are smaller, so
+    the lists fit: before, the language list had no room at all.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 12:06:19 -0400
 
