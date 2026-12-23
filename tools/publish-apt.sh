@@ -15,6 +15,8 @@
 #                     which leads to the newest batch alone: what a PC with an older list asks for
 #                     is carried in it (carry_replaced below)
 #   local:<dir>       <dir>/<batch-tag>/ plus an atomic <dir>/latest symlink (used by tests)
+# SOURCE_COMMIT: the commit the packages were built and tested from; the batch says it, so the daily
+# check can tell whether main reached people (tools/watch/unpublished.sh).
 # The key only ever lives in a temporary GnuPG home in memory and is wiped on exit.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -227,7 +229,7 @@ case $target in
   github)
     # carried files go up with the batch's own, before it is marked latest
     gh release create "$tag" -R "$gh_repo" --title "Package batch $tag" \
-      --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources" --latest=false "$repo"/* ${carry:+"$carry"/*}
+      --notes "RoninOS package batch $tag. Used by apt; not a system image. Source code of the programs in it that are shipped as upstream binaries under a copyleft licence: https://github.com/$gh_repo/releases/tag/sources${SOURCE_COMMIT:+. Packages of commit $SOURCE_COMMIT}" --latest=false "$repo"/* ${carry:+"$carry"/*}
     gh release edit "$tag" -R "$gh_repo" --latest
     # the batch is out by now: older ones left behind are removed by the next publish
     "$here/prune-batches.sh" "$gh_repo" "$tag" || warn "could not remove the older batches; the next publish will"
