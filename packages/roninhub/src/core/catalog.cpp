@@ -15,6 +15,7 @@
 
 #include <QDataStream>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -223,7 +224,8 @@ QDataStream &operator>>(QDataStream &s, AppEntry &e)
 
 namespace {
 
-// What the catalogue was read from: each AppStream file with its size and time.
+// What the catalogue was read from: each AppStream file with its size and time, and RoninOS's icons,
+// which are unpacked after its AppStream file is in (Flathub's come with theirs).
 QByteArray sourceStamp(const QStringList &flatpakDirs, const QStringList &roninosDirs)
 {
     QByteArray out = "v" + QByteArray::number(cacheVersion);
@@ -244,6 +246,16 @@ QByteArray sourceStamp(const QStringList &flatpakDirs, const QStringList &ronino
     };
     add(flatpakDirs, "flatpak ");
     add(roninosDirs, "roninos ");
+    for (const auto &dir : roninosDirs) {
+        QStringList icons;
+        QDirIterator it(dir + QStringLiteral("/icons"), QDir::Files, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
+        while (it.hasNext()) {
+            const QFileInfo f(it.next());
+            icons << f.filePath() + QLatin1Char(' ') + QString::number(f.size());
+        }
+        icons.sort();
+        out += '\n' + icons.join(QLatin1Char('\n')).toUtf8();
+    }
     return out;
 }
 } // namespace

@@ -1277,6 +1277,44 @@ private slots:
         QVERIFY(rowsOf(hub->library()).isEmpty());
     }
 
+    // An installed app the store has no icon for (RoninOS's icons not in yet), or a .deb that brought
+    // none RoninHub kept: its launcher's icon, as the desktop shows it.
+    void an_installed_app_without_a_store_icon_shows_its_launchers()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        for (const char *p : {"krita", "from-file"}) {
+            const QByteArray n(p);
+            write("info/" + n + ".list", "/usr/share/applications/" + n + ".desktop\n");
+            write("data/applications/" + n + ".desktop", "[Desktop Entry]\nType=Application\nName=N\nExec=x\nIcon=" + n + "\n");
+            write("data/icons/hicolor/512x512/apps/" + n + ".png", "png");
+        }
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.filePath("info")));
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(dir.filePath("data")));
+        const auto unset = qScopeGuard([dataDirs] {
+            qunsetenv("RONINHUB_DPKG_INFO");
+            qputenv("XDG_DATA_DIRS", dataDirs);
+        });
+        make();
+        hub->load();
+        QCOMPARE(hub->app("org.kde.krita").value("icon").toString(), QString());   // not installed, no icon
+        debs->installedList.insert("krita", "5.2");
+        debs->installedList.insert("from-file", "1");
+        debs->fileList.insert("from-file", {});
+        hub->load();
+        const auto rows = rowsOf(hub->library());
+        const QString png = dir.filePath("data/icons/hicolor/512x512/apps/%1.png");
+        QCOMPARE(rows.value("org.kde.krita").icon, png.arg("krita"));
+        QCOMPARE(hub->app("org.kde.krita").value("icon").toString(), png.arg("krita"));
+        QCOMPARE(rows.value("from-file").icon, png.arg("from-file"));
+    }
+
     // In a VM 2026-12-19: Papers showed as "Print Preview" and Disks as "Disk Image Mounter": both
     // packages install a hidden second launcher (NoDisplay=true), listed first by dpkg.
     void library_names_an_app_from_its_visible_launcher()

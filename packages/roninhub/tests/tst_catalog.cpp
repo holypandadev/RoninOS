@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "catalog.h"
+#include "sources.h"
 #include "categories.h"
 
 static QStringList ids(const QList<AppEntry> &apps)
@@ -158,6 +159,42 @@ private slots:
         QVERIFY(again.load({dir.filePath("flathub")}, {}, cache));
         QVERIFY(!again.loadedFromCache());
         QCOMPARE(again.apps().size(), 7);
+    }
+    // Owner's PC, 23 Dec: RoninHub and NVIDIA X Server Settings showed a letter for good. The first
+    // catalogue was kept from before RoninOS's icons were unpacked, and nothing noticed them come.
+    void icons_that_come_later_are_seen()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write("Components-amd64.xml", "<components version=\"1.0\" origin=\"roninos\"><component type=\"desktop-application\">"
+                                      "<id>org.example.App</id><pkgname>example</pkgname><name>Example</name><summary>An example</summary>"
+                                      "<icon type=\"cached\" width=\"64\" height=\"64\">org.example.App.png</icon>"
+                                      "</component></components>");
+        const QString cache = dir.filePath("apps.cache");
+        // as each load does: the folder is made again, which also renews AppStream's own cache of it
+        auto prepare = [&] {
+            return prepareCatalogDir(dir.filePath("roninos"), {dir.filePath("Components-amd64.xml")}, "roninos", dir.filePath("icons"));
+        };
+        Catalog c;
+        QVERIFY(c.load({}, {prepare()}, cache));
+        QVERIFY(c.find("org.example.App"));
+        QCOMPARE(c.find("org.example.App")->iconPath, QString());
+        QTest::qWait(1100);   // AppStream counts whole seconds
+        QFile png(QStringLiteral(FIXTURES "/icons/hicolor/48x48/apps/com.discordapp.Discord.png"));
+        QVERIFY(png.open(QIODevice::ReadOnly));
+        write("icons/64x64/org.example.App.png", png.readAll());
+        Catalog again;
+        QVERIFY(again.load({}, {prepare()}, cache));
+        QCOMPARE(QFileInfo(again.find("org.example.App")->iconPath).fileName(), QStringLiteral("org.example.App.png"));
+        Catalog kept;   // nothing else changed: read from the cache
+        QVERIFY(kept.load({}, {prepare()}, cache));
+        QVERIFY(kept.loadedFromCache());
+        QVERIFY(QFileInfo::exists(kept.find("org.example.App")->iconPath));
     }
     void a_damaged_cache_is_ignored()
     {
