@@ -3,6 +3,8 @@ roninos-session (0.1.21) trixie; urgency=medium
   * The next and previous desktop keys stay on the screen in use, and never
     leave a window between two screens (owner 23 Dec).
   * The pointer stays where it is when an app is chosen in the dock.
+  * The mouse starts on the main screen, so apps open there also when it isn't
+    the first one found.
   * The games' own icons show in the dock from the session Steam was
     installed in, without signing out.
   * Firefox opens big also when it remembers a tiny window.

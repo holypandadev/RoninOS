@@ -82,7 +82,13 @@ function M.apply(m)
 end
 
 -- (M.x11_primary is defined below; it is looked up when a screen comes)
-hl.on("monitor.added", function(m) M.apply(m); if M.x11_primary then M.desktops(); M.x11_primary() end end)
+hl.on("monitor.added", function(m)
+    M.apply(m)
+    if not M.x11_primary then return end
+    M.desktops()
+    M.x11_primary()
+    M.settle()  -- a screen can come just after hyprland.start
+end)
 -- a config reload drops the rules made above: made again for the screens already there
 local list = hl.get_monitors and hl.get_monitors() or {}
 if type(list) == "table" then
@@ -194,13 +200,52 @@ function M.x11_primary()
 end
 hl.on("config.reloaded", function()
     -- the desktops move just after this event
-    if hl.timer then hl.timer(M.no_strays, { timeout = 300, type = "oneshot" }) end
+    if hl.timer then hl.timer(function() M.no_strays() M.settle() end, { timeout = 300, type = "oneshot" }) end
+    M.settle()
     M.x11_primary()
 end)
 hl.on("monitor.removed", function(m) M.desktops(m and m.name); M.x11_primary() end)
+-- The middle of a screen, in the desktop's own coordinates (turned on its side: width and height swapped)
+function M.middle(m)
+    local w, h, scale = tonumber(m.width) or 0, tonumber(m.height) or 0, tonumber(m.scale) or 1
+    if (tonumber(m.transform) or 0) % 2 == 1 then w, h = h, w end
+    if scale <= 0 then scale = 1 end
+    return math.floor((tonumber(m.x) or 0) + w / scale / 2), math.floor((tonumber(m.y) or 0) + h / scale / 2)
+end
+-- The mouse too: it starts on the first screen, and with cursor.no_warps focusing another leaves it
+-- there, so the first move of the mouse took the focus back (review 23 Dec)
+function M.start_on(target)
+    if not target then return end
+    hl.dispatch(hl.dsp.focus({ monitor = target }))
+    for _, m in pairs(hl.get_monitors() or {}) do
+        if m.name == target and hl.dsp.cursor and hl.dsp.cursor.move then
+            local x, y = M.middle(m)
+            hl.dispatch(hl.dsp.cursor.move({ x = x, y = y }))
+        end
+    end
+end
+-- Hyprland itself has just started (config reloads keep its age): a main screen plugged in later
+-- moves nobody's mouse
+function M.starting()
+    local function read(path) local f = io.open(path); if not f then return "" end; local t = f:read("a") or ""; f:close(); return t end
+    local up = tonumber(read("/proc/uptime"):match("^[%d.]+"))
+    local rest, n, born = read("/proc/self/stat"):match("^.*%)%s+(.*)$") or "", 2, nil
+    for field in rest:gmatch("%S+") do n = n + 1; if n == 22 then born = tonumber(field); break end end
+    return up ~= nil and born ~= nil and up - born / 100 < 10
+end
+-- Hyprland puts the mouse in the middle of a screen, and there again as it shares out the desktops: in
+-- the middle of another one, nobody has touched it yet
+function M.settle()
+    if not (hl.get_monitors and hl.get_cursor_pos and M.starting()) then return end
+    local c, list = hl.get_cursor_pos(), hl.get_monitors() or {}
+    local target = M.main_or_best(list)
+    for _, m in pairs(list) do
+        local x, y = M.middle(m)
+        if c and m.name ~= target and math.abs(c.x - x) <= 1 and math.abs(c.y - y) <= 1 then M.start_on(target) return end
+    end
+end
 hl.on("hyprland.start", function()
-    local target = M.main_or_best(hl.get_monitors and hl.get_monitors())
-    if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end
+    M.start_on(M.main_or_best(hl.get_monitors and hl.get_monitors()))
     M.x11_primary()
 end)
 M.desktops()

@@ -402,6 +402,43 @@ EOL
   grep -qx 'DP-1 2560x1440@143.91 auto 1' <<<"$out"
 }
 
+@test "the mouse starts on the main screen too, also when that screen comes late, and no later one takes it (review 23 Dec)" {
+  setup_home
+  command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  mkdir -p "$home/.config/roninos"; echo DP-2 > "$home/.config/roninos/primary-screen"
+  cat > "$home/mouse-test.lua" <<'EOL'
+local handlers, mons, cur = {}, {}, { x = 0, y = 0 }
+local a = { name = "DP-1", x = 0, y = 0, width = 2560, height = 1440, scale = 1, transform = 0, id = 0 }
+local b = { name = "DP-2", x = 2560, y = 0, width = 3840, height = 2160, scale = 2, transform = 1, id = 1 }  -- on its side: 1080x1920
+local age = 1
+local real_open = io.open
+io.open = function(p, ...)
+  local text = p == "/proc/uptime" and "1000.00 5.00\n" or p == "/proc/self/stat" and ("7 (a (b) c) S" .. (" 0"):rep(18) .. " " .. math.floor((1000 - age) * 100) .. " 0\n")
+  if text then return { read = function() return text end, close = function() end } end
+  return real_open(p, ...)
+end
+hl = {
+  monitor = function() end, on = function(ev, fn) handlers[ev] = fn end, get_monitors = function() return mons end,
+  get_cursor_pos = function() return cur end, workspace_rule = function() end, exec_cmd = function() end,
+  dsp = { focus = function(t) return function() end end, cursor = { move = function(p) return function() cur = p end end } },
+  dispatch = function(f) f() end,
+}
+local function say(what) print(what .. " " .. cur.x .. "," .. cur.y) end
+dofile("roninos/monitors.lua")
+mons = { a }; cur = { x = 1280, y = 720 }; handlers["monitor.added"](a); handlers["hyprland.start"](); say("first screen")
+mons = { a, b }; handlers["monitor.added"](b); say("main screen came")
+cur = { x = 1280, y = 720 }; handlers["config.reloaded"](); say("Hyprland put it back")
+cur = { x = 900, y = 300 }; handlers["config.reloaded"](); say("moved by hand")
+age = 60; cur = { x = 1280, y = 720 }; handlers["monitor.added"](b); say("plugged in later")
+EOL
+  out=$(cd "$home/.config/hypr" && HOME="$home" lua5.4 "$home/mouse-test.lua"); echo "$out"
+  grep -qx 'first screen 1280,720' <<<"$out"
+  grep -qx 'main screen came 3100,960' <<<"$out"
+  grep -qx 'Hyprland put it back 3100,960' <<<"$out"
+  grep -qx 'moved by hand 900,300' <<<"$out"
+  grep -qx 'plugged in later 1280,720' <<<"$out"
+}
+
 @test "the main screen chosen in Settings gets the first desktops and the focus, so apps open there (owner 18 Dec)" {
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
