@@ -824,6 +824,13 @@ static QString onlyPartly(const QString &package)
                           "doesn't work, remove it and install it again.").arg(package);
 }
 
+// The same when what it recommends can't live with what is installed: trying again would change nothing.
+static QString leftOut(const QString &package)
+{
+    return QStringLiteral("%1 is installed, without some extra software it recommends, because that doesn't get along with "
+                          "what you already have.").arg(package);
+}
+
 // Installs a checked .deb, which fills the job's progress from where it is, and ends the job.
 void HubService::installPrepared(const QString &id, const DebFile &file, const QString &failure, bool partly)
 {
@@ -876,23 +883,23 @@ void HubService::installPrepared(const QString &id, const DebFile &file, const Q
 void HubService::completeFromItsSources(const QString &id, const QString &package, const QString &copy, const QStringList &sources, bool partly)
 {
     const QString dir = ownSourcesDir();
-    const auto done = [this, id, package, copy, dir](bool all) {
+    const auto done = [this, id, copy, dir](const QString &message) {
         QFile::remove(copy);
         QDir(dir).removeRecursively();
-        finishJob(id, true, all ? QString() : onlyPartly(package));
+        finishJob(id, true, message);
     };
     QFile conf(dir + QStringLiteral("/apt.conf"));
     bool ready = !m_stop && conf.open(QIODevice::WriteOnly) && conf.write(ownSourcesAptConfig(dir).toUtf8()) > 0 && conf.flush();
     for (const QString &f : sources)
         ready = ready && QFile::copy(f, dir + QStringLiteral("/sources/") + QFileInfo(f).fileName());
     if (!ready)
-        return done(false);
+        return done(onlyPartly(package));
     runJob(id, {QStringLiteral("-c"), conf.fileName(), QStringLiteral("-o"), QStringLiteral("Acquire::Retries=3"), QStringLiteral("update")}, AptMode::DownloadOnly, [=, this](bool ok, const QString &output) {
         if (!ok)
             qWarning("the app's own source couldn't be read:\n%s", qPrintable(output.right(2000)));
         QTimer::singleShot(0, this, [=, this] {
             if (!ok || m_stop)
-                return done(false);
+                return done(onlyPartly(package));
             // as if the app weren't there yet: apt looks at recommended packages only as it installs. Without
             // --no-remove: the app may have taken another's place (steam-devices); only reckoned, not done
             int rc = 0;
@@ -911,10 +918,10 @@ void HubService::completeFromItsSources(const QString &id, const QString &packag
             more.removeIf([&installed](const QString &p) { return installed.contains(p); });
             const QStringList install = QStringList{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--mark-auto"), QStringLiteral("--")} + more;
             if (more.isEmpty())
-                return done(rc == 0 && !partly);
+                return done(rc != 0 ? leftOut(package) : partly ? onlyPartly(package) : QString());
             AptRunner::simulate(install, &rc);
             if (rc != 0)
-                return done(false);
+                return done(leftOut(package));
             // one that was there, brought by something else, and now goes up a version stays automatic too
             const auto name = [](QString p) { return p.section(QLatin1Char('='), 0, 0).remove(QStringLiteral(":amd64")); };
             QStringList automatic;
@@ -927,7 +934,7 @@ void HubService::completeFromItsSources(const QString &id, const QString &packag
                     qWarning("what the app recommends couldn't be installed:\n%s", qPrintable(output.right(2000)));
                 else if (!automatic.isEmpty())
                     run(QStringLiteral("/usr/bin/apt-mark"), QStringList{QStringLiteral("auto"), QStringLiteral("--")} + automatic);
-                done(ok);
+                done(ok ? QString() : onlyPartly(package));
             });
         });
     });
