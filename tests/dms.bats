@@ -368,3 +368,25 @@ JS
   [ ! -e "$h/.config/roninos/primary-screen" ]
   rm -rf "$h"
 }
+
+@test "a pinned app that is removed leaves the dock and keeps its place in the settings" {
+  # its icon stayed there as a dead letter tile (owner's PC, 23 Dec)
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  q="$x/usr/share/quickshell/dms"
+  run node "$BATS_TEST_DIRNAME/fixtures/dock-pins-test.js" "$q/Common/settings"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'shown: a b f1 d' <<<"$output"
+  grep -qx 'all there: true' <<<"$output"
+  grep -qx 'unchanged: a gone1 b f1 f2 gone2 d' <<<"$output"
+  grep -qx 'd first: d gone1 a b f2 gone2 f1' <<<"$output"
+  grep -qx 'one more: a gone1 b f1 f2 gone2 d new' <<<"$output"
+  strip="$q/Modules/SurfaceWidgets/ApplicationStrip.qml"
+  # it draws, and moves, only the pins it shows; and looks again when an app comes or goes
+  grep -qF 'const pinnedApps = [...(root.shownPins || [])];' "$strip"
+  grep -qF 'ApplicationModel.movePin(shownPins, items, fromDockIndex, toDockIndex)' "$strip"
+  grep -qF 'onShownPinsChanged: modelUpdate.schedule()' "$strip"
+  grep -qF 'DockConfig.reorderPins(strip.shownPins, apps, next)' "$q/Modules/Dock/DockBody.qml"
+  # an empty list of apps is a shell still starting, not every app gone
+  grep -qF 'if (!DesktopEntries.applications.values.length ||' "$strip"
+}
