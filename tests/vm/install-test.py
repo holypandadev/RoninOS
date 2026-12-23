@@ -37,7 +37,8 @@ made for them. INSTALL_TEST_NVIDIA=offline does the same with the VM cut off fro
 the driver must have come from the USB stick (review 20 Dec: with internet either way passed).
 INSTALL_TEST_NVIDIA=580 installs as on a PC with an older card (Maxwell to Volta): the 580 branch, its
 version pin first, from the USB stick with no internet too (owner 21 Dec). INSTALL_TEST_NVIDIA=internet
-hides the stick's copy, so the 620 driver must come from the RoninOS repository.
+hides the stick's ready-made systems, so the system is made step by step from the live one, the way
+the install falls back to, and the 620 driver must come from the RoninOS repository.
 In every case the kernel modules come built already: DKMS builds none.
 INSTALL_TEST_NVIDIA_DEBS=<dir> (internet): the build's Nvidia packages in <dir>
 replace the published ones the install took, so the test runs the change under test.
@@ -501,13 +502,24 @@ else:
                   "RoninOS's boot loader is taken off the shared EFI partition again")
         check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "4", "free": "2"}.get(MODE, "1"),
               "and its partitions are taken away again")
+    if MODE == "whole" and not NVIDIA:
+        # A damaged stick (its own list says another sum): said, with nothing on the disk changed
+        write_answers()
+        out = sh.run("rm -rf /tmp/bad; mkdir -p /tmp/bad/live; ln -s /run/live/medium/live/filesystem.squashfs /tmp/bad/live/; "
+                     "ln -s /run/live/medium/roninos /tmp/bad/; sed '/filesystem.squashfs/s/^./x/' /run/live/medium/sha256sum.txt > /tmp/bad/sha256sum.txt; "
+                     "head -c 4M /dev/vda | sha256sum > /tmp/before; RONINOS_LIVE_MEDIUM=/tmp/bad RONINOS_CHECK_STATE=/tmp/bad/state "
+                     "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null | tail -n 1; "
+                     "head -c 4M /dev/vda | sha256sum | cmp - /tmp/before && echo SAME; lsblk -lno TYPE /dev/vda | grep -c part", 900, again=False)
+        sh.up()
+        check("FAILED The USB stick is damaged" in out, "a damaged USB stick is found before the install starts")
+        check("SAME" in out and out.strip().endswith("0"), "and nothing on the disk was changed")
     write_answers()
     t0 = time.time()
     since = sh.run("date +%s")
     nv = ""
     if NVIDIA:
         nv = ("RONINOS_NVIDIA_FLAVOUR=" + ("nvidia-legacy" if NVIDIA == "580" else "nvidia") + " RONINOS_SECURE_BOOT=0 "
-              + ("RONINOS_NVIDIA_OFFLINE=/nonexistent " if NVIDIA == "internet" else ""))
+              + ("RONINOS_READY_DIR=/nonexistent RONINOS_NVIDIA_OFFLINE=/nonexistent " if NVIDIA == "internet" else ""))
     out = sh.run(nv + "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null; echo RC=$?", 3600, again=False)
     took = time.time() - t0
     sh.up()   # the install resets the serial console (echo back on, 80 columns)
@@ -543,11 +555,12 @@ check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage
       "no live-only packages, no installer and no installer-only programs (foot, cage) on the installed system")
 if NVIDIA:
     if NVIDIA in ("offline", "580"):
-        check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() not in ("", "0"),
-              "with no internet, the NVIDIA driver came from the USB stick")
+        want = "nvidia-legacy" if NVIDIA == "580" else "nvidia"
+        check(sh.run(f"grep -acx -- \"--- with the ready-made system for this PC's graphics: {want}\" /var/log/roninos-install.log || true").strip() == "1",
+              "with no internet, the NVIDIA driver came from the USB stick, in the ready-made system")
     if NVIDIA == "internet":
-        check(sh.run("grep -ac 'from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
-              "the NVIDIA driver came from the internet, not the USB stick")
+        check(sh.run("grep -ac 'ready-made system for this\\|from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
+              "the system was made step by step, with the NVIDIA driver from the internet, not the USB stick")
     LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia roninos-nvidia-legacy "
                      "roninos-nvidia-legacy-pin nvidia-kernel-open-dkms nvidia-kernel-dkms 2>/dev/null | tail -n 5") + "\n")
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
@@ -593,12 +606,18 @@ if NVIDIA:
         check(sh.run("chroot /mnt/t dpkg-query -W -f='${Version}' nvidia-kernel-dkms 2>/dev/null").startswith("580."),
               "the kernel module is the 580 branch's")
     check(sh.run("test -e /mnt/t/var/lib/roninos/nvidia-pending && echo yes || echo no").strip() == "no", "nothing left pending")
-    marks = sh.run("grep -a '^--- [0-9]*s initramfs' /var/log/roninos-install.log")
-    LOG.write(marks + "\n")
-    check("initramfs" in marks and "ready-made" not in marks, "the initramfs was made again for the driver, not copied ready-made")
+    check(sh.run("chroot /mnt/t sh -c 'lsinitramfs /boot/initrd.img-*' 2>/dev/null | grep -c '^etc/modprobe.d/roninos-nvidia.conf$' || true").strip() == "1",
+          "the initramfs is the one made with the driver (its settings are in it)")
 # the installed system makes the boot entry again on this PC if the firmware loses it (audit 20 Dec)
 check(re.fullmatch(r"\S+ first", sh.run("cat /mnt/t/var/lib/roninos/boot-entry-seen 2>&1").strip()) is not None,
       "this PC is recorded for RoninOS's boot entry")
+# the install's log goes with the system, with how long each step took (owner 23 Dec)
+sh.run("mkdir -p /mnt/l; mount -o ro,subvol=@log LABEL=RoninOS /mnt/l")
+check(sh.run("grep -acE '^--- [0-9]+s .*: took [0-9.]+ s$' /mnt/l/roninos-install.log || true").strip() not in ("", "0"),
+      "the install's log, with its timings, is on the installed system")
+check(PASSWORD_PART not in sh.run("grep -rh ronin-pass /mnt/l 2>/dev/null | head -n 3; umount /mnt/l"), "with no password in it")
+check(sh.run("cat /sys/block/zram0/disksize; swapon --noheadings --show=NAME").strip().endswith("/dev/zram0"),
+      "the live system keeps its own swap, in memory")
 check(sh.run("cat /mnt/t/etc/hostname") == f"{USER}-pc", "the computer name is set")
 check(sh.run("readlink /mnt/t/etc/localtime").endswith("Europe/Madrid"), "the time zone is set")
 if MODE == "alongside":

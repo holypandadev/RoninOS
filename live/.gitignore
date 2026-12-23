@@ -34,7 +34,8 @@
 !/config/hooks/normal/9100-roninos-boot-ready.hook.chroot
 /.lock
 !/config/hooks/normal/0500-installer-offline-debs.hook.chroot
-!/config/hooks/normal/9000-installer-initramfs.hook.chroot
+!/config/hooks/normal/0600-installed-system.hook.binary
+/installed.*/
 !/config/hooks/normal/8055-remove-dkms-signing-key.hook.chroot
 !/config/hooks/normal/0510-installer-nvidia.hook.chroot
 # Nvidia's 620 packages for the installer, copied by live/nvidia-debs.sh at build time

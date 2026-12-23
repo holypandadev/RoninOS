@@ -1,0 +1,165 @@
+#!/usr/bin/python3
+"""roninos-install-check [--quiet]: reads the system on the USB stick and checks it against the stick's
+own list (/sha256sum.txt, made with the ISO), so a damaged stick is found before any disk is changed.
+
+Started in the background when the installer opens (roninos-install-check.service) and by
+roninos-install, which waits for it: one runs at a time (a lock), and what one found good the next
+does not read again. Read while the person answers, the system is then in memory when it is copied;
+only on a PC with clear room for it, so on one with little memory nothing else is pushed out.
+
+Prints "CHECK <percent>" lines (none with --quiet). Exits 0: good; 1: damaged or missing files, named
+in the log; 2: could not be checked.
+Tests: RONINOS_LIVE_MEDIUM, RONINOS_CHECK_STATE, RONINOS_MEMINFO, RONINOS_NVIDIA_FLAVOUR.
+"""
+import fcntl
+import hashlib
+import os
+import subprocess
+import sys
+import time
+
+MEDIUM = os.environ.get("RONINOS_LIVE_MEDIUM", "/run/live/medium")
+STATE = os.environ.get("RONINOS_CHECK_STATE", "/run/roninos-install-check")
+MEMINFO = os.environ.get("RONINOS_MEMINFO", "/proc/meminfo")
+CHUNK = 4 << 20
+AHEAD = 32 << 20            # asked of the stick ahead of the reading, so it never waits
+ROOM = 2 << 30              # memory left to the live system and the install beside the cached files
+
+
+def flavour():
+    """The driver whose files will be used on this PC: roninos-install asks the same."""
+    if "RONINOS_NVIDIA_FLAVOUR" in os.environ:
+        return os.environ["RONINOS_NVIDIA_FLAVOUR"] or "open"
+    probe = os.path.join(os.path.dirname(os.path.realpath(__file__)), "roninos-install-probe")
+    try:
+        out = subprocess.run([probe, "--nvidia"], env={**os.environ, "RONINOS_PROBE_NO_SUDO": "1"},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        return out.stdout.decode().strip() or "open"
+    except (OSError, subprocess.TimeoutExpired):
+        return "open"
+
+
+def available():
+    with open(MEMINFO) as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
+def read_list():
+    sums = {}
+    with open(os.path.join(MEDIUM, "sha256sum.txt"), errors="surrogateescape") as f:
+        for line in f:
+            digest, _, name = line.rstrip("\n").partition("  ")
+            sums[name.removeprefix("./")] = digest
+    return sums
+
+
+def main():
+    quiet = "--quiet" in sys.argv[1:]
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    progress = os.path.join(STATE, "percent")
+
+    def show(percent):
+        if not quiet:
+            print("CHECK", percent, flush=True)
+
+    # Another one is reading: its progress is this one's, until it ends (however it ends).
+    lock = open(os.path.join(STATE, "lock"), "w")
+    last = None
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            try:
+                with open(progress) as f:
+                    percent = int(f.read() or 0)
+            except (OSError, ValueError):
+                percent = 0
+            if percent != last:
+                last = percent
+                show(percent)
+            time.sleep(0.2)
+
+    f = flavour()
+    names = ["live/filesystem.squashfs"]
+    # the differences for this PC's driver; without them the install does it step by step
+    names += [f"roninos/{f}.exclude", f"roninos/{f}.initrd", f"roninos/{f}.sfs"]
+    try:
+        sums = read_list()
+    except OSError as e:
+        print(f"roninos-install-check: the stick's list of files cannot be read: {e}", file=sys.stderr)
+        return 1
+    names += sorted(n for n in sums if n.startswith("roninos/initrd.img-"))
+    names = [n for n in names if n in sums or n.startswith("live/")]
+    good_file = os.path.join(STATE, "good")
+    try:
+        with open(good_file) as g:
+            good = set(g.read().split("\n"))
+    except OSError:
+        good = set()
+
+    def ident(name):
+        """A file already found good: the same one, with the same sum."""
+        s = os.stat(os.path.join(MEDIUM, name))
+        return f"{sums.get(name)} {s.st_dev} {s.st_ino} {s.st_size} {name}"
+
+    try:
+        todo = [n for n in names if ident(n) not in good]
+        total = sum(os.path.getsize(os.path.join(MEDIUM, n)) for n in todo)
+        whole = sum(os.path.getsize(os.path.join(MEDIUM, n)) for n in names)
+    except OSError as e:
+        print(f"roninos-install-check: {e}", file=sys.stderr)
+        return 1
+    if not todo:
+        return 0
+    keep = available() > whole + ROOM
+    print(f"roninos-install-check: {f}, {total >> 20} MB to read, {'kept in memory' if keep else 'not kept in memory'}",
+          file=sys.stderr, flush=True)
+    done, shown, start = 0, None, time.monotonic()
+    for name in todo:
+        path, h = os.path.join(MEDIUM, name), hashlib.sha256()
+        try:
+            with open(path, "rb", buffering=0) as src:
+                fd = src.fileno()
+                pos = 0
+                os.posix_fadvise(fd, 0, AHEAD, os.POSIX_FADV_WILLNEED)
+                while chunk := src.read(CHUNK):
+                    h.update(chunk)
+                    pos += len(chunk)
+                    done += len(chunk)
+                    os.posix_fadvise(fd, pos + AHEAD - CHUNK, CHUNK, os.POSIX_FADV_WILLNEED)
+                    # room lost meanwhile (apps opened on the live desktop): no longer kept
+                    if keep and pos % (256 << 20) < CHUNK and available() < ROOM // 2:
+                        keep = False
+                    if not keep:
+                        os.posix_fadvise(fd, pos - len(chunk), len(chunk), os.POSIX_FADV_DONTNEED)
+                    percent = done * 100 // total
+                    if percent != shown:
+                        shown = percent
+                        show(percent)
+                        with open(progress + ".new", "w") as p:
+                            p.write(str(percent))
+                        os.replace(progress + ".new", progress)
+                bad = h.hexdigest() != sums.get(name)
+                if bad:             # the next try reads the stick again, not this copy in memory
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError as e:
+            print(f"roninos-install-check: {name} cannot be read: {e}", file=sys.stderr)
+            return 1
+        if bad:
+            print(f"roninos-install-check: {name} is damaged (it does not match sha256sum.txt)", file=sys.stderr)
+            return 1
+        with open(good_file, "a") as g:
+            g.write(ident(name) + "\n")
+    print(f"roninos-install-check: good, {total >> 20} MB in {time.monotonic() - start:.1f} s", file=sys.stderr)
+    return 0
+
+
+try:
+    sys.exit(main())
+except OSError as e:
+    print(f"roninos-install-check: {e}", file=sys.stderr)
+    sys.exit(2)

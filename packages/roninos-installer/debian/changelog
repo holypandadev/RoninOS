@@ -3,6 +3,17 @@ roninos-installer (0.1.24) trixie; urgency=medium
   * The mouse on another monitor no longer writes odd text in the installer.
   * On small screens (13-inch laptops, handhelds) the letters are smaller, so
     the lists fit: before, the language list had no room at all.
+  * A fast install: the installed system, with the graphics driver for this PC's
+    card, comes ready-made on the USB stick and is only unpacked; what is this
+    PC's own (disk, account, language, boot loader) is all that is left to do.
+    Without it the install goes step by step, as before.
+  * The USB stick is checked as soon as the installer opens, and again before
+    any disk is changed: a damaged one is said, with nothing changed.
+  * The install writes at the disk's full speed, and no longer turns off the
+    live system's own swap, which PCs with little memory need.
+  * The PC's other systems are looked for once, beside the copy.
+  * The install's log, with how long each step took, is kept on the installed
+    system (/var/log/roninos-install.log).
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 12:06:19 -0400
 

@@ -448,14 +448,13 @@ EOS
   rm -rf "$T" "$fake" "$off"
 }
 
-@test "the install calls the Nvidia step, and makes the initramfs again when the driver went in" {
-  # Debian's DKMS compresses the modules (nvidia.ko.xz): looking for nvidia*.ko alone took a driver that went
-  # in for one that did not (VM install, 19 Dec)
-  grep -q 'ls "$T"/lib/modules/\*/updates/dkms/nvidia\*.ko\* >/dev/null 2>&1 && nvidia_in=1' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+@test "without a ready-made system the install calls the Nvidia step, and makes the initramfs after it" {
   f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
   grep -q 'roninos-install-nvidia" "\$T"' "$f"
   grep -q 'roninos-install-nvidia' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
-  grep -q 'nvidia_in' "$f"
+  n=$(grep -n 'roninos-install-nvidia" "$T"' "$f" | cut -d: -f1)
+  i=$(grep -n 'roninos-install-common" "$T" initramfs' "$f" | cut -d: -f1)
+  [ "$n" -lt "$i" ]
 }
 
 fake_bcm_ids() {  # the Broadcom wl driver's list, as /usr/share/broadcom-sta/broadcom-sta.ids has it
@@ -1046,12 +1045,12 @@ EOF2
   # audit 10 (16 Dec): grub-efi-amd64's and shim-signed's scripts run grub-install on every update,
   # without --no-nvram unless grub2/update_nvram is false: each update deleted any entry named
   # RoninOS, another disk's too (the VM install test checks this on the installed system)
-  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install"
+  f="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-common"
   grep -q "grub-efi-amd64 grub2/update_nvram boolean false" "$f"
   # shim's script then asks whether to turn Secure Boot's checks off (default yes); unanswered, it
   # fails, and a shim update left apt broken on every PC with Secure Boot and a driver built here
   grep -q "shim-signed-common shim/disable_secureboot boolean false" "$f"
-  o=$(grep -n 'mark offline packages' "$f" | cut -d: -f1)
+  o=$(grep -n 'dpkg -i --force-unsafe-io' "$f" | cut -d: -f1)
   s=$(grep -n 'grub2/update_nvram boolean false' "$f" | cut -d: -f1)
   [ "$s" -gt "$o" ]
 }
@@ -1173,7 +1172,7 @@ EOF2
   ! grep -q 'XKB_DEFAULT_LAYOUT=$kb' $b || false   # Hyprland never read it
   # the console's keymap, saved before the initramfs is ever made again (its next update takes it)
   grep -q 'inroot setupcon --force --save-only' $b
-  [ "$(grep -n 'inroot setupcon' $b | cut -d: -f1)" -lt "$(grep -n 'update_initramfs=yes' $b | cut -d: -f1)" ]
+  [ "$(grep -n 'inroot setupcon' $b | cut -d: -f1)" -lt "$(grep -n 'roninos-install-common" "$T" initramfs' $b | cut -d: -f1)" ]
 }
 
 # The disk(s) the live system runs from, however it was started (audit 18 Dec: booted as a file,
@@ -1339,7 +1338,7 @@ EOF2
   [ "$status" -ne 0 ]
   # the install calls it only with Windows on the PC, after the boot loader, before it is done
   grep -q '^  local_rtc=1$' "$b"
-  [ "$(grep -n 'inroot update-grub$' "$b" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n 'roninos-install-rtc-local" "$tz"' "$b" | cut -d: -f1)" ]
+  [ "$(grep -n '^inroot .*update-grub$' "$b" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n 'roninos-install-rtc-local" "$tz"' "$b" | cut -d: -f1)" ]
   [ "$(grep -n 'roninos-install-rtc-local" "$tz"' "$b" | cut -d: -f1)" -lt "$(grep -n '^installed=1$' "$b" | cut -d: -f1)" ]
   grep -q 'install -Dm755 backend/roninos-install-rtc-local' "$BATS_TEST_DIRNAME/../packages/roninos-installer/debian/rules"
 }

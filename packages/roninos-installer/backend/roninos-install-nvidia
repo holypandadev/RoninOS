@@ -9,6 +9,7 @@
 # driver (RoninHub's Drivers page offers Nvidia's), and /var/lib/roninos/nvidia-pending says which.
 # Tests: RONINOS_NVIDIA_FLAVOUR (the card's driver), RONINOS_SECURE_BOOT (0/1),
 # RONINOS_LIVE_RESOLV (the live system's DNS file), RONINOS_NVIDIA_OFFLINE (the stick's copy).
+# The ISO's build: RONINOS_NVIDIA_STICK_ONLY=1, never from the internet.
 set -u
 T=${1:?target}
 here=$(dirname "$0")
@@ -89,6 +90,8 @@ if offline; then
   echo "roninos-install-nvidia: Nvidia's driver is in ($flavour, from the USB stick)"
   exit 0
 fi
+# while the ISO is built (live/installed-system.sh): the stick's own copy or nothing
+[ -z "${RONINOS_NVIDIA_STICK_ONLY:-}" ] || pending "the stick's Nvidia driver did not go in"
 lists() { timeout 180 chroot "$T" env LC_ALL=C.UTF-8 apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update >/dev/null 2>&1; }
 lists || pending "no internet (or RoninOS's package server did not answer): Nvidia's driver was not put in"
 fetch() { timeout 600 chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "${apt[@]}" -d install "${extra[@]}" -- "$1"; }

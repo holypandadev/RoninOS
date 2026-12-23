@@ -310,6 +310,7 @@ teardown() { rm -rf "${W:-}"; }
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -l "$W/fs.squashfs" > "$W/list"
   for f in usr/bin/roninos-installer usr/lib/roninos-installer/roninos-install usr/lib/roninos-installer/roninos-install-probe \
+           usr/lib/roninos-installer/roninos-install-common usr/lib/roninos-installer/roninos-install-check usr/lib/systemd/system/roninos-install-check.service usr/bin/os-prober \
            usr/share/applications/roninos-installer.desktop usr/bin/dms-greeter usr/sbin/sgdisk usr/bin/mdir \
            usr/sbin/mkfs.btrfs usr/bin/unsquashfs usr/sbin/ntfsresize usr/lib/shim/shimx64.efi.signed \
            usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed \
@@ -323,31 +324,64 @@ teardown() { rm -rf "${W:-}"; }
   ! grep -q '^squashfs-root/usr/share/doc/grub-efi-amd64/' "$W/list" || false
 }
 
-@test "both Nvidia drivers are on the stick for the installer, built for the ISO's kernel, and not installed (owner 19 and 21 Dec)" {
-  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
-  unsquashfs -l "$W/fs.squashfs" > "$W/list"
-  n=squashfs-root/usr/share/roninos-installer/nvidia
-  grep -q "^$n/pool/Packages$" "$W/list"
-  grep -q "^$n/pool/roninos-nvidia_620[^/]*_all\.deb$" "$W/list"
-  grep -q "^$n/pool/roninos-nvidia-legacy_580[^/]*_all\.deb$" "$W/list"
-  grep -q "^$n/pool/roninos-nvidia-legacy-pin_580[^/]*_all\.deb$" "$W/list"
-  # with RoninOS's patches, and not Nvidia's own beside it
-  [ "$(grep -c "^$n/pool/nvidia-kernel-open-dkms_" "$W/list")" -eq 1 ]
-  grep -q "^$n/pool/nvidia-kernel-open-dkms_620[^/]*+roninos[0-9]*_amd64\.deb$" "$W/list"
-  grep -q "^$n/pool/nvidia-driver-cuda_620[^/]*\.deb$" "$W/list"   # nvidia-smi
-  grep -q "^$n/pool/nvidia-driver-cuda_580[^/]*\.deb$" "$W/list"
-  # /lib is a link to /usr/lib (merged /usr): the kernel's folder is listed under usr/lib
-  k=$(grep -oE '^squashfs-root/usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
-  [ -n "$k" ]
-  [ "$(wc -l <<<"$k")" -eq 1 ]
-  # only the installer puts them in: the live system runs on the basic driver
-  ! grep -q '^squashfs-root/usr/bin/nvidia-smi$' "$W/list" || false
-  ! grep -q '^squashfs-root/usr/src/nvidia-' "$W/list" || false
-  unsquashfs -d "$W/x" "$W/fs.squashfs" "${n#squashfs-root/}" >/dev/null
-  for m in roninos-nvidia-modules roninos-nvidia-legacy-modules; do
-    [ "$(ls "$W/x/${n#squashfs-root/}/pool/$m-$k"_*_amd64.deb | wc -l)" -eq 1 ]
-    dpkg-deb -c "$W/x/${n#squashfs-root/}/pool/$m-$k"_*_amd64.deb > "$W/mod"
-    for f in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do grep -q "/$k/updates/dkms/$f\.ko\.xz$" "$W/mod"; done
+@test "the installed system is on the stick ready-made, with each Nvidia driver and without, outside /live (owner 19, 21 and 23 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" -extract /roninos "$W/r" -extract /sha256sum.txt "$W/sums" >/dev/null 2>&1
+  # live-boot mounts every squashfs in /live as part of the live system
+  [ "$(xorriso -indev "$ISO" -find /live -name '*.squashfs' 2>/dev/null | wc -l)" -eq 1 ]
+  unsquashfs -l "$W/fs.squashfs" | sed 's|^squashfs-root/||' > "$W/list"
+  k=$(grep -oE '^usr/lib/modules/[^/]+$' "$W/list" | sed 's|.*/||')
+  [ "$(wc -w <<<"$k")" -eq 1 ]
+  # only the installer puts the drivers in: the live system runs on the basic one, and does not carry
+  # their packages, nor a second copy of the initramfs in /live
+  ! grep -qE '^usr/share/roninos-installer/(nvidia|initramfs)|^boot/initrd|^usr/bin/nvidia-smi$|^usr/src/nvidia-' "$W/list" || false
+  for f in open nvidia nvidia-legacy; do
+    echo "== $f"
+    # what roninos-install-check goes by
+    grep -q "  \./roninos/$f\.sfs$" "$W/sums"
+    grep -q "  \./roninos/$f\.exclude$" "$W/sums"
+    grep -q "  \./roninos/$f\.initrd$" "$W/sums"
+    grep -q "  \./roninos/initrd\.img-$k$" "$W/sums"
+    d="$W/$f"; unsquashfs -q -n -d "$d" "$W/r/$f.sfs" >/dev/null
+    st="$d/var/lib/dpkg/status"
+    [ "$(grep -cE '^Package: (live-boot|live-config|roninos-installer|cage|foot)$' "$st")" -eq 0 ]
+    grep -qx 'Package: grub-efi-amd64' "$st"
+    grep -qx usr/bin/roninos-installer "$W/r/$f.exclude"
+    grep -qx usr/bin/live-boot "$W/r/$f.exclude"
+    # as the installer puts it together: the driver's settings in front of the shared one
+    cat "$W/r/$f.initrd" "$W/r/initrd.img-$k" > "$W/initrd"
+    lsinitramfs "$W/initrd" > "$W/initrd.list"
+    [ "$(grep -cx 'etc/modprobe.d/roninos-nvidia.conf' "$W/initrd.list")" -eq "$([ "$f" = open ] && echo 0 || echo 1)" ]
+    ! grep -q 'scripts/live$' "$W/initrd.list" || false
+    grep -q 'scripts/local-bottom/roninos-snapshot$' "$W/initrd.list"
+    grep -q '/overlay.ko' "$W/initrd.list"
+    grep -qx 'update_initramfs=yes' "$d/etc/initramfs-tools/update-initramfs.conf"
+    # nothing of the machine that built it, the same on every PC
+    [ ! -s "$d/etc/machine-id" ]
+    [ -z "$(find "$d" -name 'mok.*' -o -name 'ssh_host_*' -o -name random-seed)" ]
+    [ ! -e "$d/etc/resolv.conf" ]
+    [ ! -e "$d/var/log" ]
+    [ ! -e "$d/home" ]
+    # nothing in it is also unpacked from the live system
+    unsquashfs -l "$W/r/$f.sfs" | sed 's|^squashfs-root/||' | sort > "$W/new"
+    unsquashfs -l -no-wildcards -exclude-file "$W/r/$f.exclude" "$W/fs.squashfs" | sed 's|^squashfs-root/||' | sort > "$W/kept"
+    comm -12 "$W/new" "$W/kept" | while read -r x; do [ -d "$d/$x" ] || echo "$x"; done > "$W/twice"
+    [ ! -s "$W/twice" ] || { cat "$W/twice"; false; }
+    case $f in
+      open) [ "$(grep -c '^Package: roninos-nvidia' "$st")" -eq 0 ] ;;
+      nvidia) v=620 other='roninos-nvidia-legacy' ;;
+      nvidia-legacy) v=580 other='nvidia-kernel-open-dkms' ;;
+    esac
+    [ "$f" != open ] || continue
+    grep -A9 -x "Package: roninos-$f" "$st" | grep -q "^Version: $v\."
+    grep -A9 -x "Package: roninos-$f" "$st" | grep -qx 'Status: install ok installed'
+    grep -qx "Package: roninos-$f-modules-$k" "$st"
+    ! grep -qx "Package: $other" "$st" || false
+    [ "$f" != nvidia ] || grep -A9 -x 'Package: nvidia-kernel-open-dkms' "$st" | grep -q '^Version: 620.*+roninos'
+    [ "$f" != nvidia-legacy ] || grep -qx 'Package: roninos-nvidia-legacy-pin' "$st"
+    [ -e "$d/usr/bin/nvidia-smi" ] || [ -L "$d/usr/bin/nvidia-smi" ]
+    # built already, for the ISO's kernel: DKMS built none
+    for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do [ -s "$d/usr/lib/modules/$k/updates/dkms/$m.ko.xz" ]; done
+    [ -z "$(find "$d/var/lib/dkms" -mindepth 3 -maxdepth 3 -name "$k*" 2>/dev/null)" ]
   done
 }
 
@@ -397,17 +431,14 @@ teardown() { rm -rf "${W:-}"; }
   tail -n1 "$W/fs/usr/lib/roninos-installer/roninos-installer-session" | grep -qx 'exec "$session"'
 }
 
-@test "the installed system can go back to before an update: snapper, the boot menu parts, and the overlay in its initramfs" {
+@test "the installed system can go back to before an update: snapper, and the boot menu parts" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
   unsquashfs -q -d "$W/fs" "$W/fs.squashfs" usr/bin/snapper etc/grub.d/15_roninos_snapshots etc/grub.d/05_roninos_bootcheck \
-    usr/sbin/roninos-restore 'usr/share/roninos-installer/initramfs' >/dev/null
+    usr/sbin/roninos-restore >/dev/null
   for f in usr/bin/snapper etc/grub.d/15_roninos_snapshots etc/grub.d/05_roninos_bootcheck usr/sbin/roninos-restore; do
     [ -x "$W/fs/$f" ] || { echo "missing $f"; false; }
   done
-  i=$(ls "$W"/fs/usr/share/roninos-installer/initramfs/initrd.img-* | head -n 1)
-  lsinitramfs "$i" > "$W/initrd.list"
-  grep -q 'scripts/local-bottom/roninos-snapshot$' "$W/initrd.list"
-  grep -q '/overlay.ko' "$W/initrd.list"
+  # its initramfs: the ready-made systems' test above
 }
 
 @test "the live system can join a WiFi network, set its clock, play sound on Intel laptops and type on the chosen keyboard in a console" {

@@ -27,12 +27,15 @@ class Paths:
     log: str = "/var/log/roninos-install.log"
     logo: str = "/usr/share/roninos-installer/roninos-logo.png"
     reboot: List[str] = field(default_factory=lambda: ["systemctl", "reboot"])
+    # reads and checks the stick in the background while the person answers (roninos-install-check)
+    check: List[str] = field(default_factory=lambda: ["sudo", "-n", "systemctl", "start", "--no-block",
+                                                      "roninos-install-check.service"])
     firmware_setup: List[str] = field(default_factory=lambda: ["systemctl", "reboot", "--firmware-setup"])
 
     @classmethod
     def from_environment(cls, env=None) -> "Paths":
         """Same switches as the Qt app: RONINOS_INSTALL_PROBE, RONINOS_INSTALL_BACKEND,
-        RONINOS_INSTALL_NO_PKEXEC=1, RONINOS_INSTALL_LOG, RONINOS_REBOOT_COMMAND, RONINOS_FIRMWARE_SETUP_COMMAND, RONINOS_I18N_SUPPORTED,
+        RONINOS_INSTALL_NO_PKEXEC=1, RONINOS_INSTALL_LOG, RONINOS_REBOOT_COMMAND, RONINOS_FIRMWARE_SETUP_COMMAND, RONINOS_INSTALL_CHECK_COMMAND, RONINOS_I18N_SUPPORTED,
         RONINOS_XKB_RULES, RONINOS_ZONE_TAB, RONINOS_PASSWD, RONINOS_GROUP, RONINOS_INSTALLER_LOGO, XDG_RUNTIME_DIR; plus RONINOS_I18N_LOCALES
         and RONINOS_ISO3166_TAB for the language and country names."""
         env = os.environ if env is None else env
@@ -52,6 +55,8 @@ class Paths:
             p.reboot = shlex.split(env["RONINOS_REBOOT_COMMAND"])
         if env.get("RONINOS_FIRMWARE_SETUP_COMMAND"):
             p.firmware_setup = shlex.split(env["RONINOS_FIRMWARE_SETUP_COMMAND"])
+        if "RONINOS_INSTALL_CHECK_COMMAND" in env:      # empty: none
+            p.check = shlex.split(env["RONINOS_INSTALL_CHECK_COMMAND"])
         p.runtime_dir = env.get("XDG_RUNTIME_DIR", "")
         p.restart_dir = env.get("RONINOS_INSTALLER_RESTART_DIR", "")
         # "us,ru" is Russian with English (US) beside it (roninos-keyboard-xkb): the chosen one is the last
