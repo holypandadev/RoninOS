@@ -32,6 +32,18 @@ setup() {
   dpkg-deb --fsys-tarfile "$THEMES_DEB" | tar -xO ./usr/share/icons/Hatter-kde-dark/index.theme | grep -q '^Inherits=Hatter-kde'
 }
 
+@test "the full bin is a picture like the empty one, in the size the dock asks for (owner 23 Dec: a white line drawing)" {
+  x=$(mktemp -d); dpkg-deb -x "$THEMES_DEB" "$x"
+  for t in Hatter-kde Hatter-kde-dark; do
+    grep -A6 '^\[places/scalable\]' "$x/usr/share/icons/$t/index.theme" | grep -q '^Type=Scalable'
+    for i in user-trash user-trash-full; do
+      f="$x/usr/share/icons/$t/places/scalable/$i.svg"
+      [ -s "$f" ] || { echo "$t has no big $i"; false; }
+      [ "$(grep -oE '#[0-9a-fA-F]{6}' "$f" | sort -u | wc -l)" -ge 5 ] || { echo "$t: $i has no colours"; false; }
+    done
+  done
+}
+
 @test "no stale icon cache is shipped" {
   ! dpkg-deb -c "$THEMES_DEB" | grep -q 'icon-theme.cache' || false
 }
