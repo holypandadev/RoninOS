@@ -118,7 +118,8 @@ swap_on_disk() {   # the swap in use that is on the chosen disk: its partitions,
   local f type rest dev
   while read -r f type rest; do
     f=$(printf '%b' "$f")            # a space in a name is \040 there
-    case $type in partition) dev=$f ;; file) dev=$(findmnt -no SOURCE -T "$f" | head -n 1 | sed 's/\[.*//') ;; *) continue ;; esac
+    case $type in partition) dev=$f ;; file) dev=$(findmnt -no SOURCE -T "$f" | head -n 1 | sed 's/\[.*//' || true) ;; *) continue ;; esac
+    [ -n "$dev" ] || continue        # deleted while in use, say: nowhere to look
     lsblk -lnpo KNAME "$disk" | grep -qxF "$(readlink -f "$dev")" && printf '%s\n' "$f"
   done < <(tail -n +2 "${RONINOS_SWAPS:-/proc/swaps}")
   return 0
@@ -423,7 +424,7 @@ beside others find_others
 # everything is on the disk before "Done" (sync).
 bdi=/sys/block/${disk#/dev/}/bdi
 for f in /proc/sys/vm/dirty_background_ratio /proc/sys/vm/dirty_ratio "$bdi/strict_limit" "$bdi/max_bytes"; do
-  [ ! -w "$f" ] || writes+=("$f" "$(cat "$f")")
+  [ ! -w "$f" ] || writes+=("$f" "$(cat "$f" 2>/dev/null || true)")
 done
 set_write() { [ ! -w "$1" ] || echo "$2" > "$1" 2>/dev/null || echo "--- $1 stays as it is"; }
 set_write /proc/sys/vm/dirty_ratio 40
