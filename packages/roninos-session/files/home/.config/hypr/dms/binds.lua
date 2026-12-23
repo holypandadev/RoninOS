@@ -117,14 +117,14 @@ hl.bind("SUPER + SHIFT + CTRL + K", hl.dsp.window.move({ monitor = "u" }))
 hl.bind("SUPER + SHIFT + CTRL + L", hl.dsp.window.move({ monitor = "r" }))
 
 -- === Workspace Navigation ===
-hl.bind("SUPER + Page_Down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind("SUPER + Page_Up", hl.dsp.focus({ workspace = "e-1" }))
-hl.bind("SUPER + U", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind("SUPER + I", hl.dsp.focus({ workspace = "e-1" }))
-hl.bind("SUPER + CTRL + down", hl.dsp.window.move({ workspace = "e+1" }))
-hl.bind("SUPER + CTRL + up", hl.dsp.window.move({ workspace = "e-1" }))
-hl.bind("SUPER + CTRL + U", hl.dsp.window.move({ workspace = "e+1" }))
-hl.bind("SUPER + CTRL + I", hl.dsp.window.move({ workspace = "e-1" }))
+hl.bind("SUPER + Page_Down", hl.dsp.focus({ workspace = "m+1" }))
+hl.bind("SUPER + Page_Up", hl.dsp.focus({ workspace = "m-1" }))
+hl.bind("SUPER + U", hl.dsp.focus({ workspace = "m+1" }))
+hl.bind("SUPER + I", hl.dsp.focus({ workspace = "m-1" }))
+hl.bind("SUPER + CTRL + down", hl.dsp.window.move({ workspace = "m+1" }))
+hl.bind("SUPER + CTRL + up", hl.dsp.window.move({ workspace = "m-1" }))
+hl.bind("SUPER + CTRL + U", hl.dsp.window.move({ workspace = "m+1" }))
+hl.bind("SUPER + CTRL + I", hl.dsp.window.move({ workspace = "m-1" }))
 
 -- === Workspace Management ===
 hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd("dms ipc call workspace-rename open"))
@@ -135,16 +135,16 @@ hl.bind("SUPER + SHIFT + S", hl.dsp.window.move({ workspace = "special", follow 
 hl.bind("SUPER + CTRL + S", hl.dsp.window.move({ workspace = "+0" }))
 
 -- === Move Workspaces ===
-hl.bind("SUPER + SHIFT + Page_Down", hl.dsp.window.move({ workspace = "e+1" }))
-hl.bind("SUPER + SHIFT + Page_Up", hl.dsp.window.move({ workspace = "e-1" }))
-hl.bind("SUPER + SHIFT + U", hl.dsp.window.move({ workspace = "e+1" }))
-hl.bind("SUPER + SHIFT + I", hl.dsp.window.move({ workspace = "e-1" }))
+hl.bind("SUPER + SHIFT + Page_Down", hl.dsp.window.move({ workspace = "m+1" }))
+hl.bind("SUPER + SHIFT + Page_Up", hl.dsp.window.move({ workspace = "m-1" }))
+hl.bind("SUPER + SHIFT + U", hl.dsp.window.move({ workspace = "m+1" }))
+hl.bind("SUPER + SHIFT + I", hl.dsp.window.move({ workspace = "m-1" }))
 
 -- === Mouse Wheel Navigation ===
-hl.bind("SUPER + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind("SUPER + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
-hl.bind("SUPER + CTRL + mouse_down", hl.dsp.window.move({ workspace = "e+1" }))
-hl.bind("SUPER + CTRL + mouse_up", hl.dsp.window.move({ workspace = "e-1" }))
+hl.bind("SUPER + mouse_down", hl.dsp.focus({ workspace = "m+1" }))
+hl.bind("SUPER + mouse_up", hl.dsp.focus({ workspace = "m-1" }))
+hl.bind("SUPER + CTRL + mouse_down", hl.dsp.window.move({ workspace = "m+1" }))
+hl.bind("SUPER + CTRL + mouse_up", hl.dsp.window.move({ workspace = "m-1" }))
 
 -- === Touchpad Gestures ===
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })

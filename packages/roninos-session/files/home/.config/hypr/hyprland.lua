@@ -7,12 +7,20 @@ require("roninos.env")
 
 -- DMS_STARTUP_BEGIN
 hl.on("hyprland.start", function()
-	hl.exec_cmd("dbus-update-activation-environment --systemd --all")
-	if not os.getenv("HYPRLAND_NO_SD_TARGET") then
-		hl.exec_cmd("systemctl --user start hyprland-session.target")
-	end
+	-- one after the other, and what the last session left is stopped first: after Hyprland ended
+	-- abruptly, systemd had already started the shell again for the Hyprland that was gone, and the
+	-- new session's bar showed one desktop and sent nothing to this one
+	hl.exec_cmd("dbus-update-activation-environment --systemd --all" .. (os.getenv("HYPRLAND_NO_SD_TARGET") and ""
+		or "; systemctl --user stop hyprland-session.target graphical-session.target dms.service; systemctl --user start hyprland-session.target"))
 end)
 -- DMS_STARTUP_END
+
+-- X11 programs built on Chromium (Steam) read the cursor's theme only from the X resources, which
+-- nothing filled: they drew the old arrow. A cursor picked in Settings (DMS keeps it in
+-- ~/.Xresources) wins over RoninOS's.
+hl.on("hyprland.start", function()
+	hl.exec_cmd([[printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$XCURSOR_THEME" "$XCURSOR_SIZE" | xrdb -nocpp -merge; [ ! -f ~/.Xresources ] || xrdb -merge ~/.Xresources]])
+end)
 
 hl.config({
 	input = {
@@ -57,6 +65,16 @@ hl.config({
 		disable_hyprland_logo = true,
 		disable_splash_rendering = true,
 		background_color = "rgb(000000)",  -- black behind the desktop while it starts, not grey
+	},
+	-- focusing a window from the dock or the keyboard leaves the mouse where it is (owner 23 Dec: it
+	-- jumped to the middle of the app)
+	cursor = {
+		no_warps = true,
+	},
+	-- a maximized window picked up by its title bar stays held by it: centred on the mouse, its bar
+	-- went over the top of the screen, out of reach (owner 23 Dec: a double click that moved a bit)
+	binds = {
+		drag_center_window = false,
 	},
 	dwindle = {
 		preserve_split = true,

@@ -62,9 +62,17 @@ local TITLE_BAR = 30 -- bar_height in titlebars.lua
 hl.on("window.open", function(w)
     if not (w and w.floating and w.monitor and w.size) then return end
     -- a game asking for the whole screen keeps it: shrunk, the mouse missed what it drew (owner 19 Dec)
-    if is_game(w) then return end
     local m, r = w.monitor, w.monitor.reserved or {}
     local scale = m.scale or 1
+    if is_game(w) then
+        -- at the screen's corner: Hyprland centres an X11 window that asks for 0,0 between the bar and
+        -- the dock (3 pixels off in a VM, 23 Dec)
+        local x, y = m.x or 0, m.y or 0
+        if (w.fullscreen or 0) == 0 and w.at and (w.at.x ~= x or w.at.y ~= y) and w.size.x >= m.width / scale and w.size.y >= m.height / scale then
+            hl.dispatch(hl.dsp.window.move({ x = x, y = y, window = w }))
+        end
+        return
+    end
     -- a Wine program (Lutris, Heroic: class <name>.exe) asking for the whole screen is a game in a
     -- borderless window: it gets the whole screen, without a bar (audit 20 Dec); one in a window
     -- keeps its bar, which moves it
@@ -78,12 +86,14 @@ hl.on("window.open", function(w)
     -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
     -- it, saves "maximized" and takes the size it is given, which for a floating window is its
     -- smallest (owner 19 Dec: Firefox opened at 296 pixels). A main window of it (not a dialog) that
-    -- small gets 75% x 80% of the free area, centred. Not by its title (audit 20 Dec: a private
-    -- window's, or another language's, differs). That smallest size is narrow and taller than wide;
-    -- Picture-in-Picture, a window of its own too, is video-shaped: wider than tall, left as it is
-    -- (review 20 Dec).
+    -- small gets 75% x 80% of the free area, centred. Its smallest size depends on its toolbar: 296x296
+    -- on one PC, 548x296 on the same one later (owner 23 Dec). Picture-in-Picture, a window of its own
+    -- too, is as small and stays (review 20 Dec): its title has no "Firefox" in it, a main window's
+    -- has, private ones and other languages included; one without it is told by its shape, taller than
+    -- wide, which a video is not.
     local c = w.class or ""
-    if (c == "firefox" or c == "org.mozilla.firefox") and not w.suggests_float and w.size.x < 500 and w.size.y >= w.size.x then
+    local main = (w.title or ""):find("Firefox", 1, true) and (w.size.x < 500 or w.size.y < 400)
+    if (c == "firefox" or c == "org.mozilla.firefox") and not w.suggests_float and (main or (w.size.x < 500 and w.size.y >= w.size.x)) then
         local width, height = math.floor(free_w * 0.75), math.floor(free_h * 0.8)
         hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
         hl.dispatch(hl.dsp.window.move({

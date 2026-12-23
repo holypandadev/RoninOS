@@ -37,6 +37,7 @@ hl = setmetatable({
       -- (only those the event's handlers make, not the key bindings')
       if os.getenv("HL_SHOW_ARGS") and running and name == "window.move" and type(t) == "table" then
         print("move " .. (type(t.workspace) == "table" and "active" or tostring(t.workspace)) .. " follow=" .. tostring(t.follow))
+        if t.x then print("move to " .. tostring(t.x) .. " " .. tostring(t.y)) end
       end
       if type(t) == "table" and type(t.window) == "table" then
         return setmetatable({ name = name, class = t.window.class }, { __tostring = function(d) return d.name end })
@@ -59,6 +60,8 @@ local g, d, b = cfg.general or {}, cfg.decoration or {}, (cfg.plugin or {}).hypr
 print("border_size=" .. tostring(g.border_size))
 local i = cfg.input or {}
 print("kb_layout=" .. tostring(i.kb_layout))
+print("no_warps=" .. tostring((cfg.cursor or {}).no_warps))
+print("drag_center_window=" .. tostring((cfg.binds or {}).drag_center_window))
 print("kb_variant=" .. tostring(i.kb_variant))
 print("kb_options=" .. tostring(i.kb_options))
 print("active_opacity=" .. tostring(d.active_opacity))
