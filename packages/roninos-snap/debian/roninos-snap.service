@@ -4,6 +4,8 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
+# part of the desktop, whose memory is kept (roninos-tuning)
+Slice=session.slice
 ExecStart=/usr/bin/qs -p /usr/share/roninos/snap
 Restart=on-failure
 RestartSec=2

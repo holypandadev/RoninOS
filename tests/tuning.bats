@@ -581,3 +581,33 @@ EOS
     grep -qxE "$l" <<<"$c" || { echo "missing: $l"; return 1; }
   done
 }
+
+@test "with RAM full the desktop keeps its memory: 1 GB, an eighth of it on smaller PCs (owner 23 Dec)" {
+  W=$(mktemp -d); s="$X/usr/lib/systemd/system-generators/roninos-desktop-memory"; u="$X/usr/lib/systemd/user-generators/roninos-desktop-memory"
+  gen() { rm -rf "$W/o"; mkdir "$W/o"; echo "MemTotal:       $2 kB" > "$W/mem"; RONINOS_MEMINFO="$W/mem" "$1" "$W/o" "$W/o" "$W/o"; }
+  gen "$s" 32700000
+  # a floor counts only if every group above has it, up to the login session's and the user's own
+  for g in user@.service session-.scope; do
+    grep -qx 'MemoryMin=1048576K' "$W/o/$g.d/20-roninos-desktop-memory.conf"
+  done
+  # those above both have it for the two (review 23 Dec: Hyprland was left with part of its own)
+  for g in user.slice user-.slice; do
+    grep -qx 'MemoryMin=2097152K' "$W/o/$g.d/20-roninos-desktop-memory.conf"
+  done
+  grep -qx '\[Service\]' "$W/o/user@.service.d/20-roninos-desktop-memory.conf"
+  grep -qx '\[Scope\]' "$W/o/session-.scope.d/20-roninos-desktop-memory.conf"
+  [ ! -e "$W/o/session.slice.d" ]
+  gen "$u" 32700000
+  # the shell before the apps D-Bus opens inside the same group
+  grep -qx 'MemoryMin=1048576K' "$W/o/dms.service.d/20-roninos-desktop-memory.conf"
+  grep -qx '\[Service\]' "$W/o/dms.service.d/20-roninos-desktop-memory.conf"
+  [ ! -e "$W/o/dbus.service.d" ]
+  [ ! -e "$W/o/user.slice.d" ]
+  grep -qx '\[Slice\]' "$W/o/session.slice.d/20-roninos-desktop-memory.conf"
+  gen "$u" 4000000
+  grep -qx 'MemoryMin=500000K' "$W/o/session.slice.d/20-roninos-desktop-memory.conf"
+  # it never gets in the way of the start
+  rm -rf "$W/o"; mkdir "$W/o"
+  RONINOS_MEMINFO="$W/none" "$s" "$W/o" "$W/o" "$W/o"
+  [ -z "$(ls "$W/o")" ]
+}

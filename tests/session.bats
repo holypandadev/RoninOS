@@ -1227,3 +1227,58 @@ EOL
   run sh -c ". '$c'; echo \"\$GRUB_CMDLINE_LINUX_RECOVERY|\$GRUB_RECOVERY_TITLE\""
   [ "$output" = "nomodeset|safe graphics" ]
 }
+
+# With RAM full the desktop's memory is kept (roninos-tuning's desktop-memory): what it keeps is only for the
+# desktop while the apps are in groups of their own (owner 23 Dec, from Omarchy 4.6.2).
+@test "every app goes to a group of its own, and opens even when that can't be done" {
+  r="$x/usr/lib/roninos/run-app"; b=$(mktemp -d)
+  # the app keeps the arguments, the environment and the process it was given
+  cat > "$b/app" <<'S'
+#!/bin/sh
+printf '%s|' "$PPID_WAS" "$$" "$@"
+S
+  # a user manager that answers: the process is named in the call, and is moved
+  cat > "$b/busctl" <<S
+#!/bin/sh
+echo "\$*" > "$b/call"
+for a in "\$@"; do case \$a in roninos-app-*.scope) echo "0::/user.slice/app-graphical.slice/\$a" > "$b/cgroup" ;; esac; done
+S
+  chmod +x "$b/app" "$b/busctl"; echo 0::/session-1.scope > "$b/cgroup"
+  out=$(PATH="$b:$PATH" RONINOS_CGROUP_FILE="$b/cgroup" PPID_WAS=env "$r" "$b/app" 'a b' "c'd")
+  pid=$(cut -d'|' -f2 <<<"$out")
+  [ "$out" = "env|$pid|a b|c'd|" ]
+  grep -q "PIDs au 1 $pid Slice s app-graphical.slice" "$b/call"
+  grep -q 'PartOf as 1 graphical-session.target' "$b/call"
+  # one that refuses, and none at all
+  printf '#!/bin/sh\nexit 1\n' > "$b/busctl"
+  [[ "$(PATH="$b:$PATH" "$r" "$b/app" one)" == *'|one|' ]]
+  rm "$b/busctl"
+  [[ "$(DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere XDG_RUNTIME_DIR=/nowhere "$r" "$b/app" two)" == *'|two|' ]]
+  # one that says yes and never moves it: half a second, not for ever
+  printf '#!/bin/sh\nexit 0\n' > "$b/busctl"; chmod +x "$b/busctl"
+  [[ "$(PATH="$b:$PATH" RONINOS_CGROUP_FILE=/dev/null timeout 5 "$r" "$b/app" three)" == *'|three|' ]]
+}
+
+@test "the menu, the dock and the keys open apps through run-app; the desktop's own commands don't" {
+  d="$x/usr/lib/systemd/user/dms.service.d/10-roninos-apps.conf"
+  grep -qx 'Slice=session.slice' "$d"
+  [ -x "$x$(sed -n 's/^Environment=DMS_DEFAULT_LAUNCH_PREFIX=//p' "$d")" ]
+  setup_home
+  cat > "$home/keys.lua" <<'S'
+local there = arg[2] == "there"
+local real = io.open
+io.open = function(p, ...) if p == "/usr/lib/roninos/run-app" then return there and real(arg[0], ...) or nil end return real(p, ...) end
+hl = { env = function() end, dsp = { exec_cmd = function(c, r) return tostring(c) .. (r and " +rules" or "") end } }
+dofile(arg[1])
+print(hl.dsp.exec_cmd("xdg-terminal-exec"))
+print(hl.dsp.exec_cmd("sh -c 'a b'", {}))
+print(hl.dsp.exec_cmd("dms ipc call spotlight toggle"))
+S
+  run lua5.4 "$home/keys.lua" "$home/.config/hypr/roninos/env.lua" there
+  [ "${lines[0]}" = "/usr/lib/roninos/run-app sh -c 'xdg-terminal-exec'" ]
+  [ "${lines[1]}" = "/usr/lib/roninos/run-app sh -c 'sh -c '\\''a b'\\''' +rules" ]
+  [ "${lines[2]}" = "dms ipc call spotlight toggle" ]
+  # without it, the keys work as before
+  run lua5.4 "$home/keys.lua" "$home/.config/hypr/roninos/env.lua" gone
+  [ "${lines[0]}" = xdg-terminal-exec ]
+}

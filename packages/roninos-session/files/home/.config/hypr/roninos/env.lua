@@ -21,3 +21,16 @@ for i = 0, 15 do
         hl.env("QSG_RENDER_LOOP", "threaded")
     end
 end
+
+-- An app a key opens goes to a group of its own, apart from the desktop's (run-app), as those the menu and
+-- the dock open. The desktop's own commands need none.
+local run_app = "/usr/lib/roninos/run-app"
+if read(run_app) then
+    local exec, own = hl.dsp.exec_cmd, { dms = true, qs = true, hyprctl = true, playerctl = true, wpctl = true, brightnessctl = true }
+    hl.dsp.exec_cmd = function(cmd, ...)
+        if type(cmd) == "string" and not own[cmd:match("^%s*(%S+)") or ""] then
+            cmd = run_app .. " sh -c '" .. cmd:gsub("'", "'\\''") .. "'"
+        end
+        return exec(cmd, ...)
+    end
+end

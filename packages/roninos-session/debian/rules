@@ -18,6 +18,8 @@ override_dh_auto_install:
 	install -Dm644 files/tmpfiles/roninos-flatpak-exports.conf $(D)/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf
 	mkdir -p $(D)/usr/lib/systemd/user/graphical-session.target.wants
 	ln -s ../dms.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/dms.service
+	install -Dm755 files/run-app $(D)/usr/lib/roninos/run-app
+	install -Dm644 files/dms-apps.conf $(D)/usr/lib/systemd/user/dms.service.d/10-roninos-apps.conf
 	install -Dm755 files/first-login $(D)/usr/libexec/roninos/first-login
 	install -Dm644 files/roninos-first-login.service $(D)/usr/lib/systemd/user/roninos-first-login.service
 	ln -s ../roninos-first-login.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service

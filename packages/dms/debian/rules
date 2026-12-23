@@ -118,6 +118,8 @@ override_dh_auto_install:
 	# An app that was removed leaves the dock too; its pin stays saved for when it is back.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-gone-apps.patch
 	grep -q 'DockPins.shown(pinnedApps, isAppPresent)' $(Q)/Modules/SurfaceWidgets/ApplicationStrip.qml
+	# Every app the shell opens goes to a group of its own, not only those from the menu.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-apps-apart.patch
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \
