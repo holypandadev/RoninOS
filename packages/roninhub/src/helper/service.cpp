@@ -922,16 +922,17 @@ QString HubService::InstallFile(const QString &path)
     run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
     if (rc != 0)  // a download cut short: its header still reads, its files don't
         return reject(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again.")), QString();
-    QStringList install{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), copy};
-    QString sim = AptRunner::simulate(install, &rc);
-    if (rc != 0 && sim.contains(QLatin1String("remove is disabled"))) {
-        // Something goes: allowed only when the file takes its place, as Valve's Steam does with
-        // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
-        install.removeAll(QStringLiteral("--no-remove"));
-        sim = AptRunner::simulate(install, &rc);
-        const QStringList lost = lostWith(simulatedRemovals(sim), parseControl(fields),
+    QStringList install{QStringLiteral("install"), QStringLiteral("--"), copy};
+    const QString sim = AptRunner::simulate(install, &rc);
+    // Something goes: allowed only when the file takes its place, as Valve's Steam does with
+    // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
+    const QStringList removed = rc == 0 ? simulatedRemovals(sim) : QStringList{};
+    if (removed.isEmpty()) {
+        install.insert(1, QStringLiteral("--no-remove"));
+    } else {
+        const QStringList lost = lostWith(removed, parseControl(fields),
                                           protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
-        if (rc == 0 && !lost.isEmpty())
+        if (!lost.isEmpty())
             return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost))), QString();
     }
     if (rc != 0) {
