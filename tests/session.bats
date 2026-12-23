@@ -20,13 +20,14 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -q 'start-hyprland\|Hyprland' "$x/usr/bin/roninos-session"
 }
 
-@test "a new user gets the owner's DMS look: Umbrella colours, the Ronin look (centre island and dock), compact dock, Katana" {
+@test "a new user gets the owner's DMS look: Umbrella colours, the Frame look (full bar, 3 px frame, dock), compact dock, Katana" {
   setup_home
   s="$home/.config/dms/settings.json"
   [ "$(jq -r .customThemeFile "$s")" = /usr/share/roninos/dms/roninos-theme.json ]
   [ "$(jq -r .currentThemeName "$s")" = custom ]
-  [ "$(jq -r .frameEnabled "$s")" = false ]   # owner 2026-12-12: the Ronin look (old Modern) is the default
-  [ "$(jq -r '.barConfigs[] | select(.id == "default") | .island' "$s")" = true ]
+  [ "$(jq -r .frameEnabled "$s")" = true ]   # owner 23 Dec: Frame is the default, with a 3 px frame
+  [ "$(jq -r .frameThickness "$s")" = 3 ]
+  [ "$(jq -r '.barConfigs[] | select(.id == "default") | .island' "$s")" = null ]
   [ "$(jq -r '.dockConfigs[0].mode' "$s")" = compact ]
   [ "$(jq -r '.dockConfigs[0].smartAutoHide' "$s")" = true ]   # owner 2026-12-10: keep auto-hide; the edge brings it back
   [ "$(jq -r '.barConfigs[0].leftWidgets[0].launcherLogoMode' "$s")" = os ]
@@ -363,7 +364,7 @@ EOL
   # monitor at 144 Hz)
   out=$(monitor_harness); echo "$out"
   grep -qx 'focus eDP-3' <<<"$out"   # 165 Hz, as eDP-1, with more pixels; not the 4K TV at 60
-  ! grep -q '^workspace ' <<<"$out" || false
+  grep -qx 'workspace 1 on eDP-3 default' <<<"$out"
   # chosen but not plugged in: the best screen gets the focus, as with none (audit 20 Dec)
   mkdir -p "$home/.config/roninos"; echo HDMI-A-9 > "$home/.config/roninos/primary-screen"
   out=$(monitor_harness); echo "$out"
@@ -388,7 +389,7 @@ EOL
   cat > "$home/g.lua" <<'EOL'
 local rules = {}
 hl = { monitor = function(r) rules[#rules + 1] = r end, on = function() end, get_monitors = function() return {} end,
-       workspace_rule = function(r) print("workspace " .. r.workspace .. " on " .. r.monitor) end }
+       workspace_rule = function(r) if r.monitor then print("workspace " .. r.workspace .. " on " .. r.monitor) end end }
 dofile(arg[1])
 print("ok")
 EOL
@@ -481,6 +482,40 @@ hyprdump() {
   setup_home
   out=$(hyprdump); echo "$out"
   grep -qx 'persistent=1 2 3' <<<"$out"
+}
+
+@test "every screen has three desktops of its own, the main one 1 to 3, and an unplugged screen's go (owner 23 Dec)" {
+  setup_home; command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
+  cat > "$home/ws.lua" <<'EOL'
+local handlers, kept = {}, {}
+local screens = { { id = 0, name = "HDMI-A-1", width = 1920, height = 1080, refresh_rate = 60 }, { id = 1, name = "DP-1", width = 2560, height = 1440, refresh_rate = 144 } }
+hl = { monitor = function() end, on = function(ev, fn) handlers[ev] = fn end, get_monitors = function() return screens end,
+  dsp = { focus = function() end }, dispatch = function() end, exec_cmd = function() end,
+  workspace_rule = function(r) kept[tonumber(r.workspace)] = r.persistent and r.monitor .. (r.default and "*" or "") or nil end }
+local function show(what) local s = {} for i = 1, 12 do if kept[i] then s[#s + 1] = i .. "=" .. kept[i] end end print(what .. ": " .. table.concat(s, " ")) end
+dofile("roninos/monitors.lua"); show("start")
+handlers["monitor.removed"](screens[2]); show("main unplugged")   -- still listed while the event runs
+screens = { screens[1] }; handlers["monitor.added"]({ name = "HDMI-A-1" }); show("one")
+screens[2] = { id = 2, name = "DP-1", width = 2560, height = 1440, refresh_rate = 144 }
+screens[3] = { id = 3, name = "DP-2", width = 1920, height = 1080, refresh_rate = 60 }
+handlers["monitor.added"](screens[2]); show("three")
+-- another main screen chosen: Hyprland left an empty desktop 10 on the one that lost 1-3
+hl.dsp.focus = function(t) return "focus " .. (t.workspace or t.monitor) end; hl.dispatch = print
+hl.timer = function(fn, o) assert(o.type == "oneshot"); fn() end   -- the desktops move after the event
+screens[2].focused = true; screens[1].active_workspace = { id = 10, windows = 0 }; screens[2].active_workspace = { id = 1, windows = 0 }
+handlers["config.reloaded"]()
+screens[1].active_workspace.windows = 1; print("-- in use"); handlers["config.reloaded"]()
+EOL
+  out=$(cd "$home/.config/hypr" && HOME="$home" lua5.4 "$home/ws.lua"); echo "$out"
+  grep -qxF 'start: 1=DP-1* 2=DP-1 3=DP-1 4=HDMI-A-1* 5=HDMI-A-1 6=HDMI-A-1' <<<"$out"
+  grep -qxF 'main unplugged: 1=HDMI-A-1* 2=HDMI-A-1 3=HDMI-A-1' <<<"$out"
+  grep -qxF 'one: 1=HDMI-A-1* 2=HDMI-A-1 3=HDMI-A-1' <<<"$out"
+  grep -qxF 'three: 1=DP-1* 2=DP-1 3=DP-1 4=HDMI-A-1* 5=HDMI-A-1 6=HDMI-A-1 7=DP-2* 8=DP-2 9=DP-2' <<<"$out"
+  [ "$(sed -n '/^focus/p' <<<"$out" | tr '\n' ' ')" = "focus 4 focus DP-1 " ]   # back to its first, and the focus stays; not when it has windows
+  # the one chosen in Settings comes first
+  mkdir -p "$home/.config/roninos"; echo HDMI-A-1 > "$home/.config/roninos/primary-screen"
+  out=$(cd "$home/.config/hypr" && HOME="$home" lua5.4 "$home/ws.lua"); echo "$out"
+  grep -qxF 'start: 1=HDMI-A-1* 2=HDMI-A-1 3=HDMI-A-1 4=DP-1* 5=DP-1 6=DP-1' <<<"$out"
 }
 
 @test "windows have no border; the active one is opaque, the others slightly see-through" {
@@ -584,7 +619,7 @@ hyprdump() {
 
 @test "the dock sits close to the bottom edge and hides when a window covers it" {
   # owner 2026-12-10: keep smart auto-hide; the bottom edge brings it back (dms.bats).
-  # owner 2026-12-12: the Ronin look floats the dock 8 px above the edge (no frame to join).
+  # owner 23 Dec: Frame, 2 px from the frame it joins.
   setup_home
   c=$(jq -c '.dockConfigs // {} | .. | objects | select(has("smartAutoHide"))' "$home/.config/dms/settings.json" | head -1)
   [ -n "$c" ]
@@ -638,14 +673,45 @@ hyprdump() {
   for w in notificationButton controlCenterButton powerMenuButton battery workspaceSwitcher clock; do grep -qx "$w" <<<"$ids"; done
 }
 
-@test "RoninHub's looks with a top bar (Ronin, Focus, Frame) have the same buttons as the default bar" {
+@test "RoninHub's looks with a top bar (Frame, Focus, Modern) have the same buttons as the default bar" {
   # owner 2026-12-14: applying a look must not bring back the buttons taken off the bar
   ids() { jq -c "$1 | [(.leftWidgets + .centerWidgets + .rightWidgets)[] | if type == \"object\" then .id else . end]" "$2"; }
   want=$(ids '.barConfigs[0]' packages/roninos-session/files/home/.config/dms/settings.json)
-  for l in ronin focus frame; do
+  for l in frame focus modern; do
     got=$(ids '.keys["barConfigs/default"]' "packages/roninhub/data/looks/$l/look.json")
     [ "$got" = "$want" ] || { echo "$l: $got"; echo "want: $want"; false; }
   done
+}
+
+@test "a new user's desktop is RoninHub's first look, key by key: its card shows as the one in use, and applying it changes nothing" {
+  # 23 Dec: the look set the pop-ups' opacity to 100% where a new desktop has the owner's 80%
+  first=$(for f in packages/roninhub/data/looks/*/look.json; do echo "$(jq .order "$f") $f"; done | sort -n | head -n 1 | cut -d' ' -f2)
+  [ "$first" = packages/roninhub/data/looks/frame/look.json ]
+  run python3 -I - packages/roninos-session/files/home/.config/dms/settings.json "$first" <<'PY'
+import json, sys
+s, keys = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))["keys"]
+bad = []
+for path, want in keys.items():
+    top, _, i = path.partition("/")
+    have = s.get(top)
+    if i:
+        have = next((e for e in have or [] if e["id"] == i), None)
+    if have != want:
+        bad.append(path)
+print(bad)
+sys.exit(1 if bad else 0)
+PY
+  echo "$output"; [ "$status" -eq 0 ]
+  # every look sets the same keys, or switching would leave some of the look before; none the opacity
+  for f in packages/roninhub/data/looks/*/look.json; do
+    [ "$(jq -c '.keys | keys' "$f")" = "$(jq -c '.keys | keys' "$first")" ] || { echo "$f sets other keys"; false; }
+    [ "$(jq '.keys | has("popupTransparency")' "$f")" = false ]
+  done
+}
+
+@test "a new account has its bin from the start, so the dock sees it fill and empty (owner 23 Dec)" {
+  setup_home
+  [ "$(stat -c %a "$home/.local/share/Trash" "$home/.local/share/Trash/files" "$home/.local/share/Trash/info" | sort -u)" = 700 ]
 }
 
 @test "the dock's trash is last, after the apps, by default and in every look" {

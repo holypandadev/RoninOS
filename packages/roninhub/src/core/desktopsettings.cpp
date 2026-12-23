@@ -66,7 +66,8 @@ void DesktopSettings::followSessionMode()
 QString DesktopSettings::settingsPath() const { return m_home + QStringLiteral("/.config/dms/settings.json"); }
 QString DesktopSettings::sessionPath() const { return m_home + QStringLiteral("/.local/state/dms/session.json"); }
 
-// Every folder in the looks dir with a look.json is a look; adding one needs no code.
+// Every folder in the looks dir with a look.json is a look; adding one needs no code. The first one
+// (the lowest "order") is the default.
 QList<DesktopSettings::Look> DesktopSettings::readLooks() const
 {
     QList<Look> out;
@@ -77,7 +78,7 @@ QList<DesktopSettings::Look> DesktopSettings::readLooks() const
         if (keys.isEmpty())
             continue;
         out << Look{id, o.value(QStringLiteral("name")).toString(id), o.value(QStringLiteral("summary")).toString(), keys,
-                    id == QLatin1String("ronin") ? -1 : o.value(QStringLiteral("order")).toInt(100)};
+                    o.value(QStringLiteral("order")).toInt(100)};
     }
     std::stable_sort(out.begin(), out.end(), [](const Look &a, const Look &b) { return a.order < b.order; });
     return out;
@@ -294,7 +295,8 @@ void DesktopSettings::resetToDefault()
     if (QFile::exists(userLuaPath()))
         writeUserLua(true, true);
     applyTheme(QStringLiteral("roninos"));
-    applyLook(QStringLiteral("ronin"));
+    if (!m_looks.isEmpty())
+        applyLook(m_looks.first().id);
 }
 
 // Every folder in the themes dir with a theme.json is a colour theme: its colors.json, or the

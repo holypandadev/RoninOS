@@ -3,7 +3,7 @@
 
   look-keys.py default-settings.json id=look-settings.json [id=...] > keys.json
 
-Prints {"ronin": keys, id: keys, ...}. Every look gets the same keys, the ones any look changes
+Prints {"default": keys, id: keys, ...}. Every look gets the same keys, the ones any look changes
 against the default, so switching looks never leaves a key of the previous one behind:
 - a bar or dock that differs is set whole, by its id ("barConfigs/default", "dockConfigs/dock");
 - any other top-level key whole; a key a file doesn't have is null (RoninHub removes it and
@@ -13,7 +13,8 @@ Per-user keys (wallpaper, lock, notifications, weather, backups) are left out.
 import json, sys
 
 SKIP = ("wallpaper", "Wallpaper", "LockTimeout", "lockTimeout", "notification", "Notification",
-        "weather", "Weather", "Backups")
+        "weather", "Weather", "Backups",
+        "popupTransparency")   # the opacity is the person's (Settings > Theme): a look leaves it as it is
 BY_ID = ("barConfigs", "dockConfigs")
 
 
@@ -36,7 +37,7 @@ for arg in sys.argv[2:]:
     lid, path = arg.split("=", 1)
     looks[lid] = paths(json.load(open(path)))
 changed = sorted({k for l in looks.values() for k in set(l) | set(default) if l.get(k) != default.get(k)})
-out = {"ronin": {k: default.get(k) for k in changed}}
+out = {"default": {k: default.get(k) for k in changed}}
 for lid, l in looks.items():
     out[lid] = {k: l.get(k) for k in changed}
 json.dump(out, sys.stdout, indent=2, sort_keys=True)

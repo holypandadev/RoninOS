@@ -82,7 +82,7 @@ function M.apply(m)
 end
 
 -- (M.x11_primary is defined below; it is looked up when a screen comes)
-hl.on("monitor.added", function(m) M.apply(m); if M.x11_primary then M.x11_primary() end end)
+hl.on("monitor.added", function(m) M.apply(m); if M.x11_primary then M.desktops(); M.x11_primary() end end)
 -- a config reload drops the rules made above: made again for the screens already there
 local list = hl.get_monitors and hl.get_monitors() or {}
 if type(list) == "table" then
@@ -90,7 +90,7 @@ if type(list) == "table" then
 end
 
 -- The main screen (Settings > Displays > Main screen writes its name here): desktops 1-3 live on it
--- and the focus starts there, so apps open on it. None chosen, or the chosen one not plugged in: the
+-- (M.desktops) and the focus starts there, so apps open on it. None chosen, or the chosen one not plugged in: the
 -- focus starts on the best screen, the one with the highest refresh rate and then the most pixels
 -- (owner 20 Dec: a 1440p monitor at 144 Hz over a 4K TV at 60 Hz).
 local function read_primary()
@@ -101,11 +101,6 @@ local function read_primary()
     return name ~= "" and name or nil
 end
 M.primary = read_primary()
-if M.primary and hl.workspace_rule then
-    for i = 1, 3 do
-        hl.workspace_rule({ workspace = tostring(i), monitor = M.primary, persistent = true, default = i == 1 })
-    end
-end
 
 function M.best(list)
     local best, key
@@ -128,6 +123,60 @@ function M.main_or_best(list)
     return M.best(list)
 end
 
+-- Three desktops are always there on every screen, as in KDE, even with no windows on them (Hyprland
+-- otherwise keeps only the ones in use): 1-3 on the main screen, 4-6 on the next one, 7-9 on a third
+-- (owner 23 Dec: only the main screen had them). More are made as you go to them.
+local EACH = 3
+M.kept = 0 -- how many of them are kept now
+M.first = {} -- screen name: its first one
+function M.desktops(gone)
+    if not hl.workspace_rule then return end
+    local list = {}
+    for _, m in pairs(hl.get_monitors and hl.get_monitors() or {}) do
+        if m.name and m.name ~= gone then list[#list + 1] = m end
+    end
+    if #list == 0 then
+        -- before the first screen is there (Hyprland reads its config first)
+        for i = 1, EACH do
+            hl.workspace_rule({ workspace = tostring(i), monitor = M.primary, persistent = true, default = M.primary and i == 1 })
+        end
+        M.kept = math.max(M.kept, EACH)
+        return
+    end
+    local main = M.main_or_best(list)
+    table.sort(list, function(a, b)
+        if (a.name == main) ~= (b.name == main) then return a.name == main end
+        return (tonumber(a.id) or 0) < (tonumber(b.id) or 0)
+    end)
+    local n = 0
+    for _, m in ipairs(list) do
+        for i = 1, EACH do
+            n = n + 1
+            if i == 1 then M.first[m.name] = n end
+            hl.workspace_rule({ workspace = tostring(n), monitor = m.name, persistent = true, default = i == 1 })
+        end
+    end
+    -- a screen was taken away: its desktops go once they are empty
+    for i = n + 1, M.kept do hl.workspace_rule({ workspace = tostring(i), persistent = false }) end
+    M.kept = n
+end
+
+-- Another main screen chosen in Settings (it reloads Hyprland): desktops 1-3 leave for it, and
+-- Hyprland opens an empty one of its own (7) on the screen they left. Back to that screen's first.
+function M.no_strays()
+    local now
+    for _, m in pairs(hl.get_monitors and hl.get_monitors() or {}) do
+        if m.focused then now = m.name end
+    end
+    for _, m in pairs(hl.get_monitors and hl.get_monitors() or {}) do
+        local w = m.active_workspace
+        if now and m.name ~= now and M.first[m.name] and w and (tonumber(w.id) or 0) > M.kept and w.windows == 0 then
+            hl.dispatch(hl.dsp.focus({ workspace = tostring(M.first[m.name]) }))
+            hl.dispatch(hl.dsp.focus({ monitor = now }))
+        end
+    end
+end
+
 -- X11 apps and games (Wine/Proton) take Xwayland's primary output as the main screen: its
 -- resolutions are the ones a game offers. It was the other screen (owner 19 Dec: Deadlock offered
 -- 1920x1080 at 60 Hz on the 2560x1440 one). Set when Hyprland starts (Xwayland may still be coming
@@ -143,12 +192,17 @@ function M.x11_primary()
         "for i in $(seq 40); do [ \"$(cat \"$f\" 2>/dev/null)\" = $$ ] || exit 0; " ..
         "xrandr --output " .. target .. " --primary 2>/dev/null && exit 0; sleep 0.25; done'")
 end
-hl.on("config.reloaded", function() M.x11_primary() end)
-hl.on("monitor.removed", function() M.x11_primary() end)
+hl.on("config.reloaded", function()
+    -- the desktops move just after this event
+    if hl.timer then hl.timer(M.no_strays, { timeout = 300, type = "oneshot" }) end
+    M.x11_primary()
+end)
+hl.on("monitor.removed", function(m) M.desktops(m and m.name); M.x11_primary() end)
 hl.on("hyprland.start", function()
     local target = M.main_or_best(hl.get_monitors and hl.get_monitors())
     if target then hl.dispatch(hl.dsp.focus({ monitor = target })) end
     M.x11_primary()
 end)
+M.desktops()
 
 return M

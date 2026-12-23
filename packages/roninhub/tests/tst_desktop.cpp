@@ -266,7 +266,7 @@ private slots:
         QVERIFY(theme(d, "neon-dream").value("summary").toString().contains("green"));
     }
 
-    // A look is a folder: look.json, screenshot.png and maybe hyprland.lua. Ronin first, then "order".
+    // A look is a folder: look.json, screenshot.png and maybe hyprland.lua. By "order": the first is the default.
     void looks_come_from_the_look_folders()
     {
         DesktopSettings d(&cmd, looks(), home.path());
@@ -293,6 +293,26 @@ private slots:
             const QString image = v.toMap().value("image").toString();
             QVERIFY2(image.endsWith("/screenshot-light.png"), qPrintable(v.toMap().value("id").toString() + ": " + image));
             QVERIFY2(QFile::exists(QUrl(image).toLocalFile()), qPrintable(image + " is missing"));
+        }
+    }
+
+    // Owner 23 Dec: changing the look in RoninHub took his 80% opacity away.
+    void no_shipped_look_changes_the_opacity()
+    {
+        QJsonObject s = readJson(settingsPath());
+        s.insert("popupTransparency", 0.8);
+        QFile f(settingsPath());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(s).toJson());
+        f.close();
+        DesktopSettings d(&cmd, QStringLiteral(SHIPPED_LOOKS), home.path());
+        QCOMPARE(d.looks().size(), 5);
+        QCOMPARE(d.looks().first().toMap().value("id").toString(), QStringLiteral("frame"));
+        for (const QVariant &v : d.looks()) {
+            const QString id = v.toMap().value("id").toString();
+            d.applyLook(id);
+            QVERIFY2(look(d, id).value("current").toBool(), qPrintable(id));
+            QCOMPARE(readJson(settingsPath()).value("popupTransparency").toDouble(), 0.8);
         }
     }
 

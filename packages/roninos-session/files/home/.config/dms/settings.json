@@ -26,7 +26,6 @@
       ],
       "clickActionFollowMouse": false,
       "clickThrough": false,
-      "dot": false,
       "enabled": true,
       "followInterfaceStyle": true,
       "fontScale": 1,
@@ -39,62 +38,6 @@
       "iconScale": 1,
       "id": "default",
       "innerPadding": 2,
-      "island": true,
-      "islandAlongOffset": 0,
-      "islandFloating": false,
-      "islandHomeLayout": [
-        {
-          "enabled": false,
-          "id": "workspaces"
-        },
-        {
-          "enabled": false,
-          "id": "media"
-        },
-        {
-          "enabled": true,
-          "id": "clock"
-        },
-        {
-          "enabled": false,
-          "id": "weather"
-        },
-        {
-          "enabled": false,
-          "id": "status"
-        },
-        {
-          "enabled": false,
-          "id": "volume"
-        },
-        {
-          "enabled": false,
-          "id": "brightness"
-        },
-        {
-          "enabled": false,
-          "id": "notifications"
-        },
-        {
-          "enabled": false,
-          "id": "privacy"
-        },
-        {
-          "enabled": false,
-          "id": "keyboardLayout"
-        },
-        {
-          "enabled": false,
-          "id": "tray"
-        }
-      ],
-      "islandNotch": true,
-      "islandOuterGap": 4,
-      "islandPalette": "dim",
-      "islandPlacement": "edge",
-      "islandRouteLauncher": "follow",
-      "islandRouteMedia": "island",
-      "islandSatelliteBackground": true,
       "leftWidgets": [
         {
           "enabled": true,
@@ -146,8 +89,8 @@
       "shadowOpacity": 60,
       "showOnLastDisplay": true,
       "showOnWindowsOpen": false,
-      "spacing": 0,
-      "squareCorners": true,
+      "spacing": 4,
+      "squareCorners": false,
       "surfaceColor": "default",
       "surfaceCustomColor": "#6750A4",
       "transparency": 1,
@@ -191,7 +134,7 @@
       "magnificationExpand": false,
       "magnificationProfile": "parabolic",
       "magnificationScale": 130,
-      "margin": 8,
+      "margin": 2,
       "maxVisibleApps": 0,
       "maxVisibleRunningApps": 0,
       "middleClickAction": "close",
@@ -225,8 +168,7 @@
         },
         {
           "enabled": true,
-          "id": "dock_1797008709083",
-          "runningAppsCurrentWorkspace": false,
+          "id": "dock_apps",
           "widgetId": "appsDock"
         },
         {
@@ -250,7 +192,8 @@
       "borderEnabled": false
     }
   },
-  "frameEnabled": false,
+  "frameEnabled": true,
+  "frameThickness": 3,
   "density": "comfortable",
   "builtInPluginSettings": {
     "dms_qr_generator": {
@@ -270,11 +213,7 @@
   "lockScreenWallpaperFillMode": "",
   "lockScreenPowerOffMonitorsOnLock": false,
   "hyprlandLayoutBorderSize": 0,
-  "blurBorderEnabled": false,
-  "focusRingWidth": 1.5,
-  "interfaceStyle": "classic",
   "popupTransparency": 0.8,
-  "widgetColorMode": "default",
   "acMonitorTimeout": 600,
   "acLockTimeout": 600,
   "acSuspendTimeout": 0,
