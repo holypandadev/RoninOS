@@ -9,6 +9,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_call:
+    inputs:
+      commit:
+        description: "The commit the packages were built and tested from"
+        type: string
+        required: true
     secrets:
       APT_SIGNING_KEY:
         required: true
@@ -105,6 +110,7 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ inputs.commit || github.event.workflow_run.head_sha }}
         run: tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"
       # The batch is out. From here on nothing fails the job, which would say "not published"
       # (audit 9): each step that fails says so in an issue of its own.
@@ -191,8 +197,8 @@ jobs:
                    -q '[.jobs[].steps[]? | select(.name == "Every package is the one the tests ran on") | .conclusion] | first' || true)
           if [ "$same" = failure ]; then
             # both builds are done: running Publish packages again compares the same two sets
-            echo "main has moved, but its packages were not published: the packages CI tested and the ISO's are not the same files (most likely a Debian build tool changed between the two builds). People keep the batch before. To publish: run CI and ISO on main by hand (Actions, Run workflow), at the same time; once both pass, publishing follows by itself. Run: $run" > out/publish-issue.md
+            echo "main has moved, but its packages were not published: the packages CI tested and the ISO's are not the same files (most likely a Debian build tool changed between the two builds). People keep the batch before. The daily check builds, tests and publishes main again by itself, within a day. Run: $run" > out/publish-issue.md
           else
-            echo "main has moved, but its packages were not published: people keep the batch before. Run Publish packages again once the cause is fixed. Run: $run" > out/publish-issue.md
+            echo "main has moved, but its packages were not published: people keep the batch before. The daily check builds, tests and publishes main again by itself, within a day. Run: $run" > out/publish-issue.md
           fi
           tools/issue.sh open "Publishing the packages failed" out/publish-issue.md

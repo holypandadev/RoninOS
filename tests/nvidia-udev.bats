@@ -13,7 +13,7 @@ setup() {
   command -v udevadm >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends udev >/dev/null; }
   W=$(mktemp -d)
   dpkg-deb -x "$DEBS"/roninos-nvidia_*_all.deb "$W/pkg"
-  dpkg-deb -x "$(ls "$NVDEBS"/nvidia-persistenced_620.*_amd64.deb | head -n 1)" "$W/nv620"
+  dpkg-deb -x "$NVDEBS/nvidia-persistenced_$(awk '/\/nvidia-driver_/{print $3; exit}' packages/roninos-nvidia/mirror.list)_amd64.deb" "$W/nv620"
   [ -f "$W/nv620/usr/lib/udev/rules.d/60-nvidia-persistenced.rules" ]
 }
 

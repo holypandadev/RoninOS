@@ -401,7 +401,7 @@ teardown() { rm -rf "${W:-}"; }
     [ -z "$(find "$d/var/log" -type f 2>/dev/null)" ]
     case $f in
       open) [ "$(grep -c '^Package: roninos-nvidia' "$st")" -eq 0 ] ;;
-      nvidia) v=620 other='roninos-nvidia-legacy' ;;
+      nvidia) v=$(awk '/\/nvidia-driver_/{sub(/\..*/, "", $3); print $3; exit}' packages/roninos-nvidia/mirror.list) other='roninos-nvidia-legacy' ;;
       nvidia-legacy) v=580 other='nvidia-kernel-open-dkms' ;;
     esac
     [ "$f" != open ] || continue
@@ -409,7 +409,7 @@ teardown() { rm -rf "${W:-}"; }
     grep -A9 -x "Package: roninos-$f" "$st" | grep -qx 'Status: install ok installed'
     grep -qx "Package: roninos-$f-modules-$k" "$st"
     ! grep -qx "Package: $other" "$st" || false
-    [ "$f" != nvidia ] || grep -A9 -x 'Package: nvidia-kernel-open-dkms' "$st" | grep -q '^Version: 620.*+roninos'
+    [ "$f" != nvidia ] || grep -A9 -x 'Package: nvidia-kernel-open-dkms' "$st" | grep -q "^Version: $v\..*+roninos"
     [ "$f" != nvidia-legacy ] || grep -qx 'Package: roninos-nvidia-legacy-pin' "$st"
     [ -e "$d/usr/bin/nvidia-smi" ] || [ -L "$d/usr/bin/nvidia-smi" ]
     # built already, for the ISO's kernel: DKMS built none

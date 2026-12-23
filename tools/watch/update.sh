@@ -14,7 +14,7 @@
 set -euo pipefail
 debs=${1:?directory of RoninOS .debs}
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-mkdir -p out; : > out/watch.md; : > out/watch-parts
+mkdir -p out; : > out/watch.md; : > out/watch-parts; : > out/update-skipped.txt   # what could not be looked at
 only=${WATCH_ONLY:-}
 wanted() { [ -z "$only" ] || [ "$only" = "$1" ]; }
 
@@ -31,7 +31,7 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
   wanted "${pkg#roninos-}" || continue
   have=$(awk '/\/nvidia-driver_/{print $3; exit}' "packages/$pkg/mirror.list")
   # the newest one Flathub also has GL extensions for (Flatpak apps on Nvidia need them)
-  want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || want=$have
+  want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || { want=$have; echo "${pkg#roninos-}" >> out/update-skipped.txt; }
   if [ "$want" != "$have" ]; then
     tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
     # the packages of it RoninOS patches are built from the file the new list names; a patch that no
@@ -124,5 +124,9 @@ if ! cmp -s "$old" mirror/backports.list; then
   bump packages/roninos-branding "${v%.*}.$(( ${v##*.} + 1 ))" \
     "Newer graphics and firmware from trixie-backports, built and tested by the daily check."
   echo backports >> out/watch-parts
+  # Hyprland's plugins load only in a Hyprland built with the same series of these libraries (its
+  # hyprland-abi-* name is made of them): with a new one all three are other builds
+  libs() { sed -nE 's/^[^#].*\/(lib(aquamarine|hyprutils|hyprgraphics|hyprcursor|hyprlang)-dev)_([0-9]+(\.[0-9]+)*)\.[0-9]+-.*/\1 \3/p' "$1" | sort; }
+  if ! cmp -s <(libs "$old") <(libs mirror/backports.list); then tools/watch/upstream.py rebuild-hyprland; fi
 fi
 cat out/watch.md

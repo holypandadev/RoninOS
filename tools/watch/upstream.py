@@ -18,7 +18,7 @@ Appends what moved to out/watch.md and the name of each part that moved to out/w
 a failed candidate is tried again one part at a time (tools/watch/next-part.sh).
 Network errors skip an entry, never fail the check.
 """
-import hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
+import hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
         'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
@@ -451,6 +451,7 @@ def move_base_image(path="tools/base-image", current=None):
     return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
 
 
+LATE_DAYS = 10           # CachyOS's changes for a release usually take a day or two: waiting that long is no news
 NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
 
 
@@ -476,8 +477,8 @@ def kernel_report(toml="kernel/kernel.toml"):
     reached = max([v for v in cachy if of(v) == series] + [have], key=vkey)
     in_series = [r for r in org if of(r["version"]) == series]
     for r in in_series:
-        if newer(r["version"], reached):
-            lines.append(f"kernel: kernel.org has {r['version']}; RoninOS takes it when its patches for it are out (pinned: {have})")
+        if newer(r["version"], reached) and time.time() - r["released"]["timestamp"] > LATE_DAYS * 86400:
+            lines.append(f"kernel: kernel.org has had {r['version']} for more than {LATE_DAYS} days and its patches are still not out; it comes in by itself once they are (pinned: {have})")
     # a new series that is ready but cannot come in yet (tools/watch/kernel.py)
     waits = open("out/kernel-waits").read().splitlines() if os.path.exists("out/kernel-waits") else []
     lines += waits
@@ -536,17 +537,20 @@ def desktop_wants(part, data):
     return out
 
 
-def follow_hyprland(text, want, data):
+def raise_rev(text, header):
+    """The entry's rev, one more: its Debian package is built again under a version of its own."""
+    a, b = section_span(text, header)
+    body, n = re.subn(r"^rev = ([0-9]+)$", lambda m: f"rev = {int(m.group(1)) + 1}", text[a:b], count=1, flags=re.M)
+    if n != 1:
+        raise ValueError(f"versions.toml: no rev in [{header}]")
+    return text[:a] + body + text[b:]
+
+
+def follow_hyprland(text, new, plugins_moved=False):
     """What is built for one exact Hyprland (its plugins, roninos-snap) is another build with a new one: with
     the version it had, apt would not see it and would hold Hyprland back on every PC."""
-    new = want["deb.hyprland"]
-    if "deb.hyprland-plugins" not in want:
-        a, b = section_span(text, "deb.hyprland-plugins")
-        rev = data["deb"]["hyprland-plugins"].get("rev", 1)
-        body, n = re.subn(rf"^rev = {rev}$", f"rev = {rev + 1}", text[a:b], count=1, flags=re.M)
-        if n != 1:
-            raise ValueError("versions.toml: no rev in [deb.hyprland-plugins]")
-        text = text[:a] + body + text[b:]
+    if not plugins_moved:
+        text = raise_rev(text, "deb.hyprland-plugins")
     f = "packages/roninos-snap/debian/control"
     control = open(f).read()
     release = plain(new).split(".")
@@ -556,9 +560,20 @@ def follow_hyprland(text, want, data):
     if n != 1:
         raise ValueError(f"{f} does not name the Hyprland it builds with")
     have = re.match(r"roninos-snap \(([0-9]+(?:\.[0-9]+)*)\)", open("packages/roninos-snap/debian/changelog").readline()).group(1).split(".")
-    open(f, "w").write(control)
+    with open(f, "w") as out:
+        out.write(control)
     bump_changelog("roninos-snap", ".".join(have[:-1] + [str(int(have[-1]) + 1)]), f"Built against Hyprland {new}: it depends on that exact build.")
     return text
+
+
+def rebuild_hyprland(path="versions.toml"):
+    """The same Hyprland with other libraries (tools/watch/update.sh): it, its plugins and roninos-snap again."""
+    import tomllib
+    text = open(path).read()
+    new = dsc_version(tomllib.loads(text)["deb"]["hyprland"])
+    text = follow_hyprland(raise_rev(text, "deb.hyprland"), new)
+    with open(path, "w") as f:
+        f.write(text)
 
 
 def move_desktop(text, part, data):
@@ -574,7 +589,7 @@ def move_desktop(text, part, data):
             later.append((name, old, new))
         lines.append(f"{name}: {old} → {new}")
     if "deb.hyprland" in want:
-        text = follow_hyprland(text, want, data)
+        text = follow_hyprland(text, want["deb.hyprland"], "deb.hyprland-plugins" in want)
     for name, old, new in later:
         log = f"packages/{name}/debian/changelog"
         ours = "+roninos1" if os.path.exists(log) and "+roninos" in open(log).readline() else ""
@@ -616,10 +631,9 @@ def main():
             else:
                 have = e["version"]
                 url = e.get("url") or e["fetch"][0]["url"]
-                if name == "roninos-go":     # Go: patch releases of the same minor only
-                    minor = ".".join(have.split(".")[:2])
-                    rel = json.loads(get("https://go.dev/dl/?mode=json"))
-                    cands = [r["version"].removeprefix("go") for r in rel if r["version"].removeprefix("go").startswith(minor + ".")]
+                if name == "roninos-go":     # a new series from its first fix release on: Go stops fixing the older ones
+                    rel = [r["version"].removeprefix("go") for r in json.loads(get("https://go.dev/dl/?mode=json"))]
+                    cands = [v for v in rel if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v) and ripe(have, v)]
                     want = max(cands, key=vkey) if cands else have
                 else:
                     want = latest(url)
@@ -687,4 +701,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    rebuild_hyprland() if sys.argv[1:] == ["rebuild-hyprland"] else main()

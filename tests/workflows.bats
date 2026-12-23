@@ -105,14 +105,14 @@ SH
   jobs failure
   (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=8 bash -e -c "$alert")
   grep -q "not the same files" "$b/issues/1"
-  grep -q "run CI and ISO on main by hand" "$b/issues/1"
+  grep -q "publishes main again by itself" "$b/issues/1"   # nobody has to (tools/watch/unpublished.sh)
   jobs success
   (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 bash -e -c "$alert")
   ! grep -q "not the same files" "$b/issues/1" || false
   # GitHub not answering: the plain message, still one issue
   rm "$b/jobs.json"
   (cd "$d" && env PATH="$b:$PATH" GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=10 bash -e -c "$alert")
-  [ "$(ls "$b/issues" | wc -l)" = 1 ]; grep -q "Run Publish packages again" "$b/issues/1"
+  [ "$(ls "$b/issues" | wc -l)" = 1 ]; grep -q "publishes main again by itself" "$b/issues/1"
   # the step's name in the alert is the step's name in the job, and the alert may read the run
   grep -q '      - name: Every package is the one the tests ran on$' .github/workflows/publish.yml
   sed -n '/^  alert:/,$p' .github/workflows/publish.yml | grep -q 'actions: read'
