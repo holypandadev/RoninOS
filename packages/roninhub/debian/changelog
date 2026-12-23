@@ -14,6 +14,11 @@ roninhub (0.1.34) trixie; urgency=medium
     one click with the programs it needs, and shows at once in the bar, the
     control centre or the desktop; removing it takes it out of there, and a
     new look keeps it. The first one made by someone outside asks once.
+  * Installed game launchers and other Flatpak apps list their add-ons on
+    their page, with Install and Remove: MangoHud, gamescope, vkBasalt, OBS
+    capture and Proton-GE for Steam no longer need a terminal. RoninHub
+    picks the version the app takes, turns it on in that app, and brings it
+    back when an update moves the app to a newer platform.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:56:04 -0400
 

@@ -192,7 +192,7 @@ bool anyNearly(const QStringList &list, const QString &w)
     return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return nearly(w, x); });
 }
 
-constexpr quint32 cacheMagic = 0x52484332;  // "RHC2": descriptions cleaned (safeDescription)
+constexpr quint32 cacheMagic = 0x52484333;  // "RHC3": with the add-ons
 constexpr qint32 cacheVersion = 1;
 
 } // namespace
@@ -222,6 +222,9 @@ QDataStream &operator>>(QDataStream &s, AppEntry &e)
     return s >> e.id >> e.name >> e.summary >> e.description >> e.developer >> e.license >> e.iconPath >> e.desktopId
              >> e.storeCategories >> e.keywords >> e.isAddon >> e.packages >> e.screenshots;
 }
+
+QDataStream &operator<<(QDataStream &s, const AddonText &a) { return s << a.name << a.summary; }
+QDataStream &operator>>(QDataStream &s, AddonText &a) { return s >> a.name >> a.summary; }
 
 namespace {
 
@@ -313,16 +316,18 @@ bool Catalog::readCache(const QString &file, const QByteArray &stamp)
     quint32 magic = 0;
     QByteArray savedStamp;
     QList<AppEntry> apps;
+    QHash<QString, AddonText> addons;
     in >> magic;
     if (magic != cacheMagic)
         return false;
     in >> savedStamp;
     if (in.status() != QDataStream::Ok || savedStamp != stamp)
         return false;
-    in >> apps;
+    in >> apps >> addons;
     if (in.status() != QDataStream::Ok || !in.atEnd())
         return false;
     m_apps = apps;
+    m_addons = addons;
     m_index.clear();
     m_error.clear();
     for (qsizetype i = 0; i < m_apps.size(); ++i)
@@ -337,7 +342,7 @@ void Catalog::writeCache(const QString &file, const QByteArray &stamp) const
         return;
     QDataStream out(&f);
     out.setVersion(QDataStream::Qt_6_5);
-    out << cacheMagic << stamp << m_apps;
+    out << cacheMagic << stamp << m_apps << m_addons;
     if (out.status() == QDataStream::Ok)
         f.commit();
 }
@@ -364,6 +369,7 @@ QString safeDescription(const QString &html)
 bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDirs)
 {
     m_apps.clear();
+    m_addons.clear();
     m_index.clear();
     m_error.clear();
 
@@ -412,6 +418,9 @@ bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDi
             p.version = firstVersion(c);
             e.packages.append(p);
         }
+        for (const auto &c : pool.componentsByKind(AppStream::Component::KindAddon).toList())
+            if (!c.bundle(AppStream::Bundle::KindFlatpak).isEmpty() && !c.name().isEmpty())
+                m_addons.insert(c.id(), {c.name(), c.summary()});
     }
 
     if (roninosDirs.isEmpty())

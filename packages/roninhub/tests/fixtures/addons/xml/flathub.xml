@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="flatpak">
+  <component type="addon">
+    <id>org.freedesktop.Platform.VulkanLayer.MangoHud</id>
+    <extends>org.freedesktop.Platform</extends>
+    <name>MangoHud</name>
+    <summary>An overlay for monitoring FPS and temperatures</summary>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/21.08">runtime/org.freedesktop.Platform.VulkanLayer.MangoHud/x86_64/21.08</bundle>
+  </component>
+  <component type="addon">
+    <id>org.freedesktop.Platform.VulkanLayer.MangoHud</id>
+    <extends>org.freedesktop.Platform</extends>
+    <name>MangoHud</name>
+    <summary>An overlay for monitoring FPS and temperatures</summary>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/26.08">runtime/org.freedesktop.Platform.VulkanLayer.MangoHud/x86_64/26.08</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>net.lutris.Lutris</id>
+    <name>Lutris</name>
+    <summary>Video game preservation platform</summary>
+    <categories><category>Game</category></categories>
+    <launchable type="desktop-id">net.lutris.Lutris.desktop</launchable>
+    <bundle type="flatpak" runtime="org.gnome.Platform/x86_64/51">app/net.lutris.Lutris/x86_64/stable</bundle>
+  </component>
+</components>

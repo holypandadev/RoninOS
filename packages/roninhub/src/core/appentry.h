@@ -20,6 +20,11 @@ struct AppScreenshot {
     QString caption;
 };
 
+// A Flatpak add-on's name and what it is. Its version is not here: AppStream keeps one of the many.
+struct AddonText {
+    QString name, summary;
+};
+
 struct AppEntry {
     QString id, name, summary, description, developer, license, iconPath;
     QString desktopId;  // the app's .desktop file name, from its launchable

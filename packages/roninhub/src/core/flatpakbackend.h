@@ -2,6 +2,7 @@
 #include <QList>
 #include <QObject>
 
+#include "addons.h"
 #include "appentry.h"
 #include "job.h"
 #include "localfile.h"
@@ -54,6 +55,9 @@ public:
 
     QString installationPath() const;
     QList<InstalledFlatpak> installedApps() const;
+    QString appVariable(const QString &appId, const QString &name) const;
+    void setAppVariable(const QString &appId, const QString &name, const QString &value);
+    QList<FlatpakAddon> addons(const InstalledFlatpak &app, bool games) const;
     QList<InstalledFlatpak> updates() const;  // installed apps with a newer commit on their remote
 
     // name is used in messages ("Couldn't download Krita. ...").

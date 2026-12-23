@@ -18,6 +18,7 @@ public:
     QList<AppEntry> search(const QString &text) const;
     QList<AppEntry> inCategory(const QString &storeCategory) const;
     const AppEntry *find(const QString &id) const;
+    const QHash<QString, AddonText> &addons() const { return m_addons; }   // by id
     QSet<QString> debAppPackages() const;
     // Apps matching every word of the text, best match first.
     // Sets AppPackage::installed from the installed Flatpak refs and deb package names.
@@ -38,6 +39,7 @@ private:
     const QList<Searchable> &searchIndex() const;
 
     QList<AppEntry> m_apps;
+    QHash<QString, AddonText> m_addons;
     mutable QList<Searchable> m_search;
     bool m_fromCache = false;
     QHash<QString, qsizetype> m_index;

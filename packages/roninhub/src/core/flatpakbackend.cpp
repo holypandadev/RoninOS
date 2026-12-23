@@ -10,11 +10,13 @@
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <memory>
+#include <vector>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
@@ -175,6 +177,9 @@ Job *runTransaction(QObject *parent, const Where &where, AddOps addOps, std::fun
         TransactionContext ctx{job};
         if (ok) {
             flatpak_transaction_set_no_interaction(tx, TRUE);
+            // an add-on is a runtime to Flatpak, which would keep it for good once asked for by name: it goes
+            // when no app uses it any more, like the rest
+            flatpak_transaction_set_disable_auto_pin(tx, TRUE);
             g_signal_connect(tx, "new-operation", G_CALLBACK(onNewOperation), &ctx);
             g_signal_connect(tx, "operation-done", G_CALLBACK(onOperationDone), &ctx);
             g_signal_connect(tx, "ready", G_CALLBACK(onReady), &ctx);
@@ -587,6 +592,129 @@ Job *FlatpakBackend::remove(const QString &ref, const QString &name)
             return onDisk({QStringLiteral("remove"), disk.id, ref, name}, QStringLiteral("Couldn't remove %1. Try again later.").arg(name));
     }
     return removeIn(this, Where{d->userPath, true, d->path}, ref, name);
+}
+
+namespace {
+QByteArray metadataOf(FlatpakInstalledRef *ref)
+{
+    g_autoptr(GBytes) bytes = ref ? flatpak_installed_ref_load_metadata(ref, nullptr, nullptr) : nullptr;
+    gsize size = 0;
+    const auto *data = bytes ? static_cast<const char *>(g_bytes_get_data(bytes, &size)) : nullptr;
+    return QByteArray(data, qsizetype(size));
+}
+} // namespace
+
+namespace {
+// What `flatpak override --user --env` writes.
+QString overridesFile(const QString &userPath, const QString &appId)
+{
+    static const QRegularExpression okId(QStringLiteral("\\A[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\z"));
+    auto user = openUserInstallation(userPath, nullptr);
+    if (!user || !okId.match(appId).hasMatch())
+        return {};
+    g_autoptr(GFile) dir = flatpak_installation_get_path(user.get());
+    g_autofree char *path = g_file_get_path(dir);
+    return str(path) + QStringLiteral("/overrides/") + appId;
+}
+} // namespace
+
+QString FlatpakBackend::appVariable(const QString &appId, const QString &name) const
+{
+    g_autoptr(GKeyFile) keys = g_key_file_new();
+    if (!g_key_file_load_from_file(keys, overridesFile(d->userPath, appId).toUtf8().constData(), G_KEY_FILE_NONE, nullptr))
+        return {};
+    g_autofree char *value = g_key_file_get_string(keys, "Environment", name.toUtf8().constData(), nullptr);
+    return str(value);
+}
+
+void FlatpakBackend::setAppVariable(const QString &appId, const QString &name, const QString &value)
+{
+    const QString file = overridesFile(d->userPath, appId);
+    g_autoptr(GKeyFile) keys = g_key_file_new();
+    // a file there that can't be read is the person's: left as it is
+    if (file.isEmpty() || (!g_key_file_load_from_file(keys, file.toUtf8().constData(), G_KEY_FILE_KEEP_COMMENTS, nullptr) && QFile::exists(file)))
+        return;
+    if (value.isEmpty()) {
+        g_key_file_remove_key(keys, "Environment", name.toUtf8().constData(), nullptr);
+        gsize left = 0;
+        g_auto(GStrv) rest = g_key_file_get_keys(keys, "Environment", &left, nullptr);
+        if (left == 0)
+            g_key_file_remove_group(keys, "Environment", nullptr);
+    } else {
+        g_key_file_set_string(keys, "Environment", name.toUtf8().constData(), value.toUtf8().constData());
+    }
+    gsize groups = 0;
+    g_auto(GStrv) names = g_key_file_get_groups(keys, &groups);
+    if (groups == 0) {
+        QFile::remove(file);
+        return;
+    }
+    QDir().mkpath(QFileInfo(file).path());
+    g_key_file_save_to_file(keys, file.toUtf8().constData(), nullptr);
+}
+
+QList<FlatpakAddon> FlatpakBackend::addons(const InstalledFlatpak &app, bool games) const
+{
+    std::vector<InstallationPtr> places;   // an app finds its add-ons in any of them
+    g_autoptr(GError) error = nullptr;
+    if (auto system = openInstallation(d->path, &error))
+        places.push_back(std::move(system));
+    for (const AppsDisk &disk : appsDisks())
+        if (disk.ready())
+            if (auto inst = openDiskToRead(disk, nullptr))
+                places.push_back(std::move(inst));
+    if (auto user = openUserInstallation(d->userPath, nullptr))
+        places.push_back(std::move(user));
+    const auto metadata = [&places](const QString &ref) {
+        g_autoptr(FlatpakRef) r = flatpak_ref_parse(ref.toUtf8().constData(), nullptr);
+        for (const auto &inst : places) {
+            g_autoptr(FlatpakInstalledRef) there = r ? flatpak_installation_get_installed_ref(inst.get(), flatpak_ref_get_kind(r), flatpak_ref_get_name(r),
+                                                                                             flatpak_ref_get_arch(r), flatpak_ref_get_branch(r), nullptr, nullptr)
+                                                     : nullptr;
+            if (there)
+                return metadataOf(there);
+        }
+        return QByteArray();
+    };
+    const QByteArray own = metadata(app.ref);
+    if (own.isEmpty())
+        return {};
+    QList<AddonPoint> points = addonPoints(own, app.ref.section(QLatin1Char('/'), 3), false);
+    g_autoptr(GKeyFile) keys = g_key_file_new();
+    g_key_file_load_from_data(keys, own.constData(), gsize(own.size()), G_KEY_FILE_NONE, nullptr);
+    g_autofree char *runtime = g_key_file_get_string(keys, "Application", "runtime", nullptr);
+    if (const QString r = str(runtime); !r.isEmpty())
+        points += addonPoints(metadata(QStringLiteral("runtime/") + r), r.section(QLatin1Char('/'), 2), true);
+
+    QList<RuntimeRef> refs;
+    const auto add = [&refs](FlatpakRef *r, const QString &remote, bool installed) {
+        if (flatpak_ref_get_kind(r) == FLATPAK_REF_KIND_RUNTIME)
+            refs << RuntimeRef{str(flatpak_ref_get_name(r)), str(flatpak_ref_get_arch(r)), str(flatpak_ref_get_branch(r)), remote, installed};
+    };
+    for (const auto &inst : places) {
+        g_autoptr(GPtrArray) here = flatpak_installation_list_installed_refs_by_kind(inst.get(), FLATPAK_REF_KIND_RUNTIME, nullptr, nullptr);
+        for (guint i = 0; here && i < here->len; ++i) {
+            auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(here, i));
+            add(FLATPAK_REF(r), str(flatpak_installed_ref_get_origin(r)), true);
+        }
+    }
+    // what can be added goes into the system's installation, from its sources; their lists were kept on this PC
+    // when the catalogue was read, else they are asked for
+    if (auto system = openInstallation(d->path, nullptr)) {
+        g_autoptr(GPtrArray) remotes = flatpak_installation_list_remotes(system.get(), nullptr, nullptr);
+        for (guint i = 0; remotes && i < remotes->len; ++i) {
+            auto *remote = FLATPAK_REMOTE(g_ptr_array_index(remotes, i));
+            if (flatpak_remote_get_disabled(remote) || flatpak_remote_get_noenumerate(remote))
+                continue;
+            const char *name = flatpak_remote_get_name(remote);
+            g_autoptr(GPtrArray) list = flatpak_installation_list_remote_refs_sync_full(system.get(), name, FLATPAK_QUERY_FLAGS_ONLY_CACHED, nullptr, nullptr);
+            if (!list)
+                list = flatpak_installation_list_remote_refs_sync(system.get(), name, nullptr, nullptr);
+            for (guint n = 0; list && n < list->len; ++n)
+                add(FLATPAK_REF(g_ptr_array_index(list, n)), str(name), false);
+        }
+    }
+    return matchAddons(points, refs, app.ref.section(QLatin1Char('/'), 2, 2), games || runsOtherPrograms(own));
 }
 
 // In the system's installation, then the user's own, then the other disks'.

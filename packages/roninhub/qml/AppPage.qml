@@ -17,7 +17,14 @@ Flickable {
         for (const p of packages) if (p.kind === kind) return p
         return packages.length ? packages[0] : {}
     }
-    onAppIdChanged: chosen = ""
+    readonly property var addons: Hub.revision, Hub.addons(appId)
+    property bool allAddons: false
+    readonly property int addonsShown: allAddons ? addons.length : Math.min(addons.length, 8)
+    // The others are on once installed; this one has a window size and more to choose, per game.
+    readonly property var launchOptions: appId !== "com.valvesoftware.Steam" ? ({}) : ({
+        "org.freedesktop.Platform.VulkanLayer.gamescope": "gamescope -- %command%"
+    })
+    onAppIdChanged: { chosen = ""; allAddons = false; Hub.readAddons(appId) }
     contentHeight: column.height + 8
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -121,6 +128,78 @@ Flickable {
             chosen: root.kind
             locked: info.installedKind || ""
             onChoose: (k) => root.chosen = k
+        }
+        // What this app can be given: only what works with the version installed, and that version of it.
+        Frame {
+            objectName: "addons"
+            visible: root.addons.length > 0
+            width: parent.width
+            title: "Add-ons"
+            note: "Extras that work with " + (info.name || "this app")
+            Column {
+                width: parent.width
+                Repeater {
+                    model: root.addonsShown   // a count: installing one doesn't draw them all again
+                    delegate: Item {
+                        id: addonRow
+                        required property int index
+                        readonly property var addon: root.addons[index] || {}
+                        readonly property string launch: addon.installed ? root.launchOptions[addon.id] || "" : ""
+                        objectName: "addon-" + (addon.id || "")
+                        width: parent.width
+                        height: Math.max(60, addonText.height + 24)
+                        Rectangle { visible: addonRow.index > 0; width: parent.width; height: 1; color: Theme.line }
+                        Column {
+                            id: addonText
+                            x: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 32 - 112
+                            spacing: 2
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: addonRow.addon.name || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Text { textFormat: Text.PlainText; visible: text !== ""; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: addonRow.addon.summary || ""; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                            Text { objectName: "addonLaunch"; textFormat: Text.PlainText; visible: addonRow.launch !== ""; width: parent.width; wrapMode: Text.WordWrap; text: "To use it, put this in the game's launch options: " + addonRow.launch; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
+                        }
+                        Item {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 96; height: 34
+                            PillButton {
+                                objectName: "addonButton"
+                                anchors.fill: parent
+                                visible: !addonRow.addon.status && !addonRow.addon.automatic
+                                small: true
+                                kind: addonRow.addon.installed ? "secondary" : "primary"
+                                text: addonRow.addon.installed ? "Remove" : "Install"
+                                Accessible.name: text + " " + (addonRow.addon.name || "")
+                                onClicked: addonRow.addon.installed ? Hub.removeAddon(root.appId, addonRow.addon.id) : Hub.installAddon(root.appId, addonRow.addon.id)
+                            }
+                            ProgressPill {
+                                anchors.fill: parent
+                                visible: (addonRow.addon.status || "") !== ""
+                                percent: addonRow.addon.percent || 0
+                                fontSize: 13
+                                text: addonRow.addon.status === "waiting" ? "Waiting" : (addonRow.addon.percent || 0) + "%"
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                visible: !addonRow.addon.status && addonRow.addon.automatic === true
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Included"
+                                color: Theme.ok; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+                Item {
+                    visible: root.addons.length > root.addonsShown
+                    width: parent.width
+                    height: 54
+                    Rectangle { width: parent.width; height: 1; color: Theme.line }
+                    PillButton { objectName: "allAddons"; anchors.centerIn: parent; small: true; kind: "ghost"; text: "Show all " + root.addons.length; onClicked: root.allAddons = true }
+                }
+            }
         }
         Frame {
             width: parent.width

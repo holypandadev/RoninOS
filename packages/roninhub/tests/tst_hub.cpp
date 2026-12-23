@@ -68,6 +68,34 @@ class TstHub : public QObject
     // A catalogue large enough for Discover's banner; these change what the next read finds.
     bool catalogOk = true, catalogFlathub = true;
 private slots:
+    // An app that moved to a newer platform: the add-on it was using comes again in the version it takes now.
+    void an_updated_app_gets_its_addons_back()
+    {
+        auto *own = new FakeFlatpak;   // the Hub's to delete
+        FakeFlatpak &flatpak = *own;
+        flatpak.installedList = {{"org.example.Game", "app/org.example.Game/x86_64/stable", "flathub", "1"}};
+        flatpak.updateList = flatpak.installedList;
+        const QString id = "org.freedesktop.Platform.VulkanLayer.MangoHud";
+        flatpak.addonList = {{id, "runtime/" + id + "/x86_64/26.08", "flathub", false}};
+        Hub hub(own, new FakeDebs, [](Catalog &c) { return c.load({}, {}); });
+        hub.load();
+        hub.refreshUpdateList();
+        const auto update = [&] {
+            hub.updateAll();
+            while (hub.busy()) {
+                flatpak.jobs.last()->finish(true, {});
+                QCoreApplication::processEvents();
+            }
+            QTest::qWait(100);
+        };
+        update();
+        QVERIFY(flatpak.calls.filter("install").isEmpty());   // it wasn't using any
+        flatpak.setAppVariable("org.example.Game", "MANGOHUD", "1");
+        hub.refreshUpdateList();
+        update();
+        QTRY_VERIFY(flatpak.calls.contains("install runtime/" + id + "/x86_64/26.08"));
+    }
+
     void init() { make(); }
     void cleanup()
     {

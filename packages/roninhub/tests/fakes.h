@@ -24,6 +24,22 @@ struct FakeFlatpak : IFlatpak {
         return updateList;
     }
     Job *install(const QString &ref, const QString &, const QString &, const QString &disk) override { return make("install " + ref + (disk.isEmpty() ? QString() : " on " + disk)); }
+    QList<FlatpakAddon> addonList;
+    QList<FlatpakAddon> addons(const InstalledFlatpak &, bool games) const override { return games ? addonList : QList<FlatpakAddon>{}; }
+    mutable QStringList variables;   // "app NAME=value"
+    QString appVariable(const QString &app, const QString &name) const override
+    {
+        for (const QString &v : std::as_const(variables))
+            if (v.startsWith(app + " " + name + "="))
+                return v.section('=', 1);
+        return {};
+    }
+    void setAppVariable(const QString &app, const QString &name, const QString &value) override
+    {
+        variables.removeIf([&](const QString &v) { return v.startsWith(app + " " + name + "="); });
+        if (!value.isEmpty())
+            variables << app + " " + name + "=" + value;
+    }
     AppsTarget target;
     AppsTarget appsTarget() const override { return target; }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
