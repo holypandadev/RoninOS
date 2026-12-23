@@ -1591,6 +1591,22 @@ private slots:
         const double la = luminance(a), lb = luminance(b);
         return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
     }
+    // Review, 23 Dec: Settings kept what it read when RoninHub was opened, whatever was changed outside.
+    void settings_shows_what_was_changed_outside()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("settings"));
+        QCoreApplication::processEvents();
+        window->setProperty("page", QStringLiteral("desktop"));
+        QVERIFY(QDir().mkpath(home->path() + "/.config/dms"));
+        QFile f(home->path() + "/.config/dms/settings.json");
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{\"acLockTimeout\": 900}");
+        f.close();
+        window->setProperty("page", QStringLiteral("settings"));
+        QCoreApplication::processEvents();
+        QCOMPARE(find("lockTime")->property("current").toString(), QStringLiteral("15"));
+    }
     void light_mode_turns_roninhub_light()
     {
         open(false);
