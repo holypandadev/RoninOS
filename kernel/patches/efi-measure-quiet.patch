@@ -1,0 +1,19 @@
+A measurement the firmware has no room for is not shown when the PC starts
+
+The kernel notes its command line in the TPM's log before it reads "quiet" from that same command
+line. On a PC whose log is full (owner's MSI Z390, 23 Dec: 0x800000000000000b, EFI_VOLUME_FULL, with
+GRUB having noted every file and command of its own) the first thing seen after the menu was
+"EFI stub: WARNING: Failed to measure data for event 1". Nothing in RoninOS reads that log and the
+start goes on the same. With "debug" on the command line it still shows.
+
+--- a/drivers/firmware/efi/libstub/efi-stub-helper.c
++++ b/drivers/firmware/efi/libstub/efi-stub-helper.c
+@@ -321,7 +321,7 @@
+ 		return EFI_SUCCESS;
+ 
+ fail:
+-	efi_warn("Failed to measure data for event %d: 0x%lx\n", event, status);
++	efi_debug("Failed to measure data for event %d: 0x%lx\n", event, status);
+ 	return status;
+ }
+ 
