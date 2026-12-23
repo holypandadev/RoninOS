@@ -4,7 +4,7 @@
 #   tools/kernel/build.sh <out>
 # The same inputs give the same files, on any machine (the proposal, 7A): kernel.org's release and
 # CachyOS's tag, both checked against their signatures and pinned sha256, Debian's config with RoninOS's
-# changes (kernel/config.sh), compilers as Debian had them on a fixed date, the release
+# changes (kernel/config.sh, kernel/patches), compilers as Debian had them on a fixed date, the release
 # date as the build time, fixed user, host and folder, and no module signing key.
 # Outside its container it runs itself in one, from the pinned Debian image (tools/base-image).
 set -euo pipefail
@@ -60,6 +60,8 @@ src="$b/linux-$ver"; [ -d "$src" ] || die "the tarball has no linux-$ver"
 (cd "$b" && diff -urN --no-dereference "linux-$ver" cachy > cachy.patch) || [ $? -eq 1 ] || die "cannot compare with CachyOS's tree"
 (cd "$src" && patch -p1 -s -F0 < ../cachy.patch) || die "CachyOS's changes do not apply"
 rm -rf "$b/cachy"
+# RoninOS's own changes, few and small, each with its reason at the top of its file
+for f in "$k"/patches/*.patch; do (cd "$src" && patch -p1 -s -F0 < "$f") || die "${f##*/} does not apply"; done
 dpkg-deb -x "$w/config.deb" "$b/cfg"; cp "$b/cfg/$(toml config path)" "$src/.config" || die "no config in Debian's package"
 cd "$src"
 . "$k/config.sh"

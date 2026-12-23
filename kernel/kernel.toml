@@ -23,6 +23,6 @@ path = "usr/lib/modules/7.3.4+deb13-amd64/config"
 
 [package]
 # raised for a new build of the same kernel version (a config or patch change)
-revision = 2
+revision = 3
 # the compiler and tools, as Debian had them on this date (snapshot.debian.org)
 snapshot = "20261221T000000Z"

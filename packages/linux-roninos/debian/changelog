@@ -1,3 +1,10 @@
+linux-roninos (7.3.10-3) trixie; urgency=medium
+
+  * No "EFI stub: WARNING: Failed to measure data" after the menu on PCs whose
+    TPM log is full (owner 23 Dec).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:11:30 -0400
+
 linux-roninos (7.3.10-2) trixie; urgency=medium
 
   * sched_ext schedulers (scx_lavd, scx_bpfland) can start: the kernel left out a function they

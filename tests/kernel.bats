@@ -345,3 +345,10 @@ MK
   ! bash kernel/depends.sh "$W/other" 2>/dev/null || false
   grep -q 'kernel/depends.sh\|\$k/depends.sh' tools/kernel/build.sh
 }
+
+@test "the kernel's own patches apply after CachyOS's, and a full TPM log shows no warning at the start (owner 23 Dec)" {
+  grep -q 'for f in "$k"/patches/\*.patch' tools/kernel/build.sh
+  [ "$(grep -n 'patches/\*.patch' tools/kernel/build.sh | cut -d: -f1)" -gt "$(grep -n 'cachy.patch) || die' tools/kernel/build.sh | tail -n 1 | cut -d: -f1)" ]
+  grep -q '^-.*efi_warn("Failed to measure data' kernel/patches/efi-measure-quiet.patch
+  grep -q '^+.*efi_debug("Failed to measure data' kernel/patches/efi-measure-quiet.patch
+}
