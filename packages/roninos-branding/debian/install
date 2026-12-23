@@ -20,3 +20,5 @@ files/grub/theme/* usr/share/grub/themes/roninos/
 files/grub/06_roninos_colours etc/grub.d/
 files/grub/01_roninos_secure_boot etc/grub.d/
 files/grub/secure-boot.cfg usr/share/roninos/grub/
+files/libexec/load-graphics usr/lib/roninos/
+files/modprobe.d/roninos-graphics.conf usr/lib/modprobe.d/

@@ -6,7 +6,7 @@
 set -eo pipefail
 repo=${RONINOS_REPO:?set RONINOS_REPO to a directory of built .debs}
 lb clean --purge >/dev/null 2>&1 || true
-rm -rf config/packages.chroot config/includes.chroot/usr/share/roninos-installer/nvidia config/package-lists/selftest.list.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service config/includes.chroot/etc/systemd/system/roninos-late-driver.service config/includes.chroot/etc/systemd/system/roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/graphical.target.wants/roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/sysinit.target.wants/roninos-late-driver.service
+rm -rf config/packages.chroot config/includes.chroot/usr/share/roninos-installer/nvidia config/package-lists/selftest.list.chroot config/includes.chroot/usr/lib/roninos-selftest config/includes.chroot/etc/systemd/system/roninos-selftest.service config/includes.chroot/etc/systemd/system/roninos-late-driver.service config/includes.chroot/etc/systemd/system/roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/graphical.target.wants/roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/sysinit.target.wants/roninos-late-driver.service config/includes.chroot/etc/modprobe.d/roninos-late-driver.conf
 lb config
 # RoninOS packages go into the image as a local package set; apt pinning matches an installed system.
 mkdir -p config/packages.chroot
@@ -22,7 +22,9 @@ if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
   install -Dm755 ../tests/vm/selftest/late-driver.sh config/includes.chroot/usr/lib/roninos-selftest/late-driver.sh
   install -Dm644 ../tests/vm/selftest/roninos-late-driver.service config/includes.chroot/etc/systemd/system/roninos-late-driver.service
   install -Dm644 ../tests/vm/selftest/roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/roninos-late-driver-verdict.service
-  mkdir -p config/includes.chroot/etc/systemd/system/sysinit.target.wants
+  mkdir -p config/includes.chroot/etc/systemd/system/sysinit.target.wants config/includes.chroot/etc/modprobe.d
+  # the VM's card loads as nouveau does on a real PC
+  sed -n 's/nouveau/bochs/gp' ../packages/roninos-branding/files/modprobe.d/roninos-graphics.conf | grep '^install' > config/includes.chroot/etc/modprobe.d/roninos-late-driver.conf
   ln -sf ../roninos-late-driver.service config/includes.chroot/etc/systemd/system/sysinit.target.wants/roninos-late-driver.service
   mkdir -p config/includes.chroot/etc/systemd/system/graphical.target.wants
   ln -sf ../roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/graphical.target.wants/roninos-late-driver-verdict.service
