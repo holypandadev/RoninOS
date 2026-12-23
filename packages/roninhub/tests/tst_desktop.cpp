@@ -14,6 +14,7 @@
 #include "desktopsettings.h"
 #include <QColor>
 #include <cmath>
+#include <cstdio>
 #include "fakes.h"
 
 namespace {
@@ -73,6 +74,19 @@ class TestDesktop : public QObject
     {
         const double la = luminance(a), lb = luminance(b);
         return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+    }
+
+    // As the shell writes a file: a new one beside it, put in its place. RoninHub sees both steps.
+    void shellWrites(const QString &path, const QByteArray &text)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path + ".tmp");
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(text);
+        f.close();
+        QTest::qWait(60);   // the folder changed, the file did not yet
+        QCOMPARE(::rename(QFile::encodeName(f.fileName()).constData(), QFile::encodeName(path).constData()), 0);
+        QTest::qWait(60);
     }
 
 private slots:
@@ -496,6 +510,93 @@ private slots:
         f.close();
         QVERIFY(QFile::rename(f.fileName(), session));
         QTRY_COMPARE(d.mode(), QStringLiteral("light"));
+    }
+    // Owner, 23 Dec: Light to Dark turned the desktop dark, and RoninHub stayed light with "Light"
+    // marked until it was opened again. The shell answers before it saves, and it leaves
+    // isLightMode out of its file when it is dark, its default.
+    void mode_stays_where_it_was_switched_while_the_shell_saves()
+    {
+        shellWrites(sessionPath(), "{\"isLightMode\": true}");
+        cmd.outputs.insert("dms ipc call theme getMode", "light\n");
+        DesktopSettings d(&cmd, looks(), home.path());
+        QCOMPARE(d.mode(), QStringLiteral("light"));
+        QStringList seen;
+        connect(&d, &DesktopSettings::changed, &d, [&] { seen << d.mode(); });
+        d.setMode("dark");
+        shellWrites(sessionPath() + ".other", "{}");   // the folder changes; the file still says light
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        d.refresh();                                    // the page shown again; the shell still says light
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        shellWrites(sessionPath(), "{\"wallpaperPath\": \"/x.jpg\"}");
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        QVERIFY2(!seen.contains("light"), qPrintable(seen.join(' ')));
+        // and back, quickly, the shell's saves coming late and one by one
+        seen.clear();
+        d.setMode("light");
+        d.setMode("dark");
+        d.setMode("light");
+        shellWrites(sessionPath(), "{\"isLightMode\": true}");
+        shellWrites(sessionPath(), "{}");
+        shellWrites(sessionPath(), "{\"isLightMode\": true}");
+        QCOMPARE(d.mode(), QStringLiteral("light"));
+        QCOMPARE(seen, (QStringList{"light", "dark", "light"}));
+    }
+    // The shell's own switch (its panel, a shortcut), both ways: dark is a file without the key.
+    void mode_follows_the_shell_back_to_dark()
+    {
+        shellWrites(sessionPath(), "{}");
+        DesktopSettings d(&cmd, looks(), home.path());
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        for (int i = 0; i < 3; ++i) {
+            shellWrites(sessionPath(), "{\"isLightMode\": true}");
+            QTRY_COMPARE(d.mode(), QStringLiteral("light"));
+            shellWrites(sessionPath(), "{\"wallpaperPath\": \"/x.jpg\"}");
+            QTRY_COMPARE(d.mode(), QStringLiteral("dark"));
+        }
+        // a file that says nothing (half written, gone) changes nothing
+        shellWrites(sessionPath(), "{\"isLightMode\": true}");
+        QTRY_COMPARE(d.mode(), QStringLiteral("light"));
+        for (const char *text : {"", "{\"isLightMode\"", "[]"}) {
+            shellWrites(sessionPath(), text);
+            QCOMPARE(d.mode(), QStringLiteral("light"));
+        }
+        QVERIFY(QFile::remove(sessionPath()));
+        QTest::qWait(60);
+        QCOMPARE(d.mode(), QStringLiteral("light"));
+    }
+    // The shell said yes and stayed as it was: RoninHub shows what the desktop has, not what was asked.
+    void mode_goes_back_when_the_shell_did_not_switch()
+    {
+        shellWrites(sessionPath(), "{\"isLightMode\": true}");
+        cmd.outputs.insert("dms ipc call theme getMode", "light\n");
+        DesktopSettings d(&cmd, looks(), home.path());
+        d.setMode("dark");
+        QCOMPARE(d.mode(), QStringLiteral("dark"));
+        QTRY_COMPARE_WITH_TIMEOUT(d.mode(), QStringLiteral("light"), 6000);
+    }
+    // A theme or a look changed in the shell's own Settings: RoninHub marks it at once.
+    void looks_and_themes_follow_the_shells_settings()
+    {
+        shellWrites(settingsPath(), "{}");
+        DesktopSettings d(&cmd, looks(), home.path());
+        d.setThemesDir(themes());
+        const QString file = theme(d, "roninos").value("id").toString();
+        QCOMPARE(file, QStringLiteral("roninos"));
+        QVERIFY(!theme(d, "roninos").value("current").toBool());
+        d.applyTheme("roninos");
+        const QByteArray with = readText(settingsPath()).toUtf8();
+        shellWrites(settingsPath(), "{}");
+        QSignalSpy changed(&d, &DesktopSettings::changed);
+        shellWrites(settingsPath(), with);
+        QTRY_VERIFY(changed.size() >= 1);
+        QVERIFY(theme(d, "roninos").value("current").toBool());
+        // a setting RoninHub does not show: its cards are not drawn again
+        changed.clear();
+        QJsonObject other = QJsonDocument::fromJson(with).object();
+        other.insert("somethingElse", 5);
+        shellWrites(settingsPath(), QJsonDocument(other).toJson());
+        QTest::qWait(100);
+        QCOMPARE(changed.size(), 0);
     }
     void mode_without_dms_goes_to_the_session_file()
     {

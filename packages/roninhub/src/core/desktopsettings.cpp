@@ -1,11 +1,11 @@
 #include "desktopsettings.h"
 #include "commands.h"
+#include "filewatch.h"
 #include "jsonfile.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFileSystemWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -16,50 +16,42 @@
 DesktopSettings::DesktopSettings(ICommands *cmd, const QString &looksDir, const QString &home, QObject *parent)
     : QObject(parent), m_cmd(cmd), m_looksDir(looksDir), m_home(home)
 {
+    m_switching.setSingleShot(true);
+    m_switching.setInterval(3000);
+    connect(&m_switching, &QTimer::timeout, this, &DesktopSettings::followSessionMode);
     refresh();
-    watchSession();
+    connect(new FileWatch(m_home, {sessionPath()}, this), &FileWatch::changed, this, &DesktopSettings::followSessionMode);
+    connect(new FileWatch(m_home, {settingsPath()}, this), &FileWatch::changed, this, &DesktopSettings::followSettings);
 }
 
-// The shell keeps light/dark in its session file and writes it when the mode is switched in its own
-// panel: RoninHub's window follows at once. Its folder is watched too, as the file is replaced
-// (written by rename) or made later.
-// A folder the shell has not made yet (a first login): the nearest one there is watched instead, down
-// to the shell's own as each comes (review 20 Dec: nothing was watched, and a switch went unseen).
-void DesktopSettings::watchSession()
-{
-    m_sessionWatch = new QFileSystemWatcher(this);
-    auto arm = [this] {
-        // made by the shell; never by RoninHub just to watch it
-        for (QString dir = QFileInfo(sessionPath()).path(); dir.startsWith(m_home); dir = QFileInfo(dir).path()) {
-            if (QFileInfo(dir).isDir()) {
-                if (!m_sessionWatch->directories().contains(dir))
-                    m_sessionWatch->addPath(dir);
-                break;
-            }
-            if (dir == m_home)
-                break;
-        }
-        if (QFileInfo::exists(sessionPath()) && !m_sessionWatch->files().contains(sessionPath()))
-            m_sessionWatch->addPath(sessionPath());
-    };
-    arm();
-    auto follow = [this, arm] {
-        arm();
-        followSessionMode();
-    };
-    connect(m_sessionWatch, &QFileSystemWatcher::directoryChanged, this, follow);
-    connect(m_sessionWatch, &QFileSystemWatcher::fileChanged, this, follow);
-}
-
+// The shell keeps light/dark in its session file and writes it when the mode is switched, here or in
+// its own panel. It leaves out what equals its default: no isLightMode means dark. A file that can't
+// be read (half written, gone) says nothing.
+// It answers a switch before it saves it: until then the file still has the old mode, and following
+// it put RoninHub back to light on a desktop gone dark (owner, 23 Dec).
 void DesktopSettings::followSessionMode()
 {
-    const QJsonObject session = readJsonObject(sessionPath());
-    if (!session.contains(QStringLiteral("isLightMode")))
+    if (m_switching.isActive() || !QFileInfo::exists(sessionPath()))
         return;
-    const QString mode = session.value(QStringLiteral("isLightMode")).toBool() ? QStringLiteral("light") : QStringLiteral("dark");
+    const std::optional<QJsonObject> session = readJsonObjectToChange(sessionPath());
+    if (!session)
+        return;
+    const QString mode = session->value(QStringLiteral("isLightMode")).toBool() ? QStringLiteral("light") : QStringLiteral("dark");
     if (mode == m_mode)
         return;
     m_mode = mode;
+    emit changed();
+}
+
+// Only when a card would look different: each change draws them all again, and the shell saves often.
+void DesktopSettings::followSettings()
+{
+    if (!readJsonObjectToChange(settingsPath()))
+        return;   // half written
+    QVariantList cards{QVariant(looks()), QVariant(themes())};
+    if (cards == m_cards)
+        return;
+    m_cards = std::move(cards);
     emit changed();
 }
 
@@ -179,6 +171,7 @@ void DesktopSettings::setMode(const QString &mode)
         }
     }
     m_mode = mode;
+    m_switching.start();
     // GTK apps follow too, whatever the shell did with them (a safety net: the owner's PC stayed dark)
     const bool light = mode == QLatin1String("light");
     const QString iface = QStringLiteral("org.gnome.desktop.interface");
@@ -198,6 +191,10 @@ void DesktopSettings::openAdvanced()
 void DesktopSettings::refresh()
 {
     m_looks = readLooks();
+    if (m_switching.isActive()) {   // the shell may still answer with the mode before
+        emit changed();
+        return;
+    }
     QString out;
     if (m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), QStringLiteral("getMode")}, &out) == 0
         && (out.trimmed() == QLatin1String("light") || out.trimmed() == QLatin1String("dark")))
