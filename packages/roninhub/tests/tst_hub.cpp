@@ -2714,11 +2714,21 @@ private slots:
         QVERIFY2(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString().contains("The app source it added stays. You can remove it in Library, under App sources."),
                  qPrintable(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString()));
         QVERIFY(!hub->removeInfo("bat", "deb").value("keeps").toString().contains("app source"));
-        // one the package ships as its own goes with it (Valve's)
+        // one whose key goes with the package goes too
         QTemporaryDir info;
         QFile f(info.filePath("google-chrome-stable.conffiles"));
         QVERIFY(f.open(QIODevice::WriteOnly) && f.write("/etc/apt/sources.list.d/google-chrome.sources\n") > 0);
         f.close();
+        QFile list(info.filePath("google-chrome-stable.list"));
+        QVERIFY(list.open(QIODevice::WriteOnly) && list.write("/usr/share/keyrings/chrome.gpg\n") > 0);
+        list.close();
+        QVERIFY(QDir(info.path()).mkpath("etc/apt/sources.list.d"));
+        QFile source(info.filePath("etc/apt/sources.list.d/google-chrome.sources"));
+        QVERIFY(source.open(QIODevice::WriteOnly)
+                && source.write("Types: deb\nURIs: https://dl.example\nSuites: stable\nComponents: main\nSigned-By: /usr/share/keyrings/chrome.gpg\n") > 0);
+        source.close();
+        qputenv("RONINHUB_ROOT", QFile::encodeName(info.path()));
+        const auto unroot = qScopeGuard([] { qunsetenv("RONINHUB_ROOT"); });
         qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(info.path()));
         const QString keeps = hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString();
         qunsetenv("RONINHUB_DPKG_INFO");

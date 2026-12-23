@@ -1461,6 +1461,30 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   [ "$status" -eq 1 ]
 }
 
+# Review 23 Dec: a purge ran the package's own clean-up, and what it kept in /var/lib was gone without a word.
+@test "removing any other .deb that brings its apt source keeps its data, and its source comes back with it" {
+  helper_setup; ext_repo
+  d=$WORK/ext/pkg-1.0
+  printf '#!/bin/sh\nmkdir -p /var/lib/ext-app; [ -e /var/lib/ext-app/work ] || echo mine > /var/lib/ext-app/work\n' > "$d/DEBIAN/postinst"
+  printf '#!/bin/sh\n[ "$1" != purge ] || rm -rf /var/lib/ext-app\n' > "$d/DEBIAN/postrm"
+  chmod 755 "$d/DEBIAN/postinst" "$d/DEBIAN/postrm"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/files/ext-app_1.0_all.deb" >/dev/null; chmod 644 "$WORK/files/ext-app_1.0_all.deb"
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  echo changed > /var/lib/ext-app/work
+  j=$(hub RemoveDeb s ext-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed ext-app
+  [ "$(cat /var/lib/ext-app/work)" = changed ]
+  [ ! -e /etc/apt/sources.list.d/ext-app.list ]
+  run apt-get update
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run grep -E '^(W|E|Err)' <<<"$output"
+  [ "$status" -eq 1 ]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ -s /etc/apt/sources.list.d/ext-app.list ]
+  [ "$(cat /var/lib/ext-app/work)" = changed ]
+}
+
 @test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {
   helper_setup; vendor_repo
   # whatever the system allows, RoninHub takes nothing unsigned

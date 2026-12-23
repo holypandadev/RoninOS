@@ -7,6 +7,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <algorithm>
+
+#include "aptsources.h"
 
 QList<VendorApp> vendorApps()
 {
@@ -31,15 +34,37 @@ QList<VendorApp> vendorApps()
     return out;
 }
 
-QStringList shippedSources(const QString &package)
+namespace {
+// One of dpkg's lists of a package's files, one path per line.
+QStringList dpkgInfo(const QString &package, const char *which)
 {
-    QFile f(qEnvironmentVariable("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info")) + QLatin1Char('/') + package
-            + QStringLiteral(".conffiles"));
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
+    QFile f(qEnvironmentVariable("RONINHUB_DPKG_INFO", QStringLiteral("/var/lib/dpkg/info")) + QLatin1Char('/') + package + QLatin1Char('.')
+            + QLatin1String(which));
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList{};
+}
+} // namespace
+
+bool isVendorPackage(const QString &package)
+{
+    const QList<VendorApp> all = vendorApps();
+    return std::any_of(all.begin(), all.end(), [&](const VendorApp &v) { return v.package == package; });
+}
+
+QStringList sourcesGoneWith(const QString &package)
+{
+    const QStringList conffiles = dpkgInfo(package, "conffiles");
+    const bool purged = isVendorPackage(package);
+    const QStringList files = dpkgInfo(package, "list");
     QStringList out;
-    for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n')))
-        if (line.startsWith(QLatin1String("/etc/apt/sources.list.d/")))
-            out << line;
+    for (const QString &file : conffiles) {
+        if (!file.startsWith(QLatin1String("/etc/apt/sources.list.d/")))
+            continue;
+        QFile f(qEnvironmentVariable("RONINHUB_ROOT") + file);
+        const QList<AptSource> sources = f.open(QIODevice::ReadOnly) ? parseSourceFile(file, QString::fromUtf8(f.read(1 << 20))) : QList<AptSource>{};
+        if (purged || std::any_of(sources.begin(), sources.end(), [&](const AptSource &s) {
+                return !s.keyring.isEmpty() && files.contains(s.keyring) && !conffiles.contains(s.keyring);
+            }))
+            out << file;
+    }
     return out;
 }

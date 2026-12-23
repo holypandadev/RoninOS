@@ -64,15 +64,29 @@ private slots:
     void sources_a_package_ships_as_its_configuration()
     {
         QTemporaryDir dir;
-        QFile f(dir.filePath("steam-launcher.conffiles"));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write("/etc/apt/sources.list.d/steam-beta.list\n/etc/apt/sources.list.d/steam-stable.list\n/etc/steam.conf\n");
-        f.close();
+        const auto put = [&dir](const char *name, const QByteArray &text) {
+            QVERIFY(QDir().mkpath(QFileInfo(dir.filePath(name)).path()));
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+        };
+        put("vendor-apps.json", R"({"apps": [{"app": "a", "name": "n", "vendor": "v", "package": "steam-launcher", "url": "u", "suite": "s",
+                                             "component": "c", "keyring": "k"}]})");
+        qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(dir.filePath("vendor-apps.json")));
         qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.path()));
-        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_DPKG_INFO"); });
-        QCOMPARE(shippedSources("steam-launcher"),
+        qputenv("RONINHUB_ROOT", QFile::encodeName(dir.path()));
+        const auto unset = qScopeGuard([] { for (const char *v : {"RONINHUB_VENDOR_APPS", "RONINHUB_DPKG_INFO", "RONINHUB_ROOT"}) qunsetenv(v); });
+        // a maker's of RoninHub's list is purged: all of its sources, the commented-out one too
+        put("steam-launcher.conffiles", "/etc/apt/sources.list.d/steam-beta.list\n/etc/apt/sources.list.d/steam-stable.list\n/etc/steam.conf\n");
+        QCOMPARE(sourcesGoneWith("steam-launcher"),
                  (QStringList{"/etc/apt/sources.list.d/steam-beta.list", "/etc/apt/sources.list.d/steam-stable.list"}));
-        QVERIFY(shippedSources("google-chrome-stable").isEmpty());
+        // any other: only a source whose key goes with the package's files
+        put("etc/apt/sources.list.d/gone.list", "deb [signed-by=/usr/share/keyrings/x.gpg] https://x.example stable main\n");
+        put("etc/apt/sources.list.d/kept.list", "deb [signed-by=/etc/apt/keyrings/x.gpg] https://x.example stable main\n");
+        put("etc/apt/sources.list.d/other.list", "deb [signed-by=/usr/share/keyrings/another.gpg] https://x.example stable main\n");
+        put("x.conffiles", "/etc/apt/sources.list.d/gone.list\n/etc/apt/sources.list.d/kept.list\n/etc/apt/sources.list.d/other.list\n/etc/apt/keyrings/x.gpg\n");
+        put("x.list", "/usr/share/keyrings/x.gpg\n/etc/apt/keyrings/x.gpg\n/etc/apt/sources.list.d/gone.list\n");
+        QCOMPARE(sourcesGoneWith("x"), QStringList{"/etc/apt/sources.list.d/gone.list"});
+        QVERIFY(sourcesGoneWith("google-chrome-stable").isEmpty());
     }
     void initTestCase()
     {

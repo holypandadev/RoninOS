@@ -367,6 +367,9 @@ DebFile prepareDeb(int fd, quint64 n)
         qWarning("apt simulation failed:\n%s", qPrintable(sim.right(2000)));
         return refused(QStringLiteral("Failed"), QStringLiteral("Couldn't check this package. Try again later."));
     }
+    // a source that went with this app, or that the person took out, comes back with it: dpkg takes a
+    // configuration file that is missing for one the person deleted, and the app would get no updates
+    install = QStringList{QStringLiteral("-o"), QStringLiteral("Dpkg::Options::=--force-confmiss")} + install;
     drop.dismiss();
     return DebFile{{}, {}, copy, verdict.package, install};
 }
@@ -1026,8 +1029,9 @@ QString HubService::RemoveDeb(const QString &name)
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    // one that ships its own apt source is purged: `remove` would leave the source without its key
-    QStringList remove{shippedSources(name).isEmpty() ? QStringLiteral("remove") : QStringLiteral("purge"), QStringLiteral("--"), name};
+    // Only a maker's package of RoninHub's list is purged: another's purge may delete data without a word
+    QStringList remove{isVendorPackage(name) ? QStringLiteral("purge") : QStringLiteral("remove"), QStringLiteral("--"), name};
+    const QStringList sources = sourcesGoneWith(name);   // asked while the package is there
     QString sim = AptRunner::simulate(remove);
     RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
     bool putsBack = false;
@@ -1048,8 +1052,10 @@ QString HubService::RemoveDeb(const QString &name)
         return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
     return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove,
                     (putsBack ? QStringLiteral("Couldn't remove %1. Check your internet connection and try again.")
-                              : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name] {
+                              : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name, sources] {
         QFile::remove(filesDir() + QLatin1Char('/') + name);
+        for (const QString &f : sources)
+            QFile::remove(f);
     });
     });
 }
