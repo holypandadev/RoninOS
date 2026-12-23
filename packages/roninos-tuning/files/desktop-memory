@@ -1,0 +1,19 @@
+#!/bin/sh
+# systemd generator, for the system and for each user: with RAM full, the kernel takes memory from the
+# apps before the desktop, which would otherwise stutter reading itself back from disk (Omarchy 4.6.2).
+# Up to 1 GB, an eighth of the RAM on smaller PCs, of what the desktop is using: none of it is set apart.
+# MemoryMin, not MemoryLow, which gives way just when the apps have filled the rest.
+#   the system's: Hyprland, in the login session's scope, and the user's services; a floor counts only if
+#                 every group above has it, so those above both have it twice
+#   the user's:   the shell, sound and the screen's portal, each with its own: D-Bus and the main portal
+#                 open some apps inside session.slice, which would take their part of it
+out=${1:?}
+kb=$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1/p' "${RONINOS_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+case $kb in ''|*[!0-9]*) exit 0 ;; esac
+min=$((kb / 8)); [ "$min" -le 1048576 ] || min=1048576
+keep() { mkdir -p "$out/$1.d" && printf '# RoninOS: desktop-memory\n[%s]\nMemoryMin=%sK\n' "$2" $((min * ${3:-1})) > "$out/$1.d/20-roninos-desktop-memory.conf"; }
+case $0 in
+    */user-generators/*) keep session.slice Slice
+        for s in dms roninos-snap pipewire pipewire-pulse wireplumber xdg-desktop-portal-hyprland; do keep $s.service Service; done ;;
+    *) keep user.slice Slice 2; keep user-.slice Slice 2; keep user@.service Service; keep session-.scope Scope ;;
+esac

@@ -1,0 +1,62 @@
+An app opened from "Open with", the browser picker, a folder's "open a terminal" or the trash goes to a
+group of its own, as those from the menu do (DMS_DEFAULT_LAUNCH_PREFIX): the desktop's memory is kept
+apart from the apps' (roninos-tuning's desktop-memory). Applied on DMS's QML.
+--- a/Services/SessionService.qml
++++ b/Services/SessionService.qml
+@@ -326,6 +326,12 @@
+         });
+     }
+ 
++    // RoninOS: an app opened without its menu entry goes to a group of its own too (roninos-session's run-app)
++    function apart(command) {
++        const prefix = (SettingsData.launchPrefix?.trim() || "") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
++        return prefix.length > 0 && !needsShellExecution(prefix) ? prefix.split(/\s+/).concat(command) : command;
++    }
++
+     function spawnApp(command, workingDirectory, environment) {
+         Quickshell.execDetached({
+             command,
+--- a/Modals/OpenWithModal.qml
++++ b/Modals/OpenWithModal.qml
+@@ -32,7 +32,7 @@
+         log.debug("FilePicker: Launching", script, filePath);
+ 
+         Quickshell.execDetached({
+-            command: ["sh", "-c", script, "sh", filePath, "file://" + filePath],
++            command: SessionService.apart(["sh", "-c", script, "sh", filePath, "file://" + filePath]),
+             xdgActivation: true
+         });
+     }
+--- a/Modals/BrowserPickerModal.qml
++++ b/Modals/BrowserPickerModal.qml
+@@ -34,7 +34,7 @@
+         log.debug("BrowserPicker: Launching", script, url);
+ 
+         Quickshell.execDetached({
+-            command: ["sh", "-c", script, "sh", url],
++            command: SessionService.apart(["sh", "-c", script, "sh", url]),
+             xdgActivation: true
+         });
+     }
+--- a/Modals/DLauncherV2/Controller.qml
++++ b/Modals/DLauncherV2/Controller.qml
+@@ -3320,7 +3320,7 @@
+             return;
+         var terminal = SessionData.resolveTerminal() || "xterm";
+         Quickshell.execDetached({
+-            command: [terminal],
++            command: SessionService.apart([terminal]),
+             workingDirectory: path,
+             xdgActivation: true
+         });
+--- a/Services/TrashService.qml
++++ b/Services/TrashService.qml
+@@ -127,7 +127,7 @@
+             ToastService.showInfo(I18n.tr("Cannot open trash: '%1' is not installed", "dock trash toast, %1 is the file manager name").arg(choice), I18n.tr("Pick a different file manager in Settings → Dock → Trash."));
+             return;
+         }
+-        Quickshell.execDetached([choice, "trash:///"]);
++        Quickshell.execDetached(SessionService.apart([choice, "trash:///"]));
+     }
+ 
+     function openCustom(options) {

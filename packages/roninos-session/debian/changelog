@@ -1,3 +1,10 @@
+roninos-session (0.1.22) trixie; urgency=medium
+
+  * Each app opened from the menu, the dock or a key goes to a group of its
+    own, apart from the desktop, whose memory is kept (roninos-tuning).
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 18:31:48 -0400
+
 roninos-session (0.1.21) trixie; urgency=medium
 
   * The next and previous desktop keys stay on the screen in use, and never

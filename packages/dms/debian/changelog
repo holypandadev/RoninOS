@@ -1,3 +1,10 @@
+dms (2.2.1+roninos3) trixie; urgency=medium
+
+  * Apps opened with "Open with" or the browser picker, and terminals opened
+    in a folder, go to a group of their own, as those from the menu do.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 18:31:48 -0400
+
 dms (2.2.1+roninos2) trixie; urgency=medium
 
   * The shell's own notifications, such as a screenshot's, carry RoninOS's

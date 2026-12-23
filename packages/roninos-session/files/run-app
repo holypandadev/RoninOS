@@ -1,0 +1,18 @@
+#!/bin/sh
+# run-app COMMAND [ARGUMENT…]: starts an app in a group of its own (a systemd scope), apart from the
+# desktop, so what the desktop keeps in memory (roninos-tuning's desktop-memory) is not shared with it.
+# The app starts whatever happens: with no user manager, or one that doesn't answer, it stays in the
+# group it was started in. It keeps this process, so its environment and its number don't change.
+[ $# -gt 0 ] || { echo "usage: run-app COMMAND [ARGUMENT...]" >&2; exit 64; }
+cg=${RONINOS_CGROUP_FILE:-/proc/$$/cgroup}
+unit="roninos-app-$$-$(date +%s%N).scope"
+# it ends with the desktop, as apps did when they shared its group (a shell in a terminal, only on SIGHUP)
+if busctl --user --quiet --timeout=2 call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+    org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' "$unit" fail 6 \
+    PIDs au 1 "$$" Slice s app-graphical.slice CollectMode s inactive-or-failed SendSIGHUP b true \
+    Description s "App: ${1##*/}" PartOf as 1 graphical-session.target 0 >/dev/null 2>&1; then
+    # moved an instant later: a child started before that would stay behind (half a second at most)
+    n=0
+    while [ $n -lt 50 ] && ! grep -qF "/$unit" "$cg" 2>/dev/null; do sleep 0.01; n=$((n + 1)); done
+fi
+exec "$@"
