@@ -1,3 +1,15 @@
+roninos-session (0.1.21) trixie; urgency=medium
+
+  * The next and previous desktop keys stay on the screen in use, and never
+    leave a window between two screens (owner 23 Dec).
+  * The pointer stays where it is when an app is chosen in the dock.
+  * The games' own icons show in the dock from the session Steam was
+    installed in, without signing out.
+  * Firefox opens big also when it remembers a tiny window.
+  * Steam and other X11 programs built on Chromium show RoninOS's pointer.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:54:06 -0400
+
 roninos-session (0.1.20) trixie; urgency=medium
 
   * A new desktop starts with the Frame look, its frame 3 px thick (owner

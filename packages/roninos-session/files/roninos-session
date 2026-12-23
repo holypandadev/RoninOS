@@ -35,7 +35,14 @@ done
 # steam_icon_<id> as the dock looks for them, in its own folder. Only that folder of icons is seen,
 # last; not Steam's launchers, whose "steam" command exists only inside Steam's sandbox.
 steam="$HOME/.local/share/roninos/steam"
-mkdir -p "$steam" && ln -sfn "$HOME/.var/app/com.valvesoftware.Steam/.local/share/icons" "$steam/icons"
+# The folders are there from the start: Qt looks for them when the dock starts and never again, so a
+# game installed in the session Steam was installed in showed a letter (owner 23 Dec). In them, a link
+# per size, followed when the icon is looked for. The same for the native Steam's folder.
+[ ! -L "$steam/icons" ] || rm -f "$steam/icons"   # roninos-session < 0.1.21
+mkdir -p "$steam/icons/hicolor" "$HOME/.local/share/icons/hicolor" || true
+for s in 16 24 32 48 64 96 128 256; do
+    ln -sfn "$HOME/.var/app/com.valvesoftware.Steam/.local/share/icons/hicolor/${s}x$s" "$steam/icons/hicolor/${s}x$s" || true
+done
 case ":$dirs:" in *":$steam:"*) ;; *) dirs="$dirs:$steam" ;; esac
 export XDG_DATA_DIRS="$dirs"
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi

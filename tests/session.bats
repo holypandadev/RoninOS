@@ -166,6 +166,19 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -qx 'dispatch window.resize' <<<"$app"
 }
 
+@test "a game as big as the screen starts at its corner, not centred between the bar and the dock" {
+  # Hyprland centres an X11 window that asks for 0,0: it was 3 pixels off (VM 23 Dec)
+  setup_home
+  screen="{ x = 315, y = 1440, width = 1920, height = 1080, scale = 1, reserved = { top = 33, bottom = 39, left = 3, right = 9 } }"
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'steam_app_1422450', floating = true, fullscreen = 0, monitor = $screen, at = { x = 312, y = 1437 }, size = { x = 1920, y = 1080 } }" hyprdump); echo "$f"
+  grep -qx 'move to 315 1440' <<<"$f"
+  # a smaller one, and one already full screen, stay where they are
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'steam_app_1422450', floating = true, fullscreen = 0, monitor = $screen, at = { x = 312, y = 1437 }, size = { x = 1280, y = 720 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$f" || false
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'steam_app_1422450', floating = true, fullscreen = 2, monitor = $screen, at = { x = 315, y = 1440 }, size = { x = 1920, y = 1080 } }" hyprdump)
+  ! grep -q '^dispatch' <<<"$f" || false
+}
+
 @test "games from Lutris, Heroic and native ones are games too: no bar, not shrunk (audit 20 Dec)" {
   # only steam_app_<number> and gamescope were known: a game from Lutris or Heroic (Wine: class
   # <name>.exe; Proton through umu: steam_app_default or steam_app_umu-<id>) or a native one got a bar
@@ -204,6 +217,10 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
     grep -qx 'dispatch window.move' <<<"$f"
   done
   grep -q '^resize 1920 1096$' <<<"$(HL_RUN=window.open HL_ARG="{ class = 'firefox', floating = true, monitor = $screen, size = { x = 296, y = 400 } }" HL_SHOW_ARGS=1 hyprdump)"
+  # wider than tall too: the smallest size depends on its toolbar (owner 23 Dec: 548x296, left as it was)
+  for t in 'Mozilla Firefox' 'Navegación privada de Mozilla Firefox'; do
+    grep -q '^resize 1920 1096$' <<<"$(HL_RUN=window.open HL_ARG="{ class = 'firefox', title = '$t', floating = true, monitor = $screen, size = { x = 524, y = 296 } }" HL_SHOW_ARGS=1 hyprdump)"
+  done
   # its dialogs, and a window at a size of its own, are left as they are
   f=$(HL_RUN=window.open HL_ARG="{ class = 'firefox', suggests_float = true, floating = true, monitor = $screen, size = { x = 400, y = 300 } }" hyprdump)
   ! grep -q '^dispatch' <<<"$f" || false
@@ -265,6 +282,35 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ "$(tail -n 1 "$w/log")" = DP-1 ]
   [ "$(sed -n '/^DP-1$/,$p' "$w/log" | grep -cx HDMI-A-1)" = 0 ]
   grep -qw 'x11-xserver-utils' "$x/DEBIAN/control" 2>/dev/null || dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw x11-xserver-utils
+}
+
+@test "X11 programs built on Chromium (Steam) get RoninOS's cursor, or the one picked in Settings (owner 23 Dec: the old arrow over Steam)" {
+  setup_home
+  c=$(HOME="$home" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep xrdb)
+  w=$(mktemp -d); mkdir "$w/bin"
+  printf '#!/bin/sh\nfor f in "$@"; do :; done\ncase "$f" in -*) cat ;; *) cat "$f" ;; esac >> "%s/log"\n' "$w" > "$w/bin/xrdb"; chmod +x "$w/bin/xrdb"
+  HOME="$w" XCURSOR_THEME=Bibata-Modern-Classic XCURSOR_SIZE=24 PATH="$w/bin:$PATH" sh -c "$c"
+  cat "$w/log"
+  [ "$(cat "$w/log")" = "$(printf 'Xcursor.theme: Bibata-Modern-Classic\nXcursor.size: 24')" ]
+  printf 'Xcursor.theme: Adwaita\nXcursor.size: 32\n' > "$w/.Xresources"
+  HOME="$w" XCURSOR_THEME=Bibata-Modern-Classic XCURSOR_SIZE=24 PATH="$w/bin:$PATH" sh -c "$c"
+  [ "$(tail -n 2 "$w/log")" = "$(cat "$w/.Xresources")" ]
+}
+
+@test "signing in: the shell gets this session's Hyprland, not the one of a session that ended abruptly (found 23 Dec)" {
+  setup_home
+  c=$(HOME="$home" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep dbus-update)
+  w=$(mktemp -d); mkdir "$w/bin"
+  for p in dbus-update-activation-environment systemctl; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$p" "$w" > "$w/bin/$p"; chmod +x "$w/bin/$p"; done
+  PATH="$w/bin:$PATH" sh -c "$c"; cat "$w/log"
+  [ "$(sed -n 1p "$w/log")" = "dbus-update-activation-environment --systemd --all" ]
+  sed -n 2p "$w/log" | grep -q '^systemctl --user stop .*dms.service'
+  [ "$(sed -n 3p "$w/log")" = "systemctl --user start hyprland-session.target" ]
+}
+
+@test "a maximized window picked up by its title bar keeps the bar under the pointer (owner 23 Dec: RoninHub's went over the screen)" {
+  setup_home
+  hyprdump | grep -qx 'drag_center_window=false'
 }
 
 @test "Hyprland never shows its update news or donation window (owner 18 Dec: 'Hyprland updated' after a restart)" {
@@ -482,6 +528,18 @@ hyprdump() {
   setup_home
   out=$(hyprdump); echo "$out"
   grep -qx 'persistent=1 2 3' <<<"$out"
+}
+
+@test "the next and previous desktop are those of the same screen: a window never jumps to another one (owner 23 Dec)" {
+  # "e+1" counts every screen's: from the main one's third desktop a game went to the other screen
+  setup_home; f="$home/.config/hypr/dms/binds.lua"
+  ! grep -n 'workspace = "e[+-]' "$f" || false
+  grep -qF 'hl.bind("SUPER + CTRL + down", hl.dsp.window.move({ workspace = "m+1" }))' "$f"
+  grep -qF 'hl.bind("SUPER + Page_Down", hl.dsp.focus({ workspace = "m+1" }))' "$f"
+}
+
+@test "the mouse stays where it is when a window is focused from the dock or the keyboard (owner 23 Dec: it jumped to the app)" {
+  setup_home; hyprdump | grep -qx 'no_warps=true'
 }
 
 @test "every screen has three desktops of its own, the main one 1 to 3, and an unplugged screen's go (owner 23 Dec)" {
@@ -770,7 +828,17 @@ PY
   # A game's dock icon was a letter (owner 19 Dec): Steam from Flathub keeps the games' icons
   # (steam_icon_<id>, the name the dock looks for) in its own folder. Only its icons are seen, not
   # its launchers, whose "steam" command exists only inside Steam's sandbox
-  [ "$(readlink "$home/.local/share/roninos/steam/icons")" = "$home/.var/app/com.valvesoftware.Steam/.local/share/icons" ]
+  # The dock (Qt) looks for the icon folders when it starts and never again: they are there from the
+  # start, with a link per size (owner 23 Dec: still a letter, in the session Steam was installed in)
+  [ ! -L "$home/.local/share/roninos/steam/icons" ]
+  [ "$(readlink "$home/.local/share/roninos/steam/icons/hicolor/256x256")" = "$home/.var/app/com.valvesoftware.Steam/.local/share/icons/hicolor/256x256" ]
+  [ -d "$home/.local/share/icons/hicolor" ]
+  # an account from roninos-session < 0.1.21, where icons was a link
+  rm -rf "$home/.local/share/roninos/steam/icons"; mkdir -p "$home/.var/app/com.valvesoftware.Steam/.local/share/icons/hicolor/64x64"
+  ln -s "$home/.var/app/com.valvesoftware.Steam/.local/share/icons" "$home/.local/share/roninos/steam/icons"
+  run env HOME="$home" PATH="$b:/usr/bin:/bin" RONINOS_SESSION_ENV_DIR="$e" sh "$b/session"
+  [ -L "$home/.local/share/roninos/steam/icons/hicolor/64x64" ]
+  [ -d "$home/.var/app/com.valvesoftware.Steam/.local/share/icons/hicolor/64x64" ]
   [ ! -e "$home/.local/share/roninos/steam/applications" ]
   # the folders exist before the first app is installed: the menu does not see a folder made later
   grep -qx 'd /var/lib/flatpak/exports/share/applications 0755 root root -' "$x/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf"
