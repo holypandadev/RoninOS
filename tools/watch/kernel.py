@@ -49,6 +49,22 @@ def due(have, tag, tags, now):
     return max(ok)[1] if ok else None
 
 
+def choose(have, tag, tags, now):
+    """(the tag to move to or None, what a person has to know or None). A new series waits for Debian's
+    config of it; until then it is as if it were not there, and the series RoninOS has goes on."""
+    best, why = due(have, tag, tags, now), None
+    series = tuple(int(x) for x in have.split(".")[:2])
+    while best and parts(best)[:2] > series:
+        new = parts(best)[:2]
+        if debian_config(".".join(map(str, new))):
+            break
+        why = why or (f"kernel: {best} is ready to come in, but Debian has no config of the {new[0]}.{new[1]} series yet: "
+                      f"the {series[0]}.{series[1]} series goes on (pinned: {have})")
+        tags = [(name, made) for name, made in tags if not (parts(name) and parts(name)[:2] == new)]
+        best = due(have, tag, tags, now)
+    return best, why if best is None or parts(best)[:2] == series else None
+
+
 def cachyos_tags():
     rel = json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))
     tags = [(r["tag_name"], datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))) for r in rel if not r.get("draft")]
@@ -180,7 +196,10 @@ def main():
     import tomllib
     k = tomllib.load(open("kernel/kernel.toml", "rb"))
     os.makedirs("out", exist_ok=True)
-    tag = due(k["linux"]["version"], k["cachyos"]["tag"], cachyos_tags(), datetime.datetime.now(datetime.timezone.utc))
+    tag, why = choose(k["linux"]["version"], k["cachyos"]["tag"], cachyos_tags(), datetime.datetime.now(datetime.timezone.utc))
+    if why:                                             # upstream.py's kernel_report() says it, on its issue
+        with open("out/kernel-waits", "w") as f:
+            f.write(why + "\n")
     if tag and sys.argv[1:] == ["move"]:
         lines = move(tag)
         with open("out/watch.md", "a") as f:
