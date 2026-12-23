@@ -58,7 +58,7 @@ def choose(have, tag, tags, now):
         new = parts(best)[:2]
         if debian_config(".".join(map(str, new))):
             break
-        why = why or (f"kernel: {best} is ready to come in, but Debian has no config of the {new[0]}.{new[1]} series yet: "
+        why = why or (f"kernel: {best.removeprefix('cachyos-')} is ready to come in, but Debian has no config of the {new[0]}.{new[1]} series yet: "
                       f"the {series[0]}.{series[1]} series goes on (pinned: {have})")
         tags = [(name, made) for name, made in tags if not (parts(name) and parts(name)[:2] == new)]
         best = due(have, tag, tags, now)
@@ -189,7 +189,7 @@ def move(tag):
     except (OSError, ValueError, KeyError) as err:
         print(f"the Debian image stays as it is ({err})", file=sys.stderr)
         image = None
-    return [f'kernel: {old["cachyos"]["tag"]} → {tag}'] + ([image] if image else [])
+    return [f'kernel: {old["cachyos"]["tag"].removeprefix("cachyos-")} → {tag.removeprefix("cachyos-")}'] + ([image] if image else [])
 
 
 def main():

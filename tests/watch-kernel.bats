@@ -56,7 +56,7 @@ PY
   t="[('cachyos-7.3.14-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-10')]"
   run choose 2027-01-20 "$t" ""; echo "$output"; [ "$status" -eq 0 ]
   [ "${lines[0]}" = cachyos-7.3.14-1 ]
-  [[ ${lines[1]} == *"cachyos-7.4.3-1"*"Debian"*"7.4"*"7.3 series goes on"* ]]
+  [[ ${lines[1]} == "kernel: 7.4.3-1 is ready"*"Debian"*"7.4"*"7.3 series goes on"* ]]
   # nothing newer in its own series: nothing to move to, still said
   run choose 2027-01-20 "[('cachyos-7.4.3-1','2027-01-10')]" ""
   [ "${lines[0]}" = - ]
