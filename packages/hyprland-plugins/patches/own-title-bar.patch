@@ -1,0 +1,47 @@
+Description: no second title bar on windows that draw their own
+ hyprbars put a bar on every window but those named in a rule, so an app missing from the list, or
+ with a new name, showed two (VS Code, owner 23 Dec). It follows what Hyprland knows the app asked
+ for; a no_bar rule still has the last word.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -39,6 +39,18 @@ static CHyprColor configColor(Config::INTEGER color) {
+ CHyprBar::CHyprBar(PHLWINDOW pWindow) : IHyprWindowDecoration(pWindow) {
+     m_pWindow = pWindow;
+ 
++    // RoninOS: an app that draws its own title bar gets no second one, and it may change its mind
++    m_hidden          = pWindow->backend().traits().drawsOwnBar;
++    m_pTraitsCallback = pWindow->backend().m_events.traitsChanged.listen([this] {
++        const auto PWINDOW = m_pWindow.lock();
++        const auto WAS     = m_hidden;
++        if (!validMapped(PWINDOW))
++            return;
++        updateRules();
++        if (WAS != m_hidden)
++            PWINDOW->updateWindowData();
++    });
++
+     const auto PMONITOR         = pWindow->m_monitor.lock();
+     PMONITOR->m_scheduledRecalc = true;
+ 
+@@ -687,7 +699,7 @@ void CHyprBar::updateRules() {
+ 
+     m_bForcedBarColor   = std::nullopt;
+     m_bForcedTitleColor = std::nullopt;
+-    m_hidden            = false;
++    m_hidden            = PWINDOW->backend().traits().drawsOwnBar; // a rule has the last word
+ 
+     if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->nobarRuleIdx))
+         m_hidden = truthy(PWINDOW->m_ruleApplicator->m_otherProps.props.at(g_pGlobalState->nobarRuleIdx)->effect);
+--- a/hyprbars/barDeco.hpp
++++ b/hyprbars/barDeco.hpp
+@@ -106,6 +106,7 @@ class CHyprBar : public IHyprWindowDecoration {
+ 
+     CHyprSignalListener m_pTouchMoveCallback;
+     CHyprSignalListener m_pMouseMoveCallback;
++    CHyprSignalListener m_pTraitsCallback;
+ 
+     std::string         m_szLastTitle;
+     int                 m_iLastScaledTextSize = 0;
