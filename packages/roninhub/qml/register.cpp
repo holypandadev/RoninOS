@@ -10,11 +10,12 @@
 #include "defaultloader.h"
 #include "desktopsettings.h"
 #include "disklist.h"
+#include "extras.h"
 #include "hub.h"
 #include "pcsettings.h"
 #include "systeminfo.h"
 
-void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *disks, SystemInfo *system)
+void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *disks, SystemInfo *system, Extras *extras)
 {
     qmlRegisterUncreatableType<AppListModel>("RoninHub.Core", 1, 0, "AppListModel", QStringLiteral("Comes from Hub"));
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Hub", hub);
@@ -42,6 +43,15 @@ void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *d
     }
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "DesktopSettings", desktop);
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "PcSettings", pc);
+    if (!extras) {
+        auto *commands = new ProcessCommands;
+        extras = new Extras(commands, desktop, QDir::homePath(), QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/roninhub/extras"),
+                            registryFetch(hub), hub);
+        extras->setPackages({[hub] { return hub->installedPackages(); },
+                             [hub](const QStringList &packages, std::function<void(bool)> done) { hub->installPrograms(packages, std::move(done)); }});
+        QObject::connect(extras, &QObject::destroyed, [commands] { delete commands; });
+    }
+    qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Extras", extras);
     qmlRegisterSingletonInstance("RoninHub.Core", 1, 0, "Disks", disks);
     if (!system) {
         // shared: a reading still on its way when RoninHub closes keeps what it reads from

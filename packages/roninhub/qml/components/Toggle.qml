@@ -7,8 +7,8 @@ import RoninHub
 AbstractButton {
     id: control
     signal switched(bool on)
-    implicitWidth: 44
-    implicitHeight: 26
+    implicitWidth: 42
+    implicitHeight: 24
     padding: 0
     opacity: enabled ? 1 : 0.4
     hoverEnabled: true
@@ -19,16 +19,17 @@ AbstractButton {
     contentItem: Item {}
     background: Rectangle {
         radius: height / 2
-        color: control.checked ? (control.down ? Theme.accentDown : Theme.accent) : (control.hovered ? Theme.toggleOffHover : Theme.toggleOff)
+        color: control.checked ? Theme.accent : (control.hovered ? Theme.toggleOffHover : Theme.toggleOff)
         border.width: control.visualFocus ? 2 : 0
         border.color: Theme.accentText
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 180 } }
         Rectangle {
-            width: 20; height: 20; radius: 10
+            width: control.down && Theme.motion ? 22 : 18; height: 18; radius: 9
             y: 3
             x: control.checked ? parent.width - width - 3 : 3
             color: control.checked ? Theme.textOnAccent : Theme.knobOff
-            Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: Theme.motion; NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+            Behavior on width { enabled: Theme.motion; NumberAnimation { duration: 120 } }
         }
     }
 }

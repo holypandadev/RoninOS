@@ -21,7 +21,7 @@ bool isLaunchPage(const QString &page)
 {
     static const QStringList pages = {QStringLiteral("discover"), QStringLiteral("library"), QStringLiteral("updates"),
                                       QStringLiteral("desktop"), QStringLiteral("drivers"), QStringLiteral("disks"), QStringLiteral("settings"),
-                                      QStringLiteral("about")};
+                                      QStringLiteral("about"), QStringLiteral("extras")};
     return pages.contains(page);
 }
 

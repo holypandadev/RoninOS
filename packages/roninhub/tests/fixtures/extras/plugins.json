@@ -1,0 +1,130 @@
+{
+ "plugins": [
+  {
+   "compositors": [
+    "any"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "reviewed"
+   ],
+   "dependencies": [],
+   "firstParty": true,
+   "upvotes": 1,
+   "author": "Someone",
+   "id": "shellHooks",
+   "name": "Shell Hooks",
+   "description": "Runs a command when something happens",
+   "category": "system",
+   "capabilities": [
+    "daemon"
+   ],
+   "repo": "https://example.org/hooks"
+  },
+  {
+   "compositors": [
+    "any"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "reviewed"
+   ],
+   "dependencies": [],
+   "firstParty": false,
+   "upvotes": 5,
+   "author": "Someone",
+   "id": "cavaDesk",
+   "name": "Cava",
+   "description": "Music bars on the desktop",
+   "category": "audio",
+   "capabilities": [
+    "desktop-widget"
+   ],
+   "repo": "https://example.org/cava"
+  },
+  {
+   "compositors": [
+    "any"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "reviewed"
+   ],
+   "dependencies": [
+    "wl-mirror"
+   ],
+   "firstParty": false,
+   "upvotes": 9,
+   "author": "Someone",
+   "id": "barClock",
+   "name": "Bar Clock",
+   "description": "A second clock for another city, with its date and how far ahead it is of yours",
+   "category": "utilities",
+   "capabilities": [
+    "dankbar-widget"
+   ],
+   "repo": "javascript:alert(1)",
+   "requires_dms": ">=2.0.0"
+  },
+  {
+   "compositors": [
+    "niri"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "reviewed"
+   ],
+   "dependencies": [],
+   "firstParty": false,
+   "upvotes": 20,
+   "author": "Someone",
+   "id": "niriOnly",
+   "name": "Niri only",
+   "category": "utilities"
+  },
+  {
+   "compositors": [
+    "any"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "broken"
+   ],
+   "dependencies": [],
+   "firstParty": false,
+   "upvotes": 20,
+   "author": "Someone",
+   "id": "old",
+   "name": "Broken",
+   "category": "utilities"
+  },
+  {
+   "compositors": [
+    "any"
+   ],
+   "distro": [
+    "any"
+   ],
+   "status": [
+    "reviewed"
+   ],
+   "dependencies": [],
+   "firstParty": false,
+   "upvotes": 30,
+   "author": "Someone",
+   "id": "../evil",
+   "name": "Evil",
+   "category": "utilities"
+  }
+ ]
+}

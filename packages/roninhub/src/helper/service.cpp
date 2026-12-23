@@ -1,5 +1,11 @@
 #include "service.h"
 
+#include "pluginneeds.h"
+
+#ifndef PLUGIN_NEEDS_FILE   // the tests build this file with the list in the source tree
+#define PLUGIN_NEEDS_FILE "/usr/share/roninhub/plugin-needs.json"
+#endif
+
 #include <QTimer>
 #include <QSaveFile>
 #include <pwd.h>
@@ -716,6 +722,21 @@ QString HubService::InstallDeb(const QString &name)
     if (!m_catalog.debAppPackages().contains(name)) {
         // its maker's own .deb: where it comes from is the list's word, never the caller's
         const std::optional<VendorApp> vendor = vendorAppFor(name);
+        // A program a plugin needs: only those on RoninHub's own list, a file of the package that only root
+        // writes. Never from the environment, and what the plugin's author wrote never gets here.
+        if (!vendor && pluginNeedPackages(QStringLiteral(PLUGIN_NEEDS_FILE)).values().contains(name))
+            return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
+                if (Busy())
+                    return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+                int rc = 0;
+                const QStringList removed = simulatedRemovals(AptRunner::simulate({QStringLiteral("install"), QStringLiteral("--"), name}, &rc));
+                if (!removed.isEmpty())
+                    return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing %1 would remove %2, so RoninHub won't.").arg(name, nameList(removed))), QString();
+                if (rc != 0)
+                    return reject(QStringLiteral("NotAvailable"), QStringLiteral("%1 isn't available right now. Check for updates, then try again.").arg(name)), QString();
+                return startJob(aptInstallArgs(name), AptMode::Install,
+                                QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(name));
+            });
         if (!vendor)
             return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
         return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {

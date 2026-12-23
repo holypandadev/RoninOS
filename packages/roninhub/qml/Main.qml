@@ -51,8 +51,8 @@ ApplicationWindow {
             Hub.checkUpdates()
     }
 
-    Shortcut { sequence: "Ctrl+K"; enabled: Hub.welcomeSeen; onActivated: sidebar.focusSearch() }
-    Shortcut { sequence: "Esc"; enabled: window.page === "app"; onActivated: window.page = window.returnPage }
+    Shortcut { sequence: "Ctrl+K"; enabled: Hub.welcomeSeen; onActivated: palette.open() }
+    Shortcut { sequence: "Esc"; enabled: window.page === "app" && !palette.visible; onActivated: window.page = window.returnPage }
 
     Sidebar {
         id: sidebar
@@ -61,11 +61,7 @@ ApplicationWindow {
         compact: window.width < 960
         page: window.page
         onNavigate: (p) => window.navigate(p)
-        onSearchChanged: (text) => {
-            Hub.search(text)
-            if (text.trim().length > 0 && window.page !== "discover")
-                window.page = "discover"
-        }
+        onSearchAsked: palette.open()
     }
 
     Item {
@@ -76,13 +72,12 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         anchors.leftMargin: sidebar.compact ? 24 : 32
         anchors.rightMargin: 18
-        anchors.topMargin: 40
+        anchors.topMargin: 44
         anchors.bottomMargin: 24
 
         Discover {
             anchors.fill: parent
             visible: window.page === "discover"
-            searchText: sidebar.searchField.text
             onOpenApp: (id) => window.openApp(id)
         }
         AppPage {
@@ -99,6 +94,10 @@ ApplicationWindow {
         Updates {
             anchors.fill: parent
             visible: window.page === "updates"
+        }
+        ExtrasPage {
+            anchors.fill: parent
+            visible: window.page === "extras"
         }
         FilePage {
             anchors.fill: parent
@@ -149,8 +148,8 @@ ApplicationWindow {
         // one line when it fits; a longer message wraps inside the bar, never past the window
         width: Math.min(640, content.width - 48, msgMeasure.implicitWidth + 80)
         height: Math.max(48, msg.height + 28)
-        radius: height > 48 ? 18 : 24
-        color: Theme.inner
+        radius: Theme.innerRadius
+        color: Theme.card
         border.color: Theme.line2
         Text { id: msgMeasure; visible: false; text: Hub.message; textFormat: Text.PlainText; font: msg.font }
         Row {
@@ -187,6 +186,17 @@ ApplicationWindow {
         function onDone(message) { window.confirm(message) }
         function onAppsMoved() { Hub.disksChanged() }
     }
+    Connections {
+        target: Extras
+        function onFailed(message) { window.confirm(message, false) }
+        function onDone(message) { window.confirm(message) }
+    }
+    SearchPalette {
+        id: palette
+        pages: sidebar.storePages.concat(sidebar.pcPages)
+        onOpenApp: (id) => window.openApp(id)
+        onNavigate: (p) => window.navigate(p)
+    }
     Popup {
         id: removeAsk
         objectName: "removeAsk"
@@ -201,7 +211,7 @@ ApplicationWindow {
         modal: true
         width: 400
         padding: 22
-        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             spacing: 8
             Text {
@@ -256,8 +266,8 @@ ApplicationWindow {
         anchors.bottomMargin: 24
         width: Math.min(content.width, confirmText.implicitWidth + 74)
         height: 44
-        radius: 22
-        color: Theme.inner
+        radius: Theme.innerRadius
+        color: Theme.card
         border.color: Theme.line2
         z: 15
         Row {

@@ -1,7 +1,7 @@
 import QtQuick
 import RoninHub
 
-// One row of a settings card: an optional app icon, a title, a line under it, and the control on
+// One row of a settings frame: an optional app icon, a title, a line under it, and the control on
 // the right (its children). Rows after the first get a divider on top.
 Item {
     id: root
@@ -13,13 +13,13 @@ Item {
     property bool showIcon: false
     default property alias trailing: slot.data
     width: parent ? parent.width : 0
-    implicitHeight: Math.max(64, texts.implicitHeight + 28)
+    implicitHeight: Math.max(60, texts.implicitHeight + 26)
 
     Rectangle { visible: !root.first; width: parent.width; height: 1; color: Theme.line }
     AppIcon {
         id: icon
         visible: root.showIcon
-        x: 18
+        x: 16
         size: 36
         anchors.verticalCenter: parent.verticalCenter
         source: root.iconSource
@@ -28,10 +28,10 @@ Item {
     }
     Column {
         id: texts
-        x: root.showIcon ? 70 : 18
+        x: root.showIcon ? 66 : 16
         anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - x - 18 - (slot.width > 0 ? slot.width + 16 : 0)
-        spacing: 3
+        width: parent.width - x - 16 - (slot.width > 0 ? slot.width + 16 : 0)
+        spacing: 2
         Text {
             textFormat: Text.PlainText
             width: parent.width
@@ -56,7 +56,7 @@ Item {
     Item {
         id: slot
         anchors.right: parent.right
-        anchors.rightMargin: 18
+        anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
         width: childrenRect.width
         height: childrenRect.height

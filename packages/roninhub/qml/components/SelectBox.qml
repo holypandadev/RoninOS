@@ -26,7 +26,7 @@ ComboBox {
     onModelChanged: currentIndex = Qt.binding(indexOfCurrent)  // a new list puts ComboBox on its first option
     enabled: options.length > 0
     implicitWidth: 196
-    implicitHeight: 36
+    implicitHeight: 34
     hoverEnabled: true
     font.family: Theme.font
     font.pixelSize: 13
@@ -68,10 +68,10 @@ ComboBox {
         color: Theme.muted
     }
     background: Rectangle {
-        radius: 10
-        color: control.pressed ? Theme.hover : control.hovered ? Theme.controlHover : Theme.inner
+        radius: Theme.controlRadius
+        color: control.pressed || control.hovered ? Theme.controlHover : Theme.control
         border.color: control.visualFocus || control.popup.visible ? Theme.accent : Theme.line2
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 120 } }
     }
     delegate: ItemDelegate {
         id: item

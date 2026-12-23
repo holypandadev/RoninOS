@@ -39,6 +39,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   cmp packages/roninhub/data/removable-apps /usr/share/roninhub/removable-apps
   # the makers whose own .deb it installs, and their keys
   cmp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
+  cmp packages/roninhub/data/plugin-needs.json /usr/share/roninhub/plugin-needs.json
   cmp packages/roninhub/data/keys/steam.gpg /usr/share/roninhub/keys/steam.gpg
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
@@ -489,6 +490,33 @@ wait_job() {
   echo timeout; return 1
 }
 jobid() { sed -E 's/^s "(.*)"$/\1/'; }
+
+# A plugin of the desktop brings the programs it needs: only those on RoninHub's own list.
+@test "the helper installs a program a plugin needs, and nothing that isn't on the list" {
+  helper_setup
+  apt-get update -qq
+  apt-get remove -y -qq socat >/dev/null 2>&1 || true
+  grep -q '"socat": "socat"' /usr/share/roninhub/plugin-needs.json
+  j=$(hub InstallDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
+  dpkg -s socat | grep -q '^Status: install ok installed'
+  ! grep -q cowsay /usr/share/roninhub/plugin-needs.json || false
+  run hub InstallDeb s cowsay
+  [ "$status" -ne 0 ]
+  ! dpkg -s cowsay 2>/dev/null | grep -q 'install ok installed' || false
+  # on the list, but it would take a program away: refused by name
+  chain_deb "$WORK/debs" solo-tool 1.0; chain_deb "$WORK/debs" wtype 99.0 "" "Conflicts: solo-tool"
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261223-9 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-get install -y -qq solo-tool >/dev/null
+  run hub InstallDeb s wtype
+  [ "$status" -ne 0 ]; [[ "$output" == *"Installing wtype would remove solo-tool"* ]]
+  dpkg -s solo-tool | grep -q '^Status: install ok installed'
+  # every one of them is a package Debian has
+  python3 -c 'import json; print("\n".join(sorted(set(json.load(open("/usr/share/roninhub/plugin-needs.json"))["packages"].values()))))' > "$WORK/needs"
+  apt-cache pkgnames | sort > "$WORK/names"
+  missing=$(comm -23 <(sort "$WORK/needs") "$WORK/names"); echo "not in Debian: $missing"; [ -z "$missing" ]
+  helper_teardown
+}
 
 @test "root can refresh, install and remove a RoninOS app through the helper" {
   helper_setup

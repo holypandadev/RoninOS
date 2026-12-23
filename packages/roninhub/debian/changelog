@@ -1,3 +1,22 @@
+roninhub (0.1.34) trixie; urgency=medium
+
+  * RoninHub has a new look: sections in frames with a title, thinner
+    lines, white main buttons (black in light mode), and red only for
+    switches, choices and progress. It follows light and dark as before,
+    and nothing moves with the desktop's animations off.
+  * Discover: Install, the progress and Open are in the list itself, and
+    the categories are one strip.
+  * Search is one box, opened with Ctrl K from anywhere: it finds apps and
+    RoninHub's own pages, by keyboard too.
+  * New page, Plugins & Themes: the plugins and colour themes made for Dux
+    Shell that run on RoninOS, to install, turn on and off, and remove.
+    They are the same ones Dux Shell's settings show. A plugin installs in
+    one click with the programs it needs, and shows at once in the bar, the
+    control centre or the desktop; removing it takes it out of there, and a
+    new look keeps it. The first one made by someone outside asks once.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:56:04 -0400
+
 roninhub (0.1.33) trixie; urgency=medium
 
   * An app's page keeps the screenshot you chose: it went back to the first

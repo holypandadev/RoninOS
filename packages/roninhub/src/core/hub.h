@@ -184,6 +184,9 @@ public:
     // loop running; call before the program exits.
     // At most `ms`, then the network checks are told to stop.
     void settle(int ms = 120000);
+    // Programs a plugin needs, one after another behind what RoninHub is doing.
+    void installPrograms(const QStringList &packages, std::function<void(bool ok)> done);
+    QSet<QString> installedPackages() const;
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
     // A running job that reports nothing for this long is stopped, so the queue goes on (tests shorten it).
     void setStallTimeout(int ms) { m_stallMs = ms; }

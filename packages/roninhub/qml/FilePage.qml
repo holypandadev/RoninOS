@@ -17,10 +17,12 @@ Flickable {
     Column {
         id: column
         width: root.width - 14
-        spacing: 14
+        spacing: 16
+        Entrance { page: root; column: column }
         Header { width: parent.width; title: "Downloaded file"; subtitle: info.fileName || "" }
-        Card {
+        Frame {
             width: parent.width
+            padding: 20
             Item {
                 width: parent.width
                 height: 80
@@ -75,7 +77,7 @@ Flickable {
                         visible: root.ready && !root.busy && !info.installed
                         kind: "primary"
                         text: info.action || "Install"
-                        width: 160
+                        width: 140
                         onClicked: Hub.installFile()
                     }
                     PillButton {
@@ -83,14 +85,15 @@ Flickable {
                         visible: info.installed === true && !root.busy
                         kind: "primary"
                         text: "Open"
-                        width: 160
+                        width: 140
                         onClicked: Hub.openInstalledFile()
                     }
                 }
             }
         }
         // Why it can't be installed.
-        Card {
+        Frame {
+            padding: 16
             objectName: "fileError"
             visible: info.state === "error"
             width: parent.width
@@ -101,7 +104,8 @@ Flickable {
                 Text { width: parent.width - 26; text: info.error || ""; wrapMode: Text.WordWrap; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; textFormat: Text.PlainText }
             }
         }
-        Card {
+        Frame {
+            padding: 16
             objectName: "fileWarnings"
             visible: root.ready
             width: parent.width
@@ -128,14 +132,15 @@ Flickable {
             }
         }
         // A Flatpak app's permissions, in plain words.
-        Card {
+        Frame {
+            title: "What it can do"
+            padding: 16
             objectName: "filePermissions"
             visible: root.ready && (info.kind === "flatpak" || info.kind === "flatpakref")
             width: parent.width
             Column {
                 width: parent.width
                 spacing: 10
-                SectionTitle { text: "What it can do" }
                 Repeater {
                     model: info.permissions || []
                     delegate: Row {
@@ -154,14 +159,15 @@ Flickable {
             }
         }
         // What else a .deb brings with it.
-        Card {
+        Frame {
+            title: "Also installs"
+            padding: 16
             objectName: "filePullsIn"
             visible: root.ready && info.kind === "deb"
             width: parent.width
             Column {
                 width: parent.width
                 spacing: 10
-                SectionTitle { text: "Also installs" }
                 Text {
                     width: parent.width
                     text: (info.pullsIn || []).length ? info.pullsIn.join(", ") : "Nothing else"
@@ -172,9 +178,10 @@ Flickable {
                 }
             }
         }
-        Card {
+        Frame {
             visible: root.ready
             width: parent.width
+            title: "Details"
             Row {
                 width: parent.width
                 Repeater {
@@ -183,12 +190,20 @@ Flickable {
                         { label: "Publisher", value: info.publisher || "—" },
                         { label: "Size", value: Theme.size(info.size || 0) || "—" }
                     ]
-                    delegate: Column {
+                    delegate: Item {
                         required property var modelData
+                        required property int index
                         width: parent.width / 3
-                        spacing: 4
-                        Text { text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12; textFormat: Text.PlainText }
-                        Text { width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium; textFormat: Text.PlainText }
+                        height: 64
+                        Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                        Column {
+                            x: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 28
+                            spacing: 2
+                            Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        }
                     }
                 }
             }

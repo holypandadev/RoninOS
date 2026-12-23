@@ -2,25 +2,24 @@ pragma Singleton
 import QtQuick
 import RoninHub.Core
 
-// RoninHub's palette and type, from the approved mockups: dark, or light when the desktop is in
+// RoninHub's palette and type, from the approved mockups (frames, 2026-12-23): dark, or light when the desktop is in
 // light mode (DesktopSettings.mode, followed live). Every colour the pages use is here.
 // Contrast, both palettes: body and small text >= 4.5:1 on bg, card and inner; the red accent
-// >= 3:1 on them; white on the accent (a primary button) >= 4.5:1 (tst_ui checks it).
+// >= 3:1 on them; white on the accent, and a main button's label, >= 4.5:1 (tst_ui checks it).
 QtObject {
     readonly property bool light: DesktopSettings.mode === "light"
 
     readonly property color side: light ? "#efeff1" : "#0c0c0c"
     readonly property color bg: light ? "#f7f7f8" : "#111111"
-    readonly property color card: light ? "#ffffff" : "#171717"
-    readonly property color inner: light ? "#f0f0f2" : "#1d1d1d"
-    readonly property color hover: light ? "#e9e9ec" : "#242424"
-    readonly property color line: light ? "#e4e4e7" : "#262626"
-    readonly property color line2: light ? "#d6d6db" : "#2e2e2e"
+    readonly property color card: light ? "#ececef" : "#1c1c1c"    // a frame's tray: titles, menus, dialogs
+    readonly property color inner: light ? "#ffffff" : "#131313"   // the panel inside it: rows
+    readonly property color hover: light ? "#e4e4e8" : "#242424"
+    readonly property color line: light ? "#dcdce0" : "#2a2a2a"
+    readonly property color line2: light ? "#cfcfd5" : "#363636"
     readonly property color text: light ? "#141414" : "#f5f5f5"
     readonly property color muted: light ? "#595959" : "#a1a1a1"
     readonly property color meta: light ? "#666666" : "#8f8f8f"
     readonly property color accent: light ? "#d0101a" : "#e6121a"
-    readonly property color accentDown: light ? "#a80c13" : "#c50f16"   // a pressed red button
     readonly property color accentText: light ? "#b50d15" : "#ff8a8f"
     readonly property color accentTint: light ? "#fbe4e5" : "#3a1214"
     readonly property color textOnAccent: "#ffffff"                        // on the accent and on letter tiles
@@ -31,21 +30,20 @@ QtObject {
     readonly property color warnLine: light ? "#e3c26b" : "#5a4512"    // a card's border that asks for a restart
 
     // hovered and pressed surfaces
-    readonly property color pressed: light ? "#ececef" : "#1b1b1b"
-    readonly property color cardHover: light ? "#f4f4f6" : "#1b1b1b"
-    readonly property color rowHover: light ? "#f2f2f4" : "#1c1c1c"
-    readonly property color navHover: light ? "#e9e9ec" : "#181818"
-    readonly property color controlHover: light ? "#e9e9ec" : "#202020"
-    readonly property color buttonHover: light ? "#dedee2" : "#2a2a2a"
-    readonly property color lineHover: light ? "#c6c6cb" : "#3a3a3a"
-    readonly property color toggleOff: light ? "#d0d0d5" : "#2f2f2f"
-    readonly property color toggleOffHover: light ? "#c2c2c8" : "#3a3a3a"
+    readonly property color rowHover: light ? "#f4f4f6" : "#1c1c1c"
+    readonly property color toggleOff: light ? "#cfcfd5" : "#333333"
+    readonly property color toggleOffHover: light ? "#c2c2c8" : "#3e3e3e"
     readonly property color knobOff: light ? "#ffffff" : "#cfcfcf"
 
-    // the Discover banner
-    readonly property color heroFrom: light ? "#fbe9ea" : "#1c0c0e"
-    readonly property color heroMid: light ? "#f6f6f8" : "#141416"
-    readonly property color heroTo: light ? "#f0f0f3" : "#0e0e10"
+    // buttons: the main one is white on dark and black on light; red stays for switches, choices and progress
+    readonly property color main: light ? "#141414" : "#f5f5f5"
+    readonly property color mainHover: light ? "#333333" : "#dcdcdc"
+    readonly property color textOnMain: light ? "#ffffff" : "#141414"
+    readonly property color control: light ? "#e6e6ea" : "#262626"
+    readonly property color controlHover: light ? "#dadadf" : "#303030"
+
+    // With Animations off (Desktop) nothing slides or fades in RoninHub either.
+    readonly property bool motion: DesktopSettings.animations
 
     // graphics card makers' tiles (Drivers)
     readonly property color nvidiaTint: light ? "#e6f3d3" : "#13230f"
@@ -70,7 +68,9 @@ QtObject {
     readonly property color viewerText: "#ffffff"
 
     readonly property string font: "Inter"
-    readonly property int radius: 16
+    readonly property int radius: 16        // a frame
+    readonly property int innerRadius: 12   // the panel in it
+    readonly property int controlRadius: 9  // buttons, boxes
     readonly property int sidebarWidth: 248
     readonly property int railWidth: 72  // the sidebar below 960 px: icons only
 

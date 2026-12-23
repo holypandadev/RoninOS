@@ -21,7 +21,7 @@ Rectangle {
         spacing: 0
         opacity: 0
         transform: Translate { id: rise; y: 12 }
-        Component.onCompleted: appear.start()
+        Component.onCompleted: if (Theme.motion) appear.start(); else { opacity = 1; rise.y = 0 }
 
         Logo {
             objectName: "welcomeLogo"
@@ -37,8 +37,9 @@ Rectangle {
             text: "Welcome to RoninOS"
             color: Theme.text
             font.family: Theme.font
-            font.pixelSize: 32
-            font.weight: Font.Bold
+            font.pixelSize: 34
+            font.letterSpacing: -0.7
+            font.weight: Font.DemiBold
         }
         Item { width: 1; height: 12 }
         Text {
@@ -71,7 +72,7 @@ Rectangle {
     ParallelAnimation {
         id: appear
         NumberAnimation { target: body; property: "opacity"; to: 1; duration: 420; easing.type: Easing.OutCubic }
-        NumberAnimation { target: rise; property: "y"; to: 0; duration: 520; easing.type: Easing.OutBack; easing.overshoot: 1.1 }
+        NumberAnimation { target: rise; property: "y"; to: 0; duration: 520; easing.type: Easing.OutQuint }
     }
     onVisibleChanged: if (visible) go.forceActiveFocus()
 }

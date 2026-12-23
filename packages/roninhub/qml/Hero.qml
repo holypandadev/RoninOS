@@ -14,16 +14,10 @@ Rectangle {
     readonly property var shot: (info.screenshots || []).length ? info.screenshots[0] : null
     signal openApp(string appId)
 
-    height: 270
-    radius: 20
-    clip: true
+    height: 246
+    radius: Theme.radius
+    color: Theme.card
     border.color: Theme.line
-    gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: Theme.heroFrom }
-        GradientStop { position: 0.6; color: Theme.heroMid }
-        GradientStop { position: 1.0; color: Theme.heroTo }
-    }
     onCountChanged: if (current >= count) current = 0
 
     Timer {
@@ -34,23 +28,25 @@ Rectangle {
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
 
-    // Right side: the screenshot, cut off by the banner's edge, or the icon when there is none.
     Rectangle {
+        anchors.fill: parent
+        anchors.margins: 5
+        radius: Theme.innerRadius
+        color: Theme.inner
+        border.color: Theme.line
+    }
+    // Right side: the screenshot, or the icon when there is none.
+    Item {
         visible: root.shot !== null
-        x: parent.width * 0.56
-        y: 34
-        width: parent.width * 0.52
-        height: width * 9 / 16
-        radius: 12
-        color: Theme.shotBg
-        border.color: Theme.line2
-        clip: true
+        x: parent.width * 0.5
+        y: 18
+        width: parent.width - x - 18
+        height: parent.height - 36
         Image {
             id: shotImage
             objectName: "heroShot"
             visible: root.shot !== null
             anchors.fill: parent
-            anchors.margins: 1
             source: root.shot ? root.shot.large : ""
             fillMode: Image.PreserveAspectCrop
             horizontalAlignment: Image.AlignLeft
@@ -59,6 +55,8 @@ Rectangle {
             mipmap: true
             onStatusChanged: if (status === Image.Ready) Hub.mark("hero: screenshot drawn")
         }
+        Corners { radius: 9 }
+        Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.color: Theme.line2 }
     }
     AppIcon {
         objectName: "heroIcon"
@@ -66,19 +64,19 @@ Rectangle {
         x: parent.width * 0.68
         anchors.verticalCenter: parent.verticalCenter
         appId: root.appId; name: info.name || ""; source: info.icon || ""
-        size: 150
+        size: 130
     }
 
     Column {
-        x: 40
+        x: 34
         anchors.verticalCenter: parent.verticalCenter
-        width: parent.width * 0.5
-        spacing: 10
+        width: parent.width * 0.5 - 34 - 20
+        spacing: 6
         Text {
             textFormat: Text.PlainText
-            text: "Featured" + ((info.categories || []).length ? " · " + info.categories[0] : "")
-            color: Theme.accentText
-            font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
+            text: "Featured" + ((info.categories || []).length ? " in " + info.categories[0] : "")
+            color: Theme.muted
+            font.family: Theme.font; font.pixelSize: 13
         }
         Text {
             textFormat: Text.PlainText
@@ -87,7 +85,7 @@ Rectangle {
             text: info.name || ""
             elide: Text.ElideRight
             color: Theme.text
-            font.family: Theme.font; font.pixelSize: 38; font.weight: Font.Bold
+            font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold; font.letterSpacing: -0.8
         }
         Text {
             textFormat: Text.PlainText
@@ -103,22 +101,22 @@ Rectangle {
         Item { width: 1; height: 6 }
         Row {
             spacing: 10
-            PillButton {
+            AppButton {
                 objectName: "heroInstall"
-                kind: info.installedKind ? "secondary" : "primary"
-                width: Math.max(implicitWidth, 110)
-                text: info.status === "waiting" ? "Waiting" : info.status === "running" ? (info.percent || 0) + "%" : info.installedKind ? (Hub.opening === root.appId ? "Opening…" : "Open") : "Install"
-                enabled: !info.status && Hub.opening !== root.appId
-                onClicked: info.installedKind ? Hub.open(root.appId, info.installedKind) : Hub.install(root.appId, info.preferredKind)
+                width: 104
+                appId: root.appId
+                installed: (info.installedKind || "") !== ""
+                status: info.status || ""
+                percent: info.percent || 0
             }
-            PillButton { text: "Details"; onClicked: root.openApp(root.appId) }
+            PillButton { small: true; text: "Details"; onClicked: root.openApp(root.appId) }
         }
     }
 
     Row {
-        x: 40
+        x: 34
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 20
+        anchors.bottomMargin: 22
         spacing: 6
         visible: root.count > 1
         Repeater {
@@ -131,7 +129,7 @@ Rectangle {
                 height: 8
                 radius: 4
                 color: index === root.current ? Theme.text : Theme.line2
-                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: Theme.motion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: parent.choose() }
             }
         }

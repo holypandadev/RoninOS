@@ -8,7 +8,7 @@ Flickable {
     id: root
     signal confirmed(string text)
     readonly property bool twoColumns: width >= 840
-    readonly property real columnWidth: twoColumns ? (page.width - 14) / 2 : page.width
+    readonly property real columnWidth: twoColumns ? (page.width - 16) / 2 : page.width
     contentHeight: page.height + 24
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -17,34 +17,32 @@ Flickable {
     onVisibleChanged: if (visible) { Disks.refresh(); PcSettings.refresh() }
     Window.onActiveChanged: if (visible && Window.active) PcSettings.refresh()  // back from Dux Shell's settings
 
-    component Section: Item {
-        property alias title: label.text
-        property bool first: false
-        width: root.columnWidth
-        height: first ? 44 : 58
-        SectionTitle { id: label; anchors.bottom: parent.bottom; anchors.bottomMargin: 10 }
-    }
-
     Column {
         id: page
         width: root.width - 14
-        spacing: 0
+        spacing: 16
+        Entrance { page: root; column: page }
         Header {
             width: parent.width
             title: "Settings"
             subtitle: "For this PC and for RoninHub."
         }
-        Item { width: 1; height: 14 }
         Grid {
             columns: root.twoColumns ? 2 : 1
-            columnSpacing: 14
-            rowSpacing: 14
+            columnSpacing: 16
+            rowSpacing: 16
             Column {
                 width: root.columnWidth
-                Section { first: true; title: "Open when the PC starts" }
-                Card {
+                spacing: 16
+                Frame {
                     width: parent.width
-                    padding: 0
+                    title: "Open when the PC starts"
+                    trailing: PillButton {
+                        objectName: "addStartupApp"
+                        small: true
+                        text: "Add an app"
+                        onClicked: picker.open()
+                    }
                     Column {
                         width: parent.width
                         Repeater {
@@ -67,46 +65,25 @@ Flickable {
                                 }
                             }
                         }
-                        AbstractButton {
-                            id: addApp
-                            objectName: "addStartupApp"
+                        Item {
+                            visible: PcSettings.startupApps.length === 0
                             width: parent.width
-                            height: 64
-                            hoverEnabled: true
-                            focusPolicy: Qt.StrongFocus
-                            Accessible.name: "Add an app"
-                            onClicked: picker.open()
-                            background: Rectangle {
-                                radius: Theme.radius
-                                color: addApp.hovered || addApp.visualFocus ? Theme.rowHover : "transparent"
-                                Rectangle { visible: PcSettings.startupApps.length > 0; width: parent.width; height: 1; color: Theme.line }
-                            }
-                            contentItem: Item {
-                                Rectangle {
-                                    id: plusBox
-                                    x: 18
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 36; height: 36; radius: 10
-                                    color: "transparent"
-                                    border.color: Theme.line2
-                                    Icon { anchors.centerIn: parent; name: "plus"; size: 16; color: Theme.muted }
-                                }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    anchors.left: plusBox.right
-                                    anchors.leftMargin: 16
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "Add an app"
-                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                }
+                            height: 60
+                            Text {
+                                textFormat: Text.PlainText
+                                x: 16
+                                width: parent.width - 32
+                                anchors.verticalCenter: parent.verticalCenter
+                                wrapMode: Text.WordWrap
+                                text: "Apps you add here open when the PC starts."
+                                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
                             }
                         }
                     }
                 }
-                Section { title: "Apps" }
-                Card {
+                Frame {
                     width: parent.width
-                    padding: 0
+                    title: "Apps and updates"
                     Column {
                         width: parent.width
                         SettingsRow {
@@ -125,26 +102,16 @@ Flickable {
                                 onPicked: (id) => Disks.setAppsDisk(id)
                             }
                         }
-                    }
-                }
-                Section { title: "Updates" }
-                Card {
-                    width: parent.width
-                    padding: 0
-                    Column {
-                        width: parent.width
                         SettingsRow {
-                            first: true
                             title: "Notify me about updates"
                             subtitle: "A note in the bar when app or RoninOS updates are ready"
                             Toggle { objectName: "switch-notifyUpdates"; checked: PcSettings.notifyUpdates; onSwitched: (on) => PcSettings.notifyUpdates = on }
                         }
                     }
                 }
-                Section { title: "When I log in" }
-                Card {
+                Frame {
                     width: parent.width
-                    padding: 0
+                    title: "When I log in"
                     Column {
                         width: parent.width
                         SettingsRow {
@@ -173,10 +140,11 @@ Flickable {
             }
             Column {
                 width: root.columnWidth
-                Section { first: true; title: "Default apps" }
-                Card {
+                spacing: 16
+                Frame {
                     width: parent.width
-                    padding: 0
+                    title: "Default apps"
+                    note: "What opens each kind of file"
                     Column {
                         width: parent.width
                         Repeater {
@@ -204,7 +172,6 @@ Flickable {
                 }
             }
         }
-        Item { width: 1; height: 22 }
         Item {
             width: page.width
             height: Math.max(footnote.implicitHeight, systemSettings.height)
@@ -241,7 +208,7 @@ Flickable {
         padding: 18
         onOpened: { filter.text = ""; filter.forceActiveFocus() }
         Overlay.modal: Rectangle { color: Theme.scrim }
-        background: Rectangle { radius: Theme.radius; color: Theme.card; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             spacing: 12
             SectionTitle { text: "Add an app" }
@@ -254,7 +221,7 @@ Flickable {
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: 14
-                background: Rectangle { radius: 10; color: Theme.inner; border.color: filter.activeFocus ? Theme.accent : Theme.line2 }
+                background: Rectangle { radius: Theme.controlRadius; color: Theme.control; border.color: filter.activeFocus ? Theme.accent : Theme.line2 }
             }
             ListView {
                 width: parent.width

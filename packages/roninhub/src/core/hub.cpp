@@ -497,6 +497,29 @@ void Hub::refreshInstalled()
     bump();
 }
 
+void Hub::installPrograms(const QStringList &packages, std::function<void(bool ok)> done)
+{
+    if (packages.isEmpty()) {
+        refreshInstalled();
+        done(true);
+        return;
+    }
+    const QString package = packages.first();
+    enqueue({package, [this, package] { return m_debs->install(package, package); },
+             [this, rest = packages.mid(1), done = std::move(done)](bool ok) {
+                 if (ok)
+                     installPrograms(rest, done);
+                 else
+                     done(false);
+             }, {}, {}, {}, {}});
+}
+
+QSet<QString> Hub::installedPackages() const
+{
+    const auto all = m_debs->installed();
+    return QSet<QString>(all.keyBegin(), all.keyEnd());
+}
+
 AppListModel::Row Hub::rowFor(const AppEntry &e) const
 {
     AppListModel::Row r;
