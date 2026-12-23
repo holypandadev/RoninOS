@@ -37,7 +37,8 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          ntfs-3g,
          pciutils,
          libglib2.0-bin,
-         fonts-inter
+         fonts-inter,
+         qt6-svg-plugins
 Description: RoninOS app store, updates and drivers
  RoninHub is one place to find and install apps, as Flatpak or as
  RoninOS packages, see what is installed, and keep the system up to date,

@@ -22,8 +22,10 @@ roninhub (0.1.33) trixie; urgency=medium
     says what it replaces, and removing it puts that package back.
   * Apps installed, updated or removed in a terminal show in RoninHub at once,
     not only after it is opened again.
+  * The package brings Qt's SVG reader itself: without it most apps' icons are
+    letters.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:10:43 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:29:23 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 
