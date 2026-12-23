@@ -214,6 +214,16 @@ teardown() { rm -rf "${W:-}"; }
   grep -aq 'waiting for the console to set its mode' "$lib"
 }
 
+@test "nouveau loads with the splash closed, and nothing cancels that rule (owner 23 Dec: no signal)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs3.squashfs" >/dev/null 2>&1
+  unsquashfs -q -d "$W/g" "$W/fs3.squashfs" usr/lib/modprobe.d etc/modprobe.d usr/lib/roninos/load-graphics usr/lib/systemd/system/plymouth-start.service.d 'usr/lib/modules/*/modules.softdep' >/dev/null
+  grep -qx 'install nouveau /usr/lib/roninos/load-graphics nouveau $CMDLINE_OPTS' "$W/g/usr/lib/modprobe.d/roninos-graphics.conf"
+  [ -x "$W/g/usr/lib/roninos/load-graphics" ]
+  grep -q '^ConditionPathExists=!/run/roninos/graphics-loading$' "$W/g/usr/lib/systemd/system/plymouth-start.service.d/roninos.conf"
+  # a softdep of nouveau's would take precedence over its install line (modprobe.d(5))
+  [ "$(cat "$W"/g/usr/lib/modprobe.d/* "$W"/g/etc/modprobe.d/* "$W"/g/usr/lib/modules/*/modules.softdep 2>/dev/null | grep -cE '^softdep nouveau ')" -eq 0 ]
+}
+
 @test "the splash draws on the EFI framebuffer: no GPU drivers or GPU firmware in the initrd" {
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
   initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)

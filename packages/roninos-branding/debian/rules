@@ -1,3 +1,7 @@
 #!/usr/bin/make -f
 %:
 	dh $@
+
+override_dh_install:
+	dh_install
+	install -Dm644 files/systemd/plymouth-start.conf debian/roninos-branding/usr/lib/systemd/system/plymouth-start.service.d/roninos.conf

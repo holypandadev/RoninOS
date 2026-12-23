@@ -406,6 +406,26 @@ cache_pkg() {
   [[ "$output" == *"without a patch"* ]]
 }
 
+@test "roninos-branding: a graphics driver loads with the splash closed, and it comes back only before the login screen" {
+  # a PC in a folder: what systemctl, plymouth and modprobe are asked is written down in order
+  d=$(mktemp -d); mkdir "$d/bin"
+  printf '#!/bin/sh\ncase "$*" in *plymouth-quit*) cat "%s/quit" ;; show*) echo active ;; *) echo "systemctl $*" >> "%s/log" ;; esac\n' "$d" "$d" > "$d/bin/systemctl"
+  printf '#!/bin/sh\n[ "$1" = --ping ] || echo "plymouth $*" >> "%s/log"\n' "$d" > "$d/bin/plymouth"
+  printf '#!/bin/sh\n[ ! -e /run/roninos/graphics-loading ] || echo held >> "%s/log"\necho "modprobe $*" >> "%s/log"\nexit 3\n' "$d" "$d" > "$d/bin/modprobe"
+  printf '#!/bin/sh\nexit 1\n' > "$d/bin/pidof"
+  chmod +x "$d"/bin/*
+  g=packages/roninos-branding/files/libexec/load-graphics
+  echo inactive > "$d/quit"
+  PATH="$d/bin:$PATH" run sh "$g" nouveau modeset=1
+  [ "$status" -eq 3 ]   # the driver's own answer
+  [ "$(cat "$d/log")" = "$(printf '%s\n' 'plymouth quit' held 'modprobe --ignore-install nouveau modeset=1' 'systemctl --no-block restart plymouth-start.service')" ]
+  [ ! -e /run/roninos/graphics-loading ]
+  # with the start over, only the driver
+  : > "$d/log"; echo active > "$d/quit"
+  PATH="$d/bin:$PATH" run sh "$g" nouveau
+  [ "$(cat "$d/log")" = 'modprobe --ignore-install nouveau' ]
+}
+
 @test "every [deb.*] package with patches records their sum in versions.toml" {
   python3 - <<'PY'
 import tomllib, glob, hashlib, os, sys
