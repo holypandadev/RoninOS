@@ -126,7 +126,7 @@ if ! cmp -s "$old" mirror/backports.list; then
   echo backports >> out/watch-parts
   # Hyprland's plugins load only in a Hyprland built with the same series of these libraries (its
   # hyprland-abi-* name is made of them): with a new one all three are other builds
-  libs() { sed -nE 's/^[^#].*\/(lib(aquamarine|hyprutils|hyprgraphics|hyprcursor|hyprlang)-dev)_([0-9]+(\.[0-9]+)*)\.[0-9]+-.*/\1 \3/p' "$1" | sort; }
+  libs() { sed -nE 's/^[^#].*\/(lib(aquamarine|hyprutils|hyprgraphics|hyprcursor|hyprlang)-dev)_([0-9]+(\.[0-9]+)*)\.[0-9]+[-+%~].*/\1 \3/p' "$1" | sort; }
   if ! cmp -s <(libs "$old") <(libs mirror/backports.list); then tools/watch/upstream.py rebuild-hyprland; fi
 fi
 cat out/watch.md

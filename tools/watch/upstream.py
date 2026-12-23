@@ -18,7 +18,7 @@ Appends what moved to out/watch.md and the name of each part that moved to out/w
 a failed candidate is tried again one part at a time (tools/watch/next-part.sh).
 Network errors skip an entry, never fail the check.
 """
-import hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime, hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
         'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
@@ -451,7 +451,7 @@ def move_base_image(path="tools/base-image", current=None):
     return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
 
 
-LATE_DAYS = 10           # CachyOS's changes for a release usually take a day or two: waiting that long is no news
+LATE_DAYS = 14           # CachyOS has a release of the series every week or so: silent for longer, it may not come back
 NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
 
 
@@ -466,19 +466,24 @@ def kernel_report(toml="kernel/kernel.toml"):
 
     def of(version):
         return ".".join(version.split(".")[:2])
-    tags = [r["tag_name"] for r in json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))]
-    cachy = [m.group(1) for t in tags if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", t))]
+    releases = json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))
+    dates = [(m.group(1), datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))) for r in releases
+             if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", r["tag_name"]))]
+    cachy = [v for v, _ in dates]
     if not cachy:
         raise ValueError("no CachyOS release it can read")
     org = [r for r in json.loads(get("https://www.kernel.org/releases.json"))["releases"] if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", r["version"])]
     if not org:
         raise ValueError("no kernel.org release it can read")
     lines = []
+    # counted from CachyOS's last release, not kernel.org's: each new one there would start the wait again
+    silent = max((d for v, d in dates if of(v) == series), default=None)
+    late = silent is None or datetime.datetime.now(datetime.timezone.utc) - silent > datetime.timedelta(days=LATE_DAYS)
     reached = max([v for v in cachy if of(v) == series] + [have], key=vkey)
     in_series = [r for r in org if of(r["version"]) == series]
     for r in in_series:
-        if newer(r["version"], reached) and time.time() - r["released"]["timestamp"] > LATE_DAYS * 86400:
-            lines.append(f"kernel: kernel.org has had {r['version']} for more than {LATE_DAYS} days and its patches are still not out; it comes in by itself once they are (pinned: {have})")
+        if newer(r["version"], reached) and late:
+            lines.append(f"kernel: kernel.org has {r['version']}, and no patches for the {series} series have come out for more than {LATE_DAYS} days; it comes in by itself once they do (pinned: {have})")
     # a new series that is ready but cannot come in yet (tools/watch/kernel.py)
     waits = open("out/kernel-waits").read().splitlines() if os.path.exists("out/kernel-waits") else []
     lines += waits

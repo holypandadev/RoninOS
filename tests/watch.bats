@@ -222,22 +222,26 @@ sys.argv = ['upstream.py', 'versions.toml']; upstream.main()" >/dev/null)
 
 @test "what the daily check cannot do for the kernel by itself is said: a release CachyOS lacks, a series that ended" {
   d=$(mktemp -d); cat > "$d/t.py" <<'PY'
-import sys, json, time; sys.path.insert(0, 'tools/watch'); import upstream as u
+import sys, json, datetime; sys.path.insert(0, 'tools/watch'); import upstream as u
 open(sys.argv[1] + '/k', 'w').write('[linux]\nversion = "7.3.10"\n[cachyos]\ntag = "cachyos-7.3.10-1"\n')
-def look(tags, org, days=11):
+def look(tags, org, days=15):      # days: since CachyOS's newest release
     def get(url, accept=None):
         if 'kernel.org' in url:
-            return json.dumps({'releases': [{'version': v, 'iseol': e, 'released': {'timestamp': time.time() - days * 86400}} for v, e in org]}).encode()
-        return json.dumps([{'tag_name': t} for t in tags]).encode()
+            return json.dumps({'releases': [{'version': v, 'iseol': e} for v, e in org]}).encode()
+        return json.dumps([{'tag_name': t, 'published_at': (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days + i)).strftime('%Y-%m-%dT%H:%M:%SZ')} for i, t in enumerate(tags)]).encode()
     u.get = get
     return u.kernel_report(sys.argv[1] + '/k')
 now = ['cachyos-7.4.0-1', 'cachyos-7.3.10-1', 'cachyos-6.18.70-1', 'cachyos-7.4-rc7-1', 'cachyos-7.3.9-1']
 assert look(now, [('7.4', False), ('7.3.10', False), ('6.18.70', False), ('next-20261221', False)]) == []
 # a newer one comes in by itself (tools/watch/kernel.py): nothing for a person
 assert look(['cachyos-7.3.11-2', 'cachyos-7.3.11-1', 'cachyos-7.3.9-1'], [('7.3.11', False)]) == []
-assert look(now, [('7.3.11', False)]) == ["kernel: kernel.org has had 7.3.11 for more than 10 days and its patches are still not out; it comes in by itself once they are (pinned: 7.3.10)"]
+assert look(now, [('7.3.11', False)]) == ["kernel: kernel.org has 7.3.11, and no patches for the 7.3 series have come out for more than 14 days; it comes in by itself once they do (pinned: 7.3.10)"]
 # only days old, there is nothing for a person to do (issue 90, 23 Dec: it asked for a pull request)
 assert look(now, [('7.3.11', False)], days=2) == []
+# kernel.org goes on and CachyOS stopped: each new release does not start the wait again (review 23 Dec)
+for v in ('7.3.11', '7.3.12', '7.3.13'):
+    assert len(look(['cachyos-7.3.10-1'], [(v, False)], days=15)) == 1, v
+    assert look(['cachyos-7.3.10-1'], [(v, False)], days=13) == [], v
 assert look(now, [('7.3.10', True)]) == look(now, [('7.4.1', False)]) == ['kernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.10)']
 # ended, and the next one is on its way in
 assert look(now + ['cachyos-7.4.3-1', 'cachyos-7.4.2-1'], [('7.3.10', True)]) == []
@@ -393,7 +397,7 @@ PY
   read -r h p <<<"$was"
   # a fix of the same series keeps the plugins' ABI: nothing to do
   moves "${l//0.16.0/0.16.1}"; [ "$revs $snap" = "$was $old" ]
-  moves "${l//0.16.0/0.17.0}"; [ "$revs" = "$((h + 1)) $((p + 1))" ]; dpkg --compare-versions "$snap" gt "$old"
+  moves "${l//0.16.0-/0.17.0+ds-}"; [ "$revs" = "$((h + 1)) $((p + 1))" ]; dpkg --compare-versions "$snap" gt "$old"
   cmp packages/roninos-snap/debian/control "$t/packages/roninos-snap/debian/control"
 }
 
