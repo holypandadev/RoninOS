@@ -242,50 +242,110 @@ private slots:
         QVERIFY(!shown(find("packageTypeCard")));
     }
 
-    // The app page shows the app's screenshots: a big view and a thumbnail per screenshot;
-    // a thumbnail picks what the big view shows. Apps without screenshots show no gallery.
+    // The app page shows the app's screenshots in a strip; a click shows that one large over the window.
+    // Apps without screenshots show no strip.
     void app_page_shows_a_screenshot_gallery()
     {
         open(false);
         showApp("org.blender.Blender");
         QQuickItem *gallery = find("screenshotGallery");
         QVERIFY(gallery && shown(gallery));
-        QQuickItem *stage = find("screenshotStage");
-        QVERIFY(stage);
-        QCOMPARE(stage->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-1-1248x702.png"));
+        const QUrl one("https://dl.flathub.org/media/blender/image-1-1248x702.png"), two("https://dl.flathub.org/media/blender/image-2_orig.png");
+        QCOMPARE(find("screenshotThumb0")->property("source").toUrl(), one);
         QQuickItem *second = find("screenshotThumb1");
         QVERIFY(second && shown(second));
-        QCOMPARE(second->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-2_orig.png"));
-        QVERIFY(QMetaObject::invokeMethod(second, "choose"));
-        QTRY_COMPARE(stage->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-2_orig.png"));
+        QCOMPARE(second->property("source").toUrl(), two);
+        QVERIFY(QMetaObject::invokeMethod(second, "clicked"));
+        QTRY_VERIFY(find("screenshotStage"));
+        QCOMPARE(find("screenshotStage")->property("source").toUrl(), two);
+        QTest::keyClick(window, Qt::Key_Right);   // round to the first
+        QTRY_COMPARE(find("screenshotStage")->property("source").toUrl(), one);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!find("screenshotStage") || !shown(find("screenshotStage")));
         showApp("org.kde.krita");
         QVERIFY(!shown(find("screenshotGallery")));
     }
 
+    // Owner, 23 Dec: no black around a screenshot. Each one is exactly as wide as its picture, at one height.
+    void a_screenshot_has_nothing_around_it()
+    {
+        open(false);
+        showApp("org.blender.Blender");
+        QTemporaryDir dir;
+        QVariantList shots;
+        const QList<QSize> sizes{{1280, 720}, {400, 800}, {3000, 400}};
+        for (const QSize &size : sizes) {
+            QImage picture(size, QImage::Format_RGB32);
+            picture.fill(Qt::darkCyan);
+            const QString file = dir.filePath(QString::number(size.width()) + ".png");
+            QVERIFY(picture.save(file));
+            shots << QVariantMap{{"large", QUrl::fromLocalFile(file).toString()}, {"small", QString()}, {"caption", QString()}};
+        }
+        find("screenshotGallery")->setProperty("shots", shots);
+        QQuickItem *strip = find("screenshotStrip");
+        for (int i = 0; i < sizes.size(); ++i) {
+            QQuickItem *tile = nullptr;
+            QTRY_VERIFY((tile = find("screenshotThumb" + QString::number(i))) && tile->property("ready").toBool());
+            QVERIFY2(qAbs(tile->width() / tile->height() - double(sizes[i].width()) / sizes[i].height()) < 0.05, qPrintable(QString::number(i)));
+            QVERIFY(tile->width() <= strip->width() && tile->height() <= strip->height());
+        }
+        // the arrows reach the last one and come back
+        QVERIFY(!shown(find("screenshotsBack")) && shown(find("screenshotsForward")));
+        for (int i = 0; i < 5 && shown(find("screenshotsForward")); ++i) {
+            const qreal from = strip->property("contentX").toReal();
+            QVERIFY(QMetaObject::invokeMethod(find("screenshotsForward"), "clicked"));
+            QTRY_VERIFY(strip->property("contentX").toReal() > from);
+            QTest::qWait(300);
+        }
+        QVERIFY(!shown(find("screenshotsForward")) && shown(find("screenshotsBack")));
+        // with Tab, the one chosen comes into view
+        QQuickItem *first = find("screenshotThumb0");
+        first->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(strip->property("contentX").toReal() <= first->x());
+        // the wheel over them moves the page, not them, and opens nothing
+        QQuickItem *page = find("appPage");
+        window->resize(1280, 500);
+        QTRY_VERIFY(page->property("contentHeight").toReal() > page->height());
+        QTest::qWait(300);
+        const qreal at = strip->property("contentX").toReal();
+        const QPointF over = strip->mapToScene(QPointF(80, 60));
+        QTest::wheelEvent(window, over, QPoint(0, -120));
+        QTRY_VERIFY(page->property("contentY").toReal() > 0);
+        QCOMPARE(strip->property("contentX").toReal(), at);
+        QVERIFY(!find("screenshotStage") || !shown(find("screenshotStage")));
+        // open, then another page: it closes
+        QVERIFY(QMetaObject::invokeMethod(first, "clicked"));
+        QTRY_VERIFY(find("screenshotStage") && shown(find("screenshotStage")));
+        window->setProperty("page", QStringLiteral("library"));
+        QTRY_VERIFY(!find("screenshotStage") || !shown(find("screenshotStage")));
+        showApp("org.kde.krita");
+        QCOMPARE(strip->property("contentX").toReal(), 0.0);
+    }
+
     // Owner, 23 Dec: the chosen screenshot went back to the first by itself, whenever anything RoninHub
-    // shows changed (a job's progress). It stays, with the thumbnails it had, until another app is shown.
+    // shows changed (a job's progress). It stays, with the strip it had, until another app is shown.
     void the_chosen_screenshot_stays()
     {
         open(false);
         showApp("org.blender.Blender");
-        const QUrl first("https://dl.flathub.org/media/blender/image-1-1248x702.png"), second("https://dl.flathub.org/media/blender/image-2_orig.png");
-        QQuickItem *stage = find("screenshotStage");
+        const QUrl second("https://dl.flathub.org/media/blender/image-2_orig.png");
         QPointer<QQuickItem> thumb = find("screenshotThumb1");
-        QVERIFY(stage && thumb);
-        QVERIFY(QMetaObject::invokeMethod(thumb.data(), "choose"));
-        QTRY_COMPARE(stage->property("source").toUrl(), second);
+        QVERIFY(thumb);
+        QVERIFY(QMetaObject::invokeMethod(thumb.data(), "clicked"));
+        QTRY_VERIFY(find("screenshotStage"));
         hub->install("org.kde.krita", "flatpak");   // another app: its progress changes what app() answers
         for (int percent : {10, 20, 30})
             fp->jobs.last()->reportProgress(percent, QStringLiteral("Downloading"));
         QCoreApplication::processEvents();
         QCOMPARE(hub->jobPercent("org.kde.krita"), 30);
-        QCOMPARE(stage->property("source").toUrl(), second);
+        QCOMPARE(find("screenshotStage")->property("source").toUrl(), second);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QVERIFY2(thumb, "the thumbnails were made again");
-        // another app, and back: from the first
+        QVERIFY2(thumb, "the screenshots were made again");
+        // another app, and back: closed, and from the first
         showApp("org.kde.krita");
         showApp("org.blender.Blender");
-        QCOMPARE(stage->property("source").toUrl(), first);
+        QTRY_VERIFY(!find("screenshotStage") || !shown(find("screenshotStage")));
+        QCOMPARE(find("screenshotGallery")->property("current").toInt(), 0);
     }
 
     // Owner, 2026-12-23 (frames): each app in Discover has its button; it installs without leaving the list.
