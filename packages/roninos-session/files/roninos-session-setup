@@ -51,6 +51,11 @@ mkdir -p "$(dirname "$state")"
 for p in "${!ours[@]}"; do printf '%s  %s\n' "${ours[$p]}" "$p"; done | sort -k2 > "$new.state"
 mv "$new.state" "$state"
 
+# The bin's folder, before anything is thrown away: the dock looks at it from the start of the session,
+# and one that did not exist yet was never looked at again (owner 23 Dec: its icon stayed full).
+trash=${XDG_DATA_HOME:-$HOME/.local/share}/Trash
+[ -e "$trash" ] || (umask 077; mkdir -p "$trash/files" "$trash/info") || true
+
 # The USB stick's live session: its account's password is told to nobody, so it never locks
 # (the screen still turns off). Its home is in memory and goes at shutdown.
 if grep -qw 'boot=live' "${RONINOS_CMDLINE:-/proc/cmdline}" 2>/dev/null && [ -f "$HOME/.config/dms/settings.json" ]; then

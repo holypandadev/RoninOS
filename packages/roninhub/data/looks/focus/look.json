@@ -193,8 +193,8 @@
     },
     "focusRingWidth": 1.5,
     "frameEnabled": false,
+    "frameThickness": null,
     "interfaceStyle": "classic",
-    "popupTransparency": 1,
     "widgetColorMode": "default"
   }
 }

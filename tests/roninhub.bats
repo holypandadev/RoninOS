@@ -1425,17 +1425,19 @@ chain_deb() {
   [ -L /etc/systemd/system/multi-user.target.wants/roninhub-boot-repair.service ]
 }
 
-@test "the looks: Ronin (centre island and dock) is the default and first, Frame is the full bar; none turns Overview on" {
-  # owner 2026-12-12: the old Modern is Ronin, the default; the old default is Frame.
+@test "the looks: Frame (full bar and dock) is the default and first, Modern is the centre island; none turns Overview on" {
+  # owner 23 Dec: Frame is the default, with a 3 px frame; the default until then is Modern, in its place.
   # owner 2026-12-11: no Overview, the Windows key opens the launcher.
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" jq >/dev/null
   L=/usr/share/roninhub/looks
-  [ "$(jq -r .name $L/ronin/look.json)" = Ronin ]
+  [ "$(jq -r .name $L/modern/look.json)" = Modern ]
   [ "$(jq -r .name $L/frame/look.json)" = Frame ]
-  [ ! -e $L/modern ]
-  [ "$(jq -r '.keys.frameEnabled' $L/ronin/look.json)" = false ]
+  [ ! -e $L/ronin ]
+  [ "$(for f in $L/*/look.json; do jq -r '"\(.order) \(.name)"' "$f"; done | sort -n | head -n 1)" = "0 Frame" ]
+  [ "$(jq -r '.keys.frameThickness' $L/frame/look.json)" = 3 ]
+  [ "$(jq -r '.keys.frameEnabled' $L/modern/look.json)" = false ]
   [ "$(jq -r '.keys.frameEnabled' $L/frame/look.json)" = true ]
-  [ "$(jq -r '.keys["barConfigs/default"].island' $L/ronin/look.json)" = true ]
+  [ "$(jq -r '.keys["barConfigs/default"].island' $L/modern/look.json)" = true ]
   for l in $L/*/look.json; do
     [ "$(jq '[.keys | to_entries[] | select(.key | startswith("dockConfigs/")) | .value // {} | .openOnOverview] | any' "$l")" = false ] || { echo "$l"; false; }
   done

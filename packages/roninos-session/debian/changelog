@@ -1,3 +1,14 @@
+roninos-session (0.1.20) trixie; urgency=medium
+
+  * A new desktop starts with the Frame look, its frame 3 px thick (owner
+    23 Dec).
+  * Every screen has three desktops of its own: 1 to 3 on the main one, 4 to
+    6 on the next. Only the main one had them (owner 23 Dec).
+  * The dock's bin shows it is empty after emptying it in an account's first
+    session.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 08:02:26 -0400
+
 roninos-session (0.1.19) trixie; urgency=medium
 
   * The main screen is the one with the highest refresh rate, then the most

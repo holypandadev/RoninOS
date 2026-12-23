@@ -1,7 +1,7 @@
 {
   "name": "Frame",
   "summary": "A full bar on top and a dock.",
-  "order": 30,
+  "order": 0,
   "keys": {
     "barConfigs/default": {
       "attachToScreenEdge": false,
@@ -183,8 +183,8 @@
     },
     "focusRingWidth": null,
     "frameEnabled": true,
+    "frameThickness": 3,
     "interfaceStyle": null,
-    "popupTransparency": null,
     "widgetColorMode": null
   }
 }

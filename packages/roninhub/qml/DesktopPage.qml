@@ -60,13 +60,14 @@ Flickable {
                     model: DesktopSettings.looks
                     delegate: LookCard {
                         required property var modelData
+                        required property int index
                         width: Math.max(root.lookMinWidth, (page.width - (DesktopSettings.looks.length - 1) * 14) / DesktopSettings.looks.length)
                         lookId: modelData.id
                         name: modelData.name
                         summary: modelData.summary
                         image: modelData.image
                         current: modelData.current
-                        isDefault: modelData.id === "ronin"
+                        isDefault: index === 0
                         onClicked: {
                             const id = modelData.id  // applying rebuilds this card: change last
                             root.confirmed(modelData.name + " look applied")

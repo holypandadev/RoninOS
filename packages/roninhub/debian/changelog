@@ -1,3 +1,12 @@
+roninhub (0.1.32) trixie; urgency=medium
+
+  * Looks: Frame, now with a 3 px frame, is the default; the default until
+    now is called Modern (owner 23 Dec).
+  * A look no longer changes the opacity of panels and pop-ups set in
+    Settings.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 08:02:26 -0400
+
 roninhub (0.1.31) trixie; urgency=medium
 
   * Opening a page of a RoninHub already open (`roninhub --page`, or a click
