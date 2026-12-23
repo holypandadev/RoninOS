@@ -313,12 +313,16 @@ void unpackIcons()
     QDir().rename(fresh, target);
 }
 
+} // namespace
+
 // A .deb the helper may install: its own copy of it and apt's arguments. Or why not, and no copy.
 struct DebFile {
     QString error, message;   // error: the D-Bus error's name
     QString copy, package;
     QStringList install;
 };
+
+namespace {
 
 // Copies the .deb open at `fd` and checks the copy: a whole package for this PC, that replaces
 // nothing of RoninOS and takes nothing away but what it stands in for. Every check, and apt, see
@@ -346,19 +350,28 @@ DebFile prepareDeb(int fd, quint64 n)
     run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
     if (rc != 0)  // a download cut short: its header still reads, its files don't
         return refused(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again."));
-    QStringList install{QStringLiteral("install"), QStringLiteral("--"), copy};
-    const QString sim = AptRunner::simulate(install, &rc);
-    // Something goes: allowed only when the file takes its place, as Valve's Steam does with
-    // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
-    const QStringList removed = rc == 0 ? simulatedRemovals(sim) : QStringList{};
-    if (removed.isEmpty()) {
-        install.insert(1, QStringLiteral("--no-remove"));
-    } else {
-        const QStringList lost = lostWith(removed, parseControl(fields),
-                                          protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
-        if (!lost.isEmpty())
-            return refused(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost)));
+    // With what its maker recommends, which RoninOS's apt leaves out: without it Steam opened a terminal
+    // asking to install libraries (owner, 23 Dec: every app installs by itself). Where that can't be, or
+    // would take something away, the app alone.
+    QStringList install, lost;
+    QString sim;
+    for (const char *recommends : {"--install-recommends", "--no-install-recommends"}) {
+        install = {QStringLiteral("install"), QLatin1String(recommends), QStringLiteral("--"), copy};
+        sim = AptRunner::simulate(install, &rc);
+        // Something goes: allowed only when the file takes its place, as Valve's Steam does with
+        // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
+        const QStringList removed = rc == 0 ? simulatedRemovals(sim) : QStringList{};
+        lost.clear();
+        if (removed.isEmpty())
+            install.insert(1, QStringLiteral("--no-remove"));
+        else
+            lost = lostWith(removed, parseControl(fields),
+                            protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
+        if (rc == 0 && lost.isEmpty())
+            break;
     }
+    if (!lost.isEmpty())
+        return refused(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost)));
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
         if (!missing.isEmpty())
@@ -376,7 +389,7 @@ DebFile prepareDeb(int fd, quint64 n)
 
 // Once `package` is installed from a file: the apt sources it brought, those it ships there and
 // those its scripts wrote there.
-void recordSources(const QString &package, const QStringList &sourcesBefore)
+QStringList recordSources(const QString &package, const QStringList &sourcesBefore)
 {
     QStringList added = newFiles(sourcesBefore, sourceFiles());
     const QString dir = QDir(sourcesDir()).absolutePath() + QLatin1Char('/');
@@ -391,6 +404,7 @@ void recordSources(const QString &package, const QStringList &sourcesBefore)
             sources << f;
     }
     writeRecord(package, sources);
+    return sources;
 }
 
 // The maker's list's entry for a package name, if it is there.
@@ -403,6 +417,8 @@ std::optional<VendorApp> vendorAppFor(const QString &package)
 }
 // Where a maker's .deb is fetched, apart from the system's apt; there only while it is.
 QString vendorDir() { return stateDir() + QStringLiteral("/vendor"); }
+// What finishes an app that brought its own source needs; there only while it is.
+QString ownSourcesDir() { return stateDir() + QStringLiteral("/own-sources"); }
 
 } // namespace
 
@@ -784,14 +800,79 @@ void HubService::installVendorApp(const QString &id, const VendorApp &app)
     }
     m_progressFrom = 50;
     m_progressTo = 100;
+    installPrepared(id, file, QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(app.name));
+}
+
+// Installs a checked .deb, which fills the job's progress from where it is, and ends the job.
+void HubService::installPrepared(const QString &id, const DebFile &file, const QString &failure)
+{
     const QStringList sourcesBefore = sourceFiles();
-    runJob(id, QStringList{QStringLiteral("-y")} + file.install, AptMode::Install, [this, id, app, file, sourcesBefore](bool ok, const QString &output) {
-        QFile::remove(file.copy);
-        if (ok)
-            recordSources(app.package, sourcesBefore);
-        else
+    const QString dir = ownSourcesDir();
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir + QStringLiteral("/sources"));
+    const bool kept = QFile::copy(statusFile(), dir + QStringLiteral("/status"));   // what there was before it
+    const int end = m_progressTo;
+    m_progressTo = m_progressFrom + (end - m_progressFrom) * 4 / 5;
+    runJob(id, QStringList{QStringLiteral("-y")} + file.install, AptMode::Install, [=, this](bool ok, const QString &output) {
+        const QStringList sources = ok ? recordSources(file.package, sourcesBefore) : QStringList{};
+        if (ok && kept && !sources.isEmpty()) {
+            m_progressFrom = m_progressTo;
+            m_progressTo = end;
+            // apt's process is still finishing: go on from the event loop
+            QTimer::singleShot(0, this, [=, this] { completeFromItsSources(id, file.package, file.copy, sources); });
+            return;
+        }
+        if (!ok)
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
-        finishJob(id, ok, ok ? QString() : QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(app.name));
+        QFile::remove(file.copy);
+        QDir(ownSourcesDir()).removeRecursively();
+        const QString gone = !ok && downloadGoneFromServer(output) ? failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged : failure;
+        finishJob(id, ok, ok ? QString() : gone);
+    });
+}
+
+// The app is in, and brought its own apt source. What its maker recommends may be only there (Steam's
+// libraries, which it asked for in a terminal): that source is read, and what installing the app now
+// would bring comes too, in the same job. Whatever fails here, the app is installed all the same.
+void HubService::completeFromItsSources(const QString &id, const QString &package, const QString &copy, const QStringList &sources)
+{
+    const QString dir = ownSourcesDir();
+    const auto done = [this, id, copy, dir] {
+        QFile::remove(copy);
+        QDir(dir).removeRecursively();
+        finishJob(id, true, {});
+    };
+    QFile conf(dir + QStringLiteral("/apt.conf"));
+    bool ready = !m_stop && conf.open(QIODevice::WriteOnly) && conf.write(ownSourcesAptConfig(dir).toUtf8()) > 0 && conf.flush();
+    for (const QString &f : sources)
+        ready = ready && QFile::copy(f, dir + QStringLiteral("/sources/") + QFileInfo(f).fileName());
+    if (!ready)
+        return done();
+    runJob(id, {QStringLiteral("-c"), conf.fileName(), QStringLiteral("update")}, AptMode::DownloadOnly, [=, this](bool ok, const QString &output) {
+        if (!ok)
+            qWarning("the app's own source couldn't be read:\n%s", qPrintable(output.right(2000)));
+        QTimer::singleShot(0, this, [=, this] {
+            if (!ok || m_stop)
+                return done();
+            // as if the app weren't there yet: apt looks at recommended packages only as it installs. Without
+            // --no-remove: the app may have taken another's place (steam-devices); only reckoned, not done
+            int rc = 0;
+            const QString sim = AptRunner::simulate({QStringLiteral("-o"), QStringLiteral("Dir::State::status=") + dir + QStringLiteral("/status"),
+                                                     QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="), QStringLiteral("install"),
+                                                     QStringLiteral("--install-recommends"), QStringLiteral("--"), copy}, &rc);
+            const QStringList more = rc == 0 ? simulatedVersions(sim, package) : QStringList{};
+            const QStringList install = QStringList{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--mark-auto"), QStringLiteral("--")} + more;
+            if (more.isEmpty())
+                return done();
+            AptRunner::simulate(install, &rc);
+            if (rc != 0)
+                return done();
+            runJob(id, QStringList{QStringLiteral("-y")} + install, AptMode::Install, [=](bool ok, const QString &output) {
+                if (!ok)
+                    qWarning("what the app recommends couldn't be installed:\n%s", qPrintable(output.right(2000)));
+                done();
+            });
+        });
     });
 }
 
@@ -1104,10 +1185,9 @@ QString HubService::InstallFile(const QString &path)
     const DebFile file = prepareDeb(fd, m_next);
     if (!file.error.isEmpty())
         return reject(file.error, file.message), QString();
-    const QStringList sourcesBefore = sourceFiles();
-    return startJob(QStringList{QStringLiteral("-y")} + file.install, AptMode::Install,
-                    QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(file.package),
-                    [name = file.package, sourcesBefore] { recordSources(name, sourcesBefore); }, [copy = file.copy] { QFile::remove(copy); });
+    const QString id = beginJob();
+    installPrepared(id, file, QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(file.package));
+    return id;
     });
 }
 

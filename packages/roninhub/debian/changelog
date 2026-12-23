@@ -27,6 +27,10 @@ roninhub (0.1.33) trixie; urgency=medium
   * Steam in Discover is Valve's own .deb, installed with one click from
     Valve's signed server; the Flatpak stays as the other choice, and whoever
     has it keeps it.
+  * A .deb installs with what its maker recommends, which RoninOS's apt leaves
+    out, also from the app's own source: Steam opened a terminal asking for
+    its libraries. Where that would take something away, the app installs
+    alone.
   * Removing an app that ships its own app source, as Valve's Steam does,
     removes the source too: left without its key, it made every check for
     updates complain. What the app keeps on the system stays.

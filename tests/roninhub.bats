@@ -1433,8 +1433,25 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
 # Owner, 23 Dec: Steam from Discover installs Valve's own .deb with one click.
 @test "a maker's own .deb installs from its signed source, updates from it, and leaves nothing behind when removed" {
   helper_setup; vendor_repo
+  # RoninOS's apt takes no recommended packages; without them, Steam opened a terminal asking for its libraries
+  echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/00recommends
+  vendor_deb 1.0 'Recommends: app-dummy, maker-libs, no-such-package\nProvides: maker-devices\nConflicts: maker-devices\nReplaces: maker-devices\n'
+  # it takes the place of a package already there, as Valve's Steam does with steam-devices
+  d=$(mktemp -d); mkdir "$d/DEBIAN"
+  printf 'Package: maker-devices\nVersion: 1\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/devices.deb" >/dev/null; dpkg -i "$WORK/devices.deb" >/dev/null
+  # one that only the maker's own source has, known once the app is in (Steam's steam-libs-amd64)
+  d=$(mktemp -d); mkdir "$d/DEBIAN"
+  printf 'Package: maker-libs\nVersion: 1\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-libs_1_all.deb" >/dev/null; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
   j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   dpkg -s maker-app | grep -q '^Status: install ok installed'
+  dpkg -s app-dummy | grep -q '^Status: install ok installed'
+  dpkg -s maker-libs | grep -q '^Status: install ok installed'
+  not_installed maker-devices
+  apt-mark showauto maker-libs | grep -qx maker-libs
+  [ ! -e /var/lib/roninhub/own-sources ]
   [ ! -e /var/lib/roninhub/vendor ]
   [ -z "$(ls -A /var/lib/roninhub/spool)" ]
   grep -qx /etc/apt/sources.list.d/maker-app.list /var/lib/roninhub/files/maker-app
@@ -1483,6 +1500,30 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   [ -s /etc/apt/sources.list.d/ext-app.list ]
   [ "$(cat /var/lib/ext-app/work)" = changed ]
+}
+
+@test "a .deb brings what its maker recommends, but never at the cost of something installed" {
+  helper_setup; ext_repo
+  echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/00recommends
+  ext_deb() {  # <control line>: ext-app's file with it
+    sed -i '/^Recommends:/d' "$WORK/ext/pkg-1.0/DEBIAN/control"; sed -i "/^Description:/i $1" "$WORK/ext/pkg-1.0/DEBIAN/control"
+    dpkg-deb --root-owner-group -b "$WORK/ext/pkg-1.0" "$WORK/files/ext-app_1.0_all.deb" >/dev/null; chmod 644 "$WORK/files/ext-app_1.0_all.deb"
+  }
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  ext_deb 'Recommends: app-dummy, no-such-package'
+  run roninhub --cli file-info "$WORK/files/ext-app_1.0_all.deb"
+  [[ "$output" == *"pulls in: app-dummy"* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  dpkg -s app-dummy | grep -q '^Status: install ok installed'
+  dpkg --purge ext-app app-dummy >/dev/null
+  # one that conflicts with what is installed: the app alone
+  d=$(mktemp -d); mkdir "$d/DEBIAN"
+  printf 'Package: solo-tool\nVersion: 1\nArchitecture: all\nMaintainer: a <a@example.org>\nConflicts: app-dummy\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/solo.deb" >/dev/null; dpkg -i "$WORK/solo.deb" >/dev/null
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  dpkg -s ext-app | grep -q '^Status: install ok installed'
+  dpkg -s solo-tool | grep -q '^Status: install ok installed'
+  not_installed app-dummy
 }
 
 @test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {
