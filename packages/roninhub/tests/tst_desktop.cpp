@@ -297,10 +297,12 @@ private slots:
     }
 
     // Owner 23 Dec: changing the look in RoninHub took his 80% opacity away.
-    void no_shipped_look_changes_the_opacity()
+    void no_shipped_look_changes_the_opacity_or_the_blur()
     {
         QJsonObject s = readJson(settingsPath());
         s.insert("popupTransparency", 0.8);
+        s.insert("blurEnabled", true);
+        s.insert("blurStrength", 48);
         QFile f(settingsPath());
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
         f.write(QJsonDocument(s).toJson());
@@ -312,7 +314,10 @@ private slots:
             const QString id = v.toMap().value("id").toString();
             d.applyLook(id);
             QVERIFY2(look(d, id).value("current").toBool(), qPrintable(id));
-            QCOMPARE(readJson(settingsPath()).value("popupTransparency").toDouble(), 0.8);
+            const QJsonObject now = readJson(settingsPath());
+            QCOMPARE(now.value("popupTransparency").toDouble(), 0.8);
+            QCOMPARE(now.value("blurEnabled").toBool(), true);
+            QCOMPARE(now.value("blurStrength").toInt(), 48);
         }
     }
 
