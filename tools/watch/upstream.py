@@ -536,6 +536,31 @@ def desktop_wants(part, data):
     return out
 
 
+def follow_hyprland(text, want, data):
+    """What is built for one exact Hyprland (its plugins, roninos-snap) is another build with a new one: with
+    the version it had, apt would not see it and would hold Hyprland back on every PC."""
+    new = want["deb.hyprland"]
+    if "deb.hyprland-plugins" not in want:
+        a, b = section_span(text, "deb.hyprland-plugins")
+        rev = data["deb"]["hyprland-plugins"].get("rev", 1)
+        body, n = re.subn(rf"^rev = {rev}$", f"rev = {rev + 1}", text[a:b], count=1, flags=re.M)
+        if n != 1:
+            raise ValueError("versions.toml: no rev in [deb.hyprland-plugins]")
+        text = text[:a] + body + text[b:]
+    f = "packages/roninos-snap/debian/control"
+    control = open(f).read()
+    release = plain(new).split(".")
+    below = ".".join(release[:-1] + [str(int(release[-1]) + 1)])
+    control, n = re.subn(r"hyprland-dev \(>= [^)]+\), hyprland-dev \(<< [^)]+\)",
+                         f"hyprland-dev (>= {new}~roninos13+1), hyprland-dev (<< {below})", control)
+    if n != 1:
+        raise ValueError(f"{f} does not name the Hyprland it builds with")
+    have = re.match(r"roninos-snap \(([0-9]+(?:\.[0-9]+)*)\)", open("packages/roninos-snap/debian/changelog").readline()).group(1).split(".")
+    open(f, "w").write(control)
+    bump_changelog("roninos-snap", ".".join(have[:-1] + [str(int(have[-1]) + 1)]), f"Built against Hyprland {new}: it depends on that exact build.")
+    return text
+
+
 def move_desktop(text, part, data):
     """Moves the part when it is due: (the new text, its lines for out/watch.md). All of it or nothing."""
     want, lines, later = desktop_wants(part, data), [], []
@@ -548,6 +573,8 @@ def move_desktop(text, part, data):
             old, text = e["version"], move_url_entry(text, header, e["version"], new)
             later.append((name, old, new))
         lines.append(f"{name}: {old} → {new}")
+    if "deb.hyprland" in want:
+        text = follow_hyprland(text, want, data)
     for name, old, new in later:
         log = f"packages/{name}/debian/changelog"
         ours = "+roninos1" if os.path.exists(log) and "+roninos" in open(log).readline() else ""
