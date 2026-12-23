@@ -391,8 +391,9 @@ JS
   grep -qF 'if (!DesktopEntries.applications.values.length ||' "$strip"
 }
 
-@test "every app the shell opens goes apart" {
+@test "a window whose Wayland side comes late is put in the dock when it comes; every app the shell opens goes apart" {
   s="$x/usr/share/quickshell/dms/Services"
+  grep -A9 'model: root.isHyprland ? Hyprland.toplevels : null' "$s/CompositorService.qml" | grep -A1 'function onWaylandHandleChanged' | grep -q 'root.scheduleSort();'
   grep -q 'function apart(command)' "$s/SessionService.qml"
   for f in Modals/OpenWithModal.qml Modals/BrowserPickerModal.qml Modals/DLauncherV2/Controller.qml Services/TrashService.qml; do
     grep -q 'SessionService.apart(\[' "$x/usr/share/quickshell/dms/$f"

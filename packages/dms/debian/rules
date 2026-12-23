@@ -120,6 +120,8 @@ override_dh_auto_install:
 	grep -q 'DockPins.shown(pinnedApps, isAppPresent)' $(Q)/Modules/SurfaceWidgets/ApplicationStrip.qml
 	# Every app the shell opens goes to a group of its own, not only those from the menu.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-apps-apart.patch
+	# A window the shell hears of in two parts (a game, X11) shows in the dock at once.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-late-windows.patch
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \
