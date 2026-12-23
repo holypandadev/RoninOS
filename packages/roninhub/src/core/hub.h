@@ -24,7 +24,7 @@ class Hub : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(AppListModel *discover READ discover CONSTANT)
-    Q_PROPERTY(AppListModel *featured READ featured CONSTANT)
+    Q_PROPERTY(QStringList featured READ featured NOTIFY featuredChanged)  // the banner's apps
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     // the app Open started, until its window takes the focus (or 10 s): its button says "Opening"
     Q_PROPERTY(QString opening READ opening NOTIFY openingChanged)
@@ -66,7 +66,7 @@ public:
     ~Hub() override;
 
     AppListModel *discover() const { return m_discover; }
-    AppListModel *featured() const { return m_featuredModel; }
+    QStringList featured() const { return m_banner; }
     int revision() const { return m_revision; }  // changes whenever app() could answer differently
     QString version() const { return roninhubVersion(); }
     qint64 freeSpace() const;
@@ -189,6 +189,7 @@ public:
     Q_INVOKABLE void clearMessage();
 
 signals:
+    void featuredChanged();
     void openingChanged();
     void restartChanged();
     void busyChanged();
@@ -326,7 +327,7 @@ private:
     IDebs *m_debs;
     Loader m_loader;
     Catalog m_catalog;
-    AppListModel *m_discover, *m_featuredModel, *m_search, *m_library, *m_updates;
+    AppListModel *m_discover, *m_search, *m_library, *m_updates;
     int m_revision = 0;
     void bump();
     QList<InstalledFlatpak> m_installedFlatpaks;
@@ -358,7 +359,7 @@ private:
     bool m_catalogRefreshing = false;
     QTimer *m_catalogDeadline = nullptr;
     QString m_message, m_category, m_searchText;
-    QStringList m_featured;
+    QStringList m_featured, m_banner;
     QSet<QString> m_protected;   // /usr/share/roninhub/protected-packages: never removed
     QSet<QString> m_preinstalled;   // /usr/share/roninhub/removable-apps: listed in Library, may be removed
     QString debPackage(const QString &id) const;   // a Library .deb row's package

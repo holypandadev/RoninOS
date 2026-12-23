@@ -349,7 +349,7 @@ private slots:
     void hero_shows_a_featured_app_and_its_screenshot()
     {
         open(false);
-        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; model: ListModel { ListElement { appId: \"org.blender.Blender\" } ListElement { appId: \"org.kde.krita\" } } }"));
+        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; appIds: [\"org.blender.Blender\", \"org.kde.krita\"] }"));
         QVERIFY(hero);
         QCoreApplication::processEvents();
         QCOMPARE(hero->property("appId").toString(), QStringLiteral("org.blender.Blender"));
@@ -369,11 +369,26 @@ private slots:
         QVERIFY(shown(findIn(hero.get(), "heroIcon")));
     }
 
+    // Other apps, as many as before (the catalogue read again): the banner shows them, not the ones gone.
+    void hero_follows_its_apps()
+    {
+        open(false);
+        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; appIds: [\"org.gone.App\", \"org.blender.Blender\"] }"));
+        QVERIFY(hero);
+        hero->setProperty("appIds", QStringList{"org.kde.krita", "org.blender.Blender"});
+        QCoreApplication::processEvents();
+        QCOMPARE(hero->property("appId").toString(), QStringLiteral("org.kde.krita"));
+        QCOMPARE(findIn(hero.get(), "heroName")->property("text").toString(), QStringLiteral("Krita"));
+        hero->setProperty("current", 1);
+        hero->setProperty("appIds", QStringList{"org.kde.krita"});
+        QCOMPARE(hero->property("appId").toString(), QStringLiteral("org.kde.krita"));
+    }
+
     // One featured app: no dots.
     void hero_with_one_app_has_no_dots()
     {
         open(false);
-        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; model: ListModel { ListElement { appId: \"org.kde.krita\" } } }"));
+        QScopedPointer<QQuickItem> hero(make("Hero { width: 960; appIds: [\"org.kde.krita\"] }"));
         QVERIFY(hero);
         QCoreApplication::processEvents();
         QQuickItem *dot = findIn(hero.get(), "heroDot0");

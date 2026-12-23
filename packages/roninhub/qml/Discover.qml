@@ -9,7 +9,7 @@ Item {
     property string searchText
     signal openApp(string appId)
     readonly property bool searching: searchText.trim().length > 0
-    readonly property bool showFeatured: !searching && Hub.featured.count > 0
+    readonly property bool showFeatured: !searching && Hub.featured.length > 0
     readonly property int columns: Math.max(2, Math.floor((width + 14) / 300))
 
     // Empty, loading and error states
@@ -99,7 +99,7 @@ Item {
                 objectName: "hero"
                 visible: root.showFeatured
                 width: parent.width - 14
-                model: Hub.featured
+                appIds: Hub.featured
                 onOpenApp: (id) => root.openApp(id)
             }
             Item { visible: root.showFeatured; width: 1; height: 24 }
