@@ -15,6 +15,7 @@
 #include "windowbus.h"
 #include "defaultloader.h"
 #include "flatpakbackend.h"
+#include "appsdisks.h"
 #include "hub.h"
 #include "imagenetwork.h"
 #include <QQmlNetworkAccessManagerFactory>
@@ -52,6 +53,18 @@ std::optional<Screenshot> screenshotArgs(const QStringList &args)
             s.size = QSize(wh[0].toInt(), wh[1].toInt());
     }
     return s;
+}
+
+// dpkg replaces its status file and flatpak touches .changed at every change.
+void watchInstalledApps(Hub *hub)
+{
+    const QString user = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/flatpak");
+    QStringList files{qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")),
+                      qEnvironmentVariable("RONINHUB_FLATPAK_INSTALLATION", QStringLiteral("/var/lib/flatpak")) + QStringLiteral("/.changed"),
+                      qEnvironmentVariable("RONINHUB_FLATPAK_USER_INSTALLATION", user) + QStringLiteral("/.changed")};
+    for (const AppsDisk &disk : appsDisks())
+        files << disk.path + QStringLiteral("/.changed");
+    hub->watchInstalled(QStringLiteral("/"), files);
 }
 
 // roninhub <file>: the downloaded file a double-click passed (Exec=roninhub %f).
@@ -136,6 +149,7 @@ int main(int argc, char *argv[])
     if (!shot) {
         sayOfflineResult(hub, false);
         hub->start();  // loads the update lists in the background
+        watchInstalledApps(hub);
         auto *bus = new WindowBus(window);
         // RoninHub's notices: only while its window is behind; a click shows the page they are about
         hub->setWindowActive(window->isActive());

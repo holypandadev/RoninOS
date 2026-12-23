@@ -75,6 +75,37 @@ private slots:
         hub = nullptr;
     }
 
+    // An app installed or removed elsewhere (apt or flatpak in a terminal, another user) stayed as it
+    // was here until RoninHub was opened again (review 23 Dec).
+    void apps_changed_outside_show_at_once()
+    {
+        hub->load();
+        QTemporaryDir dir;
+        const QString status = dir.filePath("dpkg/status"), changed = dir.filePath("flatpak/.changed");
+        QVERIFY(QDir(dir.path()).mkpath("dpkg") && QDir(dir.path()).mkpath("flatpak"));
+        const auto save = [](const QString &path) {   // as dpkg and flatpak do: written beside it, then renamed
+            QSaveFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write("x") == 1 && f.commit();
+        };
+        QVERIFY(save(status) && save(changed));
+        hub->watchInstalled(dir.path(), {status, changed}, 50);
+        QCOMPARE(hub->app("org.blender.Blender").value("installedKind").toString(), QString());
+
+        fp->installedList = {{"org.blender.Blender", hub->catalog().find("org.blender.Blender")->package(AppPackage::Flatpak)->ref, "flathub", "5.1"}};
+        QVERIFY(save(changed));
+        QTRY_COMPARE(hub->app("org.blender.Blender").value("installedKind").toString(), QStringLiteral("flatpak"));
+
+        // dpkg touches its files all the time: nothing is drawn again when nothing changed
+        QSignalSpy again(hub, &Hub::installedChanged);
+        QVERIFY(save(status));
+        QTest::qWait(400);
+        QCOMPARE(again.size(), 0);
+
+        fp->installedList.clear();
+        QVERIFY(save(changed));
+        QTRY_COMPARE(hub->app("org.blender.Blender").value("installedKind").toString(), QString());
+    }
+
     void flatpak_preselected_when_nothing_installed()
     {
         hub->load();

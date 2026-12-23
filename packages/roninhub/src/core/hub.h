@@ -102,6 +102,9 @@ public:
     void setRestartState(const QString &file, const QString &bootId);
     // Driver packages whose install failed, kept across restarts of RoninHub (one per line).
     void setDriverFailedFile(const QString &file);
+    // What dpkg and flatpak write at each change: apps installed or removed outside RoninHub show
+    // here at once (`root`: where their folders are looked for, `settleMs`: how long they are quiet).
+    void watchInstalled(const QString &root, const QStringList &files, int settleMs = 1000);
     // The welcome on the first open: due until Continue writes <file>. No file set: no welcome.
     void setWelcomeState(const QString &file);
     bool welcomeSeen() const { return m_welcomeSeen; }
@@ -334,6 +337,7 @@ private:
     int m_revision = 0;
     void bump();
     QList<InstalledFlatpak> m_installedFlatpaks;
+    QStringList m_installedSeen;   // installedNow() at the last refresh
     QHash<QString, QString> m_installedDebs;  // store apps only
     QList<UpgradeInfo> m_upgrades;
     int m_systemUpgrades = 0;

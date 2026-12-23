@@ -20,8 +20,10 @@ roninhub (0.1.33) trixie; urgency=medium
   * Steam's own .deb from Valve installs: a file that takes the place of a
     package, as it does with steam-devices, is no longer refused. Its page
     says what it replaces, and removing it puts that package back.
+  * Apps installed, updated or removed in a terminal show in RoninHub at once,
+    not only after it is opened again.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:08:53 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:10:43 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 

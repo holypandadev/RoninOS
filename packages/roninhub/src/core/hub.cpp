@@ -1,5 +1,6 @@
 #include "hub.h"
 #include "dpkgstatus.h"
+#include "filewatch.h"
 #include "aptsources.h"
 
 #include <QNetworkInformation>
@@ -162,6 +163,18 @@ QString iconOf(const AppEntry &e)
             if (p.kind == AppPackage::Deb && p.installed)
                 return launcherIcon(p.ref);
     return e.iconPath;
+}
+
+// Everything installed and its versions, to tell whether anything changed.
+QStringList installedNow(const QList<InstalledFlatpak> &flatpaks, const QHash<QString, QString> &debs)
+{
+    QStringList all;
+    for (const InstalledFlatpak &f : flatpaks)
+        all << f.ref + QLatin1Char(' ') + f.version + QLatin1Char(' ') + f.disk + QLatin1Char(f.user ? 'u' : 's') + QLatin1Char(f.available ? '+' : '-');
+    for (auto it = debs.cbegin(); it != debs.cend(); ++it)
+        all << it.key() + QLatin1Char('=') + it.value();
+    all.sort();
+    return all;
 }
 
 } // namespace
@@ -410,6 +423,25 @@ void Hub::fetchCatalogue()
     }});
 }
 
+void Hub::watchInstalled(const QString &root, const QStringList &files, int settleMs)
+{
+    auto *settled = new QTimer(this);
+    settled->setSingleShot(true);
+    settled->setInterval(settleMs);
+    connect(new FileWatch(root, files, this), &FileWatch::changed, settled, qOverload<>(&QTimer::start));
+    connect(settled, &QTimer::timeout, this, [this, settled] {
+        if (busy() || m_state == QLatin1String("loading")) {   // each of its own jobs ends with a look anyway
+            settled->start();
+            return;
+        }
+        if (installedNow(m_flatpak->installedApps(), m_debs->installed()) == m_installedSeen)
+            return;
+        refreshInstalled();
+        if (m_listKnown)
+            refreshUpdateList();   // what was updated in a terminal is no update any more
+    });
+}
+
 void Hub::refreshInstalled()
 {
     m_installedFlatpaks = m_flatpak->installedApps();
@@ -419,6 +451,7 @@ void Hub::refreshInstalled()
     const QSet<QString> appDebs = m_catalog.debAppPackages();
     m_installedDebs.clear();
     const auto all = m_debs->installed();
+    m_installedSeen = installedNow(m_installedFlatpaks, all);
     m_driverPackages.clear();
     for (const QString &p : {QStringLiteral("roninos-nvidia"), QStringLiteral("roninos-nvidia-legacy")})
         if (all.contains(p))
