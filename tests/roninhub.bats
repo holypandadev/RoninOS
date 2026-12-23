@@ -717,39 +717,39 @@ file_debs() { tests/fixtures/make-file-debs.sh "$WORK/files"; chmod 755 "$WORK/f
 }
 
 # Owner, 23 Dec: Valve's steam_latest.deb takes the place of steam-devices, which roninos-desktop needs:
-# "Installing this would remove other software, so RoninHub won't." Here app-dummy is steam-devices.
+# "Installing this would remove other software, so RoninHub won't." Here tree is steam-devices.
 @test "a downloaded .deb that takes the place of a package installs, and removing it puts that one back" {
   helper_setup; file_debs
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
-  apt-get install -y -qq app-dummy >/dev/null
+  apt-get install -y -qq tree >/dev/null
   stand_in() {  # <package> <control lines>
     local d; d=$(mktemp -d); mkdir "$d/DEBIAN"
     printf 'Package: %s\nVersion: 2.0\nArchitecture: all\nMaintainer: Example <e@example.org>\n%bDescription: test\n test\n' "$1" "$2" > "$d/DEBIAN/control"
     dpkg-deb --build --root-owner-group "$d" "$WORK/files/$1.deb" >/dev/null
     chmod 644 "$WORK/files/$1.deb"
   }
-  stand_in roninos-desktop 'Depends: app-dummy\n'
+  stand_in roninos-desktop 'Depends: tree\n'
   dpkg -i "$WORK/files/roninos-desktop.deb" >/dev/null
-  stand_in breaker 'Conflicts: app-dummy\nReplaces: app-dummy\nProvides: app-dummy\n'
+  stand_in breaker 'Conflicts: tree\nReplaces: tree\nProvides: tree\n'
   run roninhub --cli file-info "$WORK/files/breaker.deb"
   echo "$output"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"warning: It includes app-dummy, so the one you have is removed."* ]]
+  [[ "$output" == *"warning: It includes tree, so the one you have is removed."* ]]
   j=$(hub InstallFile s "$WORK/files/breaker.deb" | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   dpkg -s breaker | grep -q '^Status: install ok installed'
   dpkg -s roninos-desktop | grep -q '^Status: install ok installed'
-  ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
+  ! dpkg -s tree 2>/dev/null | grep -q 'install ok installed' || false
   # out again: roninos-desktop stays, with the package it needs back
   j=$(hub RemoveDeb s breaker | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   ! dpkg -s breaker 2>/dev/null | grep -q 'install ok installed' || false
-  dpkg -s app-dummy | grep -q '^Status: install ok installed'
+  dpkg -s tree | grep -q '^Status: install ok installed'
   dpkg -s roninos-desktop | grep -q '^Status: install ok installed'
   # one that only pushes a package out, and one that says it is part of RoninOS: refused, with the name
-  stand_in breaker 'Conflicts: app-dummy\n'
+  stand_in breaker 'Conflicts: tree\n'
   run hub InstallFile s "$WORK/files/breaker.deb"
   echo "$output"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Installing this would remove app-dummy and roninos-desktop, so RoninHub won't."* ]] || [[ "$output" == *"Installing this would remove roninos-desktop and app-dummy, so RoninHub won't."* ]]
+  [[ "$output" == *"Installing this would remove tree and roninos-desktop, so RoninHub won't."* ]] || [[ "$output" == *"Installing this would remove roninos-desktop and tree, so RoninHub won't."* ]]
   stand_in breaker 'Conflicts: roninos-desktop\nReplaces: roninos-desktop\nProvides: roninos-desktop\n'
   run hub InstallFile s "$WORK/files/breaker.deb"
   echo "$output"
@@ -759,6 +759,13 @@ file_debs() { tests/fixtures/make-file-debs.sh "$WORK/files"; chmod 755 "$WORK/f
   [ "$status" -eq 1 ]
   [[ "$output" == *"Installing this would remove roninos-desktop, so RoninHub won't."* ]]
   dpkg -s roninos-desktop | grep -q '^Status: install ok installed'
+  # RoninOS's own packages are known by their maintainer, whatever their name
+  apt-get install -y -qq app-dummy >/dev/null
+  stand_in breaker 'Conflicts: app-dummy\nReplaces: app-dummy\nProvides: app-dummy\n'
+  run hub InstallFile s "$WORK/files/breaker.deb"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Installing this would remove app-dummy, so RoninHub won't."* ]]
 }
 
 @test "the CLI shows a downloaded .deb's page, installs it and Library removes it" {
