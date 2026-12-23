@@ -70,6 +70,7 @@ class TstUi : public QObject
         QFile::copy(FIXTURES "/dms/settings.json", home->path() + "/.config/dms/settings.json");
         QFile(home->path() + "/.config/dms/settings.json").setPermissions(QFile::ReadOwner | QFile::WriteOwner);
         cmd = new FakeCommands;
+        cmd->outputs["dms ipc call plugins status barClock"] = "loaded";
         desktop = new DesktopSettings(cmd, FIXTURES "/looks", home->path());
         desktop->setThemesDir(SHIPPED_THEMES);
         pc = new PcSettings(cmd, home->path(), {QStringLiteral(FIXTURES)});
@@ -613,6 +614,45 @@ private slots:
         QTest::mouseClick(window, Qt::LeftButton, {}, side);
         QTRY_VERIFY(window->property("page").toString() != QStringLiteral("discover"));
         QCOMPARE(fp->calls.filter("install ").size() + debs->calls.filter("install ").size(), installs);
+    }
+
+    // Its first click turns the button off; the second one went to the row below and opened its page (review 23 Dec).
+    void a_double_click_on_a_button_stays_on_it()
+    {
+        open(false);
+        fp->installedList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.2"}};
+        hub->disksChanged();   // reads what is installed again
+        window->setProperty("page", QStringLiteral("discover"));
+        const auto middle = [](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint(); };
+        QQuickItem *button = nullptr;
+        QTRY_VERIFY(([&] {
+            for (QQuickItem *row : items())
+                if (row->objectName() == QLatin1String("appTile") && shown(row) && row->property("appId").toString() == "org.kde.krita")
+                    button = findIn(row, "tileButton");
+            return button && button->property("text").toString() == QLatin1String("Open");
+        }()));
+        QTest::mouseClick(window, Qt::LeftButton, {}, middle(button));
+        QCOMPARE(button->property("text").toString(), QStringLiteral("Opening…"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, middle(button));
+        QCoreApplication::processEvents();
+        QCOMPARE(window->property("page").toString(), QStringLiteral("discover"));
+
+        // a plugin's Install, and another's while that one goes in
+        extras->agree();
+        window->setProperty("page", QStringLiteral("extras"));
+        QTRY_VERIFY(shown(find("plugin-barClock")));
+        QTRY_VERIFY(find("plugin-barClock")->width() > 0);
+        QTest::qWait(400);   // the page's entrance
+        QTest::mouseClick(window, Qt::LeftButton, {}, middle(findIn(find("plugin-barClock"), "pluginInstall")));
+        QCOMPARE(extras->working(), QStringLiteral("barClock"));
+        for (const char *plugin : {"plugin-barClock", "plugin-cavaDesk"}) {
+            QTest::mouseClick(window, Qt::LeftButton, {}, middle(findIn(find(plugin), "pluginInstall")));
+            QTest::qWait(50);
+            QVERIFY2(!shown(find("pluginDetailsName")), plugin);
+        }
+        // the rest of the row still opens them
+        QTest::mouseClick(window, Qt::LeftButton, {}, find("plugin-cavaDesk")->mapToScene(QPointF(30, 38)).toPoint());
+        QTRY_VERIFY(shown(find("pluginDetailsName")));
     }
 
     // Plugins & Themes: what runs here, a warning before a stranger's plugin, and colours in one click.

@@ -542,6 +542,10 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   sleep 1
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
   apt-cache policy gamescope | grep -q 'Candidate: 99.0'   # apt alone would take theirs
+  # Debian still has every one of them, the 32-bit ones too
+  for n in $(python3 -c 'import json; print(*(n for a in json.load(open("/usr/share/roninhub/extra-packages.json"))["apps"] for n in [a["package"], *a.get("also", [])]))'); do
+    [ -n "$(apt-cache madison "$n" | grep -F deb.debian.org)" ] || { echo "not in Debian: $n"; false; }
+  done
   j=$(hub InstallDeb s vkbasalt | jobid); r=$(wait_job "$j"); echo "$r"; [[ "$r" == "true "* ]]
   for a in amd64 i386; do [ "$(dpkg-query -W -f '${Status} ${Version}' "vkbasalt:$a")" = "install ok installed 90.0" ]; done
   j=$(hub InstallDeb s gamescope | jobid); [[ $(wait_job "$j") == "true "* ]]

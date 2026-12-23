@@ -72,6 +72,7 @@ private slots:
         bringOk = true;
         cmd = new FakeCommands;
         cmd->outputs["dpkg-query -W -f=${Version} dms"] = "2.2.1+roninos1";
+        cmd->outputs["dms ipc call plugins status barClock"] = "loaded\n";
         desktop = new DesktopSettings(cmd, FIXTURES "/looks", home->path());
         desktop->setThemesDir(SHIPPED_THEMES);
         answers = {{"plugins", fixture("plugins.json")}, {"themes", fixture("themes.json")}};
@@ -255,13 +256,22 @@ private slots:
         QTRY_COMPARE(done.count(), 1);
         QCOMPARE(failed.count(), 0);
     }
-    void a_plugin_whose_own_check_fails_isnt_called_on()
+    // Only "loaded" is on: not "disabled", no answer, nor a plugin the shell doesn't know (review 23 Dec)
+    void a_plugin_that_isnt_loaded_isnt_called_on_data()
     {
+        QTest::addColumn<QString>("answer");
+        QTest::newRow("its own check failed") << "disabled";
+        QTest::newRow("no answer") << "";
+        QTest::newRow("unknown to the shell") << "PLUGIN_NOT_FOUND: barClock";
+    }
+    void a_plugin_that_isnt_loaded_isnt_called_on()
+    {
+        QFETCH(QString, answer);
         put(dms("plugins/barClock/plugin.json"), "{\"id\":\"barClock\",\"name\":\"Bar Clock\",\"type\":\"widget\"}");
         put(dms("settings.json"), "{\"barConfigs\":[{\"id\":\"default\",\"rightWidgets\":[]}]}");
         extras->refresh();
         cmd->outputs["dms ipc call plugins enable barClock"] = "PLUGIN_ENABLE_SUCCESS: barClock";
-        cmd->outputs["dms ipc call plugins status barClock"] = "disabled";
+        cmd->outputs["dms ipc call plugins status barClock"] = answer;
         QSignalSpy done(extras, &Extras::done), failed(extras, &Extras::failed);
         extras->setPluginOn("barClock", true);
         QTRY_COMPARE(failed.count(), 1);

@@ -422,16 +422,17 @@ void Extras::turnOn(const QString &id, int triesLeft)
 // The shell says yes before a plugin's own check at start has run: it is on once it is loaded.
 void Extras::checkOn(const QString &id, int triesLeft)
 {
-    shell({QStringLiteral("plugins"), QStringLiteral("status"), id}, [this, id, triesLeft](int, const QString &said) {
-        const bool off = said.startsWith(QLatin1String("disabled"));
-        if (off && triesLeft > 0) {
+    shell({QStringLiteral("plugins"), QStringLiteral("status"), id}, [this, id, triesLeft](int code, const QString &said) {
+        // no answer, or a plugin the shell doesn't know, is not on either
+        const bool on = code == 0 && said.trimmed() == QLatin1String("loaded");
+        if (!on && triesLeft > 0) {
             QTimer::singleShot(m_retryDelay, this, [this, id, triesLeft] { checkOn(id, triesLeft - 1); });
             return;
         }
         const QString name = plugin(id).value(QStringLiteral("name")).toString();
         setWorking({});
         rebuild();
-        if (off) {
+        if (!on) {
             emit failed(QStringLiteral("%1 is installed, but it couldn't be turned on.").arg(name));
             return;
         }

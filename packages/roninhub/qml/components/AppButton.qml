@@ -15,6 +15,8 @@ Item {
     implicitHeight: 34
     function press() { button.clicked() }
 
+    // the button is off while the app opens: a second click on it stays here, and doesn't open the app's page
+    MouseArea { anchors.fill: parent }
     PillButton {
         id: button
         anchors.fill: parent

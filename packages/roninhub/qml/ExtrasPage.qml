@@ -170,6 +170,8 @@ Item {
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
                     width: 84; height: 34
+                    // off while a plugin goes in or out: a click on them stays here, and doesn't open the details
+                    MouseArea { anchors.fill: parent; enabled: row.plugin.canSwitch === true || !row.plugin.installed }
                     PillButton {
                         objectName: "pluginInstall"
                         anchors.fill: parent
