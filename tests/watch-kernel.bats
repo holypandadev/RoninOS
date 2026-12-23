@@ -81,7 +81,7 @@ PY
 import sys, json; sys.path.insert(0, sys.argv[1] + '/tools/watch'); import upstream as u
 def get(url, accept=None):
     if 'kernel.org' in url: return json.dumps({'releases': [{'version': '7.3.14', 'iseol': sys.argv[2] == 'ended'}]}).encode()
-    return json.dumps([{'tag_name': t} for t in ('cachyos-7.3.14-1', 'cachyos-7.4.3-1')]).encode()
+    return json.dumps([{'tag_name': t, 'published_at': '2026-12-20T00:00:00Z'} for t in ('cachyos-7.3.14-1', 'cachyos-7.4.3-1')]).encode()
 u.get = get
 open('k', 'w').write('[linux]\nversion = "7.3.14"\n')
 print('\n'.join(u.kernel_report('k')))
