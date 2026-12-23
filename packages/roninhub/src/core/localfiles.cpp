@@ -112,21 +112,16 @@ FileInfo inspectDeb(const QString &path, int timeoutMs)
     }
     info.addsSource = addsAptSource(paths, scripts);
     // What apt would pull in with it; a simulation, run as the user.
-    auto simulate = [&](const QStringList &options) {
-        return run(QStringLiteral("apt-get"), QStringList{QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install")} + options + QStringList{QStringLiteral("--"), deb},
-                   timeoutMs, kSimulationCap, &rc, true);
-    };
-    QString sim = simulate({QStringLiteral("--no-remove")});
+    const QString sim = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--"), deb},
+                            timeoutMs, kSimulationCap, &rc, true);
     QStringList lost;
-    if (rc != 0 && sim.contains(QLatin1String("remove is disabled"))) {
+    if (rc == 0)
+        info.replaces = simulatedRemovals(sim);
+    if (!info.replaces.isEmpty()) {
         // it removes something: fine when it takes its place (the helper checks the same again)
         const QString status = qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status"));
-        const QString with = simulate({});
-        info.replaces = simulatedRemovals(with);
         lost = lostWith(info.replaces, fields, protectedPackageList() + preinstalledPackageList() + importantInstalledPackages(status) + roninosPackages(status));
-        if (rc == 0 && !info.replaces.isEmpty() && lost.isEmpty())
-            sim = with;
-        else
+        if (!lost.isEmpty())
             rc = -1;
     }
     if (rc != 0) {
