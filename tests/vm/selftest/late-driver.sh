@@ -20,6 +20,7 @@ arrive() {
 }
 
 verdict() {
+  sleep 12   # the login screen has had its time
   log=$(dmesg | sed -n '/roninos-late-driver: screen=/,$p')
   first() { grep -n -m1 -E "$1" <<<"$log" | cut -d: -f1; }
   say "$(grep -E 'roninos-late-driver:|mode changed|drm_open_helper.*plymouthd|frame buffer device' <<<"$log" | head -n 12)"

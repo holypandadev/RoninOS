@@ -46,7 +46,8 @@ cp "$vars" "$work/vars.fd"
 boot=(-cdrom "$iso") gpu=virtio-vga says=RONINOS-SELFTEST extra="console=ttyS0 roninos.desktop roninos.selftest.break=$brk"
 if [ -n "$late" ]; then
   # no console= : the splash would leave the screen for the serial line. drm.debug: who asks the card what
-  gpu=VGA says=RONINOS-LATE-DRIVER extra="roninos.selftest.late-driver modprobe.blacklist=bochs drm.debug=0x5 log_buf_len=16M"
+  # (0x10 has the "mode changed" the verdict reads)
+  gpu=VGA says=RONINOS-LATE-DRIVER extra="roninos.selftest.late-driver modprobe.blacklist=bochs drm.debug=0x15 log_buf_len=16M"
 fi
 if [ -n "$brk$late" ]; then
   # Same kernel, initrd and command line as the ISO's first GRUB entry, plus the flags.
