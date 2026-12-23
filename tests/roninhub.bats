@@ -17,6 +17,8 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   # its UI is drawn in Inter: without the font every text falls back to a wider one and runs
   # under the buttons next to it
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q 'fonts-inter'
+  # most apps' icons are SVG files: without Qt's reader for them each is a letter
+  dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q 'qt6-svg-plugins'
   [ -f /usr/share/fonts/opentype/inter/Inter-Regular.otf ] || [ -f /usr/share/fonts/opentype/inter/Inter.ttc ] || ls /usr/share/fonts/*/inter/ | grep -qi '^inter'
   apt-get install -y -qq desktop-file-utils appstream python3 >/dev/null
   desktop-file-validate /usr/share/applications/org.roninos.Hub.desktop
