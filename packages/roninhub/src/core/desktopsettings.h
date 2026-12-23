@@ -1,9 +1,9 @@
 #pragma once
 #include <QJsonObject>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 
-class QFileSystemWatcher;
 struct ICommands;
 
 // The Desktop page: one-click looks (Dux Shell settings), light/dark, the window switches.
@@ -59,11 +59,12 @@ private:
     QString flagPath(const QString &name) const;
     QString userLuaPath() const;
     void writeUserLua(bool seeThrough, bool animations);
-    void watchSession();
-    void followSessionMode();   // the shell switched light/dark itself: follow it
+    void followSessionMode();   // light/dark as the shell saved it
+    void followSettings();      // a look or a theme changed in the shell's own Settings
 
     ICommands *m_cmd;
     QList<Look> m_looks;
     QString m_looksDir, m_home, m_mode;
-    QFileSystemWatcher *m_sessionWatch = nullptr;
+    QTimer m_switching;         // runs after a switch asked for here, until the shell has surely saved it
+    QVariantList m_cards;       // the looks and themes last shown
 };
