@@ -7,6 +7,8 @@ roninos-session (0.1.21) trixie; urgency=medium
     installed in, without signing out.
   * Firefox opens big also when it remembers a tiny window.
   * Steam and other X11 programs built on Chromium show RoninOS's pointer.
+  * The bar's music widget is off by default, so the clock stays centred;
+    Settings turns it on.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:54:06 -0400
 

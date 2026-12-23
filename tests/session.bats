@@ -731,6 +731,12 @@ EOL
   for w in notificationButton controlCenterButton powerMenuButton battery workspaceSwitcher clock; do grep -qx "$w" <<<"$ids"; done
 }
 
+@test "the bar's music widget is off by default in every look, and stays in the bar's list to turn on in Settings (owner 23 Dec)" {
+  for f in packages/roninos-session/files/home/.config/dms/settings.json packages/roninhub/data/looks/*/look.json; do
+    [ "$(jq -c '[.. | objects | select(.id? == "music") | .enabled]' "$f")" = '[false]' ] || { echo "$f"; false; }
+  done
+}
+
 @test "RoninHub's looks with a top bar (Frame, Focus, Modern) have the same buttons as the default bar" {
   # owner 2026-12-14: applying a look must not bring back the buttons taken off the bar
   ids() { jq -c "$1 | [(.leftWidgets + .centerWidgets + .rightWidgets)[] | if type == \"object\" then .id else . end]" "$2"; }
