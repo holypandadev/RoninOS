@@ -108,6 +108,7 @@ Flickable {
         }
         ScreenshotGallery {
             width: parent.width
+            appId: root.appId
             shots: info.screenshots || []
         }
         PackageTypeChoice {

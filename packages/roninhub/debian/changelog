@@ -1,3 +1,11 @@
+roninhub (0.1.33) trixie; urgency=medium
+
+  * An app's page keeps the screenshot you chose: it went back to the first
+    whenever something else in RoninHub changed, such as a download's
+    progress.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:27:55 -0400
+
 roninhub (0.1.32) trixie; urgency=medium
 
   * Looks: Frame, now with a 3 px frame, is the default; the default until
