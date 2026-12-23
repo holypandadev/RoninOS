@@ -238,10 +238,11 @@ end
 function M.settle()
     if not (hl.get_monitors and hl.get_cursor_pos and M.starting()) then return end
     local c, list = hl.get_cursor_pos(), hl.get_monitors() or {}
+    if type(c) ~= "table" or type(c.x) ~= "number" or type(c.y) ~= "number" then return end
     local target = M.main_or_best(list)
     for _, m in pairs(list) do
         local x, y = M.middle(m)
-        if c and m.name ~= target and math.abs(c.x - x) <= 1 and math.abs(c.y - y) <= 1 then M.start_on(target) return end
+        if m.name ~= target and math.abs(c.x - x) <= 1 and math.abs(c.y - y) <= 1 then M.start_on(target) return end
     end
 end
 hl.on("hyprland.start", function()

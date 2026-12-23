@@ -87,6 +87,12 @@ private slots:
     }
 
     // lines of a real `apt-get -s install --install-recommends` of Valve's Steam (23 Dec)
+    void only_a_failed_download_is_tried_again()
+    {
+        QVERIFY(downloadFailed("Err:1 http://x y\nE: Failed to fetch http://x/a.deb  404  Not Found\nE: Unable to fetch some archives, maybe run apt-get update?\n"));
+        QVERIFY(!downloadFailed("E: Sub-process /usr/bin/dpkg returned an error code (1)\n"));
+        QVERIFY(!downloadFailed(""));
+    }
     void what_a_simulation_installs()
     {
         const QString sim = "NOTE: This is only a simulation!\n"
