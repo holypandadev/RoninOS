@@ -7,6 +7,8 @@ roninos-desktop (0.7.20) trixie; urgency=medium
     a CD, phones over USB, and older WiFi and Bluetooth chips work.
   * Kernels nobody needs any more are removed by themselves; the one in use and
     the two newest stay.
+  * What draws the SVG icons of GTK's windows, such as the one to choose a file,
+    and the previews of pictures in Files is always installed.
   * The updates icon of someone who isn't an administrator no longer says up
     to date while RoninOS's or Debian's source is failing.
 
