@@ -1,5 +1,6 @@
 dms (2.2.1+roninos3) trixie; urgency=medium
 
+  * A game that is the only app open shows in the dock.
   * Apps opened with "Open with" or the browser picker, and terminals opened
     in a folder, go to a group of their own, as those from the menu do.
 

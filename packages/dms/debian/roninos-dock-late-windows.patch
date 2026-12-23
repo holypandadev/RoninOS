@@ -1,0 +1,24 @@
+A window whose Wayland side reached the shell after Hyprland had announced it was left out of the dock until
+some other window opened or closed: a game (X11) that was the only app never showed (review 23 Dec).
+Applied on DMS's QML.
+--- a/Services/CompositorService.qml
++++ b/Services/CompositorService.qml
+@@ -480,6 +480,18 @@
+         target: ToplevelManager.toplevels
+         function onValuesChanged() {
+             root.scheduleSort();
++        }
++    }
++    // RoninOS: Hyprland's list has a new window before its Wayland side, and one without it is left out
++    // (sortHyprlandToplevelsSafe): the list is made again when that arrives
++    Instantiator {
++        model: root.isHyprland ? Hyprland.toplevels : null
++        delegate: Connections {
++            required property var modelData
++            target: modelData
++            function onWaylandHandleChanged() {
++                root.scheduleSort();
++            }
+         }
+     }
+     Connections {
