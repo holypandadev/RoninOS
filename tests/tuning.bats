@@ -189,7 +189,11 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
   grep -q 'UUID=$(uuid "$root") /swap .*btrfs subvol=@swap,noatime ' $b
   grep -q 'inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")"' $b
   # it runs before the boot menu is made, and the target's /swap is unmounted on the way out
-  [ "$(grep -n 'inroot /usr/lib/roninos/roninos-swapfile' $b | cut -d: -f1)" -lt "$(grep -n '^inroot update-grub$' $b | cut -d: -f1)" ]
+  # (it runs beside other steps, which are waited for before that)
+  at() { grep -n "$1" $b | tail -n 1 | cut -d: -f1; }
+  made=$(at '|| beside swapfile swapfile$') waited=$(at '^together ') menu=$(at '^inroot env PATH="$grub_path" update-grub$')
+  [ "$made" -lt "$waited" ]
+  [ "$waited" -lt "$menu" ]
   grep -q 'boot/efi swap var/lib/flatpak' $b
 }
 
