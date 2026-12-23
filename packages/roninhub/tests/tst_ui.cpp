@@ -3,6 +3,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QtTest>
 #include <cmath>
@@ -240,6 +241,32 @@ private slots:
         QTRY_COMPARE(stage->property("source").toUrl(), QUrl("https://dl.flathub.org/media/blender/image-2_orig.png"));
         showApp("org.kde.krita");
         QVERIFY(!shown(find("screenshotGallery")));
+    }
+
+    // Owner, 23 Dec: the chosen screenshot went back to the first by itself, whenever anything RoninHub
+    // shows changed (a job's progress). It stays, with the thumbnails it had, until another app is shown.
+    void the_chosen_screenshot_stays()
+    {
+        open(false);
+        showApp("org.blender.Blender");
+        const QUrl first("https://dl.flathub.org/media/blender/image-1-1248x702.png"), second("https://dl.flathub.org/media/blender/image-2_orig.png");
+        QQuickItem *stage = find("screenshotStage");
+        QPointer<QQuickItem> thumb = find("screenshotThumb1");
+        QVERIFY(stage && thumb);
+        QVERIFY(QMetaObject::invokeMethod(thumb.data(), "choose"));
+        QTRY_COMPARE(stage->property("source").toUrl(), second);
+        hub->install("org.kde.krita", "flatpak");   // another app: its progress changes what app() answers
+        for (int percent : {10, 20, 30})
+            fp->jobs.last()->reportProgress(percent, QStringLiteral("Downloading"));
+        QCoreApplication::processEvents();
+        QCOMPARE(hub->jobPercent("org.kde.krita"), 30);
+        QCOMPARE(stage->property("source").toUrl(), second);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(thumb, "the thumbnails were made again");
+        // another app, and back: from the first
+        showApp("org.kde.krita");
+        showApp("org.blender.Blender");
+        QCOMPARE(stage->property("source").toUrl(), first);
     }
 
     // Owner, 2026-12-10: app cards in Discover carry no Install button; the app page has it.

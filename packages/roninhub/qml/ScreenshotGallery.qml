@@ -5,15 +5,27 @@ import RoninHub
 Column {
     id: root
     objectName: "screenshotGallery"
+    property string appId
     property var shots: []
+    // What is on show: `shots` is a new array each time anything about the app changes (a job's
+    // progress), so it is taken only when the pictures differ.
+    property var list: []
     property int current: 0
-    visible: shots.length > 0
+    readonly property var shot: list[current] || null
+    visible: list.length > 0
     spacing: 12
-    onShotsChanged: current = 0
+    onAppIdChanged: current = 0
+    onShotsChanged: {
+        if (JSON.stringify(shots) === JSON.stringify(list))
+            return
+        const chosen = shot ? shot.large : ""
+        list = shots
+        current = Math.max(0, list.findIndex(s => s.large === chosen))
+    }
 
     function go(step) {
-        if (shots.length)
-            current = (current + step + shots.length) % shots.length
+        if (list.length)
+            current = (current + step + list.length) % list.length
     }
 
     Rectangle {
@@ -30,7 +42,7 @@ Column {
             objectName: "screenshotStage"
             anchors.fill: parent
             anchors.margins: 1
-            source: root.shots.length ? root.shots[root.current].large : ""
+            source: root.shot ? root.shot.large : ""
             fillMode: Image.PreserveAspectFit
             asynchronous: true
             smooth: true
@@ -44,7 +56,7 @@ Column {
             color: Theme.meta; font.family: Theme.font; font.pixelSize: 13
         }
         Repeater {
-            model: root.shots.length > 1 ? [-1, 1] : []
+            model: root.list.length > 1 ? [-1, 1] : []
             delegate: Rectangle {
                 required property int modelData
                 width: 40; height: 40; radius: 20
@@ -69,7 +81,7 @@ Column {
             }
         }
         Rectangle {
-            visible: root.shots.length > 1
+            visible: root.list.length > 1
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: 14
@@ -81,7 +93,7 @@ Column {
                 textFormat: Text.PlainText
                 id: countText
                 anchors.centerIn: parent
-                text: (root.current + 1) + " / " + root.shots.length
+                text: (root.current + 1) + " / " + root.list.length
                 color: Theme.viewerText; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
             }
         }
@@ -91,7 +103,7 @@ Column {
         textFormat: Text.PlainText
         width: parent.width
         visible: text !== ""
-        text: root.shots.length ? (root.shots[root.current].caption || "") : ""
+        text: root.shot ? (root.shot.caption || "") : ""
         elide: Text.ElideRight
         color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
     }
@@ -99,7 +111,7 @@ Column {
     Flickable {
         width: parent.width
         height: 87
-        visible: root.shots.length > 1
+        visible: root.list.length > 1
         contentWidth: thumbs.width
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -108,7 +120,7 @@ Column {
             id: thumbs
             spacing: 10
             Repeater {
-                model: root.shots
+                model: root.list
                 delegate: Rectangle {
                     id: thumb
                     required property var modelData
