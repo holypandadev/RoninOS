@@ -40,6 +40,59 @@ PY
   [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-16 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = cachyos-7.3.12-1 ]
 }
 
+# choose <today> <tags> <series Debian has>: the tag, then what a person has to know
+choose() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import sys, datetime; sys.path.insert(0, 'tools/watch'); import kernel
+day = lambda s: datetime.datetime.fromisoformat(s + 'T12:00:00+00:00')
+now, tags, has = sys.argv[1:]
+kernel.debian_config = lambda series: ('u', 'n', 's') if series in has.split() else None
+tag, why = kernel.choose('7.3.10', 'cachyos-7.3.10-1', [(t, day(d)) for t, d in eval(tags)], day(now))
+print(tag or '-'); print(why or '-')
+PY
+}
+
+@test "a new series Debian has no config of yet does not stop the one RoninOS has, and is said (review 23 Dec)" {
+  t="[('cachyos-7.3.14-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-10')]"
+  run choose 2027-01-20 "$t" ""; echo "$output"; [ "$status" -eq 0 ]
+  [ "${lines[0]}" = cachyos-7.3.14-1 ]
+  [[ ${lines[1]} == *"cachyos-7.4.3-1"*"Debian"*"7.4"*"7.3 series goes on"* ]]
+  # nothing newer in its own series: nothing to move to, still said
+  run choose 2027-01-20 "[('cachyos-7.4.3-1','2027-01-10')]" ""
+  [ "${lines[0]}" = - ]
+  [[ ${lines[1]} == *"Debian"* ]]
+  # two series ahead, the first of them ready: that one
+  run choose 2027-03-20 "[('cachyos-7.3.14-1','2027-01-10'),('cachyos-7.4.9-1','2027-03-10'),('cachyos-7.5.3-1','2027-03-10')]" 7.4
+  [ "${lines[0]}" = cachyos-7.4.9-1 ]
+  # Debian has it: it comes in, nothing to say; and Debian is not asked for a release of the same series
+  run choose 2027-01-20 "$t" 7.4
+  [ "$output" = $'cachyos-7.4.3-1\n-' ]
+  run choose 2027-01-20 "[('cachyos-7.3.14-1','2027-01-10')]" ""
+  [ "$output" = $'cachyos-7.3.14-1\n-' ]
+}
+
+@test "what keeps a new series out is said on the kernel's issue, with whether the one RoninOS has still gets fixes" {
+  # kernel.py leaves it before upstream.py makes the report, and its move takes the same choice
+  w=.github/workflows/watch.yml
+  [ "$(grep -n 'tools/watch/kernel.py ||' $w | cut -d: -f1)" -lt "$(grep -n 'tools/watch/upstream.py versions.toml' $w | cut -d: -f1)" ]
+  grep -q '= choose(k\["linux"\]' tools/watch/kernel.py
+  root=$PWD; mkdir -p "$W/out"; echo 'kernel: cachyos-7.4.3-1 is ready' > "$W/out/kernel-waits"; cd "$W"
+  report() { python3 -I - "$root" "$1" <<'PY'
+import sys, json; sys.path.insert(0, sys.argv[1] + '/tools/watch'); import upstream as u
+def get(url, accept=None):
+    if 'kernel.org' in url: return json.dumps({'releases': [{'version': '7.3.14', 'iseol': sys.argv[2] == 'ended'}]}).encode()
+    return json.dumps([{'tag_name': t} for t in ('cachyos-7.3.14-1', 'cachyos-7.4.3-1')]).encode()
+u.get = get
+open('k', 'w').write('[linux]\nversion = "7.3.14"\n')
+print('\n'.join(u.kernel_report('k')))
+PY
+  }
+  [ "$(report goes-on)" = 'kernel: cachyos-7.4.3-1 is ready' ]
+  [ "$(report ended)" = $'kernel: cachyos-7.4.3-1 is ready\nkernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.14)' ]
+  rm out/kernel-waits
+  [ -z "$(report ended)" ]
+}
+
 # A tree with the kernel's files, a signing key of the test's own, and the downloads of <version> faked
 tree() { # <version>
   git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch | xargs -0 cp --parents -t "$W"

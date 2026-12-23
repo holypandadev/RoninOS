@@ -478,8 +478,11 @@ def kernel_report(toml="kernel/kernel.toml"):
     for r in in_series:
         if newer(r["version"], reached):
             lines.append(f"kernel: kernel.org has {r['version']}, CachyOS not yet (pinned: {have})")
+    # a new series that is ready but cannot come in yet (tools/watch/kernel.py)
+    waits = open("out/kernel-waits").read().splitlines() if os.path.exists("out/kernel-waits") else []
+    lines += waits
     later = [v for v in cachy if newer(of(v), series) and int((v.split(".") + ["0"])[2]) >= NEW_SERIES_FROM]
-    if (not in_series or all(r.get("iseol") for r in in_series)) and not later:
+    if (not in_series or all(r.get("iseol") for r in in_series)) and (waits or not later):
         lines.append(f"kernel: the {series} series gets no more fixes from kernel.org (pinned: {have})")
     return lines
 
