@@ -29,6 +29,9 @@ public:
     Job *setAutologin(bool on) override;
     QString candidate(const QString &package) const override;
     QHash<QString, QStringList> installedFromFiles() const override;
+    QHash<QString, QStringList> addedPrograms() const override;
+    QSet<QString> installedByArch() const override;
+    QHash<QString, QStringList> records(const QString &kind) const;
     QList<SkippedSource> skippedSources() const override;
     qint64 listsFetchedAt() const override;
     QList<AptSource> externalSources() const override;

@@ -1,26 +1,15 @@
 #include "pluginneeds.h"
 
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include "extrapackages.h"
+
 #include <QRegularExpression>
 
 QHash<QString, QString> pluginNeedPackages()
 {
-    return pluginNeedPackages(qEnvironmentVariable("RONINHUB_PLUGIN_NEEDS", QLatin1String(kPluginNeedsFile)));
-}
-
-QHash<QString, QString> pluginNeedPackages(const QString &file)
-{
-    QFile f(file);
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
-    static const QRegularExpression packageName(QStringLiteral("\\A[a-z0-9][a-z0-9+.-]+\\z"));
     QHash<QString, QString> out;
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("packages")).toObject();
-    for (auto it = o.begin(); it != o.end(); ++it)
-        if (packageName.match(it.value().toString()).hasMatch())
-            out.insert(it.key(), it.value().toString());
+    for (const ExtraPackage &p : extraPackages())
+        for (const QString &name : p.names)
+            out.insert(name, p.package);
     return out;
 }
 

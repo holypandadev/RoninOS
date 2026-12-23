@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <grp.h>
 #include <pwd.h>
@@ -48,12 +49,11 @@ bool runAsApt(QProcess &p, const QString &ownedDir = {})
     return true;
 }
 
-// Signed with RoninOS's key, as sqv (apt's own verifier in trixie) sees it: an InRelease, or a
+// Signed with a key of `keyring`, as sqv (apt's own verifier in trixie) sees it: an InRelease, or a
 // Release with its Release.gpg beside it. Only sqv's exit code counts. `room`: where a folder for the
 // signed text can go.
-bool signedByRoninos(const QString &path, const QString &room)
+bool signedBy(const QString &keyring, const QString &path, const QString &room)
 {
-    const QString keyring = qEnvironmentVariable("RONINHUB_RONINOS_KEYRING", QStringLiteral("/usr/share/keyrings/roninos-archive-keyring.pgp"));
     const QString sqv = qEnvironmentVariable("RONINHUB_SQV", QStringLiteral("/usr/bin/sqv"));
     QStringList args{QStringLiteral("--keyring"), keyring};
     QTemporaryDir out(room + QStringLiteral("/roninhub-XXXXXX"));   // sqv writes the signed text to a file it creates (never an existing one)
@@ -80,13 +80,19 @@ bool signedByRoninos(const QString &path, const QString &room)
     return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
 }
 
+// sqv fails the same for a bad signature and for a full disk, and /tmp is in memory and small: one
+// that fails there is checked again in /var/tmp, on the disk (review of #52)
+bool signedBy(const QString &keyring, const QString &path)
+{
+    return signedBy(keyring, path, QDir::tempPath()) || signedBy(keyring, path, QStringLiteral("/var/tmp"));
+}
+QString roninosKeyring() { return qEnvironmentVariable("RONINHUB_RONINOS_KEYRING", QStringLiteral("/usr/share/keyrings/roninos-archive-keyring.pgp")); }
+
 // RoninOS's lists: "Origin: RoninOS" is text anyone can write, so they must also be signed with
 // RoninOS's key (independent audit of main 2026-12-16)
 bool isRoninosRelease(const QString &path)
 {
-    // sqv fails the same for a bad signature and for a full disk, and /tmp is in memory and small: one
-    // that fails there is checked again in /var/tmp, on the disk (review of #52)
-    return saysRoninos(path) && (signedByRoninos(path, QDir::tempPath()) || signedByRoninos(path, QStringLiteral("/var/tmp")));
+    return saysRoninos(path) && signedBy(roninosKeyring(), path);
 }
 
 // The list-file prefixes ("host_path_") of RoninOS's sources in the apt lists directory.
@@ -189,6 +195,33 @@ StoreCandidate roninosCandidate(const QString &aptListsDir, const QString &packa
             break;
         }
     return c;
+}
+
+bool linkTrustedLists(const QString &aptListsDir, const QString &into)
+{
+    QDir(into).removeRecursively();
+    const QDir dir(aptListsDir);
+    if (!dir.exists() || !QDir().mkpath(into + QStringLiteral("/partial")))
+        return false;
+    QStringList releases;   // every source's beginning of its files' names
+    QSet<QString> trusted;
+    for (const auto &name : dir.entryList({QStringLiteral("*_InRelease"), QStringLiteral("*_Release")}, QDir::Files)) {
+        const QString prefix = name.left(name.lastIndexOf(QLatin1Char('_')) + 1), path = dir.filePath(name);
+        releases << prefix;
+        if (signedBy(QStringLiteral("/usr/share/keyrings/debian-archive-keyring.pgp"), path) || isRoninosRelease(path))
+            trusted.insert(prefix);
+    }
+    if (trusted.isEmpty())
+        return false;
+    for (const auto &name : dir.entryList(QDir::Files)) {
+        QString own;
+        for (const QString &prefix : std::as_const(releases))
+            if (name.startsWith(prefix) && prefix.size() > own.size())
+                own = prefix;
+        if (trusted.contains(own) && !QFile::link(dir.filePath(name), into + QLatin1Char('/') + name))
+            return false;
+    }
+    return true;
 }
 
 QStringList roninosComponentFiles(const QString &aptListsDir)

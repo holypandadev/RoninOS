@@ -7,7 +7,7 @@ qt_add_qml_module(roninhub-ui
     QML_FILES
         Main.qml Theme.qml Sidebar.qml Discover.qml AppPage.qml PackageTypeChoice.qml Library.qml Updates.qml FilePage.qml ScreenshotGallery.qml Hero.qml SearchPalette.qml ExtrasPage.qml
         components/Icon.qml components/Logo.qml components/Frame.qml components/DialogFrame.qml components/Corners.qml components/Marker.qml components/Segmented.qml
-        components/Entrance.qml components/AppButton.qml components/PillButton.qml components/Chip.qml
+        components/Entrance.qml components/AppButton.qml components/PillButton.qml components/CopyLine.qml components/Chip.qml
         components/AppIcon.qml components/AppTile.qml components/ProgressPill.qml components/SectionTitle.qml
         components/Header.qml components/TitleBar.qml components/ResizeEdges.qml
         DesktopPage.qml DriversPage.qml DisksPage.qml SettingsPage.qml

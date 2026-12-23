@@ -16,6 +16,7 @@
 #include "catalog.h"
 #include "upgradeinfo.h"
 #include "vendorapps.h"
+#include "extrapackages.h"
 
 struct HelperJob {
     bool finished = false;
@@ -51,6 +52,7 @@ public:
     void startRepair();     // finishes what a power cut or a kill left half installed
     bool repairing() const;
     explicit HubService(QObject *parent = nullptr);
+    void setExtraPackagesFile(const QString &file) { m_extraPackagesFile = file; }   // the tests'
     // Root callers need no polkit check; tests that run as root turn this off.
     void setTrustRoot(bool trust) { m_trustRoot = trust; }
     // Puts the helper on `bus` as the system has it: its calls, and no signal for everyone (each
@@ -101,6 +103,10 @@ private:
     void finishDriverJob(const QString &id, bool ok, const QString &message);
     void markDriverFailed(const QString &package, bool failed);
     QString m_driverJobPackage;   // the driver package the running driver job installs
+    std::optional<ExtraPackage> extraPackageFor(const QString &name) const;
+    QString installExtra(const ExtraPackage &extra);
+    QString removeExtra(const ExtraPackage &extra);
+    QString m_extraPackagesFile = QLatin1String(kExtraPackagesFile);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
                      std::function<QString(const QString &)> failureFor = {});

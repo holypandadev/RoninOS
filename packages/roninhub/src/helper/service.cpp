@@ -1,10 +1,6 @@
 #include "service.h"
 
-#include "pluginneeds.h"
-
-#ifndef PLUGIN_NEEDS_FILE   // the tests build this file with the list in the source tree
-#define PLUGIN_NEEDS_FILE "/usr/share/roninhub/plugin-needs.json"
-#endif
+#include "extrapackages.h"
 
 #include <QTimer>
 #include <QSaveFile>
@@ -141,13 +137,22 @@ QHash<QString, QStringList> fileRecords()
     return out;
 }
 
-void writeRecord(const QString &package, const QStringList &sources)
+void writeLines(const QString &path, const QStringList &lines)
 {
-    QDir().mkpath(filesDir());
-    QFile record(filesDir() + QLatin1Char('/') + package);
+    QDir().mkpath(QFileInfo(path).path());
+    QFile record(path);
     if (record.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        for (const QString &s : sources)
+        for (const QString &s : lines)
             record.write((s + QLatin1Char('\n')).toUtf8());
+}
+void writeRecord(const QString &package, const QStringList &sources) { writeLines(filesDir() + QLatin1Char('/') + package, sources); }
+
+// What came with an add-on installed from an app's page (gamescope): the packages that weren't there before.
+QString addedDir() { return stateDir() + QStringLiteral("/added"); }
+QStringList addedWith(const QString &package)
+{
+    QFile f(addedDir() + QLatin1Char('/') + package);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.read(1 << 12)).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList{};
 }
 
 // "The following packages have been kept back:" and the names after it.
@@ -447,6 +452,11 @@ HubService::HubService(QObject *parent) : QObject(parent)
     registerUpgradeInfo();
     registerPolkitSubject();
     qDBusRegisterMetaType<QMap<QString, QString>>();
+    // an add-on taken out in a terminal and put back there is the person's own from then on
+    const QSet<QString> now = installedByArch(statusFile());
+    for (const QString &name : QDir(addedDir()).entryList(QDir::Files))
+        if (!now.contains(name))
+            QFile::remove(addedDir() + QLatin1Char('/') + name);
     // Started on demand by D-Bus; gone again a minute after the last job.
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
@@ -713,6 +723,84 @@ void HubService::finishJob(const QString &id, bool ok, const QString &message)
     touch();
 }
 
+// On RoninHub's own list, read now: a file of the package only root writes, and nothing the caller, the
+// environment or a plugin's author says. A list that isn't right has nobody on it.
+std::optional<ExtraPackage> HubService::extraPackageFor(const QString &name) const
+{
+    QString problem;
+    const std::optional<QList<ExtraPackage>> all = readExtraPackages(m_extraPackagesFile, true, &problem);
+    if (!all) {
+        qWarning("%s isn't used: %s", qPrintable(m_extraPackagesFile), qPrintable(problem));
+        return std::nullopt;
+    }
+    for (const ExtraPackage &p : *all)
+        if (p.package == name)
+            return p;
+    return std::nullopt;
+}
+
+QString HubService::installExtra(const ExtraPackage &extra)
+{
+    return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
+        const QString shown = extra.name.isEmpty() ? extra.package : extra.name;
+        if (Busy())
+            return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+        // Debian's and RoninOS's lists alone, so neither it nor what it needs comes from a source a .deb added
+        const QString lists = stateDir() + QStringLiteral("/trusted-lists");
+        const QString unavailable = QStringLiteral("%1 isn't available right now. Check for updates, then try again.").arg(shown);
+        if (!linkTrustedLists(listsDir(), lists))
+            return reject(QStringLiteral("NotAvailable"), unavailable), QString();
+        const QStringList trusted{QStringLiteral("-o"), QStringLiteral("Dir::State::lists=") + lists + QLatin1Char('/'),
+                                  QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="), QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")};
+        int rc = 0;
+        const QStringList removed = simulatedRemovals(AptRunner::simulate(trusted + QStringList{QStringLiteral("install"), QStringLiteral("--"), extra.package} + extra.also, &rc));
+        if (!removed.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing %1 would remove %2, so RoninHub won't.").arg(shown, nameList(removed))), QString();
+        if (rc != 0)
+            return reject(QStringLiteral("NotAvailable"), unavailable), QString();
+        // what the person had stays theirs: Remove takes only what came now
+        QStringList added;
+        const QSet<QString> before = installedByArch(statusFile());
+        for (const QString &p : QStringList{extra.package} + extra.also)
+            if (!before.contains(p))
+                added << p;
+        return startJob(trusted + aptInstallArgs(extra.package) + extra.also, AptMode::Install,
+                        QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(shown), [extra, added] {
+                            if (!extra.app.isEmpty() && !added.isEmpty())
+                                writeLines(addedDir() + QLatin1Char('/') + extra.package, addedWith(extra.package) + added);
+                        });
+    });
+}
+
+QString HubService::removeExtra(const ExtraPackage &extra)
+{
+    return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
+        if (Busy())
+            return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+        QStringList mine;
+        const QSet<QString> now = installedByArch(statusFile());
+        for (const QString &p : addedWith(extra.package))
+            if (now.contains(p) && (p == extra.package || extra.also.contains(p)))
+                mine << p;
+        if (mine.isEmpty())
+            return reject(QStringLiteral("NotAnApp"), QStringLiteral("RoninHub didn't install %1, so it stays.").arg(extra.name)), QString();
+        const QStringList remove = QStringList{QStringLiteral("remove"), QStringLiteral("--")} + mine;
+        const QString sim = AptRunner::simulate(remove);
+        const RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
+        if (!verdict.allowed)
+            return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
+        QStringList others = simulatedRemovals(sim);
+        for (const QString &p : std::as_const(mine)) {
+            others.removeAll(p);
+            others.removeAll(p.section(QLatin1Char(':'), 0, 0));
+        }
+        if (!others.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Removing %1 would also remove %2, so RoninHub won't.").arg(extra.name, nameList(others))), QString();
+        return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove, QStringLiteral("Couldn't remove %1. Try again later.").arg(extra.name),
+                        [extra] { QFile::remove(addedDir() + QLatin1Char('/') + extra.package); });
+    });
+}
+
 QString HubService::InstallDeb(const QString &name)
 {
     touch();
@@ -722,21 +810,16 @@ QString HubService::InstallDeb(const QString &name)
     if (!m_catalog.debAppPackages().contains(name)) {
         // its maker's own .deb: where it comes from is the list's word, never the caller's
         const std::optional<VendorApp> vendor = vendorAppFor(name);
-        // A program a plugin needs: only those on RoninHub's own list, a file of the package that only root
-        // writes. Never from the environment, and what the plugin's author wrote never gets here.
-        if (!vendor && pluginNeedPackages(QStringLiteral(PLUGIN_NEEDS_FILE)).values().contains(name))
-            return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
-                if (Busy())
-                    return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-                int rc = 0;
-                const QStringList removed = simulatedRemovals(AptRunner::simulate({QStringLiteral("install"), QStringLiteral("--"), name}, &rc));
-                if (!removed.isEmpty())
-                    return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing %1 would remove %2, so RoninHub won't.").arg(name, nameList(removed))), QString();
-                if (rc != 0)
-                    return reject(QStringLiteral("NotAvailable"), QStringLiteral("%1 isn't available right now. Check for updates, then try again.").arg(name)), QString();
-                return startJob(aptInstallArgs(name), AptMode::Install,
-                                QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(name));
-            });
+        if (!vendor)
+            if (const std::optional<ExtraPackage> extra = extraPackageFor(name)) {
+                // what the system has already is not for a caller to touch: coreutils is there for a plugin's sake
+                const QSet<QString> here = installedByArch(statusFile());
+                const QStringList all = QStringList{extra->package} + extra->also;
+                if (std::any_of(all.begin(), all.end(), [&](const QString &p) { return !here.contains(p); }))
+                    return installExtra(*extra);
+                if (!extra->app.isEmpty())
+                    return reject(QStringLiteral("AlreadyInstalled"), QStringLiteral("%1 is already installed.").arg(extra->name)), QString();
+            }
         if (!vendor)
             return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
         return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
@@ -1189,6 +1272,9 @@ QString HubService::RemoveDeb(const QString &name)
         return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
     loadCatalog();
     const bool fromFile = QFileInfo::exists(filesDir() + QLatin1Char('/') + name);
+    if (!m_catalog.debAppPackages().contains(name) && !fromFile)
+        if (const std::optional<ExtraPackage> extra = extraPackageFor(name); extra && !extra->app.isEmpty())
+            return removeExtra(*extra);
     // a store app, a .deb installed from a file, or an app RoninOS preinstalls (the helper's own list)
     if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name) && !vendorAppFor(name))
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();

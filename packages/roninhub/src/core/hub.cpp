@@ -452,6 +452,8 @@ void Hub::refreshInstalled()
     m_installedFlatpaks = m_flatpak->installedApps();
     m_appImages = m_files ? m_files->appImages() : QList<InstalledAppImage>{};
     m_fileDebs = m_debs->installedFromFiles();
+    m_added = m_debs->addedPrograms();
+    m_byArch = m_debs->installedByArch();
     m_sources = m_debs->externalSources();
     const QSet<QString> appDebs = m_catalog.debAppPackages();
     m_installedDebs.clear();
@@ -604,8 +606,56 @@ const FlatpakAddon *Hub::addon(const QString &appId, const QString &addonId) con
     return nullptr;
 }
 
+// What goes with the .deb of an app (Steam): Debian packages of RoninHub's list. Nothing turns one on for
+// every game; its page has the line for each one's launch options.
+QVariantList Hub::programAddons(const QString &appId) const
+{
+    QVariantList out;
+    const AppEntry *e = m_catalog.find(appId);
+    const AppPackage *deb = e ? e->package(AppPackage::Deb) : nullptr;
+    if (!deb || !m_installedDebs.contains(deb->ref))
+        return out;
+    for (const ExtraPackage &p : m_extras) {
+        if (p.app != appId)
+            continue;
+        const auto job = m_jobs.value(p.package);
+        const QStringList all = QStringList{p.package} + p.also;
+        const bool installed = std::all_of(all.begin(), all.end(), [this](const QString &one) { return m_byArch.contains(one); });
+        out << QVariantMap{{QStringLiteral("id"), p.package}, {QStringLiteral("name"), p.name}, {QStringLiteral("summary"), p.summary},
+                           {QStringLiteral("installed"), installed},
+                           {QStringLiteral("automatic"), installed && !m_added.contains(p.package)},   // RoninOS's, or the person's own
+                           {QStringLiteral("launch"), p.launch}, {QStringLiteral("note"), p.note},
+                           {QStringLiteral("status"), job.first}, {QStringLiteral("percent"), job.second}};
+    }
+    return out;
+}
+
+void Hub::changeProgramAddon(const QString &appId, const QString &package, bool install)
+{
+    if (!jobStatus(package).isEmpty())   // a second click before the button goes
+        return;
+    for (const QVariant &v : programAddons(appId)) {
+        const QVariantMap a = v.toMap();
+        if (a.value(QStringLiteral("id")).toString() != package || a.value(QStringLiteral("installed")).toBool() == install
+            || (!install && a.value(QStringLiteral("automatic")).toBool()))
+            continue;
+        const QString name = a.value(QStringLiteral("name")).toString();
+        Pending job{package, [this, package, name, install] { return install ? m_debs->install(package, name) : m_debs->remove(package, name); },
+                    [this](bool) { refreshInstalled(); }, {}, {}, {}, {}};
+        if (install) {
+            job.doneTitle = QStringLiteral("%1 is installed").arg(name);
+            job.failTitle = QStringLiteral("Couldn't install %1").arg(name);
+            job.page = QStringLiteral("app");
+            job.app = appId;
+        }
+        enqueue(job);
+    }
+}
+
 void Hub::installAddon(const QString &appId, const QString &addonId)
 {
+    if (!jobStatus(addonId).isEmpty())   // a second click before the button goes
+        return;
     const FlatpakAddon *a = addon(appId, addonId);
     if (!a || a->installed)
         return;
@@ -663,6 +713,8 @@ void Hub::bringAddonsBack()
 
 void Hub::removeAddon(const QString &appId, const QString &addonId)
 {
+    if (!jobStatus(addonId).isEmpty())
+        return;
     const FlatpakAddon *a = addon(appId, addonId);
     if (!a || !a->installed || a->automatic)
         return;
@@ -936,6 +988,8 @@ QVariantMap Hub::app(const QString &id) const
 
 void Hub::install(const QString &id, const QString &kind)
 {
+    if (!jobStatus(id).isEmpty())   // a second click before the button goes
+        return;
     const AppEntry *e = m_catalog.find(id);
     if (!e || !e->package(kindFrom(kind)))
         return;

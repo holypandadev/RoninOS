@@ -39,7 +39,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   cmp packages/roninhub/data/removable-apps /usr/share/roninhub/removable-apps
   # the makers whose own .deb it installs, and their keys
   cmp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
-  cmp packages/roninhub/data/plugin-needs.json /usr/share/roninhub/plugin-needs.json
+  cmp packages/roninhub/data/extra-packages.json /usr/share/roninhub/extra-packages.json
   cmp packages/roninhub/data/keys/steam.gpg /usr/share/roninhub/keys/steam.gpg
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
@@ -496,10 +496,10 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_setup
   apt-get update -qq
   apt-get remove -y -qq socat >/dev/null 2>&1 || true
-  grep -q '"socat": "socat"' /usr/share/roninhub/plugin-needs.json
+  grep -q '"package": "socat"' /usr/share/roninhub/extra-packages.json
   j=$(hub InstallDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
   dpkg -s socat | grep -q '^Status: install ok installed'
-  ! grep -q cowsay /usr/share/roninhub/plugin-needs.json || false
+  ! grep -q cowsay /usr/share/roninhub/extra-packages.json || false
   run hub InstallDeb s cowsay
   [ "$status" -ne 0 ]
   ! dpkg -s cowsay 2>/dev/null | grep -q 'install ok installed' || false
@@ -512,9 +512,62 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   [ "$status" -ne 0 ]; [[ "$output" == *"Installing wtype would remove solo-tool"* ]]
   dpkg -s solo-tool | grep -q '^Status: install ok installed'
   # every one of them is a package Debian has
-  python3 -c 'import json; print("\n".join(sorted(set(json.load(open("/usr/share/roninhub/plugin-needs.json"))["packages"].values()))))' > "$WORK/needs"
+  python3 -c 'import json; print("\n".join(p["package"] for p in json.load(open("/usr/share/roninhub/extra-packages.json"))["plugins"]))' > "$WORK/needs"
   apt-cache pkgnames | sort > "$WORK/names"
   missing=$(comm -23 <(sort "$WORK/needs") "$WORK/names"); echo "not in Debian: $missing"; [ -z "$missing" ]
+  helper_teardown
+}
+
+# What goes with Steam's .deb (gamescope, vkBasalt), with real apt: the 64 and 32-bit ones in one go, never
+# from a source a .deb added, and only what RoninHub installed goes out again.
+@test "a Steam add-on comes from RoninOS or Debian alone, and goes out as it came" {
+  helper_setup
+  dpkg --print-foreign-architectures | grep -qx i386 || { dpkg --add-architecture i386; added_i386=1; }
+  for a in amd64 i386; do
+    chain_deb "$WORK/debs" vkbasalt 90.0
+    d=$(mktemp -d); dpkg-deb -R "$WORK/debs/vkbasalt_90.0_all.deb" "$d"; rm "$WORK/debs/vkbasalt_90.0_all.deb"
+    sed -i "s/^Architecture: .*/Architecture: $a\nMulti-Arch: same/" "$d/DEBIAN/control"
+    dpkg-deb --root-owner-group -b "$d" "$WORK/debs/vkbasalt_90.0_$a.deb" >/dev/null; rm -rf "$d"
+  done
+  chain_deb "$WORK/debs" gamescope 90.0
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261223-8 >/dev/null
+  # a source a .deb added has newer ones, and says it is RoninOS
+  other=$(mktemp -d); mkdir -p "$WORK/theirs-debs" "$WORK/theirs"
+  GNUPGHOME=$other gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Someone Else" ed25519 sign 1d
+  GNUPGHOME=$other gpg --batch --export > "$WORK/other.pgp"; chmod 644 "$WORK/other.pgp"
+  chain_deb "$WORK/theirs-debs" gamescope 99.0; chain_deb "$WORK/theirs-debs" vkbasalt 99.0
+  APT_SIGNING_KEY=$(GNUPGHOME=$other gpg --batch --armor --export-secret-keys) APT_PUBLISH="local:$WORK/theirs" tools/publish-apt.sh "$WORK/theirs-debs" batch-20261223-7 >/dev/null
+  (cd "$WORK/theirs" && exec python3 -m http.server 8771 >/dev/null 2>&1 3>&-) & echo $! > "$WORK/theirs.pid"
+  echo "deb [signed-by=$WORK/other.pgp] http://127.0.0.5:8771/latest/ ./" > /etc/apt/sources.list.d/theirs.list
+  sleep 1
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-cache policy gamescope | grep -q 'Candidate: 99.0'   # apt alone would take theirs
+  j=$(hub InstallDeb s vkbasalt | jobid); r=$(wait_job "$j"); echo "$r"; [[ "$r" == "true "* ]]
+  for a in amd64 i386; do [ "$(dpkg-query -W -f '${Status} ${Version}' "vkbasalt:$a")" = "install ok installed 90.0" ]; done
+  j=$(hub InstallDeb s gamescope | jobid); [[ $(wait_job "$j") == "true "* ]]
+  dpkg -s gamescope | grep -q '^Version: 90.0$'
+  # names apt would read as something else, and the 32-bit one on its own, are refused
+  for n in vkbasalt:i386 gamescope=99.0 gamescope/trixie gamescope+ gamescope- 'gamesc*'; do
+    run hub InstallDeb s "$n"; echo "$n: $output"; [ "$status" -ne 0 ]
+    [[ "$output" == *"is not a valid package name"* || "$output" == *"isn't a RoninOS app"* ]]
+  done
+  # out again, both halves
+  j=$(hub RemoveDeb s vkbasalt | jobid); [[ $(wait_job "$j") == "true "* ]]
+  ! dpkg-query -W -f '${Status}\n' vkbasalt:amd64 vkbasalt:i386 2>/dev/null | grep -q 'install ok installed' || false
+  j=$(hub RemoveDeb s gamescope | jobid); [[ $(wait_job "$j") == "true "* ]]
+  # the person's own stays
+  apt-get install -y -qq gamescope >/dev/null
+  run hub RemoveDeb s gamescope
+  echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"RoninHub didn't install gamescope, so it stays."* ]]
+  dpkg -s gamescope | grep -q '^Status: install ok installed'
+  # a list others can write, or that isn't right, has nobody on it
+  list=/usr/share/roninhub/extra-packages.json
+  chmod 666 $list; run hub InstallDeb s vkbasalt; chmod 644 $list; [ "$status" -ne 0 ]
+  cp $list "$WORK/list"; echo '{' > $list; run hub InstallDeb s vkbasalt; cat "$WORK/list" > $list; [ "$status" -ne 0 ]
+  mv $list $list.away; ln -s "$WORK/list" $list; run hub InstallDeb s vkbasalt; rm $list; mv $list.away $list; [ "$status" -ne 0 ]
+  ! dpkg-query -W -f '${Status}\n' vkbasalt 2>/dev/null | grep -q 'install ok installed' || false
+  apt-get remove -y -qq gamescope >/dev/null
+  [ -z "${added_i386:-}" ] || dpkg --remove-architecture i386
   helper_teardown
 }
 

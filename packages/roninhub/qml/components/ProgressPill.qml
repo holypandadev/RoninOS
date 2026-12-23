@@ -25,6 +25,8 @@ Rectangle {
         font.pixelSize: root.fontSize
         font.weight: Font.DemiBold
     }
+    // a second click on the button it took the place of stays here, and doesn't open the app's page
+    MouseArea { anchors.fill: parent }
     Label { color: Theme.text }
     Rectangle {
         objectName: "progressFill"

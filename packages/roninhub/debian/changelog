@@ -19,6 +19,13 @@ roninhub (0.1.34) trixie; urgency=medium
     capture and Proton-GE for Steam no longer need a terminal. RoninHub
     picks the version the app takes, turns it on in that app, and brings it
     back when an update moves the app to a newer platform.
+  * Steam's .deb has its add-ons too: gamescope and vkBasalt (with its
+    32-bit half) install and go in one click, from Debian and RoninOS only,
+    and MangoHud shows as included. Each one gives the line to put in a
+    game's launch options, with a button that copies it; nothing is turned
+    on for every game. What was already on the PC is never removed.
+  * Clicking Install twice no longer starts a second installation.
+  * An app opened from another app's page starts at the top.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:56:04 -0400
 

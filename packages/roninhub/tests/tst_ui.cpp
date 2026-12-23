@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QScopeGuard>
 #include <QtTest>
+#include <QRegularExpression>
+#include <QClipboard>
 #include <cmath>
 
 #include "fakes.h"
@@ -38,6 +40,7 @@ class TstUi : public QObject
     SystemInfo *system = nullptr;
     Extras *extras = nullptr;
     SystemReading reading;   // what "About this System" reads; set before open()
+    bool withSteam = false;    // the one with Steam
     bool withAddons = false;   // the catalogue with Lutris and MangoHud; set before open()
     QTemporaryDir *home = nullptr;
     QString welcomeFile;   // set before open() to have a first run with the welcome
@@ -47,7 +50,9 @@ class TstUi : public QObject
     {
         debs = new FakeDebs;
         fp = new FakeFlatpak;
-        hub = new Hub(fp, debs, [emptyCatalogue, addons = withAddons](Catalog &c) {
+        hub = new Hub(fp, debs, [emptyCatalogue, addons = withAddons, steam = withSteam](Catalog &c) {
+            if (steam)
+                return c.load({FIXTURES "/catalog/search"}, {});
             if (addons)
                 return c.load({FIXTURES "/addons"}, {});
             return emptyCatalogue ? c.load({}, {}) : c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos"});
@@ -75,7 +80,7 @@ class TstUi : public QObject
             hub->setWelcomeState(welcomeFile);
         diskHelper = new FakeDiskHelper;
         system = new SystemInfo([r = reading] { return r; });
-        qputenv("RONINHUB_PLUGIN_NEEDS", SHIPPED_DATA "/plugin-needs.json");
+        qputenv("RONINHUB_EXTRA_PACKAGES", SHIPPED_DATA "/extra-packages.json");
         extras = new Extras(cmd, desktop, home->path(), home->path() + "/cache", [](const QString &what, std::function<void(const QByteArray &)> done) {
             QFile f(QStringLiteral(FIXTURES "/extras/") + what + ".json");
             done(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray());
@@ -199,7 +204,7 @@ private slots:
     void cleanup()
     {
         welcomeFile.clear();
-        withAddons = false;
+        withAddons = withSteam = false;
         delete engine;
         delete hub;
         engine = nullptr;
@@ -451,6 +456,78 @@ private slots:
         fp->installedList.clear();
         hub->load();
         QTRY_VERIFY(!shown(find("addons")));
+    }
+
+    // The same section for Steam's .deb: MangoHud is there already, and each one's line for a game can be copied.
+    void steams_deb_page_has_addons_with_a_line_to_copy()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        withSteam = true;
+        open(false);
+        debs->installedList.insert("steam-launcher", "1:1.0.0.87");
+        debs->archList = {"mangohud"};
+        hub->load();
+        showApp("com.valvesoftware.Steam");
+        QTRY_VERIFY(find("addon-gamescope") && shown(find("addon-gamescope")));
+        const auto button = [this](const char *id) { return findIn(find(QStringLiteral("addon-") + id), "addonButton"); };
+        const auto line = [this](const char *id) { return findIn(find(QStringLiteral("addon-") + id), "addonLaunch"); };
+        QVERIFY(shownTexts().contains("Included"));
+        QVERIFY(!shown(button("mangohud")) && shown(line("mangohud")));
+        QVERIFY(shown(button("gamescope")) && !shown(line("gamescope")));
+        QVERIFY(shownTexts().contains("With an Nvidia card, some games have problems in it."));
+        QVERIFY(QMetaObject::invokeMethod(button("vkbasalt"), "clicked"));
+        QCOMPARE(debs->calls, QStringList("install vkbasalt"));
+        debs->archList << "vkbasalt" << "vkbasalt:i386" << "gamescope";
+        debs->addedList.insert("vkbasalt", {"vkbasalt", "vkbasalt:i386"});
+        debs->jobs.last()->finish(true, {});
+        QTRY_VERIFY(shown(line("vkbasalt")));
+        QCOMPARE(button("vkbasalt")->property("text").toString(), QStringLiteral("Remove"));
+        QVERIFY(!shown(button("gamescope")));   // the person's own: not RoninHub's to take
+        QVERIFY(QMetaObject::invokeMethod(findIn(line("vkbasalt"), "copyButton"), "clicked"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("ENABLE_VKBASALT=1 %command%"));
+        QCOMPARE(findIn(line("vkbasalt"), "copyButton")->property("text").toString(), QStringLiteral("Copied"));
+        QVERIFY(QMetaObject::invokeMethod(findIn(line("gamescope"), "copyButton"), "clicked"));
+        const QString copied = QGuiApplication::clipboard()->text();
+        QVERIFY2(QRegularExpression("^gamescope -W [1-9]\\d+ -H [1-9]\\d+ -f -- %command%$").match(copied).hasMatch(), qPrintable(copied));
+    }
+
+    // Ctrl K opens an app from another app's page: it starts at the top, not where the other was left.
+    void another_apps_page_starts_at_the_top()
+    {
+        withSteam = true;
+        open(false);
+        showApp("com.valvesoftware.Steam");
+        QQuickItem *page = find("appPage");
+        QVERIFY(page);
+        page->setProperty("contentY", 300);
+        QCOMPARE(page->property("contentY").toReal(), 300.0);
+        showApp("ai.local.App");
+        QTRY_COMPARE(page->property("contentY").toReal(), 0.0);
+    }
+
+    // A click on an app's card opens its page and installs nothing; two on its button make one job.
+    void a_card_doesnt_install_and_two_clicks_are_one_job()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("discover"));
+        QCoreApplication::processEvents();
+        QQuickItem *card = nullptr;
+        for (QQuickItem *row : items())
+            if (row->objectName() == QLatin1String("appTile") && shown(row) && row->property("appId").toString() == "org.kde.krita")
+                card = row;
+        QVERIFY(card);
+        QQuickItem *button = findIn(card, "tileButton");
+        const auto at = [](QQuickItem *i, qreal x) { return i->mapToScene(QPointF(x, i->height() / 2)).toPoint(); };
+        const QPoint install = at(button, button->width() / 2), side = at(card, 24);
+        QTest::mouseClick(window, Qt::LeftButton, {}, install);
+        QTest::mouseClick(window, Qt::LeftButton, {}, install);
+        const int installs = fp->calls.filter("install ").size() + debs->calls.filter("install ").size();
+        QCOMPARE(installs, 1);
+        QCOMPARE(window->property("page").toString(), QStringLiteral("discover"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, side);
+        QTRY_VERIFY(window->property("page").toString() != QStringLiteral("discover"));
+        QCOMPARE(fp->calls.filter("install ").size() + debs->calls.filter("install ").size(), installs);
     }
 
     // Plugins & Themes: what runs here, a warning before a stranger's plugin, and colours in one click.

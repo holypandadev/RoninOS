@@ -65,7 +65,7 @@ private slots:
     {
         home = new QTemporaryDir;
         put(dms("settings.json"), "{\"currentThemeName\":\"dynamic\",\"keep\":7}");
-        qputenv("RONINHUB_PLUGIN_NEEDS", SHIPPED_DATA "/plugin-needs.json");
+        qputenv("RONINHUB_EXTRA_PACKAGES", SHIPPED_DATA "/extra-packages.json");
         packages = {"wl-mirror"};
         brought.clear();
         order.clear();
