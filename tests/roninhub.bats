@@ -1543,6 +1543,42 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   [ -z "$(ls -A /var/lib/roninhub/spool)" ]
 }
 
+# <package> <version> <control lines> <file>: an empty package
+tiny_deb() {
+  local d; d=$(mktemp -d); mkdir "$d/DEBIAN"
+  printf 'Package: %s\nVersion: %s\nArchitecture: amd64\nMaintainer: Maker <m@example.org>\n%bDescription: test\n test\n' "$1" "$2" "$3" > "$d/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$d" "$4" >/dev/null
+}
+
+@test "what an app recommends and goes up a version stays automatic, or the person's own, as it was (review 23 Dec)" {
+  helper_setup; vendor_repo
+  vendor_deb 1.0 'Recommends: autolib (>= 2), handlib (>= 2)\n'
+  for p in autolib handlib; do
+    tiny_deb $p 1 '' "$WORK/$p.deb"; dpkg -i "$WORK/$p.deb" >/dev/null
+    tiny_deb $p 2 '' "$WORK/v/site/pool/${p}_2_amd64.deb"
+  done
+  apt-mark auto autolib; apt-mark manual handlib; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ "$(dpkg-query -W -f '${Version}' autolib)" = 2 ]
+  [ "$(dpkg-query -W -f '${Version}' handlib)" = 2 ]
+  [ "$(apt-mark showauto autolib handlib)" = autolib ]
+}
+
+@test "an app whose extras can't live with what is installed goes in without them, and RoninHub says that, not that they couldn't be downloaded" {
+  helper_setup; vendor_repo
+  vendor_deb 1.0 'Recommends: maker-libs\n'
+  # only the maker's source has it, known once the app is in
+  tiny_deb maker-libs 1 '' "$WORK/v/site/pool/maker-libs_1_amd64.deb"; vendor_publish
+  tiny_deb solo-tool 1 'Conflicts: maker-libs\n' "$WORK/solo.deb"; dpkg -i "$WORK/solo.deb" >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"
+  [ "$r" = "true maker-app is installed, without some extra software it recommends, because that doesn't get along with what you already have." ]
+  dpkg -s maker-app | grep -q '^Status: install ok installed'
+  dpkg -s solo-tool | grep -q '^Status: install ok installed'
+  not_installed maker-libs
+}
+
 @test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {
   helper_setup; vendor_repo
   # whatever the system allows, RoninHub takes nothing unsigned
