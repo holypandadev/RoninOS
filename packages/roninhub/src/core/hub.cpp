@@ -226,6 +226,10 @@ Hub::~Hub()
 {
     if (m_loadWatcher)
         m_loadWatcher->waitForFinished();
+    if (m_addonWatcher)
+        m_addonWatcher->waitForFinished();
+    for (auto *w : std::as_const(m_bringing))
+        w->waitForFinished();
     // The update lists may still be loading on a worker thread that uses the backends.
     if (m_updatesWatcher && m_updatesWatcher->isRunning() && m_files)
         m_files->cancelChecks();
@@ -495,6 +499,182 @@ void Hub::refreshInstalled()
     }
     emit installedChanged();
     bump();
+    updateAddons();
+}
+
+namespace {
+// These do nothing in an app until it is told to use them; Flatpak keeps that per app.
+QString addonSwitch(const QString &addonId)
+{
+    static const QHash<QString, QString> all{{QStringLiteral("org.freedesktop.Platform.VulkanLayer.MangoHud"), QStringLiteral("MANGOHUD")},
+                                             {QStringLiteral("org.freedesktop.Platform.VulkanLayer.vkBasalt"), QStringLiteral("ENABLE_VKBASALT")},
+                                             {QStringLiteral("org.freedesktop.Platform.VulkanLayer.OBSVkCapture"), QStringLiteral("OBS_VKCAPTURE")}};
+    return all.value(addonId);
+}
+
+// The runtime's are shared by every app on it: one is this app's only when it is on here.
+QList<FlatpakAddon> addonsInUse(const IFlatpak *fp, const InstalledFlatpak &app, bool games)
+{
+    QList<FlatpakAddon> all = fp->addons(app, games);
+    for (FlatpakAddon &a : all) {
+        a.present = a.installed;
+        const QString name = addonSwitch(a.id);
+        a.wanted = !name.isEmpty() && fp->appVariable(app.id, name) == QLatin1String("1");
+        a.installed = a.present && (a.wanted || a.automatic || name.isEmpty());
+    }
+    return all;
+}
+} // namespace
+
+void Hub::readAddons(const QString &appId)
+{
+    if (appId == m_addonsWanted)
+        return;
+    m_addonsWanted = appId;
+    updateAddons();
+}
+
+// Again after everything installed or removed: an app's update can ask for another version of them.
+void Hub::updateAddons()
+{
+    if (m_addonWatcher && m_addonWatcher->isRunning()) {
+        m_addonsAgain = true;
+        return;
+    }
+    const auto app = std::find_if(m_installedFlatpaks.begin(), m_installedFlatpaks.end(),
+                                  [this](const InstalledFlatpak &f) { return f.id == m_addonsWanted && f.available; });
+    if (app == m_installedFlatpaks.end()) {
+        if (!m_addons.isEmpty()) {
+            m_addons.clear();
+            m_addonsOf.clear();
+            bump();
+        }
+        return;
+    }
+    if (!m_addonWatcher) {
+        m_addonWatcher = new QFutureWatcher<QList<FlatpakAddon>>(this);
+        connect(m_addonWatcher, &QFutureWatcher<QList<FlatpakAddon>>::finished, this, [this] {
+            if (m_addonsReading == m_addonsWanted) {
+                m_addonsOf = m_addonsReading;
+                m_addons = m_addonWatcher->result();
+                bump();
+            }
+            if (std::exchange(m_addonsAgain, false))
+                updateAddons();
+        });
+    }
+    m_addonsReading = app->id;
+    const AppEntry *e = m_catalog.find(app->id);
+    const bool games = e && e->storeCategories.contains(QStringLiteral("Games"));
+    m_addonWatcher->setFuture(QtConcurrent::run([fp = m_flatpak, installed = *app, games] { return addonsInUse(fp, installed, games); }));
+}
+
+QString Hub::addonName(const QString &addonId) const { return m_catalog.addons().value(addonId).name; }
+
+QVariantList Hub::addons(const QString &appId) const
+{
+    QVariantList out;
+    if (appId != m_addonsOf)
+        return out;
+    for (const FlatpakAddon &a : m_addons) {
+        const AddonText text = m_catalog.addons().value(a.id);
+        if (text.name.isEmpty())   // drivers, translations, debug files: Flatpak's own business
+            continue;
+        const auto job = m_jobs.value(a.id);
+        out << QVariantMap{{QStringLiteral("id"), a.id},
+                           {QStringLiteral("name"), text.name},
+                           {QStringLiteral("summary"), text.summary},
+                           {QStringLiteral("installed"), a.installed},
+                           {QStringLiteral("automatic"), a.automatic},
+                           {QStringLiteral("status"), job.first},
+                           {QStringLiteral("percent"), job.second}};
+    }
+    std::stable_sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("name")).toString().localeAwareCompare(b.toMap().value(QStringLiteral("name")).toString()) < 0;
+    });
+    return out;
+}
+
+const FlatpakAddon *Hub::addon(const QString &appId, const QString &addonId) const
+{
+    if (appId == m_addonsOf && !addonName(addonId).isEmpty() && m_jobs.value(addonId).first.isEmpty())
+        for (const FlatpakAddon &a : m_addons)
+            if (a.id == addonId)
+                return &a;
+    return nullptr;
+}
+
+void Hub::installAddon(const QString &appId, const QString &addonId)
+{
+    const FlatpakAddon *a = addon(appId, addonId);
+    if (!a || a->installed)
+        return;
+    const QString name = addonName(addonId), variable = addonSwitch(addonId);
+    if (a->present) {   // another app brought it
+        m_flatpak->setAppVariable(appId, variable, QStringLiteral("1"));
+        refreshInstalled();
+        return;
+    }
+    // always on the main disk: every app finds it there, one on another disk too
+    Pending job{addonId, [this, a = *a, name] { return m_flatpak->install(a.ref, a.remote, name, {}); }, [this, appId, variable](bool ok) {
+        if (ok && !variable.isEmpty())
+            m_flatpak->setAppVariable(appId, variable, QStringLiteral("1"));
+        refreshInstalled();
+    }, {}, {}, {}, {}};
+    job.doneTitle = QStringLiteral("%1 is installed").arg(name);
+    job.failTitle = QStringLiteral("Couldn't install %1").arg(name);
+    job.page = QStringLiteral("app");
+    job.app = appId;
+    enqueue(job);
+}
+
+// An updated app can move to a newer platform, which takes another version of its add-ons: the ones it
+// was using come again by themselves.
+void Hub::bringAddonsBack()
+{
+    QList<InstalledFlatpak> apps;
+    for (const InstalledFlatpak &f : std::as_const(m_installedFlatpaks))
+        for (const char *id : {"MangoHud", "vkBasalt", "OBSVkCapture"})
+            if (f.available && m_flatpak->appVariable(f.id, addonSwitch(QStringLiteral("org.freedesktop.Platform.VulkanLayer.") + QLatin1String(id))) == QLatin1String("1")) {
+                apps << f;
+                break;
+            }
+    if (apps.isEmpty())
+        return;
+    auto *watcher = new QFutureWatcher<QList<FlatpakAddon>>(this);
+    m_bringing << watcher;
+    connect(watcher, &QFutureWatcher<QList<FlatpakAddon>>::finished, this, [this, watcher] {
+        QStringList asked;
+        for (const FlatpakAddon &a : watcher->result())
+            if (a.wanted && !a.present && !asked.contains(a.ref)) {
+                asked << a.ref;
+                enqueue({a.id, [this, a] { return m_flatpak->install(a.ref, a.remote, addonName(a.id), {}); }, [this](bool) { refreshInstalled(); }, {}, {}, {}, {}});
+            }
+        m_bringing.removeOne(watcher);
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run([fp = m_flatpak, apps] {
+        QList<FlatpakAddon> all;
+        for (const InstalledFlatpak &f : apps)
+            all << addonsInUse(fp, f, true);
+        return all;
+    }));
+}
+
+void Hub::removeAddon(const QString &appId, const QString &addonId)
+{
+    const FlatpakAddon *a = addon(appId, addonId);
+    if (!a || !a->installed || a->automatic)
+        return;
+    if (const QString variable = addonSwitch(addonId); !variable.isEmpty()) {
+        m_flatpak->setAppVariable(appId, variable, {});
+        if (std::any_of(m_installedFlatpaks.begin(), m_installedFlatpaks.end(),
+                        [&](const InstalledFlatpak &f) { return m_flatpak->appVariable(f.id, variable) == QLatin1String("1"); })) {
+            refreshInstalled();   // another app still uses it
+            return;
+        }
+    }
+    enqueue({addonId, [this, a = *a, name = addonName(addonId)] { return m_flatpak->remove(a.ref, name); }, [this](bool) { refreshInstalled(); }});
 }
 
 void Hub::installPrograms(const QStringList &packages, std::function<void(bool ok)> done)
@@ -1379,6 +1559,8 @@ void Hub::runChoice(const Choice &choice)
         m_systemJobRows.clear();
         m_runKeys.clear();
         refreshUpdateList();
+        if (apps)
+            bringAddonsBack();
         // a system batch says so with its own restart notice
         if (!system && apps)
             announce(*appsOk ? QStringLiteral("Your apps are updated") : QStringLiteral("Couldn't update all your apps"),

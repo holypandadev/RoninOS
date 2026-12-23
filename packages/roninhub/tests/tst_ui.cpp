@@ -38,6 +38,7 @@ class TstUi : public QObject
     SystemInfo *system = nullptr;
     Extras *extras = nullptr;
     SystemReading reading;   // what "About this System" reads; set before open()
+    bool withAddons = false;   // the catalogue with Lutris and MangoHud; set before open()
     QTemporaryDir *home = nullptr;
     QString welcomeFile;   // set before open() to have a first run with the welcome
     QTemporaryDir welcomeDir;
@@ -46,7 +47,9 @@ class TstUi : public QObject
     {
         debs = new FakeDebs;
         fp = new FakeFlatpak;
-        hub = new Hub(fp, debs, [emptyCatalogue](Catalog &c) {
+        hub = new Hub(fp, debs, [emptyCatalogue, addons = withAddons](Catalog &c) {
+            if (addons)
+                return c.load({FIXTURES "/addons"}, {});
             return emptyCatalogue ? c.load({}, {}) : c.load({FIXTURES "/catalog/flatpak"}, {FIXTURES "/catalog/roninos"});
         });
         files = new FakeFiles;
@@ -196,6 +199,7 @@ private slots:
     void cleanup()
     {
         welcomeFile.clear();
+        withAddons = false;
         delete engine;
         delete hub;
         engine = nullptr;
@@ -392,6 +396,61 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!find("searchField") || !shown(find("searchField")));
         QCOMPARE(window->property("page").toString(), QStringLiteral("drivers"));
+    }
+
+    // Owner, 23 Dec: MangoHud and the like needed a terminal. A game launcher's page lists the add-ons that
+    // work with it; driver files and the like, which have no name in the catalogue, are left out.
+    void app_page_installs_and_removes_addons()
+    {
+        withAddons = true;
+        open(false);
+        fp->installedList << InstalledFlatpak{"net.lutris.Lutris", "app/net.lutris.Lutris/x86_64/stable", "flathub", "0.5"};
+        const QString id = "org.freedesktop.Platform.VulkanLayer.MangoHud", ref = "runtime/" + id + "/x86_64/26.08";
+        fp->addonList = {{id, ref, "flathub", false, false}, {"org.freedesktop.Platform.GL.x", "runtime/org.freedesktop.Platform.GL.x/x86_64/1.4", "flathub", false, false}};
+        hub->load();
+        showApp("net.lutris.Lutris");
+        QTRY_VERIFY(find("addon-" + id) && shown(find("addon-" + id)));
+        QVERIFY(shown(find("addons")));
+        QCOMPARE(hub->addons("net.lutris.Lutris").size(), 1);
+        QQuickItem *button = findIn(find("addon-" + id), "addonButton");
+        QCOMPARE(button->property("text").toString(), QStringLiteral("Install"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY2(fp->calls.contains("install " + ref), qPrintable(fp->calls.join(", ")));
+        QCoreApplication::processEvents();
+        QVERIFY(!shown(button));   // its progress is there instead
+        fp->addonList[0].installed = true;
+        fp->jobs.last()->finish(true, {});
+        QTRY_COMPARE(button->property("text").toString(), QStringLiteral("Remove"));
+        QTRY_VERIFY(shown(button));
+        QCOMPARE(fp->variables, QStringList("net.lutris.Lutris MANGOHUD=1"));   // on at once: nothing to write anywhere
+        // another app on the same platform: there already, so it is only turned on, and stays when one lets go
+        fp->installedList << InstalledFlatpak{"org.example.Game", "app/org.example.Game/x86_64/stable", "flathub", "1"};
+        fp->setAppVariable("org.example.Game", "MANGOHUD", "1");
+        hub->load();
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_COMPARE(button->property("text").toString(), QStringLiteral("Install"));
+        QVERIFY(!fp->calls.contains("remove " + ref));
+        QCOMPARE(fp->variables, QStringList("org.example.Game MANGOHUD=1"));
+        const auto installs = fp->calls.count("install " + ref);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_COMPARE(button->property("text").toString(), QStringLiteral("Remove"));
+        QCOMPARE(fp->calls.count("install " + ref), installs);
+        fp->setAppVariable("org.example.Game", "MANGOHUD", {});
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(fp->calls.contains("remove " + ref));
+        QCOMPARE(fp->variables, QStringList());
+        fp->jobs.last()->finish(true, {});
+        // one that comes with the app isn't removed on its own
+        fp->addonList[0].automatic = true;
+        hub->load();
+        QTRY_VERIFY(shownTexts().contains("Included"));
+        const auto before = fp->calls.size();
+        hub->removeAddon("net.lutris.Lutris", id);
+        QCOMPARE(fp->calls.size(), before);
+        // an app that isn't installed has none to offer
+        fp->installedList.clear();
+        hub->load();
+        QTRY_VERIFY(!shown(find("addons")));
     }
 
     // Plugins & Themes: what runs here, a warning before a stranger's plugin, and colours in one click.

@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 
+#include "addons.h"
 #include "flatpakbackend.h"
 #include "aptsources.h"
 #include "job.h"
@@ -18,6 +19,12 @@ struct IFlatpak {
     // disk: the Flatpak installation on another disk (appsTarget().disk); empty: the main disk
     virtual Job *install(const QString &ref, const QString &remote, const QString &name, const QString &disk) = 0;
     virtual AppsTarget appsTarget() const { return {}; }  // where new apps go
+    // The add-ons that work with an installed app, each in the version it needs. games: a game launcher,
+    // which takes its runtime's too. Reads the remotes' lists, so it runs off the UI thread.
+    virtual QList<FlatpakAddon> addons(const InstalledFlatpak &app, bool games) const { Q_UNUSED(app) Q_UNUSED(games) return {}; }
+    // One of an app's environment variables, in the person's own settings for it; an empty value takes it out.
+    virtual QString appVariable(const QString &appId, const QString &name) const { Q_UNUSED(appId) Q_UNUSED(name) return {}; }
+    virtual void setAppVariable(const QString &appId, const QString &name, const QString &value) { Q_UNUSED(appId) Q_UNUSED(name) Q_UNUSED(value) }
     virtual Job *remove(const QString &ref, const QString &name) = 0;
     virtual Job *updateAll() = 0;
     virtual Job *update(const QString &ref, bool user, const QString &disk) = 0;  // one app, in its own installation

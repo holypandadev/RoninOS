@@ -159,6 +159,14 @@ public:
     Q_INVOKABLE QVariantMap app(const QString &id) const;
     Q_INVOKABLE void install(const QString &id, const QString &kind);
     Q_INVOKABLE void remove(const QString &id, const QString &kind);
+    // Programs a plugin needs, one after another behind what RoninHub is doing.
+    void installPrograms(const QStringList &packages, std::function<void(bool ok)> done);
+    QSet<QString> installedPackages() const;
+    // An installed Flatpak app's add-ons: readAddons() looks them up in the background, then revision changes.
+    Q_INVOKABLE void readAddons(const QString &appId);
+    Q_INVOKABLE QVariantList addons(const QString &appId) const;
+    Q_INVOKABLE void installAddon(const QString &appId, const QString &addonId);
+    Q_INVOKABLE void removeAddon(const QString &appId, const QString &addonId);
     // False for a .deb that is part of RoninOS (the protected list): Library offers no Remove for it.
     Q_INVOKABLE bool removable(const QString &id, const QString &kind) const;
     // What the remove question says: {"keeps": what stays, "open": the app is running}.
@@ -184,9 +192,6 @@ public:
     // loop running; call before the program exits.
     // At most `ms`, then the network checks are told to stop.
     void settle(int ms = 120000);
-    // Programs a plugin needs, one after another behind what RoninHub is doing.
-    void installPrograms(const QStringList &packages, std::function<void(bool ok)> done);
-    QSet<QString> installedPackages() const;
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
     // A running job that reports nothing for this long is stopped, so the queue goes on (tests shorten it).
     void setStallTimeout(int ms) { m_stallMs = ms; }
@@ -340,6 +345,15 @@ private:
     int m_revision = 0;
     void bump();
     QList<InstalledFlatpak> m_installedFlatpaks;
+    void updateAddons();
+    void bringAddonsBack();
+    const FlatpakAddon *addon(const QString &appId, const QString &addonId) const;
+    QString addonName(const QString &addonId) const;
+    QFutureWatcher<QList<FlatpakAddon>> *m_addonWatcher = nullptr;
+    QString m_addonsWanted, m_addonsReading, m_addonsOf;   // the app asked for, being read, and read
+    bool m_addonsAgain = false;                            // something was installed or removed meanwhile
+    QList<FlatpakAddon> m_addons;
+    QList<QFutureWatcher<QList<FlatpakAddon>> *> m_bringing;
     QStringList m_installedSeen;   // installedNow() at the last refresh
     QHash<QString, QString> m_installedDebs;  // store apps only
     QList<UpgradeInfo> m_upgrades;
