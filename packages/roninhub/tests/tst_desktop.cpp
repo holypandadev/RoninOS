@@ -740,7 +740,7 @@ private slots:
         for (const char *name : {"hyprctl", "dms", "gsettings"}) {
             QFile f(bin.filePath(name));
             QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("#!/bin/sh\nsleep 3\n");
+            f.write("#!/bin/sh\nsleep 4\n");
             f.close();
             f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         }
@@ -755,7 +755,8 @@ private slots:
         d.openAdvanced();
         const qint64 took = t.elapsed();
         qputenv("PATH", path);
-        QVERIFY2(took < 1000, qPrintable(QString::number(took)));
+        // less than one of them takes; a busy PC took 1 to 3 s for the three without waiting (23 Dec)
+        QVERIFY2(took < 3500, qPrintable(QString::number(took)));
         QVERIFY(d.dynamicTiling());
     }
 
