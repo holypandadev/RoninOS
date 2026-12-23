@@ -412,6 +412,32 @@ Dir::Cache::srcpkgcache "";
 )").arg(dir);
 }
 
+QString ownSourcesAptConfig(const QString &dir)
+{
+    // without the hooks: they would date all of the system's lists as just checked
+    return QStringLiteral(R"(#clear APT::Update::Pre-Invoke;
+#clear APT::Update::Post-Invoke;
+#clear APT::Update::Post-Invoke-Success;
+APT::Get::List-Cleanup "false";
+Dir::Etc::SourceList "/dev/null";
+Dir::Etc::SourceParts "%1/sources";
+)").arg(dir);
+}
+
+QStringList simulatedVersions(const QString &simulation, const QString &package)
+{
+    // Inst name[:arch] [old version] (version origin... [arch]) ...
+    static const QRegularExpression inst(QStringLiteral("^Inst ([^\\s:]+)(?::\\S+)? (?:\\[[^\\]]*\\] )?\\((\\S+) .*?\\[([a-z0-9-]+)\\]\\)"),
+                                         QRegularExpression::MultilineOption);
+    QStringList out;
+    for (auto it = inst.globalMatch(simulation); it.hasNext();) {
+        const auto m = it.next();
+        if (m.captured(1) != package)
+            out << m.captured(1) + (m.captured(3) == QLatin1String("all") ? QString() : QLatin1Char(':') + m.captured(3)) + QLatin1Char('=') + m.captured(2);
+    }
+    return out;
+}
+
 QString vendorSourceLine(const VendorApp &app)
 {
     return QStringLiteral("deb [arch=amd64 signed-by=%1] %2 %3 %4\n").arg(app.keyring, app.url, app.suite, app.component);

@@ -138,7 +138,10 @@ FileInfo inspectDeb(const QString &path, int timeoutMs)
         info.error = QStringLiteral("A newer version of %1 (%2) is already installed.").arg(info.name.isEmpty() ? info.id : info.name, installed);
         return info;
     }
-    info.pullsIn = simulatedInstalls(sim, info.id);
+    // The helper takes what its maker recommends too, unless that would take something else away.
+    const QString full = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--install-recommends"),
+                                                         QStringLiteral("--"), deb}, timeoutMs, kSimulationCap, &rc, true);
+    info.pullsIn = simulatedInstalls(rc == 0 && simulatedRemovals(full) == info.replaces ? full : sim, info.id);
     return info;
 }
 

@@ -112,5 +112,9 @@ QString copyFailureMessage(int error);
 // system's: `dir` holds everything of it. The configuration apt runs with (-c), and that one source.
 QString vendorAptConfig(const QString &dir);
 QString vendorSourceLine(const VendorApp &app);
+// The configuration that reads only the sources in `dir`/sources into the system's lists, for apt -c.
+QString ownSourcesAptConfig(const QString &dir);
+// What an `apt-get -s install` run would install, "name:arch=version" each, without `package`.
+QStringList simulatedVersions(const QString &simulation, const QString &package);
 // Why it couldn't be fetched, from apt's output.
 QString vendorFailure(const QString &output, const VendorApp &app);

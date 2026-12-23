@@ -1387,7 +1387,7 @@ private slots:
         QVERIFY2(runs[0].endsWith(conf + "update"), qPrintable(runs[0]));
         QVERIFY2(runs[1].endsWith(conf + "download steam-launcher"), qPrintable(runs[1]));
         QVERIFY2(runs[2].startsWith("-s ") && runs[2].contains(state.path() + "/spool/"), qPrintable(runs[2]));
-        QVERIFY2(runs[3].contains("-y -o Dpkg::Options::=--force-confmiss install --no-remove -- " + state.path() + "/spool/"), qPrintable(runs[3]));
+        QVERIFY2(runs[3].contains("-y -o Dpkg::Options::=--force-confmiss install --no-remove --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[3]));
         QFile seen(state.path() + "/seen.list");
         QVERIFY(seen.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(seen.readAll()),

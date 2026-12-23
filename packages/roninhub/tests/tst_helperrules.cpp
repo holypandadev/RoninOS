@@ -86,6 +86,21 @@ private slots:
         QVERIFY(greetdWithAutologin("", "ana\n", true).isNull());  // '$' alone allowed a last newline
     }
 
+    // lines of a real `apt-get -s install --install-recommends` of Valve's Steam (23 Dec)
+    void what_a_simulation_installs()
+    {
+        const QString sim = "NOTE: This is only a simulation!\n"
+                            "Inst steam-launcher (1:1.0.0.87 Steam launcher:repo.steampowered.com [all])\n"
+                            "Inst libgpg-error-l10n (1.51-4 Debian:13.8/stable [all])\n"
+                            "Inst libegl-mesa0:i386 (26.1.6-1~bpo13+1 Debian Backports:stable-backports, RoninOS:trixie [i386])\n"
+                            "Inst steam-libs-i386:i386 [1:1.0.0.83~ds-3] (1:1.0.0.87 Steam launcher:repo.steampowered.com [i386])\n"
+                            "Inst steam-libs-amd64 (1:1.0.0.87 Steam launcher:repo.steampowered.com [amd64]) []\n"
+                            "Conf steam-libs-amd64 (1:1.0.0.87 Steam launcher:repo.steampowered.com [amd64])\n";
+        QCOMPARE(simulatedVersions(sim, "steam-launcher"),
+                 (QStringList{"libgpg-error-l10n=1.51-4", "libegl-mesa0:i386=26.1.6-1~bpo13+1", "steam-libs-i386:i386=1:1.0.0.87",
+                              "steam-libs-amd64:amd64=1:1.0.0.87"}));
+    }
+
     void rejects_hostile_names()
     {
         for (const QString &n : {QStringLiteral("-o=APT::x"), QStringLiteral("foo;rm"), QStringLiteral("../x"), QStringLiteral("Foo"),
