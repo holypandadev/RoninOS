@@ -369,6 +369,9 @@ EOS
     grep -q 'apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*update' "$CALLS"
     grep -q "apt-get .*-o Dir::Etc::SourceList=/tmp/roninos-nvidia.list .*install -- roninos-$f\$" "$CALLS"
     [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c 'SourceList=/tmp/roninos-nvidia.list .* install ' "$CALLS")" ]
+    # dpkg doesn't wait for the disk after each file; the install does it once, at its end
+    [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c -- '--force-unsafe-io .* install ' "$CALLS")" ]
+    grep -qx 'sync' "$(dirname "$s")/roninos-install"
     ! grep -q '^dkms' "$CALLS" || false
     [ ! -e "$T/tmp/roninos-nvidia.list" ]
     [ -z "$(ls -A "$T/tmp/roninos-nvidia" 2>/dev/null)" ]

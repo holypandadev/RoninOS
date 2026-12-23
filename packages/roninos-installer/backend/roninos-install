@@ -390,7 +390,7 @@ inroot passwd -l root >/dev/null
 # The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
 if [ -d "$OFFLINE_DEBS" ] && ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
   mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
-  mark offline packages; inroot sh -c 'dpkg -i --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
+  mark offline packages; inroot sh -c 'dpkg -i --force-unsafe-io --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
 fi
 # GRUB's and shim's updates run grub-install, which deletes every boot entry named RoninOS (another
 # disk's too) unless told to leave the firmware's entries alone. RoninOS makes its own entry.
