@@ -2,8 +2,12 @@
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDBusError>
 #include <QDBusMessage>
+#include <QDir>
+#include <QElapsedTimer>
 #include <QStringList>
+#include <QThread>
 #include <QWindow>
 
 #include "commands.h"
@@ -37,23 +41,33 @@ void WindowBus::setPage(const QString &page)
         m_window->setProperty("page", page);
 }
 
-bool WindowBus::claim()
+bool WindowBus::listen()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected())
-        return false;
-    if (!bus.registerService(service))
-        return false;
-    return bus.registerObject(path, this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    return bus.isConnected() && bus.registerObject(path, this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
 }
 
 void WindowBus::Show(const QString &page, const QString &activationToken)
 {
     setPage(page);
+    bringForward(activationToken);
+}
+
+void WindowBus::OpenFile(const QString &path, const QString &activationToken)
+{
+    if (QDir::isAbsolutePath(path)) {
+        emit fileOpened(path);
+        m_window->setProperty("page", QStringLiteral("file"));
+    }
+    bringForward(activationToken);
+}
+
+void WindowBus::bringForward(const QString &activationToken)
+{
     // On Wayland a window may only take the focus with the token of the launch that asked.
     if (!activationToken.isEmpty())
         qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
-    bringForward(m_window);
+    ::bringForward(m_window);
 }
 
 void bringForward(QWindow *window)
@@ -77,12 +91,36 @@ void bringForward(QWindow *window)
     window->requestActivate();
 }
 
-bool showInRunning(const QString &page)
+bool claimWindow(const QString &page, const QString &file)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected() || !bus.interface() || !bus.interface()->isServiceRegistered(service))
-        return false;
-    QDBusMessage call = QDBusMessage::createMethodCall(service, path, service, QStringLiteral("Show"));
-    call << page << qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
-    return bus.call(call, QDBus::Block, 10000).type() == QDBusMessage::ReplyMessage;
+    if (!bus.isConnected() || !bus.interface())
+        return true;
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, service, file.isEmpty() ? QStringLiteral("Show") : QStringLiteral("OpenFile"));
+    call << (file.isEmpty() ? page : file) << qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+    QElapsedTimer waited;
+    waited.start();
+    while (!bus.registerService(service)) {
+        const QDBusMessage reply = bus.call(call, QDBus::Block, 20000);
+        if (reply.type() == QDBusMessage::ReplyMessage)
+            return false;
+        switch (QDBusError(reply).type()) {
+        case QDBusError::NoReply:
+        case QDBusError::Timeout:
+        case QDBusError::TimedOut:
+            if (bus.interface()->isServiceRegistered(service))
+                return false;   // busy: the call waits for it, and a second window would not help
+            break;              // it closed before it saw the call
+        case QDBusError::UnknownMethod:
+            return true;        // an older RoninHub, open since before an update: it takes no files
+        default:
+            break;              // still starting, or just gone
+        }
+        if (waited.hasExpired(30000))
+            return true;
+        QThread::msleep(100);
+    }
+    return true;
 }
+
+void releaseWindow() { QDBusConnection::sessionBus().unregisterService(service); }

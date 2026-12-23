@@ -315,6 +315,9 @@ private:
     FileInfo m_fileInfo;
     QString m_fileState;  // "", "checking", "ready", "error"
     bool m_fileInstalled = false;
+    bool m_fileSeen = false;  // since then, found among what is installed
+    bool fileIsThere() const;
+    void readFile();
     QFutureWatcher<FileInfo> *m_fileWatcher = nullptr;
     QList<InstalledAppImage> m_appImages;
     QHash<QString, QStringList> m_fileDebs;  // package -> the apt sources it added

@@ -464,6 +464,15 @@ void Hub::refreshInstalled()
     if (!m_searchText.isEmpty())
         search(m_searchText);
     rebuildLibrary();
+    // the file's page says "installed" until what it installed is removed
+    if (m_fileInstalled) {
+        if (fileIsThere()) {
+            m_fileSeen = true;
+        } else if (m_fileSeen) {
+            m_fileInstalled = m_fileSeen = false;
+            emit fileChanged();
+        }
+    }
     emit installedChanged();
     bump();
 }
@@ -1682,7 +1691,7 @@ void Hub::openFile(const QString &path)
 {
     m_fileInfo = FileInfo{};
     m_fileInfo.path = path;
-    m_fileInstalled = false;
+    m_fileInstalled = m_fileSeen = false;
     m_fileState = QStringLiteral("checking");
     emit fileChanged();
     if (!m_files) {
@@ -1695,18 +1704,41 @@ void Hub::openFile(const QString &path)
         m_fileWatcher = new QFutureWatcher<FileInfo>(this);
         connect(m_fileWatcher, &QFutureWatcher<FileInfo>::finished, this, [this] {
             const FileInfo info = m_fileWatcher->result();
-            if (info.path != m_fileInfo.path)
-                return;  // another file was opened meanwhile
+            if (info.path != m_fileInfo.path) {
+                readFile();  // another file was opened meanwhile
+                return;
+            }
             m_fileInfo = info;
             m_fileState = info.error.isEmpty() ? QStringLiteral("ready") : QStringLiteral("error");
             emit fileChanged();
         });
     }
-    // Reading a .deb runs dpkg and apt; a .flatpakref asks its server: never on the UI thread.
-    IFiles *files = m_files;
-    if (m_fileWatcher->isRunning())
-        m_fileWatcher->waitForFinished();
-    m_fileWatcher->setFuture(QtConcurrent::run([files, path] { return files->inspect(path); }));
+    if (!m_fileWatcher->isRunning())
+        readFile();  // else when that one ends
+}
+
+// Reading a .deb runs dpkg and apt; a .flatpakref asks its server: never on the UI thread.
+void Hub::readFile()
+{
+    m_fileWatcher->setFuture(QtConcurrent::run([files = m_files, path = m_fileInfo.path] { return files->inspect(path); }));
+}
+
+// What the opened file installed is still installed.
+bool Hub::fileIsThere() const
+{
+    switch (m_fileInfo.kind) {
+    case FileKind::Deb:
+        return m_installedDebs.contains(m_fileInfo.id);
+    case FileKind::FlatpakBundle:
+    case FileKind::FlatpakRef:
+        return std::any_of(m_installedFlatpaks.begin(), m_installedFlatpaks.end(), [this](const auto &f) { return f.id == m_fileInfo.id; });
+    case FileKind::AppImage:
+        return std::any_of(m_appImages.begin(), m_appImages.end(), [this](const auto &a) {
+            return a.id == m_fileInfo.id || a.id.startsWith(m_fileInfo.id + QLatin1Char('-'));
+        });
+    default:
+        return false;
+    }
 }
 
 void Hub::installFile()

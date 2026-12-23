@@ -203,6 +203,11 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
       timeout 20 /usr/bin/roninhub --page $p
       [ "$(page)" = "s \"$p\"" ]
     done
+    # a double-clicked .deb goes to that window too
+    deb=$(readlink -f "$DEBS"/roninhub_*_amd64.deb)
+    timeout 20 /usr/bin/roninhub "$deb"
+    [ "$(page)" = "s \"file\"" ]
+    [ "$(count)" = 1 ]
     kill $first; wait $first || true
   '
 }

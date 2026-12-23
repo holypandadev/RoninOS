@@ -603,6 +603,58 @@ private slots:
         QVERIFY(!f.value("warnings").toStringList().contains("It also adds its own app source, so it will get updates from there."));
     }
 
+    // A file opened while another is still being read: the window goes on answering, and shows the
+    // newest one.
+    void the_newest_file_opened_is_the_one_shown()
+    {
+        for (const char *p : {"/a.deb", "/b.deb", "/c.deb"}) {
+            FileInfo i = steam();
+            i.name = QString::fromLatin1(p);
+            files->infos[p] = i;
+        }
+        files->inspectMs = 300;
+        QElapsedTimer t;
+        t.start();
+        hub->openFile("/a.deb");
+        hub->openFile("/b.deb");
+        hub->openFile("/c.deb");
+        QVERIFY2(t.elapsed() < 150, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(hub->file().value("state").toString(), QStringLiteral("checking"));
+        QTRY_COMPARE(hub->file().value("state").toString(), QStringLiteral("ready"));
+        QCOMPARE(hub->file().value("name").toString(), QStringLiteral("/c.deb"));
+    }
+    // Another file opened in the middle of an install: the install goes on to its end, and the page
+    // shows the new file, free to be installed after it.
+    void a_file_opened_during_an_install_leaves_it_running()
+    {
+        FileInfo a = steam(), b = steam();
+        b.id = "other"; b.name = "Other";
+        files->infos["/a.deb"] = a;
+        files->infos["/b.deb"] = b;
+        hub->load();
+        opened("/a.deb");
+        hub->installFile();
+        QCOMPARE(debs->calls.last(), QStringLiteral("install-file /a.deb"));
+        debs->jobs.last()->reportProgress(40, QStringLiteral("Installing"));
+        QCOMPARE(opened("/b.deb").value("name").toString(), QStringLiteral("Other"));
+        QCOMPARE(hub->file().value("status").toString(), QString());
+        QVERIFY(hub->busy());
+        hub->installFile();   // waits for its turn
+        QCOMPARE(debs->calls.filter("install-file").size(), 1);
+        QCOMPARE(hub->file().value("status").toString(), QStringLiteral("waiting"));
+        debs->installedList.insert("steam-launcher", "1");
+        finish(debs->jobs.last());
+        QTRY_COMPARE(debs->calls.filter("install-file").size(), 2);
+        QVERIFY(!hub->file().value("installed").toBool());   // the first one's end says nothing of this
+        debs->installedList.insert("other", "1");
+        debs->fileList.insert("other", {});
+        finish(debs->jobs.last());
+        QTRY_VERIFY(hub->file().value("installed").toBool());
+        // removed from Library later: its page no longer says it is installed
+        debs->installedList.remove("other");
+        hub->disksChanged();
+        QVERIFY(!hub->file().value("installed").toBool());
+    }
     void installing_each_kind_uses_its_backend()
     {
         const QList<QPair<QString, FileKind>> cases{{"/d/steam.deb", FileKind::Deb},

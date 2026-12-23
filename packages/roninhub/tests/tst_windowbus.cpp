@@ -107,6 +107,27 @@ private slots:
         bus.Show(QStringLiteral("about"), {});
         QTRY_COMPARE(hyprctl(), QStringLiteral("--batch\ndispatch hl.dsp.window.alter_zorder({ mode = \"top\", window = \"class:org.roninos.Hub\" })\n"));
     }
+    // Owner, 23 Dec: a .deb opened while RoninHub was open made a second window.
+    void a_file_goes_to_the_window_already_open()
+    {
+        window.setVisible(true);
+        window.setWindowStates(Qt::WindowMaximized | Qt::WindowMinimized);
+        WindowBus bus(&window);
+        QStringList opened;
+        connect(&bus, &WindowBus::fileOpened, this, [&](const QString &path) { opened << path; });
+        bus.OpenFile(QStringLiteral("/tmp/Downloads/a b.deb"), {});
+        QCOMPARE(opened, QStringList{"/tmp/Downloads/a b.deb"});
+        QCOMPARE(bus.page(), QStringLiteral("file"));
+        QCOMPARE(int(window.windowStates()), int(Qt::WindowMaximized));   // back from minimized
+        // never a page a launch may ask for: there is nothing to show without a file
+        bus.Show(QStringLiteral("about"), {});
+        bus.setPage(QStringLiteral("file"));
+        QCOMPARE(bus.page(), QStringLiteral("about"));
+        // nor anything but a file's full path
+        bus.OpenFile(QStringLiteral("relative.deb"), {});
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(bus.page(), QStringLiteral("about"));
+    }
     void other_desktops_are_not_asked()
     {
         WindowBus bus(&window);

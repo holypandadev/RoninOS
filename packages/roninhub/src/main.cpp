@@ -105,8 +105,9 @@ int main(int argc, char *argv[])
     const auto shot = screenshotArgs(app.arguments());
     const QString page = pageArgument(app.arguments());
     const QString file = shot ? QString() : fileArgument(app.arguments());
-    // roninhub --page updates while RoninHub is open: that window shows it, no second one
-    if (!shot && file.isEmpty() && showInRunning(page))
+    // one window: a page or a file asked for while RoninHub is open goes to it (owner, 23 Dec: a .deb
+    // opened a second one)
+    if (!shot && !claimWindow(page, file))
         return 0;
 
     Hub *hub = makeHub(&app);
@@ -136,7 +137,6 @@ int main(int argc, char *argv[])
         sayOfflineResult(hub, false);
         hub->start();  // loads the update lists in the background
         auto *bus = new WindowBus(window);
-        bus->claim();
         // RoninHub's notices: only while its window is behind; a click shows the page they are about
         hub->setWindowActive(window->isActive());
         QObject::connect(window, &QWindow::activeChanged, hub, [hub, window] { hub->setWindowActive(window->isActive()); });
@@ -146,13 +146,18 @@ int main(int argc, char *argv[])
             window->setProperty("page", page);
             bringForward(window);
         });
+        QObject::connect(bus, &WindowBus::fileOpened, hub, &Hub::openFile);
         if (!file.isEmpty()) {
             hub->openFile(file);
             window->setProperty("page", QStringLiteral("file"));
         } else {
             bus->setPage(page);
         }
-        QObject::connect(&app, &QCoreApplication::aboutToQuit, hub, [hub] { hub->settle(); });
+        bus->listen();  // last: what another launch asks for comes after this one's own
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, hub, [hub] {
+            releaseWindow();
+            hub->settle();
+        });
         return app.exec();
     }
 
