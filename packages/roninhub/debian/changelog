@@ -8,8 +8,11 @@ roninhub (0.1.33) trixie; urgency=medium
     theme or look changed in Dux Shell's own settings is marked at once too.
   * Settings shows apps installed or removed since RoninHub was opened, and
     settings changed elsewhere.
+  * Discover keeps its banner in every category: choosing one took it away,
+    and it stayed away on the way back from other pages. Apps already shown
+    stay when reading the store's list again fails.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:33:52 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 14:37:36 -0400
 
 roninhub (0.1.32) trixie; urgency=medium
 

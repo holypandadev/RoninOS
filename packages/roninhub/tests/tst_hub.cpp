@@ -65,6 +65,8 @@ class TstHub : public QObject
                 return p.toMap();
         return {};
     }
+    // A catalogue large enough for Discover's banner; these change what the next read finds.
+    bool catalogOk = true, catalogFlathub = true;
 private slots:
     void init() { make(); }
     void cleanup()
@@ -443,6 +445,67 @@ private slots:
         QCOMPARE(hub->discover()->rowCount(), 2);
         hub->showCategory(QString());
         QCOMPARE(hub->discover()->rowCount(), 3);  // apps only; the add-on is not in Discover
+    }
+
+    void withLargeCatalogue()
+    {
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        catalogOk = catalogFlathub = true;
+        hub = new Hub(fp, debs, [this](Catalog &c) {
+            if (!catalogOk)
+                return false;
+            return c.load(catalogFlathub ? QStringList{FIXTURES "/catalog/flatpak", FIXTURES "/catalog/search"} : QStringList{},
+                          {FIXTURES "/catalog/roninos"});
+        });
+    }
+    // Owner, 23 Dec: Discover without its banner. Choosing a category took it away, and it stayed away
+    // after visiting other pages, as the category does.
+    void the_banner_stays_in_every_category()
+    {
+        withLargeCatalogue();
+        hub->load();
+        const QStringList banner = hub->featured();
+        QCOMPARE(banner.size(), 2);
+        QSignalSpy changed(hub, &Hub::featuredChanged);
+        for (const QString &category : hub->categories() + QStringList{QString()}) {
+            hub->showCategory(category);
+            QCOMPARE(hub->featured(), banner);
+        }
+        // the home grid starts after the banner's apps; a category lists all of its own
+        for (const auto &r : hub->discover()->rows())
+            QVERIFY(!banner.contains(r.appId));
+        hub->showCategory("Create & Design");
+        QStringList ids;
+        for (const auto &r : hub->discover()->rows())
+            ids << r.appId;
+        QVERIFY2(ids.contains("org.blender.Blender"), qPrintable(ids.join(' ')));
+        QCOMPARE(changed.size(), 0);   // the same two apps: the banner is not started again
+    }
+    // The catalogue read again and failing, or read while Flathub's part is being replaced: the apps
+    // shown, banner included, stay.
+    void a_failed_reload_keeps_the_apps_shown()
+    {
+        withLargeCatalogue();
+        hub->load();
+        const QStringList banner = hub->featured();
+        const int apps = hub->discover()->rowCount();
+        for (const bool ok : {false, true}) {
+            catalogOk = ok;
+            catalogFlathub = false;
+            hub->load();
+            QCOMPARE(hub->state(), QStringLiteral("ready"));
+            QCOMPARE(hub->featured(), banner);
+            QCOMPARE(hub->discover()->rowCount(), apps);
+            QCOMPARE(hub->message(), QString());
+        }
+        // nothing shown yet: it does say so
+        withLargeCatalogue();
+        catalogOk = false;
+        hub->load();
+        QCOMPARE(hub->state(), QStringLiteral("error"));
+        QVERIFY(!hub->message().isEmpty());
     }
 
     // --- downloaded files ---
@@ -1306,9 +1369,9 @@ private slots:
     QStringList discoverIds()
     {
         QStringList ids;
-        for (auto *m : {hub->featured(), hub->discover()})
-            for (const auto &r : m->rows())
-                ids << r.appId;
+        ids << hub->featured();
+        for (const auto &r : hub->discover()->rows())
+            ids << r.appId;
         return ids;
     }
     void withNvidiaApp()

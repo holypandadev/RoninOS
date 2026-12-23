@@ -164,7 +164,7 @@ QString desktopName(const QString &file)
 
 Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
     : QObject(parent), m_flatpak(flatpak), m_debs(debs), m_loader(std::move(loader)),
-      m_discover(new AppListModel(this)), m_featuredModel(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
+      m_discover(new AppListModel(this)), m_search(new AppListModel(this)), m_library(new AppListModel(this)),
       m_updates(new AppListModel(this)), m_featured(loadFeatured()),
       m_protected(readPackageList(qEnvironmentVariable("RONINHUB_PROTECTED_PACKAGES", QStringLiteral("/usr/share/roninhub/protected-packages")))),
       m_preinstalled(readPackageList(qEnvironmentVariable("RONINHUB_REMOVABLE_APPS", QStringLiteral("/usr/share/roninhub/removable-apps"))) - m_protected)
@@ -321,11 +321,21 @@ void Hub::useCatalog(Catalog catalog, bool ok)
 {
     if (!ok) {
         qWarning("catalogue: %s", qPrintable(catalog.error()));
+        if (!m_catalog.apps().isEmpty()) {
+            setState(QStringLiteral("ready"));
+            return;   // the apps shown stay
+        }
         setState(QStringLiteral("error"));
         setMessage(QStringLiteral("Can't load apps right now. Check your internet connection."));
         return;
     }
-    m_catalog = std::move(catalog);
+    // Read while Flathub's part was being replaced: it is not there for a moment.
+    const bool hadFlatpaks = hasFlatpakApps();
+    std::swap(m_catalog, catalog);
+    if (hadFlatpaks && !hasFlatpakApps()) {
+        qWarning("catalogue: Flathub's apps are missing; keeping the ones shown");
+        std::swap(m_catalog, catalog);
+    }
     if (m_machine) {
         m_gpus = parseLspci(m_machine->lspci());
         m_secureBoot = secureBootOn(m_machine->secureBootVariable());
@@ -460,7 +470,7 @@ AppListModel::Row Hub::rowFor(const AppEntry &e) const
 
 void Hub::rebuildDiscover()
 {
-    QList<AppEntry> apps = m_category.isEmpty() ? m_catalog.apps() : m_catalog.inCategory(m_category);
+    QList<AppEntry> apps = m_catalog.apps();
     apps.removeIf([](const AppEntry &e) { return e.isAddon; });
     // NVIDIA's own apps (its settings panel) are of no use without an NVIDIA card
     const bool nvidiaCard = std::any_of(m_gpus.begin(), m_gpus.end(), [](const Gpu &g) { return g.vendor == QLatin1String("nvidia"); });
@@ -480,15 +490,24 @@ void Hub::rebuildDiscover()
             return ia < ib;
         return a.name.localeAwareCompare(b.name) < 0;
     });
-    QList<AppListModel::Row> rows, featured;
+    // The first two apps get the banner, whatever category is chosen; the grid of all apps starts
+    // after them, a category's lists all of its own.
+    QStringList banner;
+    if (apps.size() > 4)
+        banner = {apps.at(0).id, apps.at(1).id};
+    if (m_category.isEmpty())
+        apps.remove(0, banner.size());
+    else
+        apps.removeIf([this](const AppEntry &e) { return !e.storeCategories.contains(m_category); });
+    QList<AppListModel::Row> rows;
     for (const auto &a : apps)
         rows << rowFor(a);
-    // On the home page the first two apps get the big cards; the grid starts after them.
-    if (m_category.isEmpty() && rows.size() > 4)
-        featured = {rows.takeFirst(), rows.takeFirst()};
-    m_featuredModel->setRows(featured);
+    if (banner != m_banner) {
+        m_banner = banner;
+        emit featuredChanged();
+    }
     m_discover->setRows(rows);
-    timingMark(QStringLiteral("discover: %1 apps in the model").arg(rows.size() + featured.size()));
+    timingMark(QStringLiteral("discover: %1 apps in the model").arg(rows.size()));
 }
 
 void Hub::rebuildLibrary()
@@ -1335,7 +1354,7 @@ void Hub::setJob(const QString &key, const QString &status, int percent, const Q
         m_jobs.remove(key);
     else
         m_jobs.insert(key, {status, percent});
-    for (auto *m : {m_discover, m_featuredModel, m_search, m_library, m_updates})
+    for (auto *m : {m_discover, m_search, m_library, m_updates})
         m->setJob(key, status, percent);
     bump();
     if (key == fileKey(m_fileInfo.path))

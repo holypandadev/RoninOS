@@ -6,10 +6,10 @@ import RoninHub.Core
 // Install or Open, and Details. The dots switch apps; it moves on by itself every 8 seconds.
 Rectangle {
     id: root
-    property alias model: ids.model
+    property var appIds: []
     property int current: 0
-    readonly property int count: ids.count
-    readonly property string appId: count > 0 && ids.itemAt(Math.min(current, count - 1)) ? ids.itemAt(Math.min(current, count - 1)).appId : ""
+    readonly property int count: appIds.length
+    readonly property string appId: appIds[Math.min(current, count - 1)] || ""
     readonly property var info: Hub.revision, appId ? Hub.app(appId) : ({})
     readonly property var shot: (info.screenshots || []).length ? info.screenshots[0] : null
     signal openApp(string appId)
@@ -26,11 +26,6 @@ Rectangle {
     }
     onCountChanged: if (current >= count) current = 0
 
-    // The app ids in the model, read through delegates.
-    Repeater {
-        id: ids
-        delegate: Item { required property string appId }
-    }
     Timer {
         interval: 8000
         repeat: true
