@@ -313,6 +313,94 @@ void unpackIcons()
     QDir().rename(fresh, target);
 }
 
+// A .deb the helper may install: its own copy of it and apt's arguments. Or why not, and no copy.
+struct DebFile {
+    QString error, message;   // error: the D-Bus error's name
+    QString copy, package;
+    QStringList install;
+};
+
+// Copies the .deb open at `fd` and checks the copy: a whole package for this PC, that replaces
+// nothing of RoninOS and takes nothing away but what it stands in for. Every check, and apt, see
+// only the copy.
+DebFile prepareDeb(int fd, quint64 n)
+{
+    const auto refused = [](const QString &error, const QString &message) { return DebFile{error, message, {}, {}, {}}; };
+    const QString spool = stateDir() + QStringLiteral("/spool");
+    QDir().mkpath(spool);
+    ::chmod(QFile::encodeName(spool).constData(), 0700);
+    const QString copy = spool + QLatin1Char('/') + helperInstance() + QLatin1Char('-') + QString::number(n) + QStringLiteral(".deb");
+    QFile::remove(copy);
+    int copyError = 0;
+    if (!copyInto(fd, copy, &copyError)) {
+        QFile::remove(copy);
+        return refused(QStringLiteral("BadFile"), copyFailureMessage(copyError));
+    }
+    auto drop = qScopeGuard([copy] { QFile::remove(copy); });
+    int rc = 0;
+    const QString fields = run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--field"), copy}, &rc, 1 << 20);
+    const FileVerdict verdict = checkDebFile(rc == 0 ? parseControl(fields) : QHash<QString, QString>{}, dpkgArchitectures(),
+                                             protectedPackages(), importantInstalledPackages(statusFile()));
+    if (!verdict.ok)
+        return refused(verdict.error, verdict.message);
+    run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
+    if (rc != 0)  // a download cut short: its header still reads, its files don't
+        return refused(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again."));
+    QStringList install{QStringLiteral("install"), QStringLiteral("--"), copy};
+    const QString sim = AptRunner::simulate(install, &rc);
+    // Something goes: allowed only when the file takes its place, as Valve's Steam does with
+    // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
+    const QStringList removed = rc == 0 ? simulatedRemovals(sim) : QStringList{};
+    if (removed.isEmpty()) {
+        install.insert(1, QStringLiteral("--no-remove"));
+    } else {
+        const QStringList lost = lostWith(removed, parseControl(fields),
+                                          protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
+        if (!lost.isEmpty())
+            return refused(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost)));
+    }
+    if (rc != 0) {
+        const QStringList missing = missingFromSimulation(sim);
+        if (!missing.isEmpty())
+            return refused(QStringLiteral("Unsatisfiable"),
+                          QStringLiteral("This app needs software RoninOS doesn't have: %1.").arg(missing.join(QStringLiteral(", "))));
+        qWarning("apt simulation failed:\n%s", qPrintable(sim.right(2000)));
+        return refused(QStringLiteral("Failed"), QStringLiteral("Couldn't check this package. Try again later."));
+    }
+    drop.dismiss();
+    return DebFile{{}, {}, copy, verdict.package, install};
+}
+
+// Once `package` is installed from a file: the apt sources it brought, those it ships there and
+// those its scripts wrote there.
+void recordSources(const QString &package, const QStringList &sourcesBefore)
+{
+    QStringList added = newFiles(sourcesBefore, sourceFiles());
+    const QString dir = QDir(sourcesDir()).absolutePath() + QLatin1Char('/');
+    for (const QString &f : run(QStringLiteral("/usr/bin/dpkg-query"), {QStringLiteral("-L"), package}).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+        if (f.startsWith(dir) && !added.contains(f) && QFileInfo(f).isFile())
+            added << f;
+    QStringList sources;
+    for (const QString &f : std::as_const(added)) {
+        QFile file(f);
+        if (isExternalSourceFile(QFileInfo(f).fileName()) && file.open(QIODevice::ReadOnly)
+            && !parseSourceFile(f, QString::fromUtf8(file.read(1 << 20))).isEmpty())
+            sources << f;
+    }
+    writeRecord(package, sources);
+}
+
+// The maker's list's entry for a package name, if it is there.
+std::optional<VendorApp> vendorAppFor(const QString &package)
+{
+    for (const VendorApp &v : vendorApps())
+        if (v.package == package)
+            return v;
+    return std::nullopt;
+}
+// Where a maker's .deb is fetched, apart from the system's apt; there only while it is.
+QString vendorDir() { return stateDir() + QStringLiteral("/vendor"); }
+
 } // namespace
 
 HubService::HubService(QObject *parent) : QObject(parent)
@@ -334,6 +422,7 @@ HubService::HubService(QObject *parent) : QObject(parent)
     connect(&m_stopCheck, &QTimer::timeout, this, &HubService::checkStop);
     connect(&m_apt, &AptRunner::progress, this, [this](int percent, const QString &phase) {
         if (!m_current.isEmpty()) {
+            percent = m_progressFrom + percent * (m_progressTo - m_progressFrom) / 100;
             emit Progress(m_current, percent, phase);
             toOwner(m_jobs.value(m_current), QStringLiteral("Progress"), {m_current, percent, phase});
         }
@@ -452,6 +541,8 @@ QString HubService::appName(const QString &package) const
     for (const auto &a : m_catalog.apps())
         if (auto *d = a.package(AppPackage::Deb); d && d->ref == package)
             return a.name;
+    if (const auto vendor = vendorAppFor(package))
+        return vendor->name;
     return package;
 }
 
@@ -532,13 +623,8 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
                              std::function<void()> always, std::function<bool(bool, const QString &)> verdict,
                              std::function<QString(const QString &)> failureFor)
 {
-    const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, newJob());
-    m_current = id;
-    m_currentDownloadOnly = mode == AptMode::DownloadOnly;
-    m_idle.stop();
-    disconnect(&m_apt, &AptRunner::finished, this, nullptr);
-    connect(&m_apt, &AptRunner::finished, this, [this, id, failure, after, always, verdict, failureFor](bool ok, const QString &output) {
+    const QString id = beginJob();
+    runJob(id, args, mode, [this, id, failure, after, always, verdict, failureFor](bool ok, const QString &output) {
         if (verdict)
             ok = verdict(ok, output);
         if (!ok)
@@ -547,21 +633,45 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
             after();
         if (always)
             always();
-        HelperJob &j = m_jobs[id];
-        j.finished = true;
-        j.ok = ok;
         QString why = !ok && failureFor ? failureFor(output) : QString();
         // a package the list names that its server no longer has: what failed, then to check for updates
         if (!ok && why.isEmpty() && downloadGoneFromServer(output))
             why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged;
-        j.message = ok ? QString() : (why.isEmpty() ? failure : why);
-        m_current.clear();
-        m_currentDownloadOnly = false;
-        sendFinished(id);
-        touch();
+        finishJob(id, ok, ok ? QString() : (why.isEmpty() ? failure : why));
     });
-    m_apt.start(args, mode);
     return id;
+}
+
+QString HubService::beginJob()
+{
+    const QString id = jobId(helperInstance(), m_next++);
+    m_jobs.insert(id, newJob());
+    m_current = id;
+    m_progressFrom = 0;
+    m_progressTo = 100;
+    m_idle.stop();
+    return id;
+}
+
+void HubService::runJob(const QString &id, const QStringList &args, AptMode mode, std::function<void(bool, const QString &)> done, const QString &dir)
+{
+    m_current = id;
+    m_currentDownloadOnly = mode == AptMode::DownloadOnly;
+    disconnect(&m_apt, &AptRunner::finished, this, nullptr);
+    connect(&m_apt, &AptRunner::finished, this, done);
+    m_apt.start(args, mode, dir);
+}
+
+void HubService::finishJob(const QString &id, bool ok, const QString &message)
+{
+    HelperJob &j = m_jobs[id];
+    j.finished = true;
+    j.ok = ok;
+    j.message = message;
+    m_current.clear();
+    m_currentDownloadOnly = false;
+    sendFinished(id);
+    touch();
 }
 
 QString HubService::InstallDeb(const QString &name)
@@ -570,8 +680,19 @@ QString HubService::InstallDeb(const QString &name)
     if (!validPackageName(name))
         return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
     loadCatalog();
-    if (!m_catalog.debAppPackages().contains(name))
-        return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
+    if (!m_catalog.debAppPackages().contains(name)) {
+        // its maker's own .deb: where it comes from is the list's word, never the caller's
+        const std::optional<VendorApp> vendor = vendorAppFor(name);
+        if (!vendor)
+            return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
+        return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
+            if (Busy())
+                return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+            const QString id = beginJob();
+            fetchVendorApp(id, *vendor, false);
+            return id;
+        });
+    }
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
@@ -588,6 +709,86 @@ QString HubService::InstallDeb(const QString &name)
                                                          .arg(candidate.otherSource, appName(name))), QString();
     return startJob(aptInstallArgs(name + QLatin1Char('=') + candidate.version), AptMode::Install,
                     QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
+    });
+}
+
+// Fetches a maker's .deb from its own signed source, apart from the system's apt: its lists, then
+// the package, which apt checks against them. The system's sources stay as they are (the .deb brings
+// its own, and a second one with another key would make apt refuse both).
+void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool haveLists)
+{
+    const QString dir = vendorDir();
+    if (!haveLists) {
+        // from nothing each time: apt takes a file already there for the one it would download
+        QDir(dir).removeRecursively();
+        QDir().mkpath(dir + QStringLiteral("/lists/partial"));
+        QDir().mkpath(dir + QStringLiteral("/archives/partial"));
+        QDir().mkpath(dir + QStringLiteral("/get"));
+        // apt downloads as its own user
+        if (const struct passwd *user = ::getpwnam("_apt"); user && ::chown(QFile::encodeName(dir + QStringLiteral("/get")).constData(), user->pw_uid, gid_t(-1)) != 0)
+            qWarning("the download folder couldn't be given to _apt");
+        QFile conf(dir + QStringLiteral("/apt.conf")), source(dir + QStringLiteral("/source.list"));
+        if (!conf.open(QIODevice::WriteOnly) || conf.write(vendorAptConfig(dir).toUtf8()) < 0 || !conf.flush()
+            || !source.open(QIODevice::WriteOnly) || source.write(vendorSourceLine(app).toUtf8()) < 0 || !source.flush()) {
+            const QString why = copyFailureMessage(conf.error() == QFileDevice::ResourceError || source.error() == QFileDevice::ResourceError ? ENOSPC : EIO);
+            // the call that asked is answered with the job's id first
+            QTimer::singleShot(0, this, [this, id, why] { finishJob(id, false, why); });
+            return;
+        }
+    }
+    m_progressFrom = haveLists ? 5 : 0;
+    m_progressTo = haveLists ? 50 : 5;
+    const QStringList args{QStringLiteral("-c"), dir + QStringLiteral("/apt.conf")};
+    runJob(id, args + (haveLists ? QStringList{QStringLiteral("download"), app.package} : QStringList{QStringLiteral("update")}),
+           AptMode::DownloadOnly, [this, id, app, haveLists](bool ok, const QString &output) {
+        if (!ok) {
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+            QDir(vendorDir()).removeRecursively();
+            finishJob(id, false, vendorFailure(output, app));
+            return;
+        }
+        // apt's process is still finishing: go on from the event loop
+        QTimer::singleShot(0, this, [this, id, app, haveLists] {
+            if (m_stop) {   // nothing has been installed yet
+                QDir(vendorDir()).removeRecursively();
+                finishJob(id, false, QStringLiteral("The PC is shutting down."));
+            } else if (haveLists) {
+                installVendorApp(id, app);
+            } else {
+                fetchVendorApp(id, app, true);
+            }
+        });
+    }, dir + QStringLiteral("/get"));
+}
+
+// The fetched .deb, checked and installed exactly as a downloaded one.
+void HubService::installVendorApp(const QString &id, const VendorApp &app)
+{
+    const auto drop = qScopeGuard([] { QDir(vendorDir()).removeRecursively(); });
+    const QDir got(vendorDir() + QStringLiteral("/get"));
+    const QStringList files = got.entryList({QStringLiteral("*.deb")}, QDir::Files | QDir::NoSymLinks);
+    const int fd = files.size() == 1 ? ::open(QFile::encodeName(got.filePath(files.first())).constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC) : -1;
+    if (fd < 0) {
+        finishJob(id, false, vendorFailure({}, app));
+        return;
+    }
+    const DebFile file = prepareDeb(fd, m_next++);
+    ::close(fd);
+    if (!file.error.isEmpty() || file.package != app.package) {
+        QFile::remove(file.copy);
+        finishJob(id, false, file.error.isEmpty() ? vendorFailure({}, app) : file.message);
+        return;
+    }
+    m_progressFrom = 50;
+    m_progressTo = 100;
+    const QStringList sourcesBefore = sourceFiles();
+    runJob(id, QStringList{QStringLiteral("-y")} + file.install, AptMode::Install, [this, id, app, file, sourcesBefore](bool ok, const QString &output) {
+        QFile::remove(file.copy);
+        if (ok)
+            recordSources(app.package, sourcesBefore);
+        else
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+        finishJob(id, ok, ok ? QString() : QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(app.name));
     });
 }
 
@@ -615,10 +816,7 @@ QString HubService::InstallDriver(const QString &driver)
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     if (!preferencesWithout580Pin(qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")), prefsWithout580Dir()))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't install the NVIDIA driver. Try again later.")), QString();
-    const QString id = jobId(helperInstance(), m_next++);
-    m_jobs.insert(id, newJob());
-    m_current = id;
-    m_idle.stop();
+    const QString id = beginJob();
     // the branch this PC had, put back if the change fails; none: nothing to put back
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
     m_driverBefore = presentDebs(statusFile());
@@ -776,17 +974,12 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     // the driver is the system's, so its failed mark is too: every user's RoninHub reads it
     // (second audit of main 2026-12-16)
     markDriverFailed(std::exchange(m_driverJobPackage, {}), !ok);
-    HelperJob &j = m_jobs[id];
-    j.finished = true;
-    j.ok = ok;
-    j.message = message;
+    QString said = message;
     // a download its server no longer had: the packages changed, not the connection (21 Dec)
     static const QRegularExpression network(QStringLiteral("Check your internet connection and try (?:the change )?again\\."));
     if (!ok && std::exchange(m_driverGone, false))
-        j.message.replace(network, kPackagesChanged);
-    m_current.clear();
-    sendFinished(id);
-    touch();
+        said.replace(network, kPackagesChanged);
+    finishJob(id, ok, said);
 }
 
 // stateDir()/driver-failed: one driver package per line, readable by everyone; gone when empty.
@@ -828,12 +1021,13 @@ QString HubService::RemoveDeb(const QString &name)
     loadCatalog();
     const bool fromFile = QFileInfo::exists(filesDir() + QLatin1Char('/') + name);
     // a store app, a .deb installed from a file, or an app RoninOS preinstalls (the helper's own list)
-    if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name))
+    if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name) && !vendorAppFor(name))
         return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
-    QStringList remove{QStringLiteral("remove"), QStringLiteral("--"), name};
+    // one that ships its own apt source is purged: `remove` would leave the source without its key
+    QStringList remove{shippedSources(name).isEmpty() ? QStringLiteral("remove") : QStringLiteral("purge"), QStringLiteral("--"), name};
     QString sim = AptRunner::simulate(remove);
     RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
     bool putsBack = false;
@@ -901,68 +1095,13 @@ QString HubService::InstallFile(const QString &path)
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
 
-    // Every check below, and apt, see only the helper's own copy.
-    const QString spool = stateDir() + QStringLiteral("/spool");
-    QDir().mkpath(spool);
-    ::chmod(QFile::encodeName(spool).constData(), 0700);
-    const QString copy = spool + QLatin1Char('/') + helperInstance() + QLatin1Char('-') + QString::number(m_next) + QStringLiteral(".deb");
-    QFile::remove(copy);
-    int copyError = 0;
-    if (!copyInto(fd, copy, &copyError)) {
-        QFile::remove(copy);
-        return reject(QStringLiteral("BadFile"), copyFailureMessage(copyError)), QString();
-    }
-    auto drop = qScopeGuard([copy] { QFile::remove(copy); });
-    int rc = 0;
-    const QString fields = run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--field"), copy}, &rc, 1 << 20);
-    const FileVerdict verdict = checkDebFile(rc == 0 ? parseControl(fields) : QHash<QString, QString>{}, dpkgArchitectures(),
-                                             protectedPackages(), importantInstalledPackages(statusFile()));
-    if (!verdict.ok)
-        return reject(verdict.error, verdict.message), QString();
-    run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
-    if (rc != 0)  // a download cut short: its header still reads, its files don't
-        return reject(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again.")), QString();
-    QStringList install{QStringLiteral("install"), QStringLiteral("--"), copy};
-    const QString sim = AptRunner::simulate(install, &rc);
-    // Something goes: allowed only when the file takes its place, as Valve's Steam does with
-    // steam-devices (owner, 23 Dec), and never one of RoninOS's own.
-    const QStringList removed = rc == 0 ? simulatedRemovals(sim) : QStringList{};
-    if (removed.isEmpty()) {
-        install.insert(1, QStringLiteral("--no-remove"));
-    } else {
-        const QStringList lost = lostWith(removed, parseControl(fields),
-                                          protectedPackages() + removableApps() + importantInstalledPackages(statusFile()) + roninosPackages(statusFile()));
-        if (!lost.isEmpty())
-            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost))), QString();
-    }
-    if (rc != 0) {
-        const QStringList missing = missingFromSimulation(sim);
-        if (!missing.isEmpty())
-            return reject(QStringLiteral("Unsatisfiable"),
-                          QStringLiteral("This app needs software RoninOS doesn't have: %1.").arg(missing.join(QStringLiteral(", ")))), QString();
-        qWarning("apt simulation failed:\n%s", qPrintable(sim.right(2000)));
-        return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't check this package. Try again later.")), QString();
-    }
-    drop.dismiss();
-    const QString name = verdict.package;
+    const DebFile file = prepareDeb(fd, m_next);
+    if (!file.error.isEmpty())
+        return reject(file.error, file.message), QString();
     const QStringList sourcesBefore = sourceFiles();
-    return startJob(QStringList{QStringLiteral("-y")} + install, AptMode::Install,
-                    QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(name), [name, sourcesBefore] {
-        // The apt sources it brought: files it ships there, and files its scripts wrote there.
-        QStringList added = newFiles(sourcesBefore, sourceFiles());
-        const QString dir = QDir(sourcesDir()).absolutePath() + QLatin1Char('/');
-        for (const QString &f : run(QStringLiteral("/usr/bin/dpkg-query"), {QStringLiteral("-L"), name}).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-            if (f.startsWith(dir) && !added.contains(f) && QFileInfo(f).isFile())
-                added << f;
-        QStringList sources;
-        for (const QString &f : std::as_const(added)) {
-            QFile file(f);
-            if (isExternalSourceFile(QFileInfo(f).fileName()) && file.open(QIODevice::ReadOnly)
-                && !parseSourceFile(f, QString::fromUtf8(file.read(1 << 20))).isEmpty())
-                sources << f;
-        }
-        writeRecord(name, sources);
-    }, [copy] { QFile::remove(copy); });
+    return startJob(QStringList{QStringLiteral("-y")} + file.install, AptMode::Install,
+                    QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(file.package),
+                    [name = file.package, sourcesBefore] { recordSources(name, sourcesBefore); }, [copy = file.copy] { QFile::remove(copy); });
     });
 }
 

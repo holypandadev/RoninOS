@@ -25,7 +25,7 @@ void AptRunner::cancel()
         m_proc->terminate();
 }
 
-void AptRunner::start(const QStringList &args, AptMode mode)
+void AptRunner::start(const QStringList &args, AptMode mode, const QString &dir)
 {
     m_mode = mode;
     m_buffer.clear();
@@ -33,6 +33,8 @@ void AptRunner::start(const QStringList &args, AptMode mode)
     delete m_proc;
     m_proc = new QProcess(this);
     m_proc->setProcessEnvironment(aptEnv());
+    if (!dir.isEmpty())
+        m_proc->setWorkingDirectory(dir);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
     // DPkg::Lock::Timeout: apt open in a terminal holds the lock for a while; wait, don't fail.
     QStringList full = {QStringLiteral("-q"), QStringLiteral("-o"), QStringLiteral("APT::Status-Fd=1"),

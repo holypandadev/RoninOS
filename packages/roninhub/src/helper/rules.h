@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <optional>
 
+struct VendorApp;
+
 // What RoninHub's root helper checks before it runs apt.
 
 // Debian package names only: lowercase letters, digits, + . -, starting with a letter or digit.
@@ -105,3 +107,10 @@ QString greetdWithAutologin(const QString &config, const QString &user, bool on)
 
 // What to say when a downloaded file couldn't be copied into the helper's spool (errno).
 QString copyFailureMessage(int error);
+
+// A maker's own .deb (vendorapps.h) comes from its maker's signed apt source, read apart from the
+// system's: `dir` holds everything of it. The configuration apt runs with (-c), and that one source.
+QString vendorAptConfig(const QString &dir);
+QString vendorSourceLine(const VendorApp &app);
+// Why it couldn't be fetched, from apt's output.
+QString vendorFailure(const QString &output, const VendorApp &app);

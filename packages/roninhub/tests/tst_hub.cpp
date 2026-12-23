@@ -117,6 +117,70 @@ private slots:
         QCOMPARE(pkg(b, "deb").value("label").toString(), QStringLiteral("RoninOS package (.deb)"));
         QCOMPARE(pkg(b, "flatpak").value("label").toString(), QStringLiteral("Flatpak"));
     }
+    // Steam: Valve's own .deb is the one RoninHub recommends and installs, and says whose it is.
+    void steam_is_valves_own_deb_unless_the_flatpak_is_there()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [](Catalog &c) { return c.load({FIXTURES "/catalog/search"}, {}); });
+        hub->load();
+        const QString steam = "com.valvesoftware.Steam";
+        QVariantMap s = hub->app(steam);
+        QCOMPARE(s.value("preferredKind").toString(), QStringLiteral("deb"));
+        QCOMPARE(pkg(s, "deb").value("label").toString(), QStringLiteral("Valve's package (.deb)"));
+        QCOMPARE(pkg(s, "deb").value("detail").toString(), QStringLiteral("From Valve, not RoninOS · updates with the system"));
+        QCOMPARE(pkg(s, "deb").value("recommended").toBool(), true);
+        QCOMPARE(pkg(s, "flatpak").value("recommended").toBool(), false);
+        hub->install(steam, "deb");
+        QCOMPARE(debs->calls.last(), QStringLiteral("install steam-launcher"));
+        debs->installedList.insert("steam-launcher", "1:1.0.0.87");
+        finish(debs->jobs.last());
+        s = hub->app(steam);
+        QCOMPARE(s.value("installedKind").toString(), QStringLiteral("deb"));
+        QCOMPARE(pkg(s, "deb").value("version").toString(), QStringLiteral("1:1.0.0.87"));   // Valve's catalogue has none
+        QVERIFY(hub->removable(steam, "deb"));
+        hub->remove(steam, "deb");
+        QCOMPARE(debs->calls.last(), QStringLiteral("remove steam-launcher"));
+        debs->installedList.clear();
+        finish(debs->jobs.last());
+        fp->installedList = {{steam, hub->catalog().find(steam)->package(AppPackage::Flatpak)->ref, "flathub", "1"}};
+        hub->load();
+        QCOMPARE(hub->app(steam).value("preferredKind").toString(), QStringLiteral("flatpak"));
+    }
+    // Valve's launcher isn't called like the app in Flathub: Open uses the one the package installed.
+    void the_makers_own_deb_opens_its_own_launcher()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        QTemporaryDir data;
+        QVERIFY(QDir(data.path()).mkpath("applications") && QDir(data.path()).mkpath("info"));
+        const auto write = [&](const QString &file, const QByteArray &text) {
+            QFile f(data.filePath(file));
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        const QByteArray before = qgetenv("XDG_DATA_DIRS");
+        QVERIFY(write("applications/steam-test.desktop", "[Desktop Entry]\nType=Application\nName=Steam\nExec=true\n"));
+        QVERIFY(write("info/steam-launcher.list", "/usr/share/applications/steam-test.desktop\n"));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(data.filePath("info")));
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(data.path()));
+        const auto unset = qScopeGuard([&] {
+            qunsetenv("RONINHUB_VENDOR_APPS");
+            qunsetenv("RONINHUB_DPKG_INFO");
+            before.isEmpty() ? qunsetenv("XDG_DATA_DIRS") : qputenv("XDG_DATA_DIRS", before);
+        });
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        debs->installedList.insert("steam-launcher", "1");
+        hub = new Hub(fp, debs, [](Catalog &c) { return c.load({FIXTURES "/catalog/search"}, {}); });
+        commands = new FakeCommands;
+        hub->setCommands(commands);
+        hub->load();
+        QVERIFY(hub->open("com.valvesoftware.Steam", "deb"));
+        QCOMPARE(commands->calls.last(), "gio launch " + data.filePath("applications/steam-test.desktop"));
+    }
     void app_page_gets_the_screenshots()
     {
         hub->load();
@@ -2650,6 +2714,15 @@ private slots:
         QVERIFY2(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString().contains("The app source it added stays. You can remove it in Library, under App sources."),
                  qPrintable(hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString()));
         QVERIFY(!hub->removeInfo("bat", "deb").value("keeps").toString().contains("app source"));
+        // one the package ships as its own goes with it (Valve's)
+        QTemporaryDir info;
+        QFile f(info.filePath("google-chrome-stable.conffiles"));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("/etc/apt/sources.list.d/google-chrome.sources\n") > 0);
+        f.close();
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(info.path()));
+        const QString keeps = hub->removeInfo("google-chrome-stable", "deb").value("keeps").toString();
+        qunsetenv("RONINHUB_DPKG_INFO");
+        QCOMPARE(keeps, QStringLiteral("Its settings in your home folder stay."));
     }
 
     void app_sources_are_listed_and_removed()

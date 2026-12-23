@@ -10,7 +10,8 @@ class AptRunner : public QObject
     Q_OBJECT
 public:
     explicit AptRunner(QObject *parent = nullptr);
-    void start(const QStringList &args, AptMode mode);
+    // dir: where it runs (apt-get download leaves its file there)
+    void start(const QStringList &args, AptMode mode, const QString &dir = {});
     bool isRunning() const;
     AptMode mode() const { return m_mode; }
     // ends the apt-get running (SIGTERM): for a download only, which leaves nothing half-installed

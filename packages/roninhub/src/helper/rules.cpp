@@ -1,4 +1,5 @@
 #include "rules.h"
+#include "vendorapps.h"
 
 #include <cerrno>
 
@@ -384,4 +385,51 @@ bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel,
                 return false;
     }
     return true;
+}
+
+QString vendorAptConfig(const QString &dir)
+{
+    // Read after the system's apt.conf.d, so these win. Its hooks after an update don't run: they
+    // date the system's own lists. Any index that can't be fetched or checked is a failure (apt
+    // alone ends with exit code 0), and nothing unsigned is taken whatever the system allows.
+    return QStringLiteral(R"(#clear APT::Update::Pre-Invoke;
+#clear APT::Update::Post-Invoke;
+#clear APT::Update::Post-Invoke-Success;
+APT::Update::Error-Mode "any";
+APT::Get::AllowUnauthenticated "false";
+Acquire::AllowInsecureRepositories "false";
+Acquire::AllowWeakRepositories "false";
+Acquire::AllowDowngradeToInsecureRepositories "false";
+Acquire::Languages "none";
+Dir::Etc::SourceList "%1/source.list";
+Dir::Etc::SourceParts "/dev/null";
+Dir::Etc::Preferences "/dev/null";
+Dir::Etc::PreferencesParts "/dev/null";
+Dir::State::Lists "%1/lists";
+Dir::Cache::Archives "%1/archives";
+Dir::Cache::pkgcache "";
+Dir::Cache::srcpkgcache "";
+)").arg(dir);
+}
+
+QString vendorSourceLine(const VendorApp &app)
+{
+    return QStringLiteral("deb [arch=amd64 signed-by=%1] %2 %3 %4\n").arg(app.keyring, app.url, app.suite, app.component);
+}
+
+QString vendorFailure(const QString &output, const VendorApp &app)
+{
+    const auto says = [&output](const char *pattern) { return QRegularExpression(QLatin1String(pattern)).match(output).hasMatch(); };
+    if (says("No space left on device|enough free space"))
+        return QStringLiteral("There isn't enough free space to install %1.").arg(app.name);
+    // a captive portal's page isn't signed either: it is the network
+    if (!says("does the network require authentication")) {
+        if (says("signature verification failed|GPG error|is not signed|Hash Sum mismatch|has unexpected size"))
+            return QStringLiteral("Couldn't install %1: what %2's server sent isn't signed by %2, so nothing was installed. Try again later.")
+                .arg(app.name, app.vendor);
+        // a server that is down can also answer "Network is unreachable" for its IPv6 address
+        if (says("Connection refused|timed out") || !says("Could not resolve|Temporary failure resolving|Network is unreachable"))
+            return QStringLiteral("Couldn't install %1: %2's server isn't answering. Try again later.").arg(app.name, app.vendor);
+    }
+    return QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(app.name);
 }

@@ -15,6 +15,7 @@
 #include "diskjobs.h"
 #include "catalog.h"
 #include "upgradeinfo.h"
+#include "vendorapps.h"
 
 struct HelperJob {
     bool finished = false;
@@ -103,6 +104,15 @@ private:
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},
                      std::function<void()> always = {}, std::function<bool(bool, const QString &)> verdict = {},
                      std::function<QString(const QString &)> failureFor = {});
+    // A job of several apt runs: beginJob, runJob for each (`next` starts the following one, when it
+    // went well), finishJob. startJob is the job of one run.
+    QString beginJob();
+    void runJob(const QString &id, const QStringList &args, AptMode mode, std::function<void(bool, const QString &)> done, const QString &dir = {});
+    void finishJob(const QString &id, bool ok, const QString &message);
+    void fetchVendorApp(const QString &id, const VendorApp &app, bool haveLists);
+    void installVendorApp(const QString &id, const VendorApp &app);
+    // The part of the job's progress its current run fills.
+    int m_progressFrom = 0, m_progressTo = 100;
     uint callerUid();
     QString diskJob(const QString &action, const std::function<DiskJobs::Result(uid_t, gid_t)> &work);
     bool m_diskBusy = false;   // one of them runs, on its own thread

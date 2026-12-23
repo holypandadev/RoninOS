@@ -1323,6 +1323,108 @@ private slots:
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }
 
+    // Steam from Discover (owner, 23 Dec): the caller gives only the name. The lists and the .deb come
+    // with an apt of their own, then it is installed as a downloaded file, all in one job.
+private:
+    QStringList vendorRuns(const QString &failOn, const QByteArray &output, bool *ok, QString *message, QString *error = nullptr,
+                           const QString &package = QStringLiteral("steam-launcher"), const QString &brings = QStringLiteral("steam-launcher"))
+    {
+        const QString log = state.path() + "/apt-v.log", apt = state.path() + "/apt-get-v", deb = state.path() + "/brought.deb";
+        const QString tree = state.path() + "/tree";
+        QDir(tree).removeRecursively();
+        QDir().mkpath(tree + "/DEBIAN");
+        const auto write = [](const QString &file, const QByteArray &text) {
+            QFile f(file);
+            f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            f.write(text);
+        };
+        write(tree + "/DEBIAN/control", "Package: " + brings.toUtf8() + "\nVersion: 1\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: t\n t\n");
+        QProcess::execute("dpkg-deb", {"--build", "--root-owner-group", tree, deb});
+        write(state.path() + "/apt-v.out", output);
+        write(state.path() + "/status-v", "");
+        QFile::remove(log);
+        write(apt, QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in -s*) exit 0;; esac\n"
+                                  "case \"$*\" in *' update') cp %4/vendor/apt.conf %4/seen.conf; cp %4/vendor/source.list %4/seen.list;; esac\n"
+                                  "case \"$*\" in %2) cat %4/apt-v.out; exit 100;; esac\n"
+                                  "case \"$*\" in *' download '*) cp %3 ./got.deb;; esac\nexit 0\n").arg(log, failOn, deb, state.path()).toUtf8());
+        QFile::setPermissions(apt, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(state.path() + "/status-v"));
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] {
+            for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_DPKG_STATUS", "RONINHUB_VENDOR_APPS"})
+                qunsetenv(v);
+        });
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusMessage call = callHelper("InstallDeb");
+        call << package;
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(call, 20000));
+        const bool answered = QTest::qWaitFor([&] { return !polkit.asked.isEmpty() || started.isFinished(); }, 5000);
+        polkit.answerWaiting(true);
+        if (answered && QTest::qWaitFor([&] { return started.isFinished(); }, 5000) && started.isError()) {
+            if (error)
+                *error = started.error().name();
+            return {};
+        }
+        if (!QTest::qWaitFor([&] { return finished.size() == 1; }, 10000))
+            return {};
+        *ok = finished.first().at(1).toBool();
+        *message = finished.first().at(2).toString();
+        QFile f(log);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts) : QStringList{};
+    }
+private slots:
+    void a_makers_own_deb_is_fetched_apart_checked_and_installed_in_one_job()
+    {
+        bool ok = false;
+        QString message;
+        const QStringList runs = vendorRuns("never", {}, &ok, &message);
+        QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.install 1"});   // the store's password, once
+        QVERIFY2(ok, qPrintable(message));
+        QCOMPARE(runs.size(), 4);
+        const QString conf = "-c " + state.path() + "/vendor/apt.conf ";
+        QVERIFY2(runs[0].endsWith(conf + "update"), qPrintable(runs[0]));
+        QVERIFY2(runs[1].endsWith(conf + "download steam-launcher"), qPrintable(runs[1]));
+        QVERIFY2(runs[2].startsWith("-s ") && runs[2].contains(state.path() + "/spool/"), qPrintable(runs[2]));
+        QVERIFY2(runs[3].contains("-y install --no-remove -- " + state.path() + "/spool/"), qPrintable(runs[3]));
+        QFile seen(state.path() + "/seen.list");
+        QVERIFY(seen.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(seen.readAll()),
+                 QStringLiteral("deb [arch=amd64 signed-by=" SHIPPED_DATA "/keys/steam.gpg] https://repo.steampowered.com/steam stable steam\n"));
+        QVERIFY(QFile::exists(state.path() + "/files/steam-launcher"));   // Library, Updates and removing it know it
+        QVERIFY(!QFile::exists(state.path() + "/vendor"));
+        QVERIFY(QDir(state.path() + "/spool").isEmpty());
+        QFile::remove(state.path() + "/files/steam-launcher");
+    }
+    void a_makers_deb_that_isnt_right_is_never_installed()
+    {
+        bool ok = true;
+        QString message;
+        QStringList runs = vendorRuns("*' update'", "E: The repository 'https://repo.steampowered.com/steam stable InRelease' is not signed.\n", &ok, &message);
+        QCOMPARE(runs.size(), 1);
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install Steam: what Valve's server sent isn't signed by Valve, so nothing was installed. Try again later."));
+        ok = true;
+        runs = vendorRuns("*' download '*", "E: Failed to fetch https://x/y.deb  Hash Sum mismatch\n", &ok, &message);
+        QCOMPARE(runs.size(), 2);
+        QVERIFY(!ok);
+        QVERIFY2(message.contains("isn't signed by Valve"), qPrintable(message));
+        // another package under that name
+        ok = true;
+        runs = vendorRuns("never", {}, &ok, &message, nullptr, "steam-launcher", "other-thing");
+        QVERIFY(!ok);
+        QVERIFY(std::none_of(runs.begin(), runs.end(), [](const QString &r) { return r.contains("-y install"); }));
+        QVERIFY(!QFile::exists(state.path() + "/files/steam-launcher"));
+        QVERIFY(!QFile::exists(state.path() + "/vendor"));
+        QVERIFY(QDir(state.path() + "/spool").isEmpty());
+        // only what the list names
+        QString error;
+        QVERIFY(vendorRuns("never", {}, &ok, &message, &error, "steam-installer").isEmpty());
+        QCOMPARE(error, QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
+        QVERIFY(polkit.asked.isEmpty());
+    }
+
     // A file approved while another job runs is refused as busy: it must not reach apt, nor
     // replace the spool copy the running job reads (audit 2026-12-13).
     void a_file_approved_while_a_job_runs_is_refused_as_busy()

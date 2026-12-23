@@ -1,0 +1,9 @@
+Public keys of the makers whose own .deb RoninHub installs (../vendor-apps.json).
+
+steam.gpg: Valve, for https://repo.steampowered.com/steam
+  sha256 98e9fc5b108bba854f03021a8ac38a5cbb01c32cb723c37433967c0d5d3db763
+  BA18 16EF 8E75 005F CF5E  27A1 F24A EA9F B054 98B7  Valve Corporation, 2012
+  DB23 C56B F0F3 77FD 0297  0A2A 8470 6F31 879D 59CB  Valve steam-launcher repository signing key, 2025
+  From usr/share/keyrings/steam.gpg in Valve's steam-launcher 1:1.0.0.87 (steam_latest.deb).
+  Checked on 23 Dec 2026: the same file as https://repo.steampowered.com/steam/archive/stable/steam.gpg,
+  and keyserver.ubuntu.com has both keys under these fingerprints.

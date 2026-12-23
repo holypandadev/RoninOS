@@ -3,7 +3,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(FLATPAK REQUIRED IMPORTED_TARGET flatpak)
 
 add_library(roninhub-core STATIC
-    timing.h timing.cpp version.cpp appentry.cpp catalog.cpp categories.cpp sources.cpp dpkgstatus.cpp
+    timing.h timing.cpp version.cpp appentry.cpp vendorapps.h vendorapps.cpp catalog.cpp categories.cpp sources.cpp dpkgstatus.cpp
     job.h job.cpp flatpakbackend.cpp flatpakadapter.h backends.h upgradeinfo.h
     helperclient.h helperclient.cpp applistmodel.h applistmodel.cpp hub.h hub.cpp
     disks.h disks.cpp appsdisks.h appsdisks.cpp disklist.h disklist.cpp defaultloader.cpp localfile.h localfile.cpp appimageupdate.cpp aptsources.h aptsources.cpp zsync.h zsync.cpp appimages.h appimages.cpp localfiles.h localfiles.cpp boundedrun.h boundedrun.cpp gpu.h gpu.cpp

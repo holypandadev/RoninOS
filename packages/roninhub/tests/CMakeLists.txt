@@ -2,7 +2,8 @@ function(roninhub_test name)
     qt_add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE roninhub-core Qt6::Test ${ARGN})
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(${name} PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    target_compile_definitions(${name} PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+                                               SHIPPED_DATA="${CMAKE_SOURCE_DIR}/data")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -38,7 +39,8 @@ add_test(NAME tst_helperclient COMMAND dbus-run-session -- $<TARGET_FILE:tst_hel
 
 qt_add_executable(tst_helperservice tst_helperservice.cpp ../src/helper/service.cpp ../src/helper/aptrunner.cpp)
 target_link_libraries(tst_helperservice PRIVATE roninhub-helperlib roninhub-core Qt6::Test Qt6::DBus)
-target_compile_definitions(tst_helperservice PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_compile_definitions(tst_helperservice PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+                                               SHIPPED_DATA="${CMAKE_SOURCE_DIR}/data")
 add_test(NAME tst_helperservice COMMAND dbus-run-session -- $<TARGET_FILE:tst_helperservice>)
 # the real program: every launch ends in the one window
 add_test(NAME one_window COMMAND dbus-run-session -- bash ${CMAKE_CURRENT_SOURCE_DIR}/one-window.sh $<TARGET_FILE:roninhub>)

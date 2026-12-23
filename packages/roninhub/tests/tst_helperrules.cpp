@@ -3,6 +3,7 @@
 
 #include "dpkgstatus.h"
 #include "rules.h"
+#include "vendorapps.h"
 
 static QString fixture(const QString &name)
 {
@@ -23,6 +24,37 @@ private slots:
         QCOMPARE(copyFailureMessage(ENOSPC), QStringLiteral("There isn't enough free space to install this app."));
         QCOMPARE(copyFailureMessage(EDQUOT), QStringLiteral("There isn't enough free space to install this app."));
         QCOMPARE(copyFailureMessage(EIO), QStringLiteral("RoninHub couldn't read this file."));
+    }
+
+    // Why Valve's .deb couldn't be fetched: apt's own words (trixie's 3.0, 23 Dec 2026).
+    void a_makers_deb_that_cant_be_fetched_says_why()
+    {
+        const VendorApp steam{"com.valvesoftware.Steam", "Steam", "Valve", "steam-launcher", "https://repo.steampowered.com/steam", "stable", "steam", "/k.gpg"};
+        const QString offline = "Couldn't install Steam. Check your internet connection and try again.";
+        const QString down = "Couldn't install Steam: Valve's server isn't answering. Try again later.";
+        const QString notTheirs = "Couldn't install Steam: what Valve's server sent isn't signed by Valve, so nothing was installed. Try again later.";
+        const QString noFile = "E: Some index files failed to download. They have been ignored, or old ones used instead.\n";
+        const QList<QPair<QString, QString>> cases{
+            {"E: Failed to fetch https://repo.steampowered.com/steam/dists/stable/InRelease  Could not resolve 'repo.steampowered.com'\n" + noFile, offline},
+            {"E: Failed to fetch https://repo.steampowered.com/steam/dists/stable/InRelease  Temporary failure resolving 'repo.steampowered.com'\n" + noFile, offline},
+            {"E: Failed to fetch https://repo.steampowered.com/steam/dists/stable/InRelease  Cannot initiate the connection to repo.steampowered.com:443 (::1). - connect (101: Network is unreachable)\n", offline},
+            {"E: Failed to fetch http://127.0.0.1:8099/dists/stable/InRelease  Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)\n"
+             "E: The repository 'http://127.0.0.1:8099 stable InRelease' is not signed.\n", offline},
+            {"  Could not connect to 127.0.0.1:9 (127.0.0.1). - connect (111: Connection refused)\n"
+             "E: Failed to fetch http://127.0.0.1:9/steam/dists/stable/InRelease  Unable to connect to 127.0.0.1:9:\n" + noFile, down},
+            {"  Cannot initiate the connection to x:443 (::2). - connect (101: Network is unreachable) Could not connect to x:443 (1.2.3.4), connection timed out\n", down},
+            {"E: The repository 'http://127.0.0.1:8099 stable Release' does not have a Release file.\n", down},
+            {"E: Failed to fetch https://repo.steampowered.com/x.deb  503  Service Unavailable [IP: 1.2.3.4 443]\n", down},
+            {"W: OpenPGP signature verification failed: https://repo.steampowered.com/steam stable InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key BA18\n"
+             "E: The repository 'https://repo.steampowered.com/steam stable InRelease' is not signed.\n", notTheirs},
+            {"E: The repository 'http://127.0.0.1:8099 stable Release' is not signed.\n", notTheirs},
+            {"E: Failed to fetch http://127.0.0.1:8099/pool/steam-launcher_1_all.deb  Hash Sum mismatch\n", notTheirs},
+            {"E: Failed to fetch http://127.0.0.1:8099/pool/steam-launcher_1_all.deb  File has unexpected size (642 != 640). Mirror sync in progress?\n", notTheirs},
+            {"E: You don't have enough free space in /var/lib/roninhub/vendor/archives/.\n", "There isn't enough free space to install Steam."},
+        };
+        for (const auto &[output, message] : cases)
+            QVERIFY2(vendorFailure(output, steam) == message, qPrintable(output + vendorFailure(output, steam)));
+        QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
     }
 
     void greetd_autologin_on_adds_initial_session_for_the_user()
