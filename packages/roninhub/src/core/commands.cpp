@@ -54,3 +54,23 @@ void ProcessCommands::start(const QString &program, const QStringList &args, std
     p->setChildProcessModifier([] { ::setsid(); });
     p->start(program, args);
 }
+
+void ProcessCommands::ask(const QString &program, const QStringList &args, int timeoutMs, std::function<void(int, const QString &)> done)
+{
+    auto *p = new QProcess;
+    p->setStandardInputFile(QProcess::nullDevice());
+    p->setStandardErrorFile(QProcess::nullDevice());
+    auto once = std::make_shared<std::function<void(int, const QString &)>>(std::move(done));
+    auto finish = [p, once](int code) {
+        p->deleteLater();
+        if (const auto d = std::exchange(*once, {}))   // once only: an error can come after finished
+            d(code, QString::fromUtf8(p->readAllStandardOutput()));
+    };
+    QObject::connect(p, &QProcess::finished, p, [finish](int code, QProcess::ExitStatus status) { finish(status == QProcess::NormalExit ? code : -1); });
+    QObject::connect(p, &QProcess::errorOccurred, p, [finish](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            finish(-1);
+    });
+    QTimer::singleShot(timeoutMs, p, [p] { p->kill(); });
+    p->start(program, args);
+}

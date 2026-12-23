@@ -15,71 +15,58 @@ Item {
         width: parent.width - 14
         spacing: 18
         Header { width: parent.width; title: "Library"; subtitle: "Everything you installed" }
-        Row {
+        Frame {
             width: parent.width
-            spacing: 14
-            Repeater {
-                model: [
-                    { label: "Apps", value: Hub.installedApps, unit: "installed", icon: "library" },
-                    { label: "Add-ons", value: Hub.installedAddons, unit: "installed", icon: "addons" },
-                    { label: "Disk space", value: Theme.size(Hub.freeSpace), unit: "free", icon: "disk" }
-                ]
-                delegate: Card {
-                    required property var modelData
-                    width: (parent.width - 28) / 3
-                    height: 104
-                    Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
-                    Icon { anchors.right: parent.right; name: modelData.icon; size: 16; color: Theme.muted }
-                    Row {
-                        anchors.bottom: parent.bottom
-                        spacing: 8
-                        Text { textFormat: Text.PlainText; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 30; font.weight: Font.Medium }
-                        Text { textFormat: Text.PlainText; text: modelData.unit; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.baseline: parent.children[0].baseline }
-                    }
-                }
-            }
-        }
-    }
-
-    Card {
-        anchors.top: top.bottom
-        anchors.topMargin: 14
-        anchors.bottom: parent.bottom
-        width: parent.width - 14
-        padding: 20
-        Item {
-            id: head
-            width: parent.width
-            height: 34
-            SectionTitle { text: "Installed"; anchors.verticalCenter: parent.verticalCenter }
-            Rectangle {
-                anchors.right: parent.right
-                height: 34; width: filters.implicitWidth + 8; radius: 10
-                color: "transparent"; border.color: Theme.line2
-                Row {
-                    id: filters
-                    anchors.centerIn: parent
-                    spacing: 2
-                    Repeater {
-                        // "App sources": apt sources that came with apps from outside RoninOS
-                        model: [{ k: "all", l: "All" }, { k: "apps", l: "Apps" }, { k: "addons", l: "Add-ons" }, { k: "sources", l: "App sources" }]
-                        delegate: Rectangle {
-                            required property var modelData
-                            objectName: "filter-" + modelData.k
-                            visible: modelData.k !== "sources" || Hub.sources.length > 0
-                            width: fl.implicitWidth + 22; height: 26; radius: 7
-                            color: root.filter === modelData.k ? Theme.hover : "transparent"
-                            Text { textFormat: Text.PlainText; id: fl; anchors.centerIn: parent; text: modelData.l; color: root.filter === modelData.k ? Theme.text : Theme.muted; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Medium }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.filter = modelData.k }
+            Row {
+                width: parent.width
+                height: 82
+                Repeater {
+                    model: [
+                        { label: "Apps", value: Hub.installedApps, unit: "installed" },
+                        { label: "Add-ons", value: Hub.installedAddons, unit: "installed" },
+                        { label: "Disk space", value: Theme.size(Hub.freeSpace), unit: "free" }
+                    ]
+                    delegate: Item {
+                        required property var modelData
+                        required property int index
+                        width: parent.width / 3
+                        height: parent.height
+                        Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                        Text { textFormat: Text.PlainText; x: 18; y: 13; text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13 }
+                        Row {
+                            x: 18
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 11
+                            spacing: 7
+                            Text { textFormat: Text.PlainText; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.DemiBold; font.letterSpacing: -0.5 }
+                            Text { textFormat: Text.PlainText; text: modelData.unit; color: Theme.muted; font.family: Theme.font; font.pixelSize: 13; anchors.baseline: parent.children[0].baseline }
                         }
                     }
                 }
             }
         }
+    }
+    Entrance { page: root; column: top }
+
+    Frame {
+        fills: true
+        anchors.top: top.bottom
+        anchors.topMargin: 16
+        anchors.bottom: parent.bottom
+        width: parent.width - 14
+        title: "Installed"
+        trailing: Segmented {
+            prefix: "filter-"
+            // "App sources": apt sources that came with apps from outside RoninOS
+            options: [{ key: "all", label: "All" }, { key: "apps", label: "Apps" }, { key: "addons", label: "Add-ons" },
+                      { key: "sources", label: "App sources", visible: Hub.sources.length > 0 }]
+            current: root.filter
+            onPicked: (key) => root.filter = key
+        }
         Text {
             textFormat: Text.PlainText
             visible: Hub.library.count === 0 && root.filter !== "sources"
-            anchors.top: head.bottom; anchors.topMargin: 30
+            y: 30
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Apps you install show up here."
             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
@@ -88,10 +75,7 @@ Item {
             id: sourcesList
             objectName: "sourcesList"
             visible: root.filter === "sources"
-            anchors.top: head.bottom
-            anchors.topMargin: 6
-            width: parent.width
-            height: parent.height - head.height - 6
+            anchors.fill: parent
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: Hub.sources
@@ -99,7 +83,8 @@ Item {
             header: Text {
                 textFormat: Text.PlainText
                 width: sourcesList.width
-                bottomPadding: 10
+                padding: 14
+                leftPadding: 16
                 wrapMode: Text.WordWrap
                 text: "Some apps from outside RoninOS add their own source for updates. Removing a source stops those updates; the app stays installed."
                 color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
@@ -107,11 +92,12 @@ Item {
             delegate: Item {
                 required property var modelData
                 width: sourcesList.width
-                height: 61
+                height: 62
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 Column {
+                    x: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 140
+                    width: parent.width - 156
                     Text { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     Text { textFormat: Text.PlainText; text: modelData.url; elide: Text.ElideMiddle; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
                 }
@@ -119,6 +105,7 @@ Item {
                     objectName: "sourceRemove"
                     small: true; kind: "ghost"; text: "Remove"
                     anchors.right: parent.right
+                    anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Hub.removeSource(modelData.file)
                 }
@@ -128,10 +115,7 @@ Item {
             id: list
             objectName: "libraryList"
             visible: root.filter !== "sources"
-            anchors.top: head.bottom
-            anchors.topMargin: 6
-            width: parent.width
-            height: parent.height - head.height - 6
+            anchors.fill: parent
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: Hub.library
@@ -150,23 +134,24 @@ Item {
                 required property bool removable
                 readonly property bool shown: root.filter === "all" || (root.filter === "addons") === addon
                 width: list.width
-                height: shown ? 70 : 0
+                height: shown ? 66 : 0
                 visible: shown
-                Rectangle { width: parent.width; height: 1; color: Theme.line }
+                Rectangle { visible: libraryRow.y > 1; width: parent.width; height: 1; color: Theme.line }
                 Row {
-                    x: 0
+                    x: 16
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
-                    AppIcon { appId: parent.parent.appId; name: parent.parent.name; source: parent.parent.icon; size: 46; anchors.verticalCenter: parent.verticalCenter }
+                    AppIcon { appId: parent.parent.appId; name: parent.parent.name; source: parent.parent.icon; size: 40; anchors.verticalCenter: parent.verticalCenter }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: list.width - 470
+                        width: list.width - 486
                         Text { textFormat: Text.PlainText; text: name; elide: Text.ElideRight; width: parent.width; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                         Text { textFormat: Text.PlainText; text: summary + (addon ? " · add-on" : ""); elide: Text.ElideRight; width: parent.width; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
                     }
                 }
                 Row {
                     anchors.right: parent.right
+                    anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 14
                     Chip { text: kind === "deb" ? ".deb" : kind === "appimage" ? "AppImage" : "Flatpak"; anchors.verticalCenter: parent.verticalCenter }

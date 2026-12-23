@@ -5,12 +5,12 @@ import RoninHub
 Rectangle {
     id: root
     property string text
-    property color textColor: Theme.text
+    property color textColor: Theme.muted
     property color fill: "transparent"
     property string iconName: ""
-    implicitWidth: row.implicitWidth + 18
-    implicitHeight: 24
-    radius: 12
+    implicitWidth: row.implicitWidth + 16
+    implicitHeight: 23
+    radius: 7
     color: fill
     border.width: 1
     border.color: fill === Qt.color("transparent") ? Theme.line2 : "transparent"

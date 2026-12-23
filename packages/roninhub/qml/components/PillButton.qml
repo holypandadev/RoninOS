@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import RoninHub
 
-// RoninHub's button: a pill, "primary" (red), "secondary" or "ghost".
+// RoninHub's button: "primary" (white on dark, black on light), "secondary" or "ghost". It gives a
+// little under the pointer.
 Button {
     id: control
     property string kind: "secondary"
@@ -13,9 +14,11 @@ Button {
     rightPadding: leftPadding
     font.family: Theme.font
     font.pixelSize: small ? 13 : 14
-    font.weight: Font.Medium
+    font.weight: Font.DemiBold
     hoverEnabled: true
     Accessible.name: text
+    scale: down && Theme.motion ? 0.96 : 1
+    Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
     contentItem: Item {
         implicitWidth: row.implicitWidth
@@ -37,21 +40,23 @@ Button {
                 objectName: "pillLabel"
                 text: control.text
                 font: control.font
-                color: !control.enabled ? Theme.meta : control.kind === "primary" ? Theme.textOnAccent : Theme.text
+                color: !control.enabled ? Theme.meta
+                     : control.kind === "primary" ? Theme.textOnMain
+                     : control.kind === "ghost" && !control.hovered ? Theme.muted : Theme.text
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
     background: Rectangle {
-        radius: height / 2
+        radius: Theme.controlRadius
         // disabled: a plain surface under the muted label, never a faded colour (audit 20 Dec: "Opening..."
         // on a faded red was 1.8:1 in light mode)
-        color: !control.enabled ? (control.kind === "ghost" ? "transparent" : Theme.inner)
-             : control.kind === "primary" ? (control.down ? Theme.accentDown : Theme.accent)
+        color: !control.enabled ? (control.kind === "ghost" ? "transparent" : Theme.control)
+             : control.kind === "primary" ? (control.hovered ? Theme.mainHover : Theme.main)
              : control.kind === "ghost" ? (control.hovered ? Theme.hover : "transparent")
-             : (control.hovered ? Theme.buttonHover : Theme.hover)
-        border.width: 1
-        border.color: control.kind === "primary" && control.enabled ? Theme.accent : Theme.line2
-        Behavior on color { ColorAnimation { duration: 120 } }
+             : (control.hovered ? Theme.controlHover : Theme.control)
+        border.width: control.visualFocus ? 2 : 0
+        border.color: control.kind === "primary" ? Theme.accent : Theme.accentText
+        Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 120 } }
     }
 }

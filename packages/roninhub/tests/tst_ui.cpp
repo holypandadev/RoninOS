@@ -15,6 +15,7 @@
 #include "pcsettings.h"
 #include "disklist.h"
 #include "systeminfo.h"
+#include "extras.h"
 #include <QTemporaryDir>
 
 Q_IMPORT_QML_PLUGIN(RoninHubPlugin)
@@ -35,6 +36,7 @@ class TstUi : public QObject
     FakeDiskHelper *diskHelper = nullptr;
     QList<Disk> disks;   // set before open()
     SystemInfo *system = nullptr;
+    Extras *extras = nullptr;
     SystemReading reading;   // what "About this System" reads; set before open()
     QTemporaryDir *home = nullptr;
     QString welcomeFile;   // set before open() to have a first run with the welcome
@@ -70,7 +72,13 @@ class TstUi : public QObject
             hub->setWelcomeState(welcomeFile);
         diskHelper = new FakeDiskHelper;
         system = new SystemInfo([r = reading] { return r; });
-        registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }), system);
+        qputenv("RONINHUB_PLUGIN_NEEDS", SHIPPED_DATA "/plugin-needs.json");
+        extras = new Extras(cmd, desktop, home->path(), home->path() + "/cache", [](const QString &what, std::function<void(const QByteArray &)> done) {
+            QFile f(QStringLiteral(FIXTURES "/extras/") + what + ".json");
+            done(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray());
+        });
+        extras->setPackages({[] { return QSet<QString>{}; }, [this](const QStringList &p, std::function<void(bool)> done) { hub->installPrograms(p, std::move(done)); }});
+        registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }), system, extras);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
         QVERIFY(!engine->rootObjects().isEmpty());
@@ -192,6 +200,8 @@ private slots:
         delete hub;
         engine = nullptr;
         hub = nullptr;
+        delete extras;
+        extras = nullptr;
         delete desktop;
         delete pc;
         delete system;
@@ -269,38 +279,43 @@ private slots:
         QCOMPARE(stage->property("source").toUrl(), first);
     }
 
-    // Owner, 2026-12-10: app cards in Discover carry no Install button; the app page has it.
-    void discover_cards_have_no_install_button()
+    // Owner, 2026-12-23 (frames): each app in Discover has its button; it installs without leaving the list.
+    void discover_installs_from_the_list()
     {
         open(false);
         window->setProperty("page", QStringLiteral("discover"));
         QCoreApplication::processEvents();
-        int cards = 0;
-        for (QQuickItem *card : items()) {
-            if (card->objectName() != QLatin1String("appTile") || !shown(card))
+        int rows = 0;
+        for (QQuickItem *row : items()) {
+            if (row->objectName() != QLatin1String("appTile") || !shown(row))
                 continue;
-            ++cards;
-            QList<QQuickItem *> todo{card};
-            while (!todo.isEmpty()) {
-                QQuickItem *i = todo.takeLast();
-                todo << i->childItems();
-                QVERIFY2(!(shown(i) && i->property("text").toString() == QLatin1String("Install")), qPrintable(card->property("name").toString()));
-            }
+            ++rows;
+            QQuickItem *button = findIn(row, "tileButton");
+            QVERIFY(button && shown(button));
+            QCOMPARE(button->property("text").toString(), QStringLiteral("Install"));
+            if (row->property("appId").toString() == "org.kde.krita")
+                QVERIFY(QMetaObject::invokeMethod(button, "press"));
         }
-        QCOMPARE(cards, 3);
+        QCOMPARE(rows, 3);
+        QCOMPARE(window->property("page").toString(), QStringLiteral("discover"));
+        QVERIFY(!hub->app("org.kde.krita").value("status").toString().isEmpty());
+        QVERIFY(hub->app("org.blender.Blender").value("status").toString().isEmpty());
     }
 
-    // Discover A (owner's pick, 2026-12-10): app cards are wide rows, three across at the default size.
-    void discover_cards_are_wide_rows()
+    // Two apps across at the default size, one in the smallest window.
+    void discover_rows_are_wide()
     {
         open(false);
         window->setProperty("page", QStringLiteral("discover"));
         QCoreApplication::processEvents();
         QQuickItem *grid = find("appGrid");
         QVERIFY(grid);
-        const qreal w = grid->property("cellWidth").toReal(), h = grid->property("cellHeight").toReal();
-        QVERIFY2(w > 2.5 * h && h <= 104, qPrintable(QStringLiteral("%1 x %2").arg(w).arg(h)));
-        QCOMPARE(qRound(grid->width() / w), 3);
+        QCOMPARE(int(grid->width() / grid->property("cellWidth").toReal()), 2);
+        // the categories don't touch the frame below them
+        QQuickItem *strip = find("categories"), *frame = find("appFrame");
+        QTRY_COMPARE(qRound(frame->mapToScene({}).y() - strip->mapToScene({0, strip->height()}).y()), 16);
+        window->resize(720, 560);
+        QTRY_COMPARE(int(grid->width() / grid->property("cellWidth").toReal()), 1);
     }
 
     // Discover opens at its top: the header (title, featured app, categories) is not scrolled away
@@ -323,25 +338,99 @@ private slots:
         QTRY_COMPARE(grid->property("contentY").toReal(), grid->property("originY").toReal());
     }
 
-    // Categories are tiles, four to a row, each with its own icon.
-    void categories_are_tiles_four_to_a_row()
+    // The categories are one strip: the chosen one is marked, and every one can be reached.
+    void categories_are_one_strip()
     {
         open(false);
         window->setProperty("page", QStringLiteral("discover"));
         QCoreApplication::processEvents();
         const QStringList names = QStringList{QStringLiteral("All")} + hub->categories();
         QVERIFY(names.size() >= 5);
-        QList<QQuickItem *> tiles;
+        QQuickItem *all = find("category-All");
+        QVERIFY(all && all->property("current").toBool());
         for (const QString &n : names) {
             QQuickItem *t = find(QStringLiteral("category-") + n);
             QVERIFY2(t && shown(t), qPrintable(n));
-            QVERIFY2(!t->property("iconName").toString().isEmpty(), qPrintable(n));
-            tiles << t;
+            QCOMPARE(t->mapToScene({}).y(), all->mapToScene({}).y());
         }
-        for (int i = 1; i < 4; ++i)
-            QCOMPARE(tiles[i]->mapToScene({}).y(), tiles[0]->mapToScene({}).y());
-        QVERIFY(tiles[4]->mapToScene({}).y() > tiles[0]->mapToScene({}).y());
-        QCOMPARE(tiles[4]->mapToScene({}).x(), tiles[0]->mapToScene({}).x());
+        QVERIFY(QMetaObject::invokeMethod(find(QStringLiteral("category-") + names.last()), "clicked"));
+        QCOMPARE(hub->category(), names.last());
+        QVERIFY(!all->property("current").toBool());
+    }
+
+    // Ctrl K: one box for the pages and the apps, by keyboard.
+    void search_finds_apps_and_pages()
+    {
+        open(false);
+        QVERIFY(QMetaObject::invokeMethod(find("searchButton"), "clicked"));
+        QTRY_VERIFY(find("searchField") && find("searchField")->hasActiveFocus());
+        QVERIFY(shown(find("searchPage-disks")));   // empty: the pages
+        const auto type = [this](const QString &text) {
+            find("searchField")->setProperty("text", text);
+            QTest::qWait(300);
+        };
+        type("krita");
+        QTRY_VERIFY(shown(find("searchApp-org.kde.krita")));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(window->property("page").toString(), QStringLiteral("app"));
+        QCOMPARE(window->property("currentApp").toString(), QStringLiteral("org.kde.krita"));
+
+        QVERIFY(QMetaObject::invokeMethod(find("searchButton"), "clicked"));
+        QTRY_VERIFY(find("searchField") && find("searchField")->hasActiveFocus());
+        type("gpu");   // what a page is known for
+        QVERIFY(shown(find("searchPage-drivers")));
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(window->property("page").toString(), QStringLiteral("drivers"));
+
+        QVERIFY(QMetaObject::invokeMethod(find("searchButton"), "clicked"));
+        QTRY_VERIFY(find("searchField") && find("searchField")->hasActiveFocus());
+        type("zzzz");
+        QVERIFY(shown(find("searchEmpty")));
+        QCOMPARE(find("searchEmpty")->property("text").toString(), QStringLiteral("No apps match “zzzz”"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!find("searchField") || !shown(find("searchField")));
+        QCOMPARE(window->property("page").toString(), QStringLiteral("drivers"));
+    }
+
+    // Plugins & Themes: what runs here, a warning before a stranger's plugin, and colours in one click.
+    void plugins_and_themes_page()
+    {
+        open(false);
+        QVERIFY(QMetaObject::invokeMethod(find("nav-extras"), "clicked"));
+        QTRY_VERIFY(shown(find("plugin-barClock")));
+        QVERIFY(!find("plugin-niriOnly"));
+        QVERIFY(!shown(find("extrasEmpty")));
+        QVERIFY(QMetaObject::invokeMethod(findIn(find("plugin-barClock"), "pluginInstall"), "clicked"));
+        QTRY_VERIFY(shown(find("pluginWarning")));
+        QVERIFY(shown(find("pluginNeeds")));
+        QVERIFY(cmd->calls.filter("plugins install").isEmpty());   // only after reading that
+        QVERIFY(!extras->agreed());
+        cmd->outputs["dms ipc call plugins enable barClock"] = "PLUGIN_ENABLE_SUCCESS: barClock";
+        QDir().mkpath(home->path() + "/.config/dms/plugins/barClock");
+        QFile manifest(home->path() + "/.config/dms/plugins/barClock/plugin.json");
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write("{\"id\":\"barClock\",\"name\":\"Bar Clock\"}");
+        manifest.close();
+        QVERIFY(QMetaObject::invokeMethod(find("pluginDetailsAct"), "clicked"));
+        QVERIFY(extras->agreed());   // read once: the next one is one click
+        // the program it needs first, in RoninHub's queue
+        QTRY_VERIFY(debs->calls.contains("install wl-mirror"));
+        QVERIFY(cmd->calls.filter("plugins install").isEmpty());
+        debs->jobs.last()->finish(true, {});
+        QTRY_VERIFY(cmd->calls.contains("dms plugins install barClock"));
+        QTRY_VERIFY(shown(findIn(find("plugin-barClock"), "pluginToggle")));
+        QVERIFY(shown(find("extrasCategory-installed")));
+        // themes
+        QVERIFY(QMetaObject::invokeMethod(find("extras-themes"), "clicked"));
+        QTRY_VERIFY(shown(find("theme-nightOwl")));
+        QVERIFY(QMetaObject::invokeMethod(find("theme-nightOwl"), "clicked"));
+        QTRY_VERIFY(shownTexts().contains("Night Owl colours applied"));
+        QVERIFY(shownTexts().contains("In use"));
+        find("extrasFind")->setProperty("text", "zzz");
+        QTRY_COMPARE(find("extrasEmptyText")->property("text").toString(), QStringLiteral("Nothing matches “zzz”"));
+        QVERIFY(shown(find("extrasEmptyText")));
     }
 
     // The hero shows one featured app at a time: its name, its first screenshot (or its icon when it has
@@ -419,7 +508,7 @@ private slots:
     void no_flathub_text_anywhere()
     {
         open(false);
-        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
+        for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about", "extras"}) {
             window->setProperty("page", QString::fromLatin1(page));
             QCoreApplication::processEvents();
             for (const QString &t : visibleTexts())
@@ -873,9 +962,9 @@ private slots:
         QCOMPARE(other->property("text").toString(), QStringLiteral("Switch"));
         QVERIFY(QMetaObject::invokeMethod(other, "clicked"));
         QVERIFY2(debs->calls.contains("driver nvidia-legacy"), qPrintable(debs->calls.join(", ")));
-        // the list stays inside the card's row
+        // the list stays inside its frame
         QQuickItem *row = other;
-        while (row && row->objectName() != "driverRow0")
+        while (row && row->objectName() != "driverChoices0")
             row = row->parentItem();
         QVERIFY(row);
         const QRectF inRow = other->mapRectToItem(row, other->boundingRect());
@@ -904,7 +993,7 @@ private slots:
     void sidebar_has_store_and_this_pc_groups()
     {
         open(false);
-        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-disks", "nav-settings", "nav-about"})
+        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-desktop", "nav-drivers", "nav-disks", "nav-settings", "nav-about", "nav-extras"})
             QVERIFY2(shown(find(n)), n);
         QVERIFY(shownTexts().contains("This PC"));
         QVERIFY(QMetaObject::invokeMethod(find("nav-settings"), "clicked"));
@@ -991,7 +1080,7 @@ private slots:
                     QVERIFY2(!i->property("truncated").toBool(), qPrintable(i->property("text").toString()));
                 }
             }
-            QCOMPARE(texts, 20);
+            QCOMPARE(texts, 22);   // with the two titles
         }
     }
     // The looks sit in one horizontal row (the owner's choice), every card whole; only a very
@@ -1119,7 +1208,7 @@ private slots:
         QVERIFY(shownTexts().contains("Colours"));
         for (const QString &t : shownTexts())
             QVERIFY2(!t.startsWith("Colours from"), qPrintable(t));
-        QVERIFY(find("themeRow")->y() > find("lookRow")->y());
+        QVERIFY(find("themeRow")->mapToScene({}).y() > find("lookRow")->mapToScene({}).y());
         QVERIFY(card("roninos")->property("current").toBool());
         QVERIFY(QMetaObject::invokeMethod(card("void"), "clicked"));
         QCoreApplication::processEvents();
@@ -1293,7 +1382,7 @@ private slots:
         QStringList problems;
         for (int w : {720, 900, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about", "extras"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);
@@ -1346,7 +1435,7 @@ private slots:
         QCOMPARE(window->minimumWidth(), 720);
         for (int w : {720, 1100, 1200, 1300, 1600}) {
             window->resize(w, 800);
-            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about"}) {
+            for (const char *page : {"discover", "library", "updates", "desktop", "drivers", "disks", "settings", "about", "extras"}) {
                 window->setProperty("page", QString::fromLatin1(page));
                 QCoreApplication::processEvents();
                 QTest::qWait(150);  // layouts and animations settle
@@ -1630,7 +1719,8 @@ private slots:
                   "property color bg: Theme.bg; property color card: Theme.card; property color inner: Theme.inner\n"
                   "property color text: Theme.text; property color muted: Theme.muted; property color meta: Theme.meta\n"
                   "property color accent: Theme.accent; property color accentText: Theme.accentText; property color textOnAccent: Theme.textOnAccent\n"
-                  "property color ok: Theme.ok; property color warn: Theme.warn }", QUrl());
+                  "property color ok: Theme.ok; property color warn: Theme.warn\n"
+                  "property color main: Theme.main; property color textOnMain: Theme.textOnMain }", QUrl());
         QScopedPointer<QObject> theme(c.create());
         QVERIFY2(theme, qPrintable(c.errorString()));
         auto color = [&](const char *name) { return theme->property(name).value<QColor>(); };
@@ -1650,9 +1740,11 @@ private slots:
             QVERIFY2(contrast(color("accent"), color(surface)) >= 3.0, surface);
         }
         QVERIFY2(contrast(color("textOnAccent"), color("accent")) >= 4.5, qPrintable(color("accent").name()));   // a primary button's label
+        QVERIFY(contrast(color("textOnMain"), color("main")) >= 4.5);
         desktop->setMode("dark");
         QCoreApplication::processEvents();
         QCOMPARE(color("bg"), darkBg);
+        QVERIFY(contrast(color("textOnMain"), color("main")) >= 4.5);
     }
     // Every colour comes from Theme: a literal elsewhere would stay dark in light mode.
     void qml_colours_live_in_the_theme()

@@ -36,15 +36,15 @@ Flickable {
         Rectangle { visible: !row.first; width: parent.width; height: 1; color: Theme.line }
         Icon {
             id: diskIcon
-            x: 20
+            x: 16
             y: row.stacked ? 18 : (row.height - height) / 2
             name: "disk"; size: 22; color: Theme.muted
         }
         Column {
             id: texts
-            x: 58
+            x: 54
             y: row.stacked ? 14 : (row.height - height) / 2
-            width: row.width - x - 18 - (row.own || row.stacked ? 0 : controls.width + 16)
+            width: row.width - x - 16 - (row.own || row.stacked ? 0 : controls.width + 16)
             spacing: 4
             Text {
                 textFormat: Text.PlainText
@@ -73,7 +73,7 @@ Flickable {
             id: controls
             visible: !row.own
             anchors.right: parent.right
-            anchors.rightMargin: 18
+            anchors.rightMargin: 16
             y: row.stacked ? texts.y + texts.height + 12 : (row.height - height) / 2
             height: 36
             spacing: 16
@@ -100,7 +100,7 @@ Flickable {
                 objectName: "diskButton-" + row.disk.uuid
                 visible: row.disk.canMount === true || row.disk.encrypted === true
                 anchors.verticalCenter: parent.verticalCenter
-                width: 104
+                width: 98
                 small: true
                 enabled: Disks.working === ""
                 text: Disks.working === row.disk.uuid ? "Working..."
@@ -125,19 +125,17 @@ Flickable {
     Column {
         id: page
         width: root.width - 14
-        spacing: 0
+        spacing: 16
+        Entrance { page: root; column: page }
         Header {
             width: parent.width
             title: "Disks"
             subtitle: "Use your other disks, and choose which ones are ready when the PC starts."
         }
-        Item { width: 1; height: 24 }
-        SectionTitle { visible: Disks.system.length > 0; text: "This PC" }
-        Item { width: 1; height: 10 }
-        Card {
+        Frame {
             visible: Disks.system.length > 0
             width: parent.width
-            padding: 0
+            title: "This PC"
             Column {
                 width: parent.width
                 Repeater {
@@ -146,13 +144,10 @@ Flickable {
                 }
             }
         }
-        Item { width: 1; height: 24 }
-        SectionTitle { text: "Other disks" }
-        Item { width: 1; height: 10 }
-        Card {
+        Frame {
             objectName: "otherDisks"
             width: parent.width
-            padding: 0
+            title: "Other disks"
             Column {
                 width: parent.width
                 Repeater {
@@ -166,8 +161,8 @@ Flickable {
                     Text {
                         objectName: "noDisks"
                         textFormat: Text.PlainText
-                        x: 20
-                        width: parent.width - 40
+                        x: 16
+                        width: parent.width - 32
                         anchors.verticalCenter: parent.verticalCenter
                         text: Disks.loaded ? "No other disks. Connect one and it shows here." : "Looking for disks..."
                         wrapMode: Text.WordWrap
@@ -189,7 +184,7 @@ Flickable {
         modal: true
         width: 400
         padding: 22
-        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             spacing: 8
             Text {

@@ -4,32 +4,23 @@ import RoninHub
 import RoninHub.Core
 
 // Logo, search, the Store and This PC pages, and RoninHub's version. Narrow windows get a rail of
-// icons: search opens as a field beside it.
+// icons. The mark on the open page slides to the next one.
 Rectangle {
     id: root
     objectName: "sidebar"
     property string page
     property bool compact: false
-    property bool searchOpen: false
-    property alias searchField: search
     signal navigate(string page)
-    signal searchChanged(string text)
+    signal searchAsked()
     color: Theme.side
     width: compact ? Theme.railWidth : Theme.sidebarWidth
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line }
 
-    function focusSearch() {
-        if (compact)
-            searchOpen = true
-        search.forceActiveFocus()
-        search.selectAll()
-    }
-    onCompactChanged: searchOpen = false
-
     readonly property var storePages: [
         { page: "discover", label: "Discover", icon: "discover" },
         { page: "library", label: "Library", icon: "library" },
-        { page: "updates", label: "Updates", icon: "updates" }
+        { page: "updates", label: "Updates", icon: "updates" },
+        { page: "extras", label: "Plugins & Themes", icon: "addons" }
     ]
     readonly property var pcPages: [
         { page: "desktop", label: "Desktop", icon: "desktop" },
@@ -59,19 +50,21 @@ Rectangle {
         Accessible.name: modelData.label
         PlainToolTip { visible: root.compact && nav.hovered; text: nav.modelData.label; delay: 400 }
         onClicked: root.navigate(modelData.page)
+        onCurrentChanged: if (current) mark.target = nav
+        Component.onCompleted: if (current) mark.target = nav
+        readonly property color ink: current || hovered ? Theme.text : Theme.muted
         background: Rectangle {
             radius: 10
-            color: nav.current ? Theme.hover : nav.hovered ? Theme.navHover : "transparent"
-            border.width: nav.visualFocus ? 1 : 0
+            color: "transparent"
+            border.width: nav.visualFocus ? 2 : 0
             border.color: Theme.accentText
-            Behavior on color { ColorAnimation { duration: 120 } }
         }
         contentItem: Item {
             Icon {
                 id: navIcon
                 name: nav.modelData.icon
                 size: 18
-                color: Theme.text
+                color: nav.ink
                 x: root.compact ? (parent.width - width) / 2 : 12
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -83,10 +76,10 @@ Rectangle {
                 anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: nav.modelData.label
-                color: Theme.text
+                color: nav.ink
                 font.family: Theme.font
                 font.pixelSize: 14
-                font.weight: nav.current ? Font.DemiBold : Font.Medium
+                font.weight: Font.Medium
             }
             Rectangle {
                 visible: nav.modelData.page === "updates" && Hub.updateCount > 0
@@ -110,6 +103,15 @@ Rectangle {
         Rectangle { visible: root.compact; anchors.centerIn: parent; width: 28; height: 1; color: Theme.line2 }
     }
 
+    Marker {
+        id: mark
+        // the page's button, wherever its group is; none while a downloaded file is open
+        visible: at !== null && at.current
+        x: at ? top.x + at.x : 0
+        y: at ? top.y + at.parent.y + at.y : 0
+        radius: 10
+        color: Theme.hover
+    }
     Column {
         id: top
         x: 14; y: 18
@@ -138,49 +140,32 @@ Rectangle {
             AbstractButton {
                 id: searchButton
                 objectName: "searchButton"
-                visible: root.compact
-                width: 44; height: 40
+                width: root.compact ? 44 : parent.width
+                height: 38
                 x: (parent.width - width) / 2
                 hoverEnabled: true
-                Accessible.name: "Search apps"
-                onClicked: root.focusSearch()
-                background: Rectangle { radius: 12; color: searchButton.hovered ? Theme.hover : Theme.card; border.color: Theme.line2 }
-                contentItem: Item { Icon { anchors.centerIn: parent; name: "search"; size: 16; color: Theme.muted } }
-            }
-            TextField {
-                id: search
-                objectName: "searchField"
-                // In the rail it floats beside it while open or while it holds a search.
-                visible: !root.compact || root.searchOpen || text !== ""
-                x: root.compact ? Theme.railWidth - 14 + 8 : 0
-                z: 30
-                width: root.compact ? 300 : parent.width
-                height: 40
-                leftPadding: 38
-                rightPadding: 56
-                placeholderText: "Search..."
-                placeholderTextColor: Theme.meta
-                color: Theme.text
-                font.family: Theme.font
-                font.pixelSize: 14
-                Accessible.name: "Search apps"
+                focusPolicy: Qt.StrongFocus
+                Accessible.name: "Search apps and settings"
+                onClicked: root.searchAsked()
+                PlainToolTip { visible: root.compact && searchButton.hovered; text: "Search"; delay: 400 }
                 background: Rectangle {
-                    radius: 12
-                    color: Theme.card
-                    border.color: search.activeFocus ? Theme.accent : Theme.line2
+                    radius: 10
+                    color: searchButton.hovered ? Theme.hover : "transparent"
+                    border.width: searchButton.visualFocus ? 2 : 1
+                    border.color: searchButton.visualFocus ? Theme.accentText : Theme.line2
                 }
-                Icon { name: "search"; size: 16; color: Theme.muted; x: 13; anchors.verticalCenter: parent.verticalCenter }
-                Rectangle {
-                    anchors.right: parent.right; anchors.rightMargin: 9
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: kbd.implicitWidth + 12; height: 22; radius: 6
-                    color: "transparent"; border.color: Theme.line2
-                    visible: search.text === ""
-                    Text { textFormat: Text.PlainText; id: kbd; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
+                contentItem: Item {
+                    Icon { name: "search"; size: 16; color: Theme.muted; x: root.compact ? (parent.width - width) / 2 : 12; anchors.verticalCenter: parent.verticalCenter }
+                    Text { textFormat: Text.PlainText; visible: !root.compact; x: 40; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 14 }
+                    Rectangle {
+                        visible: !root.compact
+                        anchors.right: parent.right; anchors.rightMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: kbd.implicitWidth + 12; height: 21; radius: 6
+                        color: "transparent"; border.color: Theme.line2
+                        Text { textFormat: Text.PlainText; id: kbd; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
+                    }
                 }
-                onTextChanged: root.searchChanged(text)
-                onActiveFocusChanged: if (!activeFocus && text === "") root.searchOpen = false
-                Keys.onEscapePressed: { text = ""; root.searchOpen = false; focus = false }
             }
         }
         Item { width: 1; height: 4 }
@@ -261,7 +246,7 @@ Rectangle {
         Accessible.name: "Restart"
         onClicked: restartAsk.open()
         PlainToolTip { objectName: "restartTip"; visible: parent.hovered; text: Hub.restartReason }
-        background: Rectangle { radius: 12; color: Theme.accentTint; border.color: Theme.line }
+        background: Rectangle { radius: 10; color: Theme.accentTint }
         contentItem: Item { Icon { anchors.centerIn: parent; name: "restart"; size: 18; color: Theme.accentText } }
     }
     // Restarting closes every app without asking it to save: one more click, with that said.
@@ -280,7 +265,7 @@ Rectangle {
         modal: true
         width: 380
         padding: 22
-        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             spacing: 8
             Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: restartAsk.reason !== "" ? restartAsk.reason : "Restart now?"; color: Theme.text; font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold }

@@ -3,14 +3,13 @@ import QtQuick.Controls.Basic
 import RoninHub
 import RoninHub.Core
 
-// The store's home: a featured app, category tiles and wide app cards; search results use the same cards.
+// The store's home: a featured app, the categories in a strip, and the apps, each with its Install or
+// Open. Searching is in the palette (Ctrl K).
 Item {
     id: root
-    property string searchText
     signal openApp(string appId)
-    readonly property bool searching: searchText.trim().length > 0
-    readonly property bool showFeatured: !searching && Hub.featured.length > 0
-    readonly property int columns: Math.max(2, Math.floor((width + 14) / 300))
+    readonly property bool showFeatured: Hub.featured.length > 0
+    readonly property int columns: Math.max(1, Math.floor(width / 460))
 
     // Empty, loading and error states
     Column {
@@ -53,12 +52,14 @@ Item {
         visible: Hub.state === "ready"
         anchors.fill: parent
         clip: true
-        // Each cell keeps a 14 px gap on its right; the last one ends 14 px short of the edge.
-        cellWidth: Math.floor(width / root.columns)
-        cellHeight: 102
+        // The apps sit in one frame, drawn behind them: 5 px of tray on each side, 14 px of gutter on the right.
+        readonly property real frameWidth: width - 14
+        readonly property int titleHeight: 44
+        cellWidth: Math.floor((frameWidth - 12) / root.columns)
+        cellHeight: 70
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        model: root.searching ? Hub.searchResults : Hub.discover
+        model: Hub.discover
         // The header grows when the featured banner and categories arrive; until the person scrolls,
         // keep showing the top of it rather than the first row of apps.
         property bool scrolled: false
@@ -66,6 +67,7 @@ Item {
         onModelChanged: scrolled = false
         onOriginYChanged: if (!scrolled) contentY = originY
         delegate: Item {
+            required property int index
             required property string appId
             required property string name
             required property string summary
@@ -75,26 +77,56 @@ Item {
             required property int percent
             width: grid.cellWidth
             height: grid.cellHeight
+            Rectangle { visible: index >= root.columns; x: 6; width: parent.width; height: 1; color: Theme.line }
+            Rectangle { visible: index % root.columns > 0; x: 6; width: 1; height: parent.height; color: Theme.line }
             AppTile {
-                x: 0; y: 0
-                width: parent.width - 14
-                height: parent.height - 14
+                x: 6
+                width: parent.width
+                height: parent.height
                 appId: parent.appId; name: parent.name; summary: parent.summary; icon: parent.icon
                 installed: parent.installed; status: parent.status; percent: parent.percent
                 onOpenApp: (id) => root.openApp(id)
             }
         }
+        Rectangle {
+            parent: grid.contentItem
+            objectName: "appFrame"
+            z: -1
+            visible: grid.count > 0
+            y: -grid.titleHeight
+            width: grid.frameWidth
+            height: grid.titleHeight + Math.ceil(grid.count / root.columns) * grid.cellHeight + 6
+            radius: Theme.radius
+            color: Theme.card
+            border.color: Theme.line
+            SectionTitle {
+                x: 19
+                height: grid.titleHeight
+                verticalAlignment: Text.AlignVCenter
+                text: Hub.category === "" ? "Popular on RoninOS" : Hub.category
+            }
+            Rectangle {
+                x: 5
+                y: grid.titleHeight - 1
+                width: parent.width - 10
+                height: parent.height - y - 5
+                radius: Theme.innerRadius
+                color: Theme.inner
+                border.color: Theme.line
+            }
+        }
+        footer: Item { width: 1; height: 24 }
         header: Column {
+            id: head
             width: grid.width
-            spacing: 0
+            bottomPadding: 16 + grid.titleHeight
+            spacing: 16
+            Entrance { page: root; column: head }
             Header {
                 width: parent.width - 14
-                title: root.searching ? "Search" : "Discover"
-                subtitle: root.searching ? (Hub.searchResults.count === 0 ? "No apps match “" + root.searchText.trim() + "”"
-                                                                         : "Results for “" + root.searchText.trim() + "”")
-                                         : "Apps for work and play, in one place"
+                title: "Discover"
+                subtitle: "Apps for work and play, in one place"
             }
-            Item { width: 1; height: 18 }
             Hero {
                 objectName: "hero"
                 visible: root.showFeatured
@@ -102,55 +134,15 @@ Item {
                 appIds: Hub.featured
                 onOpenApp: (id) => root.openApp(id)
             }
-            Item { visible: root.showFeatured; width: 1; height: 24 }
-            SectionTitle { visible: !root.searching; text: "Categories" }
-            Item { visible: !root.searching; width: 1; height: 12 }
-            Grid {
-                id: tiles
-                visible: !root.searching
+            Segmented {
+                objectName: "categories"
                 width: parent.width - 14
-                columns: 4
-                spacing: 12
-                readonly property var icons: ({ "": "library", "Games": "games", "Create & Design": "create", "Develop": "develop",
-                                                 "Office & Study": "office", "Chat & Social": "chat", "Music & Video": "music", "Utilities": "tools" })
-                Repeater {
-                    model: [""].concat(Hub.categories)
-                    delegate: Rectangle {
-                        required property string modelData
-                        readonly property bool active: Hub.category === modelData
-                        readonly property string iconName: tiles.icons[modelData] || "sparkle"
-                        objectName: "category-" + (modelData === "" ? "All" : modelData)
-                        width: (tiles.width - 3 * tiles.spacing) / 4
-                        height: 52
-                        radius: 14
-                        color: active ? Theme.accentTint : catArea.containsMouse ? Theme.hover : Theme.card
-                        border.color: active ? Theme.accent : Theme.line
-                        Row {
-                            x: 18
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 12
-                            Icon { name: parent.parent.iconName; size: 18; color: Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                textFormat: Text.PlainText
-                                id: catLabel
-                                text: modelData === "" ? "All apps" : modelData
-                                color: Theme.text
-                                font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                        MouseArea { id: catArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hub.showCategory(modelData) }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: catLabel.text
-                    }
-                }
+                fill: true
+                prefix: "category-"
+                options: [{ key: "", name: "All", label: "All apps" }].concat(Hub.categories.map(c => ({ key: c, label: c })))
+                current: Hub.category
+                onPicked: (key) => Hub.showCategory(key)
             }
-            Item { visible: !root.searching; width: 1; height: 26 }
-            SectionTitle {
-                visible: !root.searching
-                text: Hub.category === "" ? "Popular on RoninOS" : Hub.category
-            }
-            Item { visible: !root.searching; width: 1; height: 12 }
         }
     }
 }

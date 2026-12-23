@@ -16,25 +16,25 @@ AbstractButton {
     padding: 0
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
-    implicitHeight: preview.height + 98
+    implicitHeight: preview.height + 82
     Accessible.role: Accessible.RadioButton
     Accessible.name: name
 
     background: Rectangle {
-        radius: Theme.radius
-        color: control.down ? Theme.pressed : Theme.card
-        border.width: control.current ? 2 : 1
-        border.color: control.current ? Theme.accent : control.hovered || control.visualFocus ? Theme.lineHover : Theme.line
-        Behavior on border.color { ColorAnimation { duration: 120 } }
+        id: back
+        radius: 10
+        color: control.current ? Theme.card : control.hovered ? Theme.hover : Theme.inner
+        border.width: control.current || control.visualFocus ? 1.5 : 0
+        border.color: control.current ? Theme.accent : Theme.accentText
     }
     contentItem: Item {
         Rectangle {
             id: preview
-            x: 10; y: 10
-            width: parent.width - 20
+            x: 6; y: 6
+            width: parent.width - 12
             height: Math.round(width * 9 / 16)  // the screenshots are 16:9, whole
-            radius: 10
-            color: Theme.inner
+            radius: 7
+            color: Theme.control
             clip: true
             Image {
                 id: shot
@@ -54,52 +54,54 @@ AbstractButton {
                 font.family: Theme.font
                 font.pixelSize: 13
             }
+            Corners { radius: 7; color: back.color }
         }
         Row {
             id: titleRow
-            x: 14
+            x: 10
             anchors.top: preview.bottom
-            anchors.topMargin: 12
+            anchors.topMargin: 9
             spacing: 8
             Text {
                 textFormat: Text.PlainText
                 text: control.name
                 color: Theme.text
                 font.family: Theme.font
-                font.pixelSize: 15
+                font.pixelSize: 14
                 font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle {
                 visible: control.isDefault
                 anchors.verticalCenter: parent.verticalCenter
-                width: defaultLabel.implicitWidth + 14; height: 18; radius: 9
-                color: Theme.accentTint
-                Text { textFormat: Text.PlainText; id: defaultLabel; anchors.centerIn: parent; text: "Default"; color: Theme.accentText; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
+                width: defaultLabel.implicitWidth + 12; height: 18; radius: 6
+                color: "transparent"
+                border.color: Theme.line2
+                Text { textFormat: Text.PlainText; id: defaultLabel; anchors.centerIn: parent; text: "Default"; color: Theme.muted; font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Medium }
             }
         }
         Rectangle {
             visible: control.current
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: 10
             anchors.verticalCenter: titleRow.verticalCenter
-            width: 20; height: 20; radius: 10
+            width: 18; height: 18; radius: 9
             color: Theme.accent
-            Icon { anchors.centerIn: parent; name: "check"; size: 13; strokeWidth: 2.4; color: Theme.textOnAccent }
+            Icon { anchors.centerIn: parent; name: "check"; size: 12; strokeWidth: 2.4; color: Theme.textOnAccent }
         }
         Text {
             textFormat: Text.PlainText
-            x: 14
+            x: 10
             anchors.top: titleRow.bottom
-            anchors.topMargin: 4
-            width: parent.width - 28
+            anchors.topMargin: 3
+            width: parent.width - 20
             text: control.summary
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
             color: Theme.muted
             font.family: Theme.font
-            font.pixelSize: 13
+            font.pixelSize: 12
             lineHeight: 1.1
         }
     }

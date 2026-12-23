@@ -15,9 +15,18 @@ struct ICommands {
         if (done)
             done(code);
     }
+    // Starts it without waiting; `done` gets the exit code (-1: could not start or timed out) and what it said.
+    virtual void ask(const QString &program, const QStringList &args, int timeoutMs, std::function<void(int, const QString &)> done)
+    {
+        Q_UNUSED(timeoutMs)
+        QString out;
+        const int code = run(program, args, &out);
+        done(code, out);
+    }
 };
 
 struct ProcessCommands : ICommands {
     int run(const QString &program, const QStringList &args, QString *out = nullptr) override;
     void start(const QString &program, const QStringList &args, std::function<void(int)> done = {}) override;
+    void ask(const QString &program, const QStringList &args, int timeoutMs, std::function<void(int, const QString &)> done) override;
 };

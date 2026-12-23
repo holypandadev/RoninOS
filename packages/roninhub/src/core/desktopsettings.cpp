@@ -2,6 +2,7 @@
 #include "commands.h"
 #include "filewatch.h"
 #include "jsonfile.h"
+#include "pluginplaces.h"
 
 #include <QDir>
 #include <QFile>
@@ -78,7 +79,7 @@ QList<DesktopSettings::Look> DesktopSettings::readLooks() const
 
 QVariantList DesktopSettings::looks() const
 {
-    const QJsonObject settings = readJsonObject(settingsPath());
+    const QJsonObject settings = withoutBarPlugins(readJsonObject(settingsPath()), installedPluginIds(m_home));
     QVariantList out;
     for (const Look &l : m_looks) {
         bool current = true;
@@ -128,6 +129,8 @@ void DesktopSettings::applyLook(const QString &id)
         QJsonValue settings = *file;
         for (auto it = l.keys.begin(); it != l.keys.end(); ++it)
             settings = withJsonValue(settings, it.key().split(QLatin1Char('/')), it.value());
+        for (const QString &plugin : pluginsInBar(*file, installedPluginIds(m_home)))   // they stay in the new bar
+            settings = withPlugin(settings.toObject(), plugin, {}, PluginPlace::Bar);
         // Dux Shell watches this file and applies the change at once.
         if (!writeJsonObject(settingsPath(), settings.toObject())) {
             emit failed(kNotSaved);
@@ -356,6 +359,8 @@ void DesktopSettings::applyTheme(const QString &id)
         QJsonObject settings = *file;
         settings.insert(QStringLiteral("currentThemeName"), QStringLiteral("custom"));
         settings.insert(QStringLiteral("customThemeFile"), t.file);
+        if (settings.contains(QStringLiteral("currentThemeCategory")))   // "registry": one from Plugins & Themes was in use
+            settings.insert(QStringLiteral("currentThemeCategory"), QStringLiteral("custom"));
         if (!writeJsonObject(settingsPath(), settings)) {  // Dux Shell watches this file
             emit failed(kNotSaved);
             return;

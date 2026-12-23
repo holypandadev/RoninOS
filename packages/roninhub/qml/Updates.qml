@@ -23,6 +23,7 @@ Item {
                     : Hub.updateCount + (Hub.updateCount === 1 ? " update" : " updates") + (Hub.updateSize > 0 ? " · " + Theme.size(Hub.updateSize) : "")
             PillButton {
                 objectName: "checkButton"
+                small: true
                 iconName: "restart"
                 text: "Check now"
                 enabled: root.idle
@@ -30,6 +31,7 @@ Item {
             }
             PillButton {
                 objectName: "updateButton"
+                small: true
                 kind: "primary"
                 text: Hub.updatesState === "updating" ? "Updating..."
                     : Hub.selectedUpdateCount > 0 ? "Update " + Hub.selectedUpdateCount + " selected"
@@ -43,9 +45,10 @@ Item {
             objectName: "restartBanner"
             visible: Hub.systemStaged
             width: parent.width
-            height: 56
-            radius: 14
+            height: 48
+            radius: Theme.innerRadius
             color: Theme.warnTint
+            border.color: Theme.warnLine
             Row {
                 x: 18
                 anchors.verticalCenter: parent.verticalCenter
@@ -65,8 +68,9 @@ Item {
             visible: Hub.skippedSources.length > 0
             width: parent.width
             height: skippedLines.implicitHeight + 28
-            radius: 14
+            radius: Theme.innerRadius
             color: Theme.warnTint
+            border.color: Theme.warnLine
             Column {
                 id: skippedLines
                 x: 18; y: 14
@@ -87,10 +91,13 @@ Item {
         }
     }
 
+    Entrance { page: root; column: top }
+    Entrance { page: root; column: groups }
+
     Flickable {
         objectName: "updatesList"
         anchors.top: top.bottom
-        anchors.topMargin: 14
+        anchors.topMargin: 16
         anchors.bottom: parent.bottom
         width: parent.width
         contentHeight: groups.height + 8
@@ -100,14 +107,13 @@ Item {
         Column {
             id: groups
             width: parent.width - 14
-            spacing: 14
-            Card {
+            spacing: 16
+            Frame {
                 objectName: "updatesEmpty"
                 width: groups.width
-                height: 90
                 visible: Hub.updateCount === 0
                 Item {
-                    width: parent.width; height: 50
+                    width: parent.width; height: 90
                     Text {
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
@@ -117,36 +123,23 @@ Item {
                     }
                 }
             }
-            // One card per group, in Discover's order; a card without rows hides.
+            // One frame per group, in Discover's order; a frame without rows hides.
             Repeater {
                 model: [
                     { group: "apps", title: "Applications", note: "Update right away, no restart" },
                     { group: "system", title: "System Software", note: "Installs the next time you restart" }
                 ]
-                delegate: Card {
+                delegate: Frame {
                     required property var modelData
                     readonly property string group: modelData.group
                     objectName: "updates-" + modelData.group
                     width: groups.width
-                    padding: 0
                     visible: Hub.updateCount, Hub.updateRowsIn(modelData.group) > 0
-                    implicitHeight: rows.height + 8
+                    title: modelData.title
+                    note: modelData.note
                     Column {
                         id: rows
-                        x: 20
-                        width: parent.width - 40
-                        Item {
-                            width: parent.width
-                            height: 52
-                            SectionTitle { text: modelData.title; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                textFormat: Text.PlainText
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.note
-                                color: Theme.meta; font.family: Theme.font; font.pixelSize: 12
-                            }
-                        }
+                        width: parent.width
                         Repeater {
                             model: Hub.updates
                             delegate: Item {
@@ -166,14 +159,15 @@ Item {
                                 readonly property bool mine: group === modelData.group
                                 visible: mine
                                 width: rows.width
-                                height: mine ? 70 : 0
-                                Rectangle { width: parent.width; height: 1; color: Theme.line }
+                                height: mine ? 66 : 0
+                                Rectangle { visible: row.y > 0; width: parent.width; height: 1; color: Theme.line }
                                 Row {
+                                    x: 16
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 14
                                     // the checkbox; while a row updates, its progress shows on the right instead
                                     Item {
-                                        width: 22; height: 22
+                                        width: 20; height: 20
                                         anchors.verticalCenter: parent.verticalCenter
                                         CheckMark {
                                             objectName: row.mine ? "updateCheck-" + row.key : ""
@@ -185,14 +179,14 @@ Item {
                                         }
                                     }
                                     Item {
-                                        width: 46; height: 46
+                                        width: 40; height: 40
                                         anchors.verticalCenter: parent.verticalCenter
                                         Rectangle {
                                             visible: row.kind === "system"
-                                            anchors.fill: parent; radius: 12; color: Theme.accentTint
+                                            anchors.fill: parent; radius: 10; color: Theme.control
                                             Logo { anchors.centerIn: parent; size: 26 }
                                         }
-                                        AppIcon { visible: row.kind !== "system"; appId: row.appId; name: row.name; source: row.icon; size: 46 }
+                                        AppIcon { visible: row.kind !== "system"; appId: row.appId; name: row.name; source: row.icon; size: 40 }
                                     }
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter
@@ -203,6 +197,7 @@ Item {
                                 }
                                 Row {
                                     anchors.right: parent.right
+                                    anchors.rightMargin: 16
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 18
                                     Text {
@@ -233,6 +228,7 @@ Item {
             Row {
                 visible: Hub.updateCount > 0
                 spacing: 8
+                bottomPadding: 8
                 PillButton {
                     objectName: "selectAllButton"
                     small: true
@@ -268,7 +264,7 @@ Item {
         padding: 22
         closePolicy: Popup.CloseOnEscape
         onClosed: if (Hub.dependencyPrompt.length > 0) Hub.answerDependencies(false)
-        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             objectName: "dependencyAsk"
             spacing: 8
@@ -318,7 +314,7 @@ Item {
         padding: 22
         closePolicy: Popup.CloseOnEscape
         onClosed: if (Hub.selectionProblem !== "") Hub.dismissSelectionProblem()
-        background: Rectangle { radius: 16; color: Theme.inner; border.color: Theme.line2 }
+        background: DialogFrame {}
         contentItem: Column {
             objectName: "selectionProblemAsk"
             spacing: 8

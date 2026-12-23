@@ -1,0 +1,86 @@
+{
+ "themes": [
+  {
+   "id": "nightOwl",
+   "name": "Night Owl",
+   "author": "Someone",
+   "description": "Blue nights",
+   "dark": {
+    "background": "#011627",
+    "surface": "#0b253a",
+    "surfaceContainer": "#13344f",
+    "surfaceText": "#d6deeb",
+    "surfaceVariantText": "#a5b4c8",
+    "primary": "#82aaff",
+    "secondary": "#c792ea",
+    "outline": "#1d3b53"
+   },
+   "light": {
+    "background": "#fbfbfb",
+    "surface": "#f0f0f0",
+    "surfaceContainer": "#e6e6e6",
+    "surfaceText": "#403f53",
+    "surfaceVariantText": "#6a697c",
+    "primary": "#2f62c4",
+    "secondary": "#7a3fa0",
+    "outline": "#cccccc"
+   }
+  },
+  {
+   "id": "manyFlavours",
+   "name": "Many Flavours",
+   "author": "Someone else",
+   "description": "Pick one",
+   "dark": {},
+   "light": {},
+   "variants": {
+    "type": "multi",
+    "defaults": {
+     "dark": {
+      "flavor": "mocha",
+      "accent": "mauve"
+     },
+     "light": {
+      "flavor": "latte",
+      "accent": "mauve"
+     }
+    },
+    "flavors": [
+     {
+      "id": "mocha",
+      "dark": {
+       "background": "#11111b",
+       "surface": "#1e1e2e",
+       "surfaceText": "#cdd6f4"
+      }
+     },
+     {
+      "id": "latte",
+      "light": {
+       "background": "#eff1f5",
+       "surface": "#e6e9ef",
+       "surfaceText": "#4c4f69"
+      }
+     }
+    ],
+    "accents": [
+     {
+      "id": "mauve",
+      "mocha": {
+       "primary": "#cba6f7"
+      },
+      "latte": {
+       "primary": "#8839ef"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "empty",
+   "name": "No colours",
+   "dark": {},
+   "light": {}
+  }
+ ]
+}

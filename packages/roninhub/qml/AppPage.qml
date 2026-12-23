@@ -26,7 +26,8 @@ Flickable {
     Column {
         id: column
         width: root.width - 14
-        spacing: 14
+        spacing: 16
+        Entrance { page: root; column: column }
         Header {
             width: parent.width
             back: true
@@ -35,8 +36,9 @@ Flickable {
             subtitle: category ? "Discover" : ""
             onBackClicked: root.back()
         }
-        Card {
+        Frame {
             width: parent.width
+            padding: 20
             Item {
                 width: parent.width
                 height: 80
@@ -46,7 +48,7 @@ Flickable {
                     Column {
                         spacing: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: root.width - 480
+                        width: Math.max(0, root.width - 14 - 50 - 100 - 20 - actions.width)   // all but the icon and the buttons
                         Text { textFormat: Text.PlainText; objectName: "appName"; text: info.name || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.DemiBold }
                         Text {
                             textFormat: Text.PlainText
@@ -70,6 +72,7 @@ Flickable {
                     }
                 }
                 Column {
+                    id: actions
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
@@ -84,7 +87,7 @@ Flickable {
                         visible: !info.status && !root.installedChosen
                         kind: "primary"
                         text: "Install"
-                        width: 160
+                        width: 140
                         onClicked: Hub.install(root.appId, root.kind)
                     }
                     Row {
@@ -119,14 +122,14 @@ Flickable {
             locked: info.installedKind || ""
             onChoose: (k) => root.chosen = k
         }
-        Card {
+        Frame {
             width: parent.width
+            title: "About"
             Column {
                 width: parent.width
-                spacing: 12
-                SectionTitle { text: "About" }
                 Text {
                     width: parent.width
+                    padding: 16
                     text: info.description || info.summary || ""
                     textFormat: Text.StyledText   // styled on purpose: safeDescription keeps only p, ul, ol, li, em, code
                     wrapMode: Text.WordWrap
@@ -143,12 +146,20 @@ Flickable {
                             { label: "Licence", value: info.license || "—" },
                             { label: "Category", value: (info.categories || []).length ? info.categories[0] : "—" }
                         ]
-                        delegate: Column {
+                        delegate: Item {
                             required property var modelData
+                            required property int index
                             width: parent.width / 4
-                            spacing: 4
-                            Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.meta; font.family: Theme.font; font.pixelSize: 12 }
-                            Text { textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Medium }
+                            height: 64
+                            Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                            Column {
+                                x: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 28
+                                spacing: 2
+                                Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 }
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: modelData.value; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            }
                         }
                     }
                 }

@@ -684,6 +684,47 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // What a plugin needs: a package of the shipped list, named exactly, and never at the cost of another.
+    void a_plugins_program_is_only_one_on_the_list()
+    {
+        const auto ask = [this](const QString &package) {
+            QDBusMessage call = callHelper("InstallDeb");
+            call << package;
+            auto w = std::make_unique<QDBusPendingCallWatcher>(QDBusConnection::sessionBus().asyncCall(call, 20000));
+            QTest::qWaitFor([&] { return w->isFinished() || !polkit.asked.isEmpty(); }, 10000);
+            polkit.answerWaiting(true);
+            QTest::qWaitFor([&] { return w->isFinished(); }, 10000);
+            return w;
+        };
+        fakeApt("Inst wtype [] (0.4 Debian:13 [amd64])");
+        polkit.asked.clear();
+        // the environment says nothing here
+        QFile mine(state.path() + "/mine.json");
+        QVERIFY(mine.open(QIODevice::WriteOnly));
+        mine.write("{\"packages\":{\"x\":\"cowsay\"}}");
+        mine.close();
+        qputenv("RONINHUB_PLUGIN_NEEDS", QFile::encodeName(mine.fileName()));
+        QCOMPARE(ask("cowsay")->error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAnApp"));
+        qunsetenv("RONINHUB_PLUGIN_NEEDS");
+        QCOMPARE(ask("wtype:i386")->error().name(), QStringLiteral("org.roninos.Hub1.Error.InvalidName"));
+        QVERIFY(polkit.asked.isEmpty());
+        QSignalSpy finished(service, &HubService::Finished);
+        const auto ok = ask("wtype");
+        QVERIFY2(!ok->isError(), qPrintable(ok->error().message()));
+        QCOMPARE(polkit.asked.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY2(text(state.path() + "/apt.log").contains("-y install --no-remove -- wtype"), qPrintable(text(state.path() + "/apt.log")));
+        // on the list, but something would go for it
+        fakeApt("Inst wtype [] (0.4 Debian:13 [amd64])\\nRemv firefox [140]");
+        polkit.asked.clear();
+        const auto removes = ask("wtype");
+        QCOMPARE(removes->error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        QVERIFY2(removes->error().message().contains("would remove firefox"), qPrintable(removes->error().message()));
+        QVERIFY2(!text(state.path() + "/apt.log").contains("-y install"), qPrintable(text(state.path() + "/apt.log")));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // An update that would remove a program is never staged: the restart installs only upgrades.
     void download_refuses_a_batch_that_removes_packages()
     {
