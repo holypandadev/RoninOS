@@ -59,8 +59,7 @@ QtObject {
     readonly property color previewLight: "#e9e9e9"
     readonly property color previewLightWindow: "#ffffff"
 
-    // screenshots, and the full-size viewer over them: dark in both modes
-    readonly property color shotBg: "#000000"
+    // the full-size viewer of screenshots: dark in both modes
     readonly property color scrim: "#99000000"
     readonly property color viewerButton: "#b30a0a0b"
     readonly property color viewerButtonHover: "#d90a0a0b"
