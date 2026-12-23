@@ -29,6 +29,7 @@ def fake_env(tmp_path, monkeypatch):
         "RONINOS_INSTALL_NO_PKEXEC": "1",
         "RONINOS_INSTALL_LOG": str(log),
         "RONINOS_REBOOT_COMMAND": f"{APP_FAKES / 'fake-reboot'} now",
+        "RONINOS_INSTALL_CHECK_COMMAND": f"{APP_FAKES / 'fake-check'} stick",
         "RONINOS_I18N_SUPPORTED": str(APP_FIXTURES / "SUPPORTED"),
         "RONINOS_I18N_LOCALES": os.environ.get("RONINOS_TEST_LOCALES", str(FIXTURES / "locales")),
         "RONINOS_XKB_RULES": str(APP_FIXTURES / "evdev.lst"),

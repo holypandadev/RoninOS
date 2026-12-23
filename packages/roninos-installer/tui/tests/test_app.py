@@ -567,7 +567,7 @@ async def test_enter_on_the_disk_step_never_goes_back(fake_env, monkeypatch):
 
 async def test_the_summary_says_where_the_nvidia_driver_comes_from(fake_env, monkeypatch):
     # owner 18 Dec: he expected Nvidia's driver installed by the installer; it says so, and what it needs:
-    # 620 is on the USB stick (owner 19 Dec), 580 comes from the internet
+    # 620 and 580 are both on the USB stick (owner 19 and 21 Dec), so it needs no internet
     app = make_app()
     async with app.run_test(size=SIZE) as pilot:
         app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia"}')
@@ -577,7 +577,7 @@ async def test_the_summary_says_where_the_nvidia_driver_comes_from(fake_env, mon
         app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": true, "nvidiaDriver": "nvidia-legacy"}')
         await app.go("summary")
         await pilot.pause()
-        assert "NVIDIA, downloaded while it installs (needs internet)" in screen_text(app)
+        assert "NVIDIA, installed with RoninOS" in screen_text(app)
         app.model.probe_result = pr.parse_probe('{"minRoninOS": 1, "disks": [], "nvidia": false, "nvidiaDriver": ""}')
         await app.go("summary")
         await pilot.pause()

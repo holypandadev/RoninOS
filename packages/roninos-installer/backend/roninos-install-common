@@ -1,0 +1,50 @@
+#!/bin/bash
+# roninos-install-common <system> packages|initramfs: what turns a copy of the live system into an
+# installed one and is the same on every PC. The ISO's build runs it once for each graphics driver
+# and keeps the differences on the stick (live/installed-system.sh), so an install only unpacks them;
+# roninos-install runs it itself, step by step, when those differences cannot be used.
+#   packages   the live-only packages out, GRUB's package in, the answers its updates need
+#   initramfs  the installed system's initramfs, and the installer's own files out
+# Nvidia's driver goes in between (roninos-install-nvidia). Nothing of one PC may be written here.
+set -euo pipefail
+T=${1:?system} step=${2:?packages or initramfs}
+# the installer and what only it uses (its full-screen terminal, kiosk and logo picture) go too
+LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup roninos-installer cage foot python3-textual-image fonts-jetbrains-mono"
+OFFLINE_DEBS=${RONINOS_OFFLINE_DEBS:-/usr/share/roninos-installer/debs}
+ic="$T/etc/initramfs-tools/update-initramfs.conf"
+inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
+
+case $step in
+  packages)
+    # Package changes do not remake the initramfs (25 s each time): it is made once, at the end.
+    sed -i 's/^update_initramfs=.*/update_initramfs=no/' "$ic"
+    present=$(for p in $LIVE_PACKAGES; do inroot dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && echo "$p"; done || true)
+    # shellcheck disable=SC2086 # one argument per package
+    [ -z "$present" ] || inroot dpkg --purge $present
+    rm -rf "$T/etc/live" "$T/lib/live/config" 2>/dev/null || true
+    : > "$T/etc/machine-id"; rm -f "$T/var/lib/dbus/machine-id"
+    # The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
+    if ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
+      mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
+      inroot sh -c 'dpkg -i --force-unsafe-io --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
+    fi
+    # GRUB's and shim's updates run grub-install, which deletes every boot entry named RoninOS (another
+    # disk's too) unless told to leave the firmware's entries alone. RoninOS makes its own entry.
+    # shim's script then asks whether to turn Secure Boot's checks off (default yes, for drivers DKMS
+    # built here); unanswered, as in every automatic update, it fails and leaves the update half done.
+    # No: RoninOS says how to enrol its DKMS key when a driver needs it.
+    printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
+      "shim-signed-common shim/disable_secureboot boolean false" | inroot debconf-set-selections
+    ;;
+  initramfs)
+    sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"
+    for k in "$T"/boot/vmlinuz-*; do
+      v=${k#"$T"/boot/vmlinuz-}
+      rm -f "$T/boot/initrd.img-$v"          # the live system's, never this one's
+      inroot update-initramfs -c -k "$v"
+      [ -s "$T/boot/initrd.img-$v" ] || { echo "roninos-install-common: no initramfs for $v" >&2; exit 1; }
+    done
+    rm -rf "$T/usr/share/roninos-installer"
+    ;;
+  *) echo "roninos-install-common: unknown step $step" >&2; exit 2 ;;
+esac

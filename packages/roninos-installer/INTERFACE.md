@@ -42,7 +42,7 @@ Runs as the live user (no root needed), prints one JSON document on stdout, exit
 - `broadcomWl`: a WiFi card that needs Broadcom's wl driver is present (its PCI id is in /usr/share/broadcom-sta/broadcom-sta.ids).
 - `nvidia`: a graphics card made by Nvidia is present.
 - `secureBoot`: the firmware has Secure Boot on. RoninOS installs only with Secure Boot off, on every PC (owner 21 Dec): its kernel and the drivers it signs on the PC don't start with it on. With it on the installer stops at one screen, the same for every PC, that says how to turn it off, with Back and a button to restart into the PC's firmware settings; there is no going past it. Each probe's answer counts: after the language, before the disk, and the disk step's own probe (the screen comes up by itself if it answers there); the install never starts with it on. `roninos-install` refuses too, before it touches anything (`FAILED Secure Boot is on. ...`).
-- `nvidiaDriver`: the Nvidia driver the install puts in (roninos-install-nvidia; owner 18 Dec): 620 from the USB stick, built for its kernel already (owner 19 Dec), else from the internet: `nvidia` (620, Turing and newer, PCI device id 0x1e00 on), `nvidia-legacy` (580, Maxwell to Volta, 0x1340 to 0x1dff) or "" (older cards keep nouveau). Not with Secure Boot on. When it cannot go in, what went in of it is taken out, the install goes on with the basic driver, says so on its last screen (`NOTE`) and leaves /var/lib/roninos/nvidia-pending; RoninHub's Drivers page offers the driver.
+- `nvidiaDriver`: the Nvidia driver the install puts in (roninos-install-nvidia; owner 18 Dec): in the ready-made system on the USB stick, built for its kernel already (owner 19 and 21 Dec); without that system, from the internet: `nvidia` (620, Turing and newer, PCI device id 0x1e00 on), `nvidia-legacy` (580, Maxwell to Volta, 0x1340 to 0x1dff) or "" (older cards keep nouveau). Not with Secure Boot on. When it cannot go in, what went in of it is taken out, the install goes on with the basic driver, says so on its last screen (`NOTE`) and leaves /var/lib/roninos/nvidia-pending; RoninHub's Drivers page offers the driver.
 - `disks` never lists the disk the live system runs from. It may be empty (show "No disk found").
 - `used`: bytes Windows uses (from `ntfsresize`), 0 when the disk has no Windows. The live system mounts nothing, so the space used by other file systems is not known.
 - `contents`: what is on the disk, from its partitions' kinds (mounted or not): any of "Windows", "Linux", "encrypted data", "BitLocker", "data". EFI, Microsoft reserved and Windows recovery partitions are not counted. Empty only when the disk has no other partition; the card then says "empty".
@@ -89,6 +89,10 @@ or, on failure, a last line
 FAILED Plain words for the person
 ```
 (exit code non-zero). The full log is at `/var/log/roninos-install.log`. `PROGRESS` numbers only go up, 0–100.
+
+### The check of the USB stick
+
+`/usr/lib/roninos-installer/roninos-install-check` reads the live system's image and the ready-made system for this PC's graphics driver (`/roninos/<open|nvidia|nvidia-legacy>.sfs`, `.exclude` and `.initrd`, and `/roninos/initrd.img-<kernel>`, on the stick, made by `live/installed-system.sh`) and checks them against the stick's `/sha256sum.txt`. The app starts it in the background when it opens (`roninos-install-check.service`, through sudo); the backend runs it too, before it changes any disk: it waits for one already running and does not read again what that one found good. While it waits, the app gets `PROGRESS <n> Checking the USB stick`. A damaged stick ends with `FAILED The USB stick is damaged: ...` and no disk changed. With clear room in memory the files stay in it, and the copy reads them from there.
 
 ## 3. Rules the app enforces before step 5
 

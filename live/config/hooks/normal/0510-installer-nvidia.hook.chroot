@@ -1,8 +1,9 @@
 #!/bin/sh
-# Nvidia's two drivers on the USB stick for the installer (owner 19 and 21 Dec): live/nvidia-debs.sh put
-# their packages in the pool, their kernel modules, built already, among them. Here the Debian packages
-# they need that the image lacks join them and the pool gets its index: the install puts either in with
-# no internet and no build (roninos-install-nvidia). Nothing of them is installed here.
+# Nvidia's two drivers for the installer (owner 19 and 21 Dec): live/nvidia-debs.sh put their packages in
+# the pool, their kernel modules, built already, among them. Here the Debian packages they need that the
+# image lacks join them and the pool gets its index. The pool stays out of the image: the installed systems
+# made ahead with either driver (live/installed-system.sh) come from it, so the install needs no internet
+# and no build. Nothing of them is installed here.
 set -e
 p=/usr/share/roninos-installer/nvidia/pool
 ls "$p"/roninos-nvidia_*.deb >/dev/null

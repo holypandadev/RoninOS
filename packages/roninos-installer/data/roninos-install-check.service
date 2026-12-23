@@ -1,0 +1,12 @@
+# Started by the installer when it opens (not enabled): the system on the USB stick is read and
+# checked while the person answers, so the install finds it good and in memory (roninos-install-check).
+[Unit]
+Description=Check the RoninOS USB stick
+ConditionPathExists=/run/live/medium
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/roninos-installer/roninos-install-check --quiet
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

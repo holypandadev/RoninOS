@@ -7,23 +7,23 @@
 # Prints "PROGRESS <n> <words>" lines, then "DONE", or "FAILED <words>" and exits non-zero.
 # Everything else goes to /var/log/roninos-install.log.
 #
-# The live system is copied as it is (offline, a couple of minutes), then made an installed
-# system: its own disk layout, boot loader, account, language, keyboard and time zone, and no
-# live-only packages.
+# The stick is checked first (roninos-install-check): nothing is changed when it is damaged. Then the
+# live system is copied, without what an installed one does not have, and on it the ready-made
+# difference to an installed system with this PC's graphics driver (live/installed-system.sh made it
+# with the ISO). What is left is this PC's own: disk layout, boot loader, account, language, keyboard
+# and time zone. Without a usable difference the live system is copied whole and made an installed one
+# here, step by step.
 set -Eeuo pipefail
 umask 022
 
 LOG=${RONINOS_INSTALL_LOG:-/var/log/roninos-install.log}
 SQUASHFS=${RONINOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}
 LIVE_MEDIUM=${RONINOS_LIVE_MEDIUM:-/run/live/medium}
-OFFLINE_DEBS=${RONINOS_OFFLINE_DEBS:-/usr/share/roninos-installer/debs}
-INITRAMFS_DIR=${RONINOS_INITRAMFS_DIR:-/usr/share/roninos-installer/initramfs}
+READY_DIR=${RONINOS_READY_DIR:-$LIVE_MEDIUM/roninos}
 T=${RONINOS_TARGET:-/target}
 GiB=$((1024 ** 3)); MiB=$((1024 ** 2))
 MIN_RONINOS=$((40 * GiB))
 ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
-# the installer and what only it uses (its full-screen terminal, kiosk and logo picture) go too
-LIVE_PACKAGES="live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools user-setup roninos-installer cage foot python3-textual-image fonts-jetbrains-mono"
 
 exec 3>&1 >>"$LOG" 2>&1          # fd 3: the app; stdout/stderr: the log
 echo "=== roninos-install $(date -Is)"
@@ -31,9 +31,23 @@ echo "=== roninos-install $(date -Is)"
 # finished one. Writing to the app once it is gone fails quietly; the log still says everything.
 trap '' HUP PIPE
 say() { { echo "$*" >&3; } 2>/dev/null || true; }
-progress() { say "PROGRESS $1 $2"; echo "--- ${SECONDS}s $1% $2"; }
-mark() {   # timings in the log, to keep the install fast
-  echo "--- ${SECONDS}s $*"
+# Timings in the log, to keep the install fast: when each step began and how long the last one took.
+t0=${EPOCHREALTIME/[.,]/} step="" step_t0=0
+step() {   # <name>: the step before it ends here ("" ends the last one)
+  local now=$((${EPOCHREALTIME/[.,]/} - t0))
+  [ -z "$step" ] || printf -- '--- %ds %s: took %d.%d s\n' $((now / 1000000)) "$step" $(((now - step_t0) / 1000000)) $(((now - step_t0) / 100000 % 10))
+  step=$1 step_t0=$now
+}
+floor=0    # where the bar is once the stick is checked: the install goes from there to 100
+progress() {
+  say "PROGRESS $((floor + $1 * (100 - floor) / 100)) $2"
+  [ "$2" = "${said:-}" ] || step "$2"
+  # the check says its progress a hundred times: once in the log
+  if [ "$1" != 0 ] || [ "$2" != "${said:-}" ]; then echo "--- ${SECONDS}s $1% $2"; fi
+  said=$2
+}
+mark() {
+  step "$*"; echo "--- ${SECONDS}s $*"
   # the VM test makes an install fail at a given step, to see what a late failure leaves behind
   # (an if, not "a || { ...; false; }": a command in a || list ends the script without the ERR trap)
   if [ "${RONINOS_INSTALL_FAIL_AT:-}" = "$1" ]; then echo "failing here, as RONINOS_INSTALL_FAIL_AT asks"; false; fi
@@ -100,16 +114,47 @@ done < <(RONINOS_LIVE_MEDIUM="$LIVE_MEDIUM" "$(dirname "$0")/roninos-live-disks"
 [ "$(lsblk -bdno SIZE "$disk")" -ge "$MIN_RONINOS" ] || fail "The disk is too small for RoninOS (it needs at least $(( (MIN_RONINOS + 999999999) / 1000000000 )) GB)."
 [ -f "$SQUASHFS" ] || fail "The RoninOS system to copy was not found on the USB stick."
 part() { lsblk -lnpo NAME,TYPE "$disk" | awk -v n="$1" '$2 == "part" {i++; if (i == n) print $1}'; }   # n-th partition
+swap_on_disk() {   # the swap in use that is on the chosen disk: its partitions, or files on them
+  local f type rest dev
+  while read -r f type rest; do
+    f=$(printf '%b' "$f")            # a space in a name is \040 there
+    case $type in partition) dev=$f ;; file) dev=$(findmnt -no SOURCE -T "$f" | head -n 1 | sed 's/\[.*//') ;; *) continue ;; esac
+    lsblk -lnpo KNAME "$disk" | grep -qxF "$(readlink -f "$dev")" && printf '%s\n' "$f"
+  done < <(tail -n +2 "${RONINOS_SWAPS:-/proc/swaps}")
+  return 0
+}
 partnum() { cat "/sys/class/block/$(basename "$1")/partition"; }
 
+# ---- the stick: checked before anything on the disk changes -----------------------------------
+# The installer started this when it opened, so most times it is done, or nearly.
+progress 0 "Checking the USB stick"
+flavour=${RONINOS_NVIDIA_FLAVOUR-$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null || true)}
+flavour=${flavour:-open}
+check_rc=2
+while read -r what n; do
+  case $what in
+    CHECK) if [ "$n" -lt 100 ]; then floor=$((n * 40 / 100)); progress 0 "Checking the USB stick"; fi ;;
+    RC) check_rc=$n ;;
+  esac
+done < <(RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-check"; echo "RC $?")
+[ "$check_rc" != 2 ] || fail "The USB stick could not be checked. Nothing on this PC was changed. Restart from the USB stick and try again."
+[ "$check_rc" = 0 ] || fail "The USB stick is damaged: the copy of RoninOS on it has errors. Nothing on this PC was changed. Write RoninOS to the stick again, or use another stick, and try again."
+# the ready-made difference for this PC's driver, when the stick has it (checked with the rest)
+ready=1
+for f in "$READY_DIR/$flavour".{exclude,sfs,initrd} "$READY_DIR"/initrd.img-*; do
+  [ -s "$f" ] && grep -qxE "[0-9a-f]{64}  \./roninos/${f##*/}" "$LIVE_MEDIUM/sha256sum.txt" || ready=""
+done
+
 # Unmount anything of this disk the live desktop may have mounted (never the live medium).
+# Its swap is turned off first (a swap file would keep its partition mounted), and only its own: the
+# live system's is in memory (zram), and a PC with little of it needs it (it was turned off too).
+swap_on_disk | while IFS= read -r m; do echo "--- swap off: $m"; swapoff "$m" || true; done
 for m in $(lsblk -lnpo NAME "$disk" | tail -n +2); do umount -q "$m" 2>/dev/null || true; done
-swapoff -a 2>/dev/null || true
 
 # On the way out: nothing left mounted. An install next to Windows that fails after making
 # RoninOS's partition takes that partition away again, so the room stays free for the next try
 # (and the installer offers "next to Windows" again instead of only the whole disk).
-new_part="" new_esp="" installed="" boot_undo=() made_fallback="" shrunk="" local_rtc=""
+new_part="" new_esp="" installed="" boot_undo=() made_fallback="" shrunk="" local_rtc="" writes=()
 # The firmware refused RoninOS's boot entry and the default path is another system's: said truly,
 # since Windows may already have been made smaller (audit 18 Dec: "Nothing was changed" was said)
 refused_entry() {
@@ -118,6 +163,12 @@ refused_entry() {
   fail "Your PC did not accept RoninOS's boot entry (its firmware's list may be full). $what Remove old boot entries in the firmware settings and try again, or install on a whole disk."
 }
 cleanup() {
+  # what still runs beside the install (the search for other systems keeps partitions mounted)
+  local j; for j in $(jobs -p); do pkill -TERM -P "$j" 2>/dev/null || true; kill "$j" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+  rm -rf "${beside_dir:-}" "${others:-}"
+  # the live system's own limits on unwritten data again
+  for ((j = 0; j < ${#writes[@]}; j += 2)); do echo "${writes[j + 1]}" > "${writes[j]}" 2>/dev/null || true; done
   # the default path RoninOS took on another system's EFI partition (no boot entry): not left behind
   if [ -z "$installed" ] && [ -n "$made_fallback" ]; then
     echo "--- taking RoninOS's default boot path off the EFI partition again"
@@ -223,6 +274,25 @@ part_dev() {   # the device of partition number <n> of the disk (nothing when th
   return 0
 }
 trap cleanup EXIT
+
+# beside <name> <command...>: runs it beside what follows; together waits for all of them, puts what
+# they said in the log, and fails the install if one failed.
+beside_names=() beside_pids=() beside_dir=$(mktemp -d)
+beside() {
+  local name=$1; shift
+  ( trap - ERR; "$@" ) > "$beside_dir/$name" 2>&1 &
+  beside_names+=("$name"); beside_pids+=($!)
+}
+together() {
+  local i rc failed=""
+  for i in "${!beside_pids[@]}"; do
+    rc=0; wait "${beside_pids[i]}" || rc=$?
+    echo "--- ${SECONDS}s ${beside_names[i]} (beside the rest):"; cat "$beside_dir/${beside_names[i]}"
+    [ "$rc" = 0 ] || failed="$failed ${beside_names[i]}"
+  done
+  beside_names=() beside_pids=()
+  if [ -n "$failed" ]; then echo "--- failed:$failed"; false; fi
+}
 
 progress 2 "Preparing the disk"
 # PARTUUIDs of the partitions a whole-disk install wipes: their old boot entries go too. Kept on
@@ -331,11 +401,56 @@ mount -o "subvol=@log,$opts" "$root" "$T/var/log"
 mount -o "subvol=@swap,noatime" "$root" "$T/swap"
 mount "$esp" "$T/boot/efi"
 
+# ---- the PC's other systems, for the boot menu ------------------------------------------------
+# os-prober mounts every partition of every disk (seconds, more on a hard disk that sleeps), and GRUB's
+# tools ask it each time: grub-install once (it reads roninos-branding's roninos.cfg), update-grub three
+# times (that file, 01_roninos_secure_boot and 30_os-prober). That was most of their time.
+# It is asked once, beside the copy, and the menu gets that answer: the same entries as before.
+others=$(mktemp -d)
+find_others() {
+  local dev kind more
+  os-prober > "$others/os-prober.out" 2>/dev/null || true
+  while IFS=: read -r dev _ _ kind more; do
+    if [ "$kind" = linux ] && [ -z "$more" ]; then linux-boot-prober "$dev" > "$others/$(tr / _ <<<"$dev")" 2>/dev/null || true; fi
+  done < "$others/os-prober.out"
+  touch "$others/done"
+}
+beside others find_others
+
 # ---- copy the system --------------------------------------------------------------------------
-progress 10 "Copying the system"
-unsquashfs -f -d "$T" -p "$(nproc)" -percentage "$SQUASHFS" | while IFS= read -r pct; do
-  if [[ $pct =~ ^[0-9]+$ ]] && [ $((pct % 5)) -eq 0 ]; then progress $((10 + pct * 65 / 100)) "Copying the system"; fi
+# The live system keeps little unwritten data (roninos-tuning: 10% of the memory, 64 MB for a disk on
+# USB), which paced the copy at a fraction of the disk's speed. Until it ends the copy may fill more;
+# everything is on the disk before "Done" (sync).
+bdi=/sys/block/${disk#/dev/}/bdi
+for f in /proc/sys/vm/dirty_background_ratio /proc/sys/vm/dirty_ratio "$bdi/strict_limit" "$bdi/max_bytes"; do
+  [ ! -w "$f" ] || writes+=("$f" "$(cat "$f")")
 done
+set_write() { [ ! -w "$1" ] || echo "$2" > "$1" 2>/dev/null || echo "--- $1 stays as it is"; }
+set_write /proc/sys/vm/dirty_ratio 40
+set_write /proc/sys/vm/dirty_background_ratio 3
+set_write "$bdi/strict_limit" 0
+set_write "$bdi/max_ratio" 100   # which max_bytes is another way to say
+copy() {   # <squashfs> <percent it starts at> <ends at> [<unsquashfs option>...]
+  local from=$1 a=$2 b=$3 pct last=-1; shift 3
+  unsquashfs -f -d "$T" -p "$(nproc)" -percentage "$@" "$from" | while IFS= read -r pct; do
+    if [[ $pct =~ ^[0-9]+$ ]] && [ $((pct / 5)) -ne "$last" ]; then last=$((pct / 5)); progress $((a + pct * (b - a) / 100)) "Copying the system"; fi
+  done
+}
+# the initramfs is one for every driver, with a small archive of the driver's settings in front
+ready_initramfs() {
+  local i
+  for i in "$READY_DIR"/initrd.img-*; do cat "$READY_DIR/$flavour.initrd" "$i" > "$T/boot/${i##*/}" || return 1; done
+}
+progress 10 "Copying the system"
+if [ -n "$ready" ]; then
+  echo "--- with the ready-made system for this PC's graphics: $flavour"
+  if ! { copy "$SQUASHFS" 10 65 -no-wildcards -exclude-file "$READY_DIR/$flavour.exclude" && copy "$READY_DIR/$flavour.sfs" 65 75 && ready_initramfs; }; then
+    echo "--- the ready-made system did not go in: again, step by step"
+    ready=""
+    for m in var/lib/flatpak var/log home .; do find "$T/$m" -xdev -mindepth 1 -delete 2>/dev/null || true; done
+  fi
+fi
+[ -n "$ready" ] || copy "$SQUASHFS" 10 75
 [ -x "$T/usr/bin/bash" ] || fail "Copying the system failed."
 
 # ---- make it an installed system ------------------------------------------------------------
@@ -346,6 +461,18 @@ if [ -d /sys/firmware/efi/efivars ]; then
   mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars"; mount --make-slave "$T/sys/firmware/efi/efivars"
 fi
 inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
+
+# GRUB's tools get the answer about the other systems found beside the copy
+together
+known="$T/tmp/roninos-other-systems"
+if [ -e "$others/done" ]; then
+  rm -rf "$known"; cp -r "$others" "$known"
+  printf '#!/bin/sh\ncat "${0%%/*}/os-prober.out"\n' > "$known/os-prober"
+  # what it was not asked before (a system in a btrfs subvolume) it is asked once
+  printf '#!/bin/sh\nf="${0%%/*}/$(echo "$*" | tr "/ " "__")"\n[ -e "$f" ] || /usr/bin/linux-boot-prober "$@" > "$f"\ncat "$f"\n' > "$known/linux-boot-prober"
+  chmod 755 "$known/os-prober" "$known/linux-boot-prober"
+fi
+grub_path=/tmp/roninos-other-systems:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
@@ -361,15 +488,8 @@ UUID=$(uuid "$root") /swap     btrfs subvol=@swap,noatime 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077,noauto,x-systemd.automount,x-systemd.idle-timeout=1min 0 2
 EOF
 
-# While installing, package changes do not remake the initramfs (25 s each time): the installed
-# system's initramfs comes ready-made from the USB stick at the end.
-ic="$T/etc/initramfs-tools/update-initramfs.conf"
-sed -i 's/^update_initramfs=.*/update_initramfs=no/' "$ic"
-
-# Live-only parts out: live-boot and live-config (and this installer), the live autologin.
-present=$(for p in $LIVE_PACKAGES; do inroot dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && echo "$p"; done || true)
-[ -z "$present" ] || inroot dpkg --purge $present
-rm -rf "$T/etc/live" "$T/lib/live/config" 2>/dev/null || true
+# What is the same on every PC: ready-made on the stick, or made here (roninos-install-common).
+if [ -z "$ready" ]; then mark packages; "$(dirname "$0")/roninos-install-common" "$T" packages; fi
 
 progress 80 "Setting up your account"
 echo "$host" > "$T/etc/hostname"
@@ -385,39 +505,20 @@ inroot useradd -m -s /bin/bash -G "${groups%,}" "$user"
 printf '%s:%s\n' "$user" "${A[PASSWORD]}" | inroot chpasswd
 unset 'A[PASSWORD]'
 inroot passwd -l root >/dev/null
-: > "$T/etc/machine-id"; rm -f "$T/var/lib/dbus/machine-id"
 
-# The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
-if [ -d "$OFFLINE_DEBS" ] && ls "$OFFLINE_DEBS"/*.deb >/dev/null 2>&1; then
-  mkdir -p "$T/tmp/roninos-debs"; cp "$OFFLINE_DEBS"/*.deb "$T/tmp/roninos-debs/"
-  mark offline packages; inroot sh -c 'dpkg -i --force-unsafe-io --skip-same-version /tmp/roninos-debs/*.deb'; rm -rf "$T/tmp/roninos-debs"
-fi
-# GRUB's and shim's updates run grub-install, which deletes every boot entry named RoninOS (another
-# disk's too) unless told to leave the firmware's entries alone. RoninOS makes its own entry.
-# shim's script then asks whether to turn Secure Boot's checks off (default yes, for drivers DKMS
-# built here); unanswered, as in every automatic update, it fails and leaves the update half done.
-# No: RoninOS says how to enrol its DKMS key when a driver needs it.
-printf '%s\n' "grub-efi-amd64 grub2/update_nvram boolean false" \
-  "shim-signed-common shim/disable_secureboot boolean false" | inroot debconf-set-selections
 # Nvidia's driver for this PC's card, from the USB stick or the internet (owner 18 Dec: the RTX 3080
-# hung on nouveau).
+# hung on nouveau). It comes with the ready-made system; this is without it.
 # Never fails the install: without it RoninOS starts with the basic driver and RoninHub offers it.
-nvidia_in=""
-if [ -n "$(RONINOS_PROBE_NO_SUDO=1 "$(dirname "$0")/roninos-install-probe" --nvidia 2>/dev/null)" ] ||
-   [ -n "${RONINOS_NVIDIA_FLAVOUR:-}" ]; then
+if [ -z "$ready" ] && [ "$flavour" != open ]; then
   progress 82 "Installing the NVIDIA driver"
   mark nvidia
-  if "$(dirname "$0")/roninos-install-nvidia" "$T"; then
-    ls "$T"/lib/modules/*/updates/dkms/nvidia*.ko* >/dev/null 2>&1 && nvidia_in=1
-  else
-    # said on the last screen, not only in the log (audit 19 Dec)
+  # said on the last screen, not only in the log (audit 19 Dec)
+  RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-nvidia" "$T" ||
     say "NOTE NVIDIA's driver could not be installed. RoninHub's Drivers page can put it in."
-  fi
 fi
 progress 84 "Setting your language, keyboard and time zone"
 sed -i "s/^# *\($(sed 's/[.]/\\./g' <<<"$locale") UTF-8\)/\1/; s/^# *\(en_US\.UTF-8 UTF-8\)/\1/" "$T/etc/locale.gen"
-mark locale-gen
-inroot locale-gen
+beside locale-gen inroot locale-gen
 printf 'LANG=%s\n' "$locale" > "$T/etc/default/locale"
 cat > "$T/etc/default/keyboard" <<EOF
 XKBMODEL="pc105"
@@ -428,6 +529,10 @@ BACKSPACE="guess"
 EOF
 # the console's keymap for that keyboard (the text consoles, and the text login without graphics)
 inroot setupcon --force --save-only >/dev/null 2>&1 || true
+# The swap file to hibernate to, as big as this PC's RAM, and where the kernel resumes from (read
+# by update-grub below). Without it RoninOS works the same, only without hibernation.
+swapfile() { inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")" || echo "roninos-install: no swap file, no hibernation" >&2; }
+[ ! -x "$T/usr/lib/roninos/roninos-swapfile" ] || beside swapfile swapfile
 ln -sf "/usr/share/zoneinfo/$tz" "$T/etc/localtime"
 echo "$tz" > "$T/etc/timezone"
 # The WiFi joined on the USB stick works on the installed system too, so RoninHub can get drivers and
@@ -502,7 +607,7 @@ if [ "$mode" != whole ]; then   # the firmware's boot entries are another system
 fi
 # --no-nvram: grub-install would delete every boot entry naming RoninOS, another disk's included;
 # the entry is made by roninos-install-boot-entry, which replaces only one on this EFI partition
-mark grub-install; inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
+mark grub-install; inroot env PATH="$grub_path" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
 # Firmware with full or faulty boot-entry memory refuses the entry (CachyOS issue 98): RoninOS then
 # starts from the default path, which firmware starts when it has no entry to follow.
 entry_ok=1
@@ -520,10 +625,10 @@ mark boot-entry; "$(dirname "$0")/roninos-install-boot-entry" "$T/boot/efi" $wip
 # install fails later); otherwise there is no way to start RoninOS, and nothing is kept.
 boot_path=$("$(dirname "$0")/roninos-install-boot-path" "$mode" "$new_esp" "$entry_ok" "$T/boot/efi")
 case $boot_path in
-  removable) inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
+  removable) inroot env PATH="$grub_path" grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
   fallback)
     made_fallback=1
-    inroot grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
+    inroot env PATH="$grub_path" grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable --no-nvram ;;
   refuse) refused_entry ;;
   none) ;;
   *) fail "RoninOS could not decide where its boot loader goes ($boot_path)." ;;
@@ -537,30 +642,27 @@ case $boot_path in removable|fallback) echo "grub-efi-amd64 grub2/force_efi_extr
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
 progress 94 "Finishing"
-# The swap file to hibernate to, as big as this PC's RAM, and where the kernel resumes from (read
-# by update-grub below). Without it RoninOS works the same, only without hibernation.
-if [ -x "$T/usr/lib/roninos/roninos-swapfile" ]; then
-  mark swapfile; inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")" || echo "roninos-install: no swap file, no hibernation" >&2
-fi
-sed -i 's/^update_initramfs=.*/update_initramfs=yes/' "$ic"
-for k in "$T"/boot/vmlinuz-*; do
-  v=${k#"$T"/boot/vmlinuz-}
-  # the ready-made one has nouveau in it and not Nvidia's settings: made again when the driver went in
-  if [ -f "$INITRAMFS_DIR/initrd.img-$v" ] && [ -z "$nvidia_in" ]; then
-    mark "initramfs $v (ready-made)"; cp "$INITRAMFS_DIR/initrd.img-$v" "$T/boot/initrd.img-$v"
-  else
-    mark "initramfs $v"; inroot update-initramfs -c -k "$v" >/dev/null 2>&1 || inroot update-initramfs -u -k "$v"
-  fi
-done
-rm -rf "$T/usr/share/roninos-installer"
+together   # what ran beside: the languages, the swap file (update-grub reads where it is)
+if [ -z "$ready" ]; then mark initramfs; "$(dirname "$0")/roninos-install-common" "$T" initramfs; fi
 mark update-grub
-inroot update-grub
-sync
+inroot env PATH="$grub_path" update-grub
+rm -rf "$known"
 # the PC's clock itself on local time too, last, so the live session does not write UTC to it again
 # before the restart (roninos-install-rtc-local)
 if [ -n "${local_rtc:-}" ]; then
   "$(dirname "$0")/roninos-install-rtc-local" "$tz" || true
 fi
+
+mark "writing to the disk"
+# The log goes with the system, to look into an install afterwards (nothing in it is secret: no
+# password, of the account or of a WiFi network, is ever written to it).
+install -m 640 -g adm /dev/null "$T/var/log/roninos-install.log"
+cat "$LOG" > "$T/var/log/roninos-install.log"
+sync
+step ""
+echo "--- ${SECONDS}s in all"
+cat "$LOG" > "$T/var/log/roninos-install.log"
+sync "$T/var/log/roninos-install.log"
 
 installed=1
 progress 100 "Done"

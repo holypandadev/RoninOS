@@ -392,12 +392,11 @@ class SummaryScreen(StepScreen):
                              ("Time zone", f"{m.zone_label()} ({offset})"), ("User name", m.username),
                              ("Password", "••••••••"), ("Computer name", m.hostname)):
             grid.add_row(label, value)
-        # Nvidia's driver comes with the install (owner 18 Dec): 620 from the USB stick (owner 19 Dec),
-        # 580 from the internet. Said before it starts
+        # Nvidia's driver comes with the install (owner 18 Dec): 620 or 580, both from the USB stick
+        # (owner 19 and 21 Dec). Said before it starts
         r = m.probe_result
         if r.nvidia_driver and not r.secure_boot:
-            grid.add_row("Graphics driver", "NVIDIA, installed with RoninOS" if r.nvidia_driver == "nvidia"
-                         else "NVIDIA, downloaded while it installs (needs internet)")
+            grid.add_row("Graphics driver", "NVIDIA, installed with RoninOS")
         yield Center(Static(grid, id="summary", classes="box"), id="summary-row")
 
     def on_mount(self):
@@ -602,7 +601,7 @@ class ConfirmScreen(StepScreen):
 
 class InstallingScreen(StepScreen):
     title_text = "Installing RoninOS"
-    subtitle_text = "This takes a few minutes. You can leave the PC alone."
+    subtitle_text = "This doesn't take long. You can leave the PC alone."
     show_footer = False
     centered = True
     BINDINGS = [Binding("escape", "nothing", show=False)]
@@ -760,6 +759,7 @@ class InstallerApp(App):
         self.go(self.resume() or st.LANGUAGE)
         if self.start_jobs:
             self.probe_disks()
+            self.check_stick()
 
     # ---- moving between screens ----
     def go(self, step: str):
@@ -827,6 +827,19 @@ class InstallerApp(App):
             self.go(m.secure_boot_or(m.step))   # the disk step's own probe: Secure Boot is on
         elif m.step == st.DISK:
             self.sync_screen()
+
+    @work(group="check", exclusive=True)
+    async def check_stick(self):
+        """Has the stick read and checked in the background, so the install need not wait for it. The
+        install does it itself when this could not start."""
+        if not self.paths.check:
+            return
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *self.paths.check, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            await proc.wait()
+        except OSError:
+            pass
 
     # ---- the keyboard on the USB stick ----
     # cage cannot change the keyboard while it runs: going on from the keyboard step with another
