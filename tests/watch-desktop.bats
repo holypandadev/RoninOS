@@ -30,7 +30,7 @@ PY
 
 # The tree with GitHub and sid faked: DMS 2.2.9 (its runtime 0.4.99), matugen 4.2.9, Hyprland and plugins <sid>
 look() { # <hyprland in sid> <plugins in sid> [WATCH_ONLY]
-  git ls-files -z versions.toml packages/dms packages/dms-greeter packages/dux-qt-runtime packages/matugen kernel tools/base-image | xargs -0 cp --parents -t "$W"
+  git ls-files -z versions.toml packages/roninos-snap packages/dms packages/dms-greeter packages/dux-qt-runtime packages/matugen kernel tools/base-image | xargs -0 cp --parents -t "$W"
   rm -rf "$W/out"; local src=$PWD
   (cd "$W" && WATCH_ONLY="${3:-}" python3 -I - "$src" "$1" "$2" <<'PY'
 import sys, json, datetime; sys.dont_write_bytecode = True
@@ -51,6 +51,7 @@ sys.argv = ['upstream.py', 'versions.toml']; u.main()
 PY
   )
 }
+entry_here() { sed -n "s|^dsc = .*/$1_\\([0-9.]*\\).*|\\1|p" versions.toml; } # the version RoninOS has of a source
 entry() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/versions.toml','rb'))['$1']['$2']['$3'])"; }
 
 @test "DMS, its login screen and the runtime its source names move together, as one part" {
@@ -87,6 +88,26 @@ entry() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/versions.to
     [[ $(entry deb hyprland dsc) != *0.99* ]]
     [[ $(entry deb hyprland-plugins dsc) != *0.99* ]]
   done
+}
+
+@test "with Hyprland, what is built for that exact build gets a version of its own, or apt would hold it all back" {
+  rev() { entry deb hyprland-plugins rev; }
+  snap=$(dpkg-parsechangelog -l packages/roninos-snap/debian/changelog -S Version)
+  have=$(entry_here hyprland); plug=$(entry_here hyprland-plugins); next="${have%.*}.$((${have##*.} + 1))"
+  # a fix release of Hyprland alone: the plugins are the same source, built again
+  run look "$next+ds-1" "$plug-1" hyprland; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(cat "$W/out/watch-parts")" = hyprland ]
+  [ "$(rev)" -gt "$(python3 -I -c "import tomllib; print(tomllib.load(open('versions.toml','rb'))['deb']['hyprland-plugins']['rev'])")" ]
+  v=$(dpkg-parsechangelog -l "$W/packages/roninos-snap/debian/changelog" -S Version)
+  dpkg --compare-versions "$v" gt "$snap"
+  # and roninos-snap builds with that Hyprland, not with the one before nor with the next
+  grep -qF "hyprland-dev (>= $next+ds-1~roninos13+1), hyprland-dev (<< ${have%.*}.$((${have##*.} + 2)))," "$W/packages/roninos-snap/debian/control"
+  # the plugins move too: their new version is enough
+  run look 0.99.1-1 0.99.0-1 hyprland; echo "$output"; [ "$status" -eq 0 ]
+  grep -qF "hyprland-dev (>= 0.99.1-1~roninos13+1), hyprland-dev (<< 0.99.2)," "$W/packages/roninos-snap/debian/control"
+  # Hyprland stays: so does roninos-snap
+  run look 0.0.1-1 0.0.1-1; echo "$output"; [ "$status" -eq 0 ]
+  cmp packages/roninos-snap/debian/changelog "$W/packages/roninos-snap/debian/changelog"
 }
 
 @test "roninos-modules builds Nvidia 580 from the very file RoninOS ships its -dkms package from" {
