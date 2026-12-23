@@ -102,6 +102,14 @@ override_dh_auto_install:
 	# RoninOS floats windows on Hyprland, so DMS's minimize (window controls, dock) is offered there too.
 	sed -i 's/readonly property bool supportsMinimize: !tiling$$/readonly property bool supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")/' $(Q)/DCommon/Common/Compositor.qml
 	grep -q 'supportsMinimize: !tiling || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")' $(Q)/DCommon/Common/Compositor.qml
+	# The shell's own notifications (a screenshot taken) carry RoninOS's name and logo, not DMS's
+	# (owner 23 Dec).
+	sed -i 's/^            return notification.appName || "app";$$/            return notification.appName === "DMS" ? "RoninOS" : (notification.appName || "app");/' $(Q)/Services/NotificationService.qml
+	grep -q 'return notification.appName === "DMS" ? "RoninOS" : ' $(Q)/Services/NotificationService.qml
+	sed -i 's|root.dmsIcon ? "svg:" + Theme.shellDir + "/assets/duxlogo.svg"|root.dmsIcon ? "svg:/usr/share/pixmaps/roninos-logo.svg"|' $(Q)/Modules/Notifications/NotificationCard.qml
+	grep -q 'root.dmsIcon ? "svg:/usr/share/pixmaps/roninos-logo.svg"' $(Q)/Modules/Notifications/NotificationCard.qml
+	sed -i 's/^            colorOverride: root.dmsIcon ? Theme.primary : "transparent"$$/            colorOverride: "transparent"/' $(Q)/Modules/Notifications/NotificationCard.qml
+	grep -q '^            colorOverride: "transparent"$$' $(Q)/Modules/Notifications/NotificationCard.qml
 	# DMS's own drawn wallpaper (shown when none is set) carries no DMS mascot: not in its default
 	# "dank" layout, not among the shapes offered in its editor (owner 17 Dec).
 	sed -i 's/, layer("dankLogo", 0\.842, 0\.45, 0\.38, 0, "primary")//' $(Q)/DCommon/Common/MaterialWallpaper.js

@@ -377,11 +377,14 @@ teardown() { rm -rf "${W:-}"; }
 
 @test "GTK windows draw their SVG icons, and Files makes previews of pictures (they came only by chance until 22 Dec)" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$W/fs.squashfs" >/dev/null 2>&1
-  unsquashfs -q -d "$W/g" "$W/fs.squashfs" usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0 usr/share/thumbnailers usr/bin/gdk-pixbuf-thumbnailer >/dev/null
+  unsquashfs -q -d "$W/g" "$W/fs.squashfs" usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0 usr/share/thumbnailers usr/bin/gdk-pixbuf-thumbnailer usr/bin/ffmpegthumbnailer >/dev/null
   ls "$W"/g/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders/*svg.so
   grep -q '"image/svg+xml"' "$W/g/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders.cache"
   [ -x "$W/g/usr/bin/gdk-pixbuf-thumbnailer" ]
   [ -s "$W/g/usr/share/thumbnailers/gdk-pixbuf-thumbnailer.thumbnailer" ]
+  # and of videos (owner 23 Dec: Files showed them with no picture)
+  [ -x "$W/g/usr/bin/ffmpegthumbnailer" ]
+  grep -q '^MimeType=.*video/mp4;' "$W/g/usr/share/thumbnailers/ffmpegthumbnailer.thumbnailer"
 }
 
 @test "the USB stick opens the installer first; the desktop comes after it" {
