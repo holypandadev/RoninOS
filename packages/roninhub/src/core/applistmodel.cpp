@@ -38,11 +38,39 @@ QHash<int, QByteArray> AppListModel::roleNames() const
 
 void AppListModel::setRows(const QList<Row> &rows)
 {
-    const bool countChange = rows.size() != m_rows.size();
-    beginResetModel();
-    m_rows = rows;
-    endResetModel();
-    if (countChange)
+    constexpr qsizetype few = 3;
+    const qsizetype before = m_rows.size(), after = rows.size(), shorter = qMin(before, after);
+    qsizetype head = 0, tail = 0;
+    while (head < shorter && m_rows.at(head).sameItem(rows.at(head)))
+        ++head;
+    while (tail < shorter - head && m_rows.at(before - 1 - tail).sameItem(rows.at(after - 1 - tail)))
+        ++tail;
+    const qsizetype gone = before - head - tail, come = after - head - tail;
+    if (gone > few || come > few || head + tail == 0) {
+        if (before == 0 && after == 0)
+            return;
+        beginResetModel();
+        m_rows = rows;
+        endResetModel();
+    } else {
+        if (gone) {
+            beginRemoveRows({}, int(head), int(head + gone - 1));
+            m_rows.remove(head, gone);
+            endRemoveRows();
+        }
+        if (come) {
+            beginInsertRows({}, int(head), int(head + come - 1));
+            for (qsizetype i = 0; i < come; ++i)
+                m_rows.insert(head + i, rows.at(head + i));
+            endInsertRows();
+        }
+        for (qsizetype i = 0; i < after; ++i)
+            if (!(m_rows.at(i) == rows.at(i))) {
+                m_rows[i] = rows.at(i);
+                emit dataChanged(index(int(i)), index(int(i)));
+            }
+    }
+    if (before != after)
         emit countChanged();
 }
 

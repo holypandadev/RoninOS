@@ -355,8 +355,6 @@ void Hub::useCatalog(Catalog catalog, bool ok)
                 }
     }
     refreshInstalled();
-    if (!m_searchText.isEmpty())
-        search(m_searchText);
     setState(m_catalog.apps().isEmpty() ? QStringLiteral("empty") : QStringLiteral("ready"));
 }
 
@@ -445,6 +443,8 @@ void Hub::refreshInstalled()
         refs.insert(f.ref);
     m_catalog.markInstalled(refs, QSet<QString>(m_installedDebs.keyBegin(), m_installedDebs.keyEnd()));
     rebuildDiscover();
+    if (!m_searchText.isEmpty())
+        search(m_searchText);
     rebuildLibrary();
     emit installedChanged();
     bump();
