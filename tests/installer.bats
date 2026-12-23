@@ -70,6 +70,25 @@ screen() { # <name> <width> <height> <enabled>
   [ "$(sort -u "$d/log")" = "--output HDMI-A-1 --off" ]
 }
 
+@test "the installer's letters leave room for its lists on a small screen: 13-inch laptops and handhelds (owner 23 Dec: any device)" {
+  one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
+  d=$(mktemp -d); fake_randr "$d"
+  printf '#!/bin/sh\necho "$*"\n' > "$d/foot"; chmod +x "$d/foot"
+  letters() { # <width> <height> <mm wide> <mm high>: what foot is started with
+    screen eDP-1 "$1" "$2" true | sed "s/^{/[{\"physical_size\":{\"width\":$3,\"height\":$4},/;s/$/]/" > "$d/screens"
+    PATH="$d:$PATH" SCREENS="$d/screens" RANDR_LOG="$d/log" "$one" foot --app-id=x installer
+  }
+  # the owner's 27" monitor and a 15.6" laptop's near it: 12 points as always
+  [ "$(letters 2560 1440 597 336)" = "--app-id=x installer" ]
+  # pixels = height / (36 lines x 1.32), so 36 lines always fit
+  [ "$(letters 1920 1080 294 165)" = "-o main.font=JetBrains Mono:pixelsize=22 -o main.dpi-aware=no --app-id=x installer" ]
+  [ "$(letters 1280 800 151 94)" = "-o main.font=JetBrains Mono:pixelsize=16 -o main.dpi-aware=no --app-id=x installer" ]
+  # upright (800x1280): the width rules, 100 columns
+  [ "$(letters 800 1280 94 151)" = "-o main.font=JetBrains Mono:pixelsize=13 -o main.dpi-aware=no --app-id=x installer" ]
+  # a screen that says no size: 96 dots per inch, as foot does
+  [ "$(letters 1024 600 0 0)" = "-o main.font=JetBrains Mono:pixelsize=12 -o main.dpi-aware=no --app-id=x installer" ]
+}
+
 @test "the installer opens all the same when the screens cannot be listed" {
   one="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-one-screen"
   d=$(mktemp -d); printf '#!/bin/sh\nexit 1\n' > "$d/wlr-randr"; chmod +x "$d/wlr-randr"
