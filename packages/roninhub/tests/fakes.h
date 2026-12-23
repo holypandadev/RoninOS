@@ -111,8 +111,10 @@ struct FakeFiles : IFiles {
     QList<Job *> jobs;
     QStringList calls;
     Job *make(const QString &call) { calls << call; auto *j = new Job; jobs << j; return j; }
+    std::atomic<int> inspectMs{0};  // how long reading a file takes, on its worker thread
     FileInfo inspect(const QString &path) override
     {
+        QThread::msleep(inspectMs);
         FileInfo i = infos.value(path);
         i.path = path;
         return i;
