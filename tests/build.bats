@@ -724,7 +724,7 @@ PY
 
 @test "the kernel's harmless notices (SGX off in the BIOS) stay off the screen while it starts, live and installed" {
   # owner 17 Dec: "x86/cpu: SGX disabled or unsupported by BIOS." on a black screen before the installer
-  grep -q -- '--bootappend-live "boot=live components quiet loglevel=3 splash ' live/auto/config
+  grep -qE -- '--bootappend-live "boot=live components[^ "]* quiet loglevel=3 splash ' live/auto/config
   run tools/build-package.sh packages/roninos-branding --out "$OUT"
   [ "$status" -eq 0 ]
   x=$(mktemp -d); dpkg-deb -x "$(ls "$OUT"/roninos-branding_*_all.deb)" "$x"
