@@ -82,17 +82,3 @@ bool sharedPc(const QString &passwdFile)
     }
     return people > 1;
 }
-
-bool inAppsMenu(const QString &package, const QString &dpkgInfoDir)
-{
-    for (const QString &name : {package + QStringLiteral(".list"), package + QStringLiteral(":amd64.list")}) {
-        QFile f(dpkgInfoDir + QLatin1Char('/') + name);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        for (const QByteArray &file : f.readAll().split('\n'))
-            if (file.startsWith("/usr/share/applications/") && file.endsWith(".desktop"))
-                return true;
-        return false;
-    }
-    return true;   // not known: it stays
-}

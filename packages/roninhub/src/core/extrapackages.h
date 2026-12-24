@@ -21,7 +21,5 @@ inline constexpr char kExtraPackagesFile[] = "/usr/share/roninhub/extra-packages
 std::optional<QList<ExtraPackage>> readExtraPackages(const QString &file, bool mineOnly, QString *problem = nullptr);
 // More than one person has an account here: what came with one's plugin may be in use by another.
 bool sharedPc(const QString &passwdFile = QStringLiteral("/etc/passwd"));
-// It has an entry in the apps menu: someone may use it as an app, whatever brought it.
-bool inAppsMenu(const QString &package, const QString &dpkgInfoDir = QStringLiteral("/var/lib/dpkg/info"));
 // The window's (RONINHUB_EXTRA_PACKAGES or that file). The helper reads that file, whatever the environment says.
 QList<ExtraPackage> extraPackages();

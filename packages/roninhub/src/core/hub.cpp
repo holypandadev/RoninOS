@@ -746,7 +746,7 @@ void Hub::installPrograms(const QStringList &packages, std::function<void(bool o
              }, {}, {}, {}, {}});
 }
 
-QSet<QString> Hub::removablePrograms(const QString &passwdFile, const QString &dpkgInfoDir) const
+QSet<QString> Hub::removablePrograms(const QString &passwdFile) const
 {
     const QHash<QString, QStringList> added = m_debs->addedPrograms();
     if (added.isEmpty() || sharedPc(passwdFile))
@@ -754,7 +754,7 @@ QSet<QString> Hub::removablePrograms(const QString &passwdFile, const QString &d
     QSet<QString> out;
     const QSet<QString> here = installedPackages();
     for (const ExtraPackage &p : m_extras)
-        if (p.app.isEmpty() && added.contains(p.package) && here.contains(p.package) && !inAppsMenu(p.package, dpkgInfoDir))
+        if (p.app.isEmpty() && added.contains(p.package) && here.contains(p.package))
             out.insert(p.package);
     return out;
 }

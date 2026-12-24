@@ -682,11 +682,12 @@ private slots:
         QVERIFY(cmd->calls.filter("plugins install").isEmpty());   // only after reading that
         QVERIFY(!extras->agreed());
         cmd->outputs["dms ipc call plugins enable barClock"] = "PLUGIN_ENABLE_SUCCESS: barClock";
-        QDir().mkpath(home->path() + "/.config/dms/plugins/barClock");
-        QFile manifest(home->path() + "/.config/dms/plugins/barClock/plugin.json");
-        QVERIFY(manifest.open(QIODevice::WriteOnly));
-        manifest.write("{\"id\":\"barClock\",\"name\":\"Bar Clock\"}");
-        manifest.close();
+        cmd->leaves["dms plugins install barClock"] = [this] {
+            QDir().mkpath(home->path() + "/.config/dms/plugins/barClock");
+            QFile manifest(home->path() + "/.config/dms/plugins/barClock/plugin.json");
+            QVERIFY(manifest.open(QIODevice::WriteOnly));
+            manifest.write("{\"id\":\"barClock\",\"name\":\"Bar Clock\"}");
+        };
         QVERIFY(QMetaObject::invokeMethod(find("pluginDetailsAct"), "clicked"));
         QVERIFY(extras->agreed());   // read once: the next one is one click
         // the program it needs first, in RoninHub's queue
