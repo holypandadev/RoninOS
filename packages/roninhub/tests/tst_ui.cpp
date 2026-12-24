@@ -622,6 +622,16 @@ private slots:
     // Its first click turns the button off; the second one went to the row below and opened its page (review 23 Dec).
     void a_double_click_on_a_button_stays_on_it()
     {
+        // Open runs flatpak: one of the test's own, as the packages are built where there is none
+        QTemporaryDir bin;
+        QFile flatpak(bin.filePath("flatpak"));
+        QVERIFY(flatpak.open(QIODevice::WriteOnly));
+        flatpak.write("#!/bin/sh\n");
+        flatpak.close();
+        QVERIFY(flatpak.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        const auto unset = qScopeGuard([path] { qputenv("PATH", path); });
+        qputenv("PATH", QFile::encodeName(bin.path()) + ':' + path);
         open(false);
         fp->installedList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.2"}};
         hub->disksChanged();   // reads what is installed again
