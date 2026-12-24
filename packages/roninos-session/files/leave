@@ -1,0 +1,106 @@
+#!/bin/bash
+# roninos-leave: before the session ends, every open app is asked to close, as its own X button does. One with
+# something unsaved asks what to do with it; leaving waits for that, and a notice offers to leave anyway.
+# leave <logout|reboot|poweroff> [--keep <class>] [--locked]
+#   exit 0: leave now. 1: stay. 3 (--locked only): these apps, on stdout, are still open.
+# (LibreOffice and a plain text editor lost what was typed at every log out and restart; 24 Dec)
+set -u
+word=${1:-logout}; shift || true
+keep= locked=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --keep) keep=${2:-}; shift ;;
+    --locked) locked=1 ;;
+  esac
+  shift
+done
+case $word in
+  reboot) anyway="Restart anyway" ;;
+  poweroff) anyway="Power off anyway" ;;
+  *) anyway="Log out anyway" ;;
+esac
+PATIENCE=${RONINOS_LEAVE_PATIENCE:-20}   # tenths of a second an app has to close before anything is said
+
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/roninos-leave.lock"
+flock -n 9 || exit 1   # already leaving
+
+# Not asked: the shell itself, and browsers. A browser brings its windows and tabs back by itself, but only those
+# open at the end: closed one at a time, the last one alone came back. The same browsers as in windows.lua.
+browsers='firefox|firefox-(esr|beta|devedition|nightly)|org\.mozilla\.firefox|librewolf|io\.gitlab\.librewolf-community|waterfox|net\.waterfox\.waterfox|floorp|one\.ablaze\.floorp|zen|app\.zen_browser\.zen|mullvad-?browser|net\.mullvad\.mullvadbrowser|chromium|chromium-browser|org\.chromium\.chromium|io\.github\.ungoogled_software\.ungoogled_chromium|google-chrome|com\.google\.chrome|brave-browser|com\.brave\.browser|vivaldi|vivaldi-stable|com\.vivaldi\.vivaldi|microsoft-edge|com\.microsoft\.edge|opera|com\.opera\.opera|helium|net\.imput\.helium|org\.gnome\.epiphany|org\.kde\.falkon'
+windows() {   # address, pid and class of each window that is asked
+  timeout 3 hyprctl clients -j 2>/dev/null | jq -r --arg skip "^($browsers|dev\\.duxlabs\\..*|org\\.quickshell.*)\$" --arg keep "$keep" \
+    '.[] | select(.mapped != false and .pid > 0 and (.class | test($skip; "i") | not) and .class != $keep) | [.address, .pid, (if .class == "" then "?" else .class end)] | @tsv' 2>/dev/null
+}
+ask() { timeout 3 hyprctl dispatch "hl.dsp.window.close({ window = \"address:$1\" })" >/dev/null 2>&1; }
+app_name() {   # the name the person knows the app by
+  local f d
+  for d in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share /usr/local/share /usr/share; do
+    f=$d/applications/$1.desktop
+    [ -f "$f" ] || f=$(grep -lisx -- "StartupWMClass=$1" "$d"/applications/*.desktop 2>/dev/null | head -n 1)
+    [ -n "$f" ] && [ -f "$f" ] && sed -n '/^\[Desktop Entry\]/,/^\[/s/^Name=//p' "$f" | head -n 1 && return
+  done
+  echo "$1"
+}
+
+first=$(windows)
+[ -n "$first" ] || exit 0
+pids=" $(cut -f2 <<<"$first" | sort -u | tr '\n' ' ')"
+left() {   # the windows still open of the apps that were asked; one opened since by another app does not count
+  windows | while IFS=$'\t' read -r a p c; do [[ $pids == *" $p "* ]] && printf '%s\t%s\t%s\n' "$a" "$p" "$c"; done
+}
+while IFS=$'\t' read -r a _; do ask "$a"; done <<<"$first"
+
+out=$(mktemp) said= notice= n=0 before=$(wc -l <<<"$first")
+unsay() {
+  [ -n "$notice" ] || return 0
+  id=$(head -n 1 "$out" | tr -dc 0-9)
+  [ -z "$id" ] || gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.CloseNotification "$id" >/dev/null 2>&1
+  kill "$notice" 2>/dev/null
+  wait "$notice" 2>/dev/null
+  notice=
+}
+trap 'unsay; rm -f "$out"' EXIT
+while :; do
+  now=$(left)
+  [ -n "$now" ] || break
+  # one window closed and others of its app are open: an app with a question on the screen may not have heard the rest
+  count=$(wc -l <<<"$now")
+  if [ "$count" -lt "$before" ] && [ -n "$said" ]; then
+    while IFS=$'\t' read -r a _; do ask "$a"; done <<<"$now"
+  fi
+  before=$count
+  if [ "$n" -ge "$PATIENCE" ]; then
+    names=$(cut -f3 <<<"$now" | sort -u | while read -r c; do app_name "$c"; done | sort -u | paste -sd, | sed 's/,/, /g')
+    if [ -n "$locked" ]; then echo "$names"; exit 3; fi
+    if [ "$names" != "$said" ]; then
+      unsay
+      # its question may be behind another window, on another desktop or minimized
+      a=$(head -n 1 <<<"$now" | cut -f1)
+      timeout 3 hyprctl dispatch "hl.dsp.focus({ window = \"address:$a\" })" >/dev/null 2>&1
+      timeout 3 hyprctl dispatch "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:$a\" })" >/dev/null 2>&1
+      many=$([[ $names == *", "* ]] && echo are || echo is)
+      : >"$out"
+      notify-send -p -w -t 0 -u critical -a RoninOS -i system-shutdown -h boolean:x-roninos-leave:true -A "go=$anyway" -A "stay=Stay" \
+        "$names $many still open" "Save or close what it asks about and RoninOS goes on by itself. What isn't saved may be lost." >"$out" 2>/dev/null 9>&- &
+      notice=$!
+      said=$names
+    elif [ -n "$notice" ] && ! kill -0 "$notice" 2>/dev/null; then   # answered, or taken away
+      wait "$notice"; rc=$?
+      notice=
+      [ "$rc" -eq 0 ] || exit 0   # it could not be shown at all: leaving must not depend on it
+      [ "$(tail -n 1 "$out")" = go ] && exit 0
+      exit 1
+    fi
+  fi
+  n=$((n + 1))
+  sleep 0.1
+done
+# an app can still be writing after its window is gone; one that stays in the tray does not hold this up
+for _ in 1 2 3 4 5; do
+  alive=
+  for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+  [ -n "$alive" ] || break
+  sleep 0.1
+done
+exit 0

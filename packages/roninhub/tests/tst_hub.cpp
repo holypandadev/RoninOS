@@ -2431,7 +2431,7 @@ private slots:
         finish(debs->jobs.last());
         QTRY_VERIFY(bool(notifier->action));
         notifier->action();
-        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+        QCOMPARE(commands->calls, (QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub", "systemctl reboot"}));
     }
     // With a downloaded RoninOS update, Restart restarts into installing it (the helper reboots).
     void restart_with_a_staged_update_installs_it()
@@ -2441,7 +2441,26 @@ private slots:
         debs->stagedFlag = true;
         hub->restartNow();
         QTRY_VERIFY(debs->calls.contains("restart-to-update"));
-        QVERIFY(commands->calls.isEmpty());
+        QCOMPARE(commands->calls, QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub"});
+    }
+    // 24 Dec: a restart closed the open apps with what was unsaved in them. They are asked first, and
+    // whoever chooses to stay stays, with a downloaded update or without.
+    void restart_is_left_when_the_person_stays()
+    {
+        wireRestart();
+        hub->load();
+        commands->exitCode = 1;
+        hub->restartNow();
+        QCOMPARE(commands->calls, QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub"});
+        debs->stagedFlag = true;
+        hub->restartNow();
+        QCOMPARE(commands->calls.size(), 2);
+        QVERIFY(!debs->calls.contains("restart-to-update"));
+        // the step is not there (-1): the restart is not held up
+        debs->stagedFlag = false;
+        commands->exitCode = -1;
+        hub->restartNow();
+        QCOMPARE(commands->calls.last(), QStringLiteral("systemctl reboot"));
     }
     // audit 2026-12-15: Restart now while an install or update runs cut it off. While RoninHub is
     // working it doesn't restart; it says to wait, and restarts when asked again after.
@@ -2460,7 +2479,7 @@ private slots:
         QTRY_VERIFY(!hub->busy());
         QVERIFY(busy.size() >= 1);
         hub->restartNow();
-        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+        QCOMPARE(commands->calls, (QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub", "systemctl reboot"}));
     }
     // audit 2026-12-15: another program (the command line, a second window) can have the helper
     // running apt; a restart then cuts dpkg off just the same.
@@ -2474,7 +2493,7 @@ private slots:
         QCOMPARE(hub->message(), QStringLiteral("RoninHub is still working. Restart when it's done."));
         debs->systemBusyFlag = false;
         hub->restartNow();
-        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+        QCOMPARE(commands->calls, (QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub", "systemctl reboot"}));
     }
     // After that restart RoninHub says once how it went, from the update's result file.
     void offline_update_result_is_said_once()

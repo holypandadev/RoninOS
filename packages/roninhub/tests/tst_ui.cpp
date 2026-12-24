@@ -1783,7 +1783,7 @@ private slots:
         QQuickItem *yes = find("restartConfirm");
         QVERIFY(yes && shown(yes));
         QVERIFY(QMetaObject::invokeMethod(yes, "clicked"));
-        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+        QCOMPARE(commands->calls, (QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub", "systemctl reboot"}));
     }
 
     // An update that needs a restart asks at once, in the app: the reason, Restart now and Later.
@@ -1808,7 +1808,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(hub, "restartAsked", Q_ARG(QString, QStringLiteral("Restart your PC to finish installing the NVIDIA driver"))));
         QCoreApplication::processEvents();
         QVERIFY(QMetaObject::invokeMethod(find("restartConfirm"), "clicked"));
-        QCOMPARE(commands->calls, QStringList{"systemctl reboot"});
+        QCOMPARE(commands->calls, (QStringList{"/usr/libexec/roninos/leave reboot --keep org.roninos.Hub", "systemctl reboot"}));
     }
 
     // With a downloaded RoninOS update the restart question says it installs then.

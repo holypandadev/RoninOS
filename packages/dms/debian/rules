@@ -128,6 +128,9 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-late-windows.patch
 	# A notice blinked and came back empty as it faded out: only its icon was left.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-toast-fade.patch
+	# Logging out, restarting and powering off ask the open apps to close first (roninos-session's leave).
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-leave.patch
+	grep -c '^        if (!roninosLeave(' $(Q)/Services/SessionService.qml | grep -qx 5
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \

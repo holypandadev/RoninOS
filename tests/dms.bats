@@ -408,6 +408,24 @@ JS
   done
 }
 
+@test "logging out, restarting and powering off ask the open apps first, and the lock screen says which stay open" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  q="$x/usr/share/quickshell/dms"
+  run node "$BATS_TEST_DIRNAME/fixtures/leave-test.js" "$q/Services/SessionService.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'logout: asks logout, then once' <<<"$output"
+  grep -qx 'reboot: asks reboot, then once' <<<"$output"
+  grep -qx 'softReboot: asks reboot, then once' <<<"$output"
+  grep -qx 'rebootToFirmwareSetup: asks reboot, then once' <<<"$output"
+  grep -qx 'poweroff: asks poweroff, then once' <<<"$output"
+  grep -qx 'stays: nothing' <<<"$output"
+  grep -qx 'pressed twice: one question' <<<"$output"
+  grep -qx 'locked: --locked, says Writer, then nothing; again: once' <<<"$output"
+  grep -qF 'SessionService.roninosStillOpen' "$q/Modules/Lock/Widgets/LockAuthWidget.qml"
+  grep -qF 'x-roninos-leave' "$q/Services/NotificationService.qml"
+}
+
 @test "a notice keeps its text, colour and buttons until it is gone, and the next one is whole" {
   # its text went first and an icon alone was left for a moment (24 Dec)
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
