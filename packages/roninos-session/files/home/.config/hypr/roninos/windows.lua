@@ -23,6 +23,16 @@ hl.window_rule({ match = { content = "game" }, center = false })
 -- that app, which then waited for good (VM, 23 Dec). Its title is in the person's language: DMS keeps it the
 -- same for this rule (packages/dms/debian/rules). Only in front: a password manager can still be clicked.
 hl.window_rule({ match = { class = "^(dev\\.duxlabs\\.shell)$", title = "^(Authentication)$" }, pin = true })
+-- A link clicked in another app brings the browser that opens it to the front, even from another desktop or
+-- minimized: it opened behind, unseen (VM, 24 Dec). Only browsers: any app could come over a game else.
+hl.window_rule({
+    match = { class = "(?i)^(firefox|firefox-(esr|beta|devedition|nightly)|org\\.mozilla\\.firefox|librewolf|io\\.gitlab\\.librewolf-community"
+        .. "|waterfox|net\\.waterfox\\.waterfox|floorp|one\\.ablaze\\.floorp|zen|app\\.zen_browser\\.zen|mullvad-?browser|net\\.mullvad\\.mullvadbrowser"
+        .. "|chromium|chromium-browser|org\\.chromium\\.chromium|io\\.github\\.ungoogled_software\\.ungoogled_chromium|google-chrome|com\\.google\\.chrome"
+        .. "|brave-browser|com\\.brave\\.browser|vivaldi|vivaldi-stable|com\\.vivaldi\\.vivaldi|microsoft-edge|com\\.microsoft\\.edge"
+        .. "|opera|com\\.opera\\.opera|helium|net\\.imput\\.helium|org\\.gnome\\.epiphany|org\\.kde\\.falkon)$" },
+    focus_on_activate = true,
+})
 -- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
 -- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
 -- tiled by hand stays as it is then. Apps that always float (hyprland.lua, DMS's own) stay floating.

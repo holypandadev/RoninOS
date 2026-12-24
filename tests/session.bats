@@ -571,6 +571,21 @@ hyprdump() {
   [ "$(grep -rhE '^[^-]*(float_switch_override_focus|follow_mouse) *=' "$home/.config/hypr" | wc -l)" -eq 2 ]
 }
 
+@test "a clicked link brings the browser to the front, and only a browser may come by itself" {
+  # Firefox, open behind the app with the link, stayed there (24 Dec)
+  setup_home
+  r=$(hyprdump | sed -n 's/^activate=//p'); echo "$r"
+  [ "$(wc -l <<<"$r")" -eq 1 ]
+  for c in firefox org.mozilla.firefox chromium google-chrome com.google.Chrome brave-browser com.brave.Browser vivaldi-stable microsoft-edge app.zen_browser.zen net.imput.helium; do
+    grep -qP "$r" <<<"$c" || { echo "$c stays behind"; false; }
+  done
+  for c in steam com.valvesoftware.Steam discord com.discordapp.Discord steam_app_440 firefox-installer chrome-music.youtube.com__-Default org.gnome.Nautilus; do
+    ! grep -qP "$r" <<<"$c" || { echo "$c would come to the front"; false; }
+  done
+  # the setting for every app stays off
+  ! grep -rnE 'misc.*focus_on_activate *= *true' "$home/.config/hypr" || false
+}
+
 @test "three desktops are always there, as in KDE, even with no windows on them" {
   # owner 2026-12-14: "siempre hay solo uno ... en kubuntu siempre tengo 3"
   setup_home
