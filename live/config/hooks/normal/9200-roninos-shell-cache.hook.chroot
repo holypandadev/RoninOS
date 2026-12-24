@@ -1,0 +1,79 @@
+#!/bin/sh
+# The shell (DMS) and the login screen compile their code the first time an account opens them, and keep it:
+# 1.7 s of the first login, 0.4 s in the next ones; 0.85 and 0.3 s of the login screen (24 Dec). They write
+# it 5 s after they load, so whoever types the password sooner never got it. Compiled here once, on a
+# screen that is not there.
+#  - The shell's goes to the first account (uid 1000: the live user, or the one the install makes) with
+#    roninos-session-setup. Made as nobody: no account has the 1000 yet, and D-Bus wants one that exists.
+#  - The login screen's stays in its own folder.
+# The run folder's path is in the code, so it is made with the one it will have: another account compiles
+# its own, as before. It is only written with that folder in memory, as it is on a running PC.
+# After every hook that touches their files: each piece says the date of the file it came from.
+set -e
+tmp=/tmp/shell-cache; greeter=/var/cache/dms-greeter
+screen="WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software"
+run=
+clean() {
+    [ -n "$run" ] || return 0
+    umount -l "$run/doc" 2>/dev/null || true
+    umount "$run" 2>/dev/null || umount -l "$run" 2>/dev/null || true
+    [ ! -d "$run" ] || rmdir "$run"
+    run=
+}
+trap 'clean; rm -rf "$tmp"' EXIT
+
+compile() {   # <user> <uid of the run folder> <its cache> <what cage or the user runs>: true when there is code
+    user=$1; run=/run/user/$2; cache=$3; group=$(id -gn "$user")
+    mkdir -p "$run"; mount -t tmpfs tmpfs "$run"; chown "$user:$group" "$run"; chmod 700 "$run"
+    # shellcheck disable=SC2086 # $screen is several words
+    timeout 90 setpriv --reuid "$user" --regid "$group" --clear-groups env -i LANG=C.UTF-8 USER="$user" \
+        PATH="$tmp/bin:/usr/bin:/bin" HOME="$tmp/home" XDG_RUNTIME_DIR="$run" XDG_DATA_DIRS=/usr/local/share:/usr/share \
+        PACK="$cache/quickshell/by-shell" $screen sh -c "cd; $4" >"$tmp/log" 2>&1 || true
+    clean
+    pack=$(find "$cache/quickshell/by-shell" -name qmlcache.pack -size +1000k)
+    [ -n "$pack" ]
+}
+
+rm -rf "$tmp"; mkdir -p "$tmp/bin"
+# <command>: until its code is written, or a minute
+cat > "$tmp/bin/until-compiled" <<'Y'
+#!/bin/sh
+"$@" & p=$!
+n=0; until ls "$PACK"/*/qmlcache.pack >/dev/null 2>&1 || [ "$n" -ge 60 ]; do n=$((n + 1)); sleep 1; done
+sleep 1; kill "$p"; wait
+Y
+# in Hyprland's place, which needs a graphics card: opens the login screen the settings it is given say
+cat > "$tmp/bin/start-hyprland" <<'Y'
+#!/bin/sh
+ui=$(grep -oE '/usr/bin/dms-greeter qs -p [^; "]+' "$3" | sed 's/.* //')
+exec cage -- until-compiled /usr/bin/dms-greeter qs -p "$ui"
+Y
+chmod 755 "$tmp/bin"/*
+
+shell() {
+    rm -rf "$tmp/home"; mkdir "$tmp/home"; chown nobody "$tmp/home"
+    compile nobody 1000 "$tmp/home/.cache" 'export DMS_SHELL_DIR=/usr/share/quickshell/dms
+        roninos-session-setup; dbus-run-session -- cage -- until-compiled dms run --session'
+}
+login() {
+    rm -rf "$tmp/home" "${greeter:?}"/* "${greeter:?}"/.[!.]*; mkdir "$tmp/home"; chown greeter "$tmp/home"
+    compile greeter "$(id -u greeter)" "$greeter/.cache" "dbus-run-session -- dms-greeter --command hyprland \
+        -C /usr/share/roninos/greeter/hyprland.lua --cache-dir $greeter"
+}
+# without it everything works as before, only slower the first time: no reason to stop an ISO that may carry
+# a security update. GitHub shows the warning (iso-build.yml), and tests/iso.bats skips its test.
+failed() { echo "::warning::shell-cache: the $1's code was not compiled, its first start is slower"; tail -n 40 "$tmp/log" >&2; }
+
+# the folder's name is the shell's path: the one the session starts
+id=$(printf %s /usr/share/quickshell/dms/shell.qml | md5sum | cut -d' ' -f1)
+if { shell || shell || shell; } && [ "$(basename "$(dirname "$pack")")" = "$id" ]; then
+    install -Dm644 "$pack" "/usr/share/roninos/session/shell-cache/$id/qmlcache.pack"
+else
+    failed shell
+fi
+login || login || login || failed "login screen"
+# nothing else of this start stays in the login screen's folder
+find "$greeter" -mindepth 1 -maxdepth 1 ! -name .cache -exec rm -rf {} +
+[ ! -d "$greeter/.cache" ] || find "$greeter/.cache" -mindepth 1 -maxdepth 1 ! -name quickshell ! -name dms-greeter-shell -exec rm -rf {} +
+rm -f /tmp/dms-greeter-*.lua
+rmdir /run/user 2>/dev/null || true

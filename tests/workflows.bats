@@ -205,13 +205,16 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   { echo "P: Begin"; eval "$(grep -E '^ *(echo "installed-system: (turn|stopped|the image is \$size)|\[ .* \|\| echo "::warning::)' live/installed-system.sh)"; echo "P: End"; } > "$d/build.log"
   cat "$d/build.log"
   size=4200000000; eval "$(grep '::warning::installed-system:' live/installed-system.sh)" >> "$d/build.log"
+  # the desktop's code not compiled stops no build, so it is seen here or nowhere
+  ( tmp=$d; echo why > "$d/log"; eval "$(grep '^failed() ' live/config/hooks/normal/9200-roninos-shell-cache.hook.chroot)"; failed shell ) >> "$d/build.log" 2>/dev/null
   run bash -c "cd '$d' && $show"
   echo "$output"
   rm -rf "$d"
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 4 ]
+  [ "${#lines[@]}" -eq 5 ]
   grep -qx 'installed-system: the image is 3950000000 bytes, 328 MiB under 4 GiB' <<<"$output"
   grep -qx '::warning::installed-system: the image is close to 4 GiB: 4200000000 bytes' <<<"$output"
+  grep -qx "::warning::shell-cache: the shell's code was not compiled, its first start is slower" <<<"$output"
 }
 
 @test "the install tests work on the runner's second disk when it has room, and free the first one only when not (audit 21 Dec)" {

@@ -18,7 +18,7 @@ lb config noauto \
   --iso-publisher "RoninOS https://github.com/holypandadev/RoninOS" \
   --iso-volume RoninOS \
   --image-name roninos \
-  --bootappend-live "boot=live components quiet loglevel=3 splash username=ronin hostname=roninos nohibernate" \
+  --bootappend-live "boot=live components=hostname,user-setup,sudo,locales,tzdata,keyboard-configuration,policykit,ssl-cert,util-linux,login,hooks quiet loglevel=3 splash username=ronin hostname=roninos nohibernate" \
   --chroot-squashfs-compression-type zstd --chroot-squashfs-compression-level 15 \
   --cache false \
   "$@"
