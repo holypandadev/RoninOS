@@ -419,4 +419,6 @@ JS
   grep -qx 'new: true|Next|0||||false, folded: true, timer: true' <<<"$output"
   grep -qx 'queued: true|Waiting|1|||w|false' <<<"$output"
   grep -qx 'same category after it left: true|Failed again|2|||w|false' <<<"$output"
+  # what keeps its surface while it fades is on before what kept it goes off, or it blinks
+  grep -A4 'frozenWidth = toast.width;' "$x/usr/share/quickshell/dms/Modules/Toast.qml" | grep -v // | tr -d ' \n' | grep -qF 'frozenWidth=toast.width;closeTimer.restart();shouldBeVisible=false;'
 }
