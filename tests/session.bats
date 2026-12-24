@@ -561,6 +561,16 @@ hyprdump() {
   (cd "$home/.config/hypr" && lua5.4 -e "package.path='./?.lua;'..package.path" "$BATS_TEST_DIRNAME/fixtures/hl-dump.lua" hyprland.lua)
 }
 
+@test "the keyboard stays in the window that was clicked, wherever the mouse goes" {
+  # between a tiled window and a floating one Hyprland gave it to the one under the mouse (24 Dec)
+  setup_home
+  out=$(cat "$home/.config/hypr/hyprland.lua")
+  grep -qE '^[[:space:]]*follow_mouse = 0,' <<<"$out"
+  grep -qE '^[[:space:]]*float_switch_override_focus = 0,' <<<"$out"
+  # nothing loaded later sets it again
+  [ "$(grep -rhE '^[^-]*(float_switch_override_focus|follow_mouse) *=' "$home/.config/hypr" | wc -l)" -eq 2 ]
+}
+
 @test "three desktops are always there, as in KDE, even with no windows on them" {
   # owner 2026-12-14: "siempre hay solo uno ... en kubuntu siempre tengo 3"
   setup_home
