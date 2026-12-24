@@ -84,15 +84,15 @@ def main():
             time.sleep(0.2)
 
     f = flavour()
-    names = ["live/filesystem.squashfs"]
-    # the differences for this PC's driver; without them the install does it step by step
-    names += [f"roninos/{f}.exclude", f"roninos/{f}.initrd", f"roninos/{f}.sfs"]
+    names = ["live/base.squashfs"]
+    # what this PC's driver adds; without it the install puts the driver in itself
+    if f != "open":
+        names += [f"roninos/{f}.gone", f"roninos/{f}.initrd", f"roninos/{f}.sfs"]
     try:
         sums = read_list()
     except OSError as e:
         print(f"roninos-install-check: the stick's list of files cannot be read: {e}", file=sys.stderr)
         return 1
-    names += sorted(n for n in sums if n.startswith("roninos/initrd.img-"))
     names = [n for n in names if n in sums or n.startswith("live/")]
     good_file = os.path.join(STATE, "good")
     try:

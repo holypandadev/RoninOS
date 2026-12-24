@@ -1,7 +1,8 @@
 #!/bin/sh
-# The installed system, made ahead for each graphics driver, on the ISO at /roninos (../installed-system.sh
+# The installed system, made ahead: the live system in two layers, the first one an installed system the
+# install writes to the disk, and what Nvidia's drivers add to it at /roninos (../installed-system.sh
 # says how). Here the live system's image is finished and sha256sum.txt, which the installer checks these
 # against, is still to be written. Nvidia's packages are in the chroot, not in that image
 # (build.sh's config/rootfs/excludes).
 set -e
-RONINOS_WORK=$(cd .. && pwd) ../installed-system.sh live/filesystem.squashfs ../chroot/usr/share/roninos-installer/nvidia roninos
+RONINOS_WORK=$(cd .. && pwd) ../installed-system.sh live ../chroot/usr/share/roninos-installer/nvidia roninos

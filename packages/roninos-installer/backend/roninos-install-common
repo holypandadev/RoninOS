@@ -1,8 +1,8 @@
 #!/bin/bash
 # roninos-install-common <system> packages|initramfs: what turns a copy of the live system into an
-# installed one and is the same on every PC. The ISO's build runs it once for each graphics driver
-# and keeps the differences on the stick (live/installed-system.sh), so an install only unpacks them;
-# roninos-install runs it itself, step by step, when those differences cannot be used.
+# installed one and is the same on every PC. The ISO's build runs it (live/installed-system.sh), for the
+# system an install writes to the disk and for each of Nvidia's drivers; roninos-install runs the
+# initramfs step itself when it had to put the driver in on the PC.
 #   packages   the live-only packages out, GRUB's package in, the answers its updates need
 #   initramfs  the installed system's initramfs, and the installer's own files out
 # Nvidia's driver goes in between (roninos-install-nvidia). Nothing of one PC may be written here.

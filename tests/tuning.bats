@@ -184,14 +184,16 @@ cmdline() { GRUB_CMDLINE_LINUX="$1" sh -c ". '$W/grub.d/roninos-hibernate.cfg'; 
 
 @test "hibernation: the installer makes the @swap subvolume, mounts it and runs roninos-swapfile" {
   b=packages/roninos-installer/backend/roninos-install
-  grep -q 'btrfs subvolume create "$T/@swap"' $b
+  grep -q '^  for x in @swap .*; do' $b
+  grep -qE '^mkdir -p "\$W"/top/@\{([a-z]+,)*swap[,}]' live/installed-system.sh
+  grep -qF 'for x in "$W"/top/@*; do btrfs subvolume create "$W/base/${x##*/}"' live/installed-system.sh
   grep -q 'mount -o "subvol=@swap,noatime" "$root" "$T/swap"' $b
   grep -q 'UUID=$(uuid "$root") /swap .*btrfs subvol=@swap,noatime ' $b
   grep -q 'inroot /usr/lib/roninos/roninos-swapfile "$(uuid "$root")"' $b
   # it runs before the boot menu is made, and the target's /swap is unmounted on the way out
   # (it runs beside other steps, which are waited for before that)
   at() { grep -n "$1" $b | tail -n 1 | cut -d: -f1; }
-  made=$(at '|| beside swapfile swapfile$') waited=$(at '^together ') menu=$(at '^inroot env PATH="$grub_path" update-grub$')
+  made=$(at '|| beside swapfile swapfile$') waited=$(at '^together   #') menu=$(at '^inroot env PATH="$grub_path" update-grub$')
   [ "$made" -lt "$waited" ]
   [ "$waited" -lt "$menu" ]
   grep -q 'boot/efi swap var/lib/flatpak' $b

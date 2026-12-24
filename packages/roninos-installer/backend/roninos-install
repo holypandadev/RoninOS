@@ -8,17 +8,17 @@
 # Everything else goes to /var/log/roninos-install.log.
 #
 # The stick is checked first (roninos-install-check): nothing is changed when it is damaged. Then the
-# live system is copied, without what an installed one does not have, and on it the ready-made
-# difference to an installed system with this PC's graphics driver (live/installed-system.sh made it
-# with the ISO). What is left is this PC's own: disk layout, boot loader, account, language, keyboard
-# and time zone. Without a usable difference the live system is copied whole and made an installed one
-# here, step by step.
+# installed system, a whole filesystem live/installed-system.sh made with the ISO, is written to the
+# partition as it is (roninos-install-image), and on it what Nvidia's driver changes, on a PC with its
+# card. What is left is this PC's own: disk layout, boot loader, account, language, keyboard and time
+# zone. A disk that does not take the image gets the same system file by file.
 set -Eeuo pipefail
 umask 022
 
 LOG=${RONINOS_INSTALL_LOG:-/var/log/roninos-install.log}
-SQUASHFS=${RONINOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}
 LIVE_MEDIUM=${RONINOS_LIVE_MEDIUM:-/run/live/medium}
+IMAGE=$LIVE_MEDIUM/live/base.squashfs                                # btrfs, whatever its name says
+IMAGE_MOUNTED=${RONINOS_IMAGE_MOUNTED:-/run/live/rootfs/base.squashfs}   # the live system starts from it
 READY_DIR=${RONINOS_READY_DIR:-$LIVE_MEDIUM/roninos}
 T=${RONINOS_TARGET:-/target}
 GiB=$((1024 ** 3)); MiB=$((1024 ** 2))
@@ -112,7 +112,7 @@ while read -r live_disk; do
   [ "$disk" != "$live_disk" ] || fail "That is the USB stick RoninOS is running from."
 done < <(RONINOS_LIVE_MEDIUM="$LIVE_MEDIUM" "$(dirname "$0")/roninos-live-disks")
 [ "$(lsblk -bdno SIZE "$disk")" -ge "$MIN_RONINOS" ] || fail "The disk is too small for RoninOS (it needs at least $(( (MIN_RONINOS + 999999999) / 1000000000 )) GB)."
-[ -f "$SQUASHFS" ] || fail "The RoninOS system to copy was not found on the USB stick."
+[ -f "$IMAGE" ] || fail "The RoninOS system to copy was not found on the USB stick."
 part() { lsblk -lnpo NAME,TYPE "$disk" | awk -v n="$1" '$2 == "part" {i++; if (i == n) print $1}'; }   # n-th partition
 swap_on_disk() {   # the swap in use that is on the chosen disk: its partitions, or files on them
   local f type rest dev
@@ -140,11 +140,13 @@ while read -r what n; do
 done < <(rc=0; RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-check" || rc=$?; echo "RC $rc")
 [ "$check_rc" != 2 ] || fail "The USB stick could not be checked. Nothing on this PC was changed. Restart from the USB stick and try again."
 [ "$check_rc" = 0 ] || fail "The USB stick is damaged: the copy of RoninOS on it has errors. Nothing on this PC was changed. Write RoninOS to the stick again, or use another stick, and try again."
-# the ready-made difference for this PC's driver, when the stick has it (checked with the rest)
+# the ready-made driver for this PC, when the stick has it (checked with the rest)
 ready=1
-for f in "$READY_DIR/$flavour".{exclude,sfs,initrd} "$READY_DIR"/initrd.img-*; do
-  [ -s "$f" ] && grep -qxE "[0-9a-f]{64}  \./roninos/${f##*/}" "$LIVE_MEDIUM/sha256sum.txt" || ready=""
-done
+if [ "$flavour" != open ]; then
+  for f in "$READY_DIR/$flavour".{gone,sfs,initrd}; do
+    [ -f "$f" ] && grep -qxE "[0-9a-f]{64}  \./roninos/${f##*/}" "$LIVE_MEDIUM/sha256sum.txt" || ready=""
+  done
+fi
 
 # Unmount anything of this disk the live desktop may have mounted (never the live medium).
 # Its swap is turned off first (a swap file would keep its partition mounted), and only its own: the
@@ -167,6 +169,8 @@ cleanup() {
   # what still runs beside the install (the search for other systems keeps partitions mounted)
   local j; for j in $(jobs -p); do pkill -TERM -P "$j" 2>/dev/null || true; kill "$j" 2>/dev/null || true; done
   wait 2>/dev/null || true
+  [ -z "${others:-}" ] || umount -q "$others/image" 2>/dev/null || true
+  btrfs scrub cancel "$T" >/dev/null 2>&1 || true
   rm -rf "${beside_dir:-}" "${others:-}"
   # the live system's own limits on unwritten data again
   for ((j = 0; j < ${#writes[@]}; j += 2)); do echo "${writes[j + 1]}" > "${writes[j]}" 2>/dev/null || true; done
@@ -276,8 +280,8 @@ part_dev() {   # the device of partition number <n> of the disk (nothing when th
 }
 trap cleanup EXIT
 
-# beside <name> <command...>: runs it beside what follows; together waits for all of them, puts what
-# they said in the log, and fails the install if one failed.
+# beside <name> <command...>: runs it beside what follows; together [<name>] waits for that one, or all
+# of them, puts what they said in the log, and fails the install if one failed.
 beside_names=() beside_pids=() beside_dir=$(mktemp -d)
 beside() {
   local name=$1; shift
@@ -287,11 +291,12 @@ beside() {
 together() {
   local i rc failed=""
   for i in "${!beside_pids[@]}"; do
+    [ -z "${1:-}" ] || [ "${beside_names[i]}" = "$1" ] || continue
     rc=0; wait "${beside_pids[i]}" || rc=$?
     echo "--- ${SECONDS}s ${beside_names[i]} (beside the rest):"; cat "$beside_dir/${beside_names[i]}"
     [ "$rc" = 0 ] || failed="$failed ${beside_names[i]}"
+    unset "beside_pids[i]" "beside_names[i]"
   done
-  beside_names=() beside_pids=()
   if [ -n "$failed" ]; then echo "--- failed:$failed"; false; fi
 }
 
@@ -376,37 +381,12 @@ case $mode in
   *) fail "Unknown way to use the disk." ;;
 esac
 
-progress 8 "Preparing the disk"
-mkfs.btrfs -f -L RoninOS "$root"
-mkdir -p "$T"
-mount "$root" "$T"
-btrfs subvolume create "$T/@"
-btrfs subvolume create "$T/@home"
-btrfs subvolume create "$T/@snapshots"   # earlier versions of the system (roninos-snapshots)
-# root's only: earlier versions keep their old setuid programs (also mounted nosuid, below)
-chmod 750 "$T/@snapshots"
-# Kept out of those snapshots: apps from Flathub (going back never removes them, and their updates
-# never fill the disk with old copies) and the logs (they show what went wrong).
-btrfs subvolume create "$T/@flatpak"
-btrfs subvolume create "$T/@log"
-# The swap file the PC hibernates to (roninos-tuning's roninos-swapfile makes it, below): a
-# subvolume of its own, as btrfs needs (no snapshot may hold the file), and out of the snapshots.
-btrfs subvolume create "$T/@swap"
-umount "$T"
-opts=compress=zstd:1,noatime
-mount -o "subvol=@,$opts" "$root" "$T"
-mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots" "$T/var/lib/flatpak" "$T/var/log" "$T/swap"
-mount -o "subvol=@home,$opts" "$root" "$T/home"
-mount -o "subvol=@flatpak,$opts" "$root" "$T/var/lib/flatpak"
-mount -o "subvol=@log,$opts" "$root" "$T/var/log"
-mount -o "subvol=@swap,noatime" "$root" "$T/swap"
-mount "$esp" "$T/boot/efi"
-
 # ---- the PC's other systems, for the boot menu ------------------------------------------------
 # os-prober mounts every partition of every disk (seconds, more on a hard disk that sleeps), and GRUB's
 # tools ask it each time: grub-install once (it reads roninos-branding's roninos.cfg), update-grub three
 # times (that file, 01_roninos_secure_boot and 30_os-prober). That was most of their time.
-# It is asked once, beside the copy, and the menu gets that answer: the same entries as before.
+# It is asked once, beside the rest, and the menu gets that answer: the same entries as before. Not
+# while the system is copied: it would mount the partition that is being written.
 others=$(mktemp -d)
 find_others() {
   local dev kind more
@@ -416,7 +396,6 @@ find_others() {
   done < "$others/os-prober.out"
   touch "$others/done"
 }
-beside others find_others
 
 # ---- copy the system --------------------------------------------------------------------------
 # The live system keeps little unwritten data (roninos-tuning: 10% of the memory, 64 MB for a disk on
@@ -431,27 +410,115 @@ set_write /proc/sys/vm/dirty_ratio 40
 set_write /proc/sys/vm/dirty_background_ratio 3
 set_write "$bdi/strict_limit" 0
 set_write "$bdi/max_ratio" 100   # which max_bytes is another way to say
-copy() {   # <squashfs> <percent it starts at> <ends at> [<unsquashfs option>...]
-  local from=$1 a=$2 b=$3 pct last=-1; shift 3
-  unsquashfs -f -d "$T" -p "$(nproc)" -percentage "$@" "$from" | while IFS= read -r pct; do
-    if [[ $pct =~ ^[0-9]+$ ]] && [ $((pct / 5)) -ne "$last" ]; then last=$((pct / 5)); progress $((a + pct * (b - a) / 100)) "Copying the system"; fi
+percents() {   # <from> <to> <name>: a tool's own percents, one per line, as the install's progress
+  local pct last=-1
+  while IFS= read -r pct; do
+    if [[ $pct =~ ^[0-9]+$ ]] && [ $((pct / 5)) -ne "$last" ]; then last=$((pct / 5)); progress $(($1 + pct * ($2 - $1) / 100)) "$3"; fi
   done
 }
-# the initramfs is one for every driver, with a small archive of the driver's settings in front
-ready_initramfs() {
-  local i
-  for i in "$READY_DIR"/initrd.img-*; do cat "$READY_DIR/$flavour.initrd" "$i" > "$T/boot/${i##*/}" || return 1; done
+uuid() { blkid -c /dev/null -s UUID -o value "$1"; }
+
+# The partition: btrfs with a subvolume for each part. @ (the system), @home, @snapshots (earlier
+# versions of the system: roninos-snapshots); kept out of those snapshots, @flatpak (apps from Flathub:
+# going back never removes them, and their updates never fill the disk with old copies), @log (the logs
+# show what went wrong) and @swap (the swap file the PC hibernates to, made by roninos-tuning's
+# roninos-swapfile below: btrfs needs it in no snapshot). The image has them all.
+write_image() {
+  local old new
+  blkdiscard -f "$root" 2>/dev/null || true      # as mkfs.btrfs does: an SSD told that all of it is free
+  wipefs -a "$root"
+  # udev looks at a partition once it was written. Not until this one has an id of its own: until then
+  # it is the stick's, which this system runs from (udev waits for this lock, on the whole disk).
+  exec 8<"$disk"; flock -w 30 8 || { exec 8<&-; return 1; }
+  "$(dirname "$0")/roninos-install-image" "$IMAGE" "$root" | percents 10 65 "Copying the system" || { not_written; return 1; }
+  old=$(uuid "$root")
+  btrfstune -f -m "$root" || { not_written; return 1; }
+  new=$(uuid "$root")
+  [ -n "$new" ] && [ "$new" != "$old" ] || { echo "--- the partition has no id of its own ($old, $new)"; not_written; return 1; }
+  exec 8<&-
+  udevadm settle || true
+  btrfs device scan "$root" || true
+  mount -o "subvolid=5,$opts" "$root" "$T" || return 1
+  # the partition's whole size; and what is mounted without saying which subvolume is the top one
+  btrfs filesystem resize max "$T" && btrfs subvolume set-default 5 "$T" || { umount "$T"; return 1; }
+  umount "$T"
 }
-progress 10 "Copying the system"
-if [ -n "$ready" ]; then
-  echo "--- with the ready-made system for this PC's graphics: $flavour"
-  if ! { copy "$SQUASHFS" 10 65 -no-wildcards -exclude-file "$READY_DIR/$flavour.exclude" && copy "$READY_DIR/$flavour.sfs" 65 75 && ready_initramfs; }; then
-    echo "--- the ready-made system did not go in: again, step by step"
-    ready=""
-    for m in var/lib/flatpak var/log home .; do find "$T/$m" -xdev -mindepth 1 -delete 2>/dev/null || true; done
+not_written() {   # nobody may take it for the stick: what it says it is goes before the lock
+  wipefs -a "$root" || true
+  exec 8<&-
+}
+# The same system, made here file by file from the image this live system runs from.
+copy_files() {
+  local from x n=0
+  from=$(findmnt -no SOURCE "$IMAGE_MOUNTED" | head -n 1 | sed 's/\[.*//')
+  [ -b "$from" ] || return 1
+  mkfs.btrfs -f -L RoninOS "$root" || return 1
+  udevadm settle || true
+  mount -o "subvolid=5,$opts" "$root" "$T" || return 1
+  mkdir -p "$others/image"
+  for x in @swap @snapshots @log @flatpak @home @; do
+    progress $((10 + n++ * 5)) "Copying the system"
+    btrfs subvolume create "$T/$x" && mount -o "ro,subvol=$x" "$from" "$others/image" || return 1
+    cp -a "$others/image/." "$T/$x/" || { umount "$others/image"; return 1; }
+    umount "$others/image"
+  done
+  umount "$T"
+}
+mount_target() {
+  mount -o "subvol=@,$opts" "$root" "$T"
+  mkdir -p "$T/home" "$T/boot/efi" "$T/.snapshots" "$T/var/lib/flatpak" "$T/var/log" "$T/swap"
+  mount -o "subvol=@home,$opts" "$root" "$T/home"
+  mount -o "subvol=@flatpak,$opts" "$root" "$T/var/lib/flatpak"
+  mount -o "subvol=@log,$opts" "$root" "$T/var/log"
+  mount -o "subvol=@swap,noatime" "$root" "$T/swap"
+  mount "$esp" "$T/boot/efi"
+}
+# What Nvidia's driver changes: the paths it takes away, its files, and its settings in front of the
+# initramfs, which is otherwise the same with every driver.
+ready_driver() {
+  local p i
+  while IFS= read -r p; do
+    [[ -n $p && $p != /* && /$p/ != */../* ]] || return 1
+    rm -rf -- "${T:?}/$p" || return 1
+  done < "$READY_DIR/$flavour.gone"
+  unsquashfs -f -d "$T" -p "$(nproc)" -percentage "$READY_DIR/$flavour.sfs" | percents 65 75 "Installing the NVIDIA driver" || return 1
+  for i in "$T"/boot/initrd.img-*; do
+    cat "$READY_DIR/$flavour.initrd" "$i" > "$i.new" && mv "$i.new" "$i" || return 1
+  done
+}
+opts=compress=zstd:1,noatime
+mkdir -p "$T"
+put_system() {
+  progress 10 "Copying the system"
+  if ! write_image; then
+    echo "--- the disk did not take the image: the system again, file by file"
+    umount -q "$T" 2>/dev/null || true
+    copy_files || fail "Copying the system failed."
+  fi
+  mount_target
+}
+put_system
+beside others find_others
+if [ "$flavour" != open ] && [ -n "$ready" ]; then
+  echo "--- with the ready-made driver for this PC's graphics: $flavour"
+  # Twice before the internet: the stick has the driver only ready-made, and this PC may have no network.
+  if ! ready_driver; then
+    echo "--- the ready-made driver did not go in: the system again, and the driver once more"
+    together others   # it mounts partitions
+    umount -R "$T"
+    put_system
+    if ! ready_driver; then
+      echo "--- nor the second time: the system again, and the driver from the internet"
+      ready=""
+      umount -R "$T"
+      put_system
+    fi
   fi
 fi
-[ -n "$ready" ] || copy "$SQUASHFS" 10 75
+# What is on the disk is read again, against the sums the filesystem keeps of every block: an error of
+# the disk, or of the stick read once more after its check, is not left for the first start to find.
+# what is still in memory would be read from there, not from the disk
+beside scrub bash -c 'sync -f "$1" && exec btrfs scrub start -B "$1"' _ "$T"
 [ -x "$T/usr/bin/bash" ] || fail "Copying the system failed."
 
 # ---- make it an installed system ------------------------------------------------------------
@@ -463,19 +530,8 @@ if [ -d /sys/firmware/efi/efivars ]; then
 fi
 inroot() { chroot "$T" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 "$@"; }
 
-# GRUB's tools get the answer about the other systems found beside the copy
-together
-known="$T/tmp/roninos-other-systems"
-if [ -e "$others/done" ]; then
-  rm -rf "$known"; cp -r "$others" "$known"
-  printf '#!/bin/sh\ncat "${0%%/*}/os-prober.out"\n' > "$known/os-prober"
-  # what it was not asked before (a system in a btrfs subvolume) it is asked once
-  printf '#!/bin/sh\nf="${0%%/*}/$(echo "$*" | tr "/ " "__")"\n[ -e "$f" ] || /usr/bin/linux-boot-prober "$@" > "$f"\ncat "$f"\n' > "$known/linux-boot-prober"
-  chmod 755 "$known/os-prober" "$known/linux-boot-prober"
-fi
 grub_path=/tmp/roninos-other-systems:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-uuid() { blkid -s UUID -o value "$1"; }
 cat > "$T/etc/fstab" <<EOF
 # RoninOS: btrfs root, home, snapshots, Flathub apps, logs and the swap file (subvolumes @, @home,
 # @snapshots, @flatpak, @log, @swap), EFI system partition: mounted while it is used, so it is not
@@ -488,9 +544,6 @@ UUID=$(uuid "$root") /.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev 0 0
 UUID=$(uuid "$root") /swap     btrfs subvol=@swap,noatime 0 0
 UUID=$(uuid "$esp")  /boot/efi vfat  umask=0077,noauto,x-systemd.automount,x-systemd.idle-timeout=1min 0 2
 EOF
-
-# What is the same on every PC: ready-made on the stick, or made here (roninos-install-common).
-if [ -z "$ready" ]; then mark packages; "$(dirname "$0")/roninos-install-common" "$T" packages; fi
 
 progress 80 "Setting up your account"
 echo "$host" > "$T/etc/hostname"
@@ -514,6 +567,8 @@ if [ -z "$ready" ] && [ "$flavour" != open ]; then
   progress 82 "Installing the NVIDIA driver"
   mark nvidia
   # said on the last screen, not only in the log (audit 19 Dec)
+  # its packages would remake the initramfs one by one: it is made once, at the end
+  sed -i 's/^update_initramfs=.*/update_initramfs=no/' "$T/etc/initramfs-tools/update-initramfs.conf"
   RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-nvidia" "$T" ||
     say "NOTE NVIDIA's driver could not be installed. RoninHub's Drivers page can put it in."
 fi
@@ -606,6 +661,16 @@ if [ "$mode" != whole ]; then   # the firmware's boot entries are another system
   undo_args=$("$(dirname "$0")/roninos-install-keep-boot" "$T/boot/efi" /run/roninos-install-efi)
   mapfile -t boot_undo <<<"$undo_args"
 fi
+# GRUB's tools get the answer about the other systems found beside the rest
+together others
+known="$T/tmp/roninos-other-systems"
+if [ -e "$others/done" ]; then
+  rm -rf "$known"; cp -r "$others" "$known"
+  printf '#!/bin/sh\ncat "${0%%/*}/os-prober.out"\n' > "$known/os-prober"
+  # what it was not asked before (a system in a btrfs subvolume) it is asked once
+  printf '#!/bin/sh\nf="${0%%/*}/$(echo "$*" | tr "/ " "__")"\n[ -e "$f" ] || /usr/bin/linux-boot-prober "$@" > "$f"\ncat "$f"\n' > "$known/linux-boot-prober"
+  chmod 755 "$known/os-prober" "$known/linux-boot-prober"
+fi
 # --no-nvram: grub-install would delete every boot entry naming RoninOS, another disk's included;
 # the entry is made by roninos-install-boot-entry, which replaces only one on this EFI partition
 mark grub-install; inroot env PATH="$grub_path" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=RoninOS --uefi-secure-boot --no-nvram
@@ -643,6 +708,7 @@ case $boot_path in removable|fallback) echo "grub-efi-amd64 grub2/force_efi_extr
 [ ! -x "$T/usr/lib/roninos-snapshots/setup" ] || { mark snapshots; inroot /usr/lib/roninos-snapshots/setup; }
 
 progress 94 "Finishing"
+together scrub || fail "The copy of RoninOS on the disk has errors. Try again; if it happens again, the disk or the USB stick may be failing."
 together   # what ran beside: the languages, the swap file (update-grub reads where it is)
 if [ -z "$ready" ]; then mark initramfs; "$(dirname "$0")/roninos-install-common" "$T" initramfs; fi
 mark update-grub

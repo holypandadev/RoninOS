@@ -25,6 +25,7 @@ override_dh_auto_install:
 	install -Dm755 backend/roninos-install-nvidia $(D)/usr/lib/roninos-installer/roninos-install-nvidia
 	install -Dm755 backend/roninos-install-common $(D)/usr/lib/roninos-installer/roninos-install-common
 	install -Dm755 backend/roninos-install-check $(D)/usr/lib/roninos-installer/roninos-install-check
+	install -Dm755 backend/roninos-install-image $(D)/usr/lib/roninos-installer/roninos-install-image
 	install -Dm644 data/roninos-install-check.service $(D)/usr/lib/systemd/system/roninos-install-check.service
 	install -Dm755 data/roninos-installer-session $(D)/usr/lib/roninos-installer/roninos-installer-session
 	install -Dm755 data/roninos-installer-one-screen $(D)/usr/lib/roninos-installer/roninos-installer-one-screen
