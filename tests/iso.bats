@@ -141,7 +141,7 @@ teardown() { rm -rf "${W:-}"; }
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$BATS_TEST_TMPDIR/grub" >/dev/null 2>&1
   grep -q '^menuentry "Start RoninOS"' "$BATS_TEST_TMPDIR/grub/grub.cfg"
   [ "$(grep -c 'Live system' "$BATS_TEST_TMPDIR/grub/grub.cfg")" -eq 0 ]
-  grep -q '^set timeout=5$' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  grep -q '^set timeout=2$' "$BATS_TEST_TMPDIR/grub/config.cfg"
   # safe graphics: the installer starts on the text console, graphics driver off, every core (audit 18 Dec)
   safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$BATS_TEST_TMPDIR/grub/grub.cfg" | grep -E '^[[:space:]]*linux[[:space:]]')
   grep -qw 'username=ronin' <<<"$safe"
