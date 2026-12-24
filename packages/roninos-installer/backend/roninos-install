@@ -134,7 +134,8 @@ flavour=${flavour:-open}
 check_rc=2
 while read -r what n; do
   case $what in
-    CHECK) if [ "$n" -lt 100 ]; then floor=$((n * 40 / 100)); progress 0 "Checking the USB stick"; fi ;;
+    # never back: when the check that was running ends badly, the next one starts from 0
+    CHECK) if [ "$n" -lt 100 ] && [ $((n * 40 / 100)) -ge "$floor" ]; then floor=$((n * 40 / 100)); progress 0 "Checking the USB stick"; fi ;;
     RC) check_rc=$n ;;
   esac
 done < <(rc=0; RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-check" || rc=$?; echo "RC $rc")
