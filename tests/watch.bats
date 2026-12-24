@@ -105,6 +105,30 @@ fake_tree() {
   grep -qx "  { url = \"https://x/nvidia-kernel-dkms_580.200.02-1_amd64.deb\", sha256 = \"$(printf 'f%.0s' $(seq 64))\", dest = \"fetched/nvidia-kernel-dkms.deb\" }," "$t/versions.toml"
 }
 
+@test "a driver package that nothing asks for any more stays in the list while Nvidia makes it" {
+  # 620.70.10's packages stopped asking for libnvidia-fbc1: a PC with the one before could not update
+  t=$(mktemp -d)
+  p() { printf 'Package: %s\nArchitecture: %s\nVersion: %s\nSHA256: 00\nFilename: ./%s_%s_%s.deb\n%s\n' "$1" "$2" "$3" "$1" "$3" "$2" "${4:+Depends: $4
+}"; }
+  { p nvidia-driver amd64 1-1 "libkept (= 1-1), libgone (= 1-1)"; p libkept amd64 1-1; p libkept i386 1-1; p libgone amd64 1-1; p libhelper amd64 9-1
+    p nvidia-driver amd64 2-1; p libkept amd64 2-1; p libkept i386 2-1; p libnever amd64 2-1; } > "$t/Packages"
+  printf '# Nvidia 1-1 from x\n' > "$t/old"
+  for f in nvidia-driver_1-1_amd64 libkept_1-1_amd64 libgone_1-1_amd64 libhelper_9-1_amd64; do
+    v=${f#*_}; echo "https://x/$f.deb 00 ${v%_*}" >> "$t/old"
+  done
+  run python3 -I tools/nvidia/closure.py "$t/Packages" 2-1 nvidia-driver
+  [ "$(cut -d' ' -f1-3 <<<"$output")" = "nvidia-driver amd64 2-1" ]
+  # only what the list had, for the architecture it had, and only where Nvidia made it again
+  run env KEEP="$t/old" python3 -I tools/nvidia/closure.py "$t/Packages" 2-1 nvidia-driver
+  [ "$(cut -d' ' -f1-3 <<<"$output")" = "$(printf 'libkept amd64 2-1\nnvidia-driver amd64 2-1')" ]
+  # and the daily check gives it the list the branch had
+  fake_tree
+  printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\nsed "s/^/# was: /" "$KEEP"\n' > "$t/tools/nvidia/make-list.sh"
+  run env WATCH_ONLY=nvidia "$t/tools/watch/update.sh" "$t"
+  [ "$status" -eq 0 ]
+  grep -qx '# was: https://x/nvidia-driver_620.70.10-1_amd64.deb 00 620.70.10-1' "$t/packages/roninos-nvidia/mirror.list"
+}
+
 @test "the daily check moves Firefox to Mozilla's newest release, and the version of its source code with it" {
   fake_tree
   run env WATCH_ONLY=firefox "$t/tools/watch/update.sh" "$t"
