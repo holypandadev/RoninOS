@@ -19,7 +19,10 @@ local function is_game(w)
 end
 hl.window_rule({ match = { class = "^(steam|com\\.valvesoftware\\.Steam|steam_app_.+|gamescope)$" }, center = false })
 hl.window_rule({ match = { content = "game" }, center = false })
-
+-- The password question stays in front, on every workspace: one click on the app that asked hid it behind
+-- that app, which then waited for good (VM, 23 Dec). Its title is in the person's language: DMS keeps it the
+-- same for this rule (packages/dms/debian/rules). Only in front: a password manager can still be clicked.
+hl.window_rule({ match = { class = "^(dev\\.duxlabs\\.shell)$", title = "^(Authentication)$" }, pin = true })
 -- The switch also moves the windows already open, not only new ones (owner 18 Dec: "Dynamic tiling
 -- no funciona"). Only when it changed: DMS reloads Hyprland's config too, and a window floated or
 -- tiled by hand stays as it is then. Apps that always float (hyprland.lua, DMS's own) stay floating.

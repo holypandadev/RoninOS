@@ -140,6 +140,14 @@ pinned() { python3 -I -c 'import sys, tomllib; k, n = sys.argv[1].split("."); pr
   sed -n '/component WindowButton/,/}/p' "$h" | grep -q 'iconSize: Math.round(Style.iconSizeSmall \* 1.5)'
 }
 
+@test "the password window has the title RoninOS's rule that keeps it in front looks for, in every language" {
+  # VM, 23 Dec: a click on RoninHub hid the question behind it, and RoninHub waited for good
+  m="$x/usr/share/quickshell/dms/Modals/PolkitAuthModal.qml"
+  title="$(sed -n 's/^    title: "\(.*\)"$/\1/p' "$m")"
+  [ -n "$title" ]
+  grep -qF "title = \"^($title)\$\" }, pin = true" packages/roninos-session/files/home/.config/hypr/roninos/windows.lua
+}
+
 @test "the hidden dock watches a 6 px edge strip with every bar style, not only Frame" {
   # owner 2026-12-11: with the Standard and Island bars the dock never came back
   b="$x/usr/share/quickshell/dms/Modules/Dock/DockBody.qml"

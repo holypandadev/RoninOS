@@ -48,13 +48,12 @@ hl.plugin.hyprbars.add_button({
     action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", follow = false })']],
 })
 
--- Apps that draw their own title bar (client-side decorations) get no second bar on top.
--- Before 2026-12-10 every window had one, so Discord, the browser and GNOME apps showed two.
+-- hyprbars asks each window: one that draws its own title bar gets no second one, and one that leaves
+-- it to the system gets this (RoninOS's Hyprland and hyprbars; before, every app was listed here by
+-- name, so one not listed showed two bars, and one listed whose own setting hands the bar to the system,
+-- as Firefox's and VS Code's do, had none and no buttons: 23 Dec). Here, only the windows that want no
+-- bar and do not say so.
 for _, class in ipairs({
-    "^(discord|vesktop|Slack|spotify|obsidian|code|Code|code-oss|VSCodium)$",  -- Electron apps
-    "^(chromium|Chromium|google-chrome|brave-browser|firefox|org\\.mozilla\\.firefox)$",
-    "^(org\\.gnome\\..*|gnome-.*|nautilus|org\\.gnome\\.Nautilus|org\\.gnome\\.Terminal)$",  -- GTK/libadwaita
-    "^(com\\.github\\..*|io\\.github\\..*|com\\.discordapp\\.Discord|com\\.spotify\\.Client)$",
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
     "^(zenity)$",  -- zenity's dialogs (winetricks)
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
@@ -67,5 +66,3 @@ for _, class in ipairs({
 end
 -- and any window that says it is a game (Wayland content type, as SDL sets it): audit 20 Dec
 hl.window_rule({ match = { content = "game" }, ["hyprbars:no_bar"] = true })
--- Not Zed: it asks Hyprland to draw its bar, so without one it had no way to close, minimize or
--- maximize (owner 18 Dec).
