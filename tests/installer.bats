@@ -236,7 +236,7 @@ SH
   printf '#!/bin/sh\necho "desktop layout=${XKB_DEFAULT_LAYOUT-unset} variant=${XKB_DEFAULT_VARIANT-unset}"\n' > "$bin/session"
   printf '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@" >/dev/null\n' > "$bin/sudo"; chmod +x "$bin"/*
   run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" \
-    RONINOS_KEYBOARD_FILE="$run_dir/kb" sh "$s"
+    RONINOS_KEYBOARD_FILE="$run_dir/kb" RONINOS_KEYBOARD_XKB="${s%/*}/roninos-keyboard-xkb" sh "$s"
   [ "${lines[0]}" = "cage 1 layout=us variant= dir=$run_dir/roninos-installer" ]
   [ "${lines[1]}" = "cage 2 layout=es variant=nodeadkeys dir=$run_dir/roninos-installer" ]
   # "Try RoninOS first" after choosing a keyboard: the live desktop types on it too (VM 17 Dec)
