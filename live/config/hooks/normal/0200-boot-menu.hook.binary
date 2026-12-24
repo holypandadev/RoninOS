@@ -1,6 +1,7 @@
 #!/bin/sh
-# The ISO's boot menu: RoninOS names, and the first entry boots after 5 seconds (live-build's
-# menu otherwise waits for a key forever). The background comes from config/bootloaders/splash.svg.
+# The ISO's boot menu: RoninOS names, and the first entry boots after 2 seconds (live-build's
+# menu otherwise waits for a key forever; 5 were a third of the way to the installer: 23 Dec). Any key
+# stops the countdown, for "safe graphics". The background comes from config/bootloaders/splash.svg.
 # The menu uses a wide video mode when the firmware offers one (its default is often 4:3, which
 # looked square on wide screens) and draws the 800x600 background centred, unstretched, on black.
 set -e
@@ -55,7 +56,7 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
          print "if [ \"$shim_lock\" = y ]; then"; print "\tsource /boot/grub/secure-boot.cfg"; print "else"; done = 1 }
        END { if (done) print "fi" }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
-grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=5\n' >> "$dir/config.cfg"
+grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=2\n' >> "$dir/config.cfg"
 # no beep at every start from the stick (live-build's "play"; audit 18 Dec)
 sed -i '/^[[:space:]]*\(insmod play\|play \)/d' "$dir/config.cfg"
 # The stick says it is RoninOS (live-build wrote "Debian GNU/Linux ... Snapshot ... LIVE Binary")
