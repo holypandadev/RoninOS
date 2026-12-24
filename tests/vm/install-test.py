@@ -588,7 +588,9 @@ if NVIDIA:
                      "mount -o remount,rw /mnt/t || echo 'NOT writable /mnt/t'; "
                      "for d in dev proc sys; do mount --bind /$d /mnt/t/$d; done; "
                      # its kernel modules first: the published driver may be from before they had a package
-                     "cp /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia-modules*.deb /mnt/t/tmp/ && "
+                     # (the build has them for the kernel before this one too, which is not in here)
+                     "k=$(ls /mnt/t/lib/modules | sort -V | tail -n 1); "
+                     "cp /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia-modules_*.deb /mnt/x/roninos-nvidia-modules-${k}_*.deb /mnt/t/tmp/ && "
                      "chroot /mnt/t sh -c 'dpkg -i /tmp/nvidia-kernel-open-dkms_*.deb /tmp/roninos-nvidia-modules*.deb; r=$?; rm -f /tmp/nvidia-kernel-open-dkms_*.deb /tmp/roninos-nvidia-modules*.deb; exit $r' >/tmp/nv-dpkg.log 2>&1 "
                      "|| { echo 'NOT the modules'; tail -n 5 /tmp/nv-dpkg.log; }; "
                      "for f in /mnt/x/nvidia-kernel-open-dkms_*.deb /mnt/x/roninos-nvidia*.deb; do p=$(dpkg-deb -f $f Package); v=$(dpkg-deb -f $f Version); "

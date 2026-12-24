@@ -12,11 +12,12 @@ for b in $(cat "$here"/packages/roninos-nvidia{,-legacy}/mirror.list | grep -v '
   [ -f "$repo/$b" ] || { echo "nvidia-debs: $b is not in $repo" >&2; exit 1; }
   cp "$repo/$b" "$dest/"; n=$((n + 1))
 done
+k=$(grep -om1 'linux-image-[0-9][^ ]*-roninos' "$here/packages/linux-roninos/debian/control"); k=${k#linux-image-}
 # the ones built here: the drivers' own packages, 620's source with RoninOS's patches, both drivers' modules
+# for the kernel of the ISO (the repository has them for the one before it too)
 for p in nvidia-kernel-open-dkms roninos-nvidia roninos-nvidia-legacy roninos-nvidia-legacy-pin \
-         roninos-nvidia-modules roninos-nvidia-legacy-modules 'roninos-nvidia-modules-[0-9]*-roninos' 'roninos-nvidia-legacy-modules-[0-9]*-roninos'; do
-  # shellcheck disable=SC2086  # the kernel's version is a pattern
-  f=$(ls "$repo"/$p\_*.deb 2>/dev/null) || { echo "nvidia-debs: no $p in $repo" >&2; exit 1; }
+         roninos-nvidia-modules roninos-nvidia-legacy-modules "roninos-nvidia-modules-$k" "roninos-nvidia-legacy-modules-$k"; do
+  f=$(ls "$repo/$p"_*.deb 2>/dev/null) || { echo "nvidia-debs: no $p in $repo" >&2; exit 1; }
   # shellcheck disable=SC2086
   cp $f "$dest/"; n=$((n + 1))
 done

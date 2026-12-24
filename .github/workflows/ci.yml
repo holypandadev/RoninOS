@@ -76,6 +76,9 @@ jobs:
           l=$(tools/changed-packages.sh "$BASE") || l=all
           echo "built twice: ${l:-none}"
           echo "list=$l" >> "$GITHUB_OUTPUT"
+      - name: A new kernel names the published one, so the drivers are built for both
+        if: github.event_name == 'pull_request'
+        run: tools/kernel/previous.sh check
       - name: The RoninOS kernel, as the Kernel workflow built it (never built here; tools/kernel/get.sh)
         env:
           GH_TOKEN: ${{ github.token }}

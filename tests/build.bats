@@ -988,7 +988,9 @@ EOF
   touch "$d"/roninos-desktop_1_all.deb "$d"/roninos-nvidia_620_all.deb "$d"/roninos-nvidia-legacy_580_all.deb \
         "$d"/roninos-nvidia-legacy-pin_580_all.deb "$d"/linux-image-7.3.10-roninos_7.3.10-1_amd64.deb \
         "$d"/nvidia-kernel-open-dkms_620.70.10-1+roninos1_amd64.deb
-  for m in roninos-nvidia-modules roninos-nvidia-modules-7.3.10.2-roninos roninos-nvidia-legacy-modules roninos-nvidia-legacy-modules-7.3.10.2-roninos; do touch "$d/${m}_1_amd64.deb"; done
+  # each driver's modules for the newest kernel and for the one before it, which is not in the ISO
+  k=$(grep -om1 'linux-image-[0-9][^ ]*-roninos' packages/linux-roninos/debian/control); k=${k#linux-image-}
+  for m in nvidia nvidia-legacy xone; do touch "$d/roninos-$m-modules_1_amd64.deb" "$d/roninos-$m-modules-${k}_1_amd64.deb" "$d/roninos-$m-modules-7.2.1.1-roninos_1_amd64.deb"; done
   for l in roninos-nvidia roninos-nvidia-legacy; do
     while read -r url sha ver; do case $url in \#*|"") continue ;; esac; touch "$d/${url##*/}"; done < packages/$l/mirror.list
   done
@@ -997,17 +999,20 @@ EOF
   grep -qx roninos-desktop_1_all.deb "$o.list"
   grep -qx linux-image-7.3.10-roninos_7.3.10-1_amd64.deb "$o.list"
   ! grep -qE "nvidia|libxnvctrl0|libcuda1" "$o.list" || { cat "$o.list"; false; }
+  grep -qx "roninos-xone-modules-${k}_1_amd64.deb" "$o.list"
+  ! grep -F 7.2.1.1-roninos "$o.list" || false
   # and the installer's copy of both drivers has their kernel modules, built already, and 620's source is ours
   p=$(mktemp -d); live/nvidia-debs.sh "$d" "$p"
   [ -e "$p"/nvidia-kernel-open-dkms_620.70.10-1+roninos1_amd64.deb ]
-  [ -e "$p"/roninos-nvidia-modules-7.3.10.2-roninos_1_amd64.deb ]
-  [ -e "$p"/roninos-nvidia-legacy-modules-7.3.10.2-roninos_1_amd64.deb ]
+  [ -e "$p/roninos-nvidia-modules-${k}_1_amd64.deb" ]
+  [ -e "$p/roninos-nvidia-legacy-modules-${k}_1_amd64.deb" ]
+  ! ls "$p" | grep -F 7.2.1.1-roninos || false
   ls "$p"/nvidia-driver_580*.deb "$p"/nvidia-driver_620*.deb "$p"/roninos-nvidia-legacy-pin_*.deb
-  rm "$d"/roninos-nvidia-legacy-modules-7*.deb
+  rm "$d/roninos-nvidia-legacy-modules-${k}_1_amd64.deb"
   run live/nvidia-debs.sh "$d" "$(mktemp -d)"
   [ "$status" -ne 0 ]
   [[ $output == *"roninos-nvidia-legacy-modules"* ]]
-  touch "$d"/roninos-nvidia-legacy-modules-7.3.10.2-roninos_1_amd64.deb
+  touch "$d/roninos-nvidia-legacy-modules-${k}_1_amd64.deb"
   rm "$d"/nvidia-kernel-open-dkms_*.deb
   run live/nvidia-debs.sh "$d" "$(mktemp -d)"
   [ "$status" -ne 0 ]
