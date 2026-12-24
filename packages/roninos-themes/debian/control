@@ -2,7 +2,7 @@ Source: roninos-themes
 Section: x11
 Priority: optional
 Maintainer: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
-Build-Depends: debhelper-compat (= 13)
+Build-Depends: debhelper-compat (= 13), gtk-update-icon-cache
 Standards-Version: 4.7.0
 Homepage: https://github.com/holypandadev/RoninOS
 
