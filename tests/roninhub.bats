@@ -646,7 +646,8 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   helper_setup
   j=$(hub Refresh | jobid); wait_job "$j" >/dev/null
   run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallDeb s app-dummy
-  [ "$status" -ne 0 ]; [[ "$output" == *"org.roninos.Hub1.Error.NotAllowed"* || "$output" == *"not allowed"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"This needs an administrator's password, which wasn't given."* ]]
   ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
   helper_teardown
 }
@@ -1225,7 +1226,8 @@ half_installed() {  # <package>: the state dpkg leaves when killed while unpacki
   grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   # no polkit agent to ask for the password: refused, nothing installed
   run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 InstallFile s "$WORK/files/thirdparty-app_1.0_all.deb"
-  [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"This needs an administrator's password, which wasn't given."* ]]
   ! dpkg -s thirdparty-app 2>/dev/null | grep -q 'install ok installed' || false
 }
 
@@ -1823,7 +1825,8 @@ tiny_deb() {
   # same password rule as a downloaded .deb: every time (fifth audit)
   grep -A3 '<action id="org.roninos.hub.install-file">' /usr/share/polkit-1/actions/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
   run runuser -u tester -- busctl --system call org.roninos.Hub1 /org/roninos/Hub1 org.roninos.Hub1 RemoveSource s /etc/apt/sources.list.d/other.list
-  [ "$status" -ne 0 ]; [[ "$output" == *"not allowed"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"This needs an administrator's password, which wasn't given."* ]]
   [ -f /etc/apt/sources.list.d/other.list ]
   # only external sources, only by their own path
   for p in /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/../sources.list.d/other.list /etc/passwd /etc/apt/sources.list.d/missing.list; do
