@@ -17,3 +17,16 @@
          if (toastQueue.length > 0) {
              processQueue();
          }
+--- a/Modules/Toast.qml
++++ b/Modules/Toast.qml
+@@ -35,8 +35,9 @@
+             return;
+         }
+         frozenWidth = toast.width;
+-        shouldBeVisible = false;
++        // RoninOS: the timer first, or the surface has nothing to stay for a moment and the notice blinks before it fades
+         closeTimer.restart();
++        shouldBeVisible = false;
+     }
+ 
+     Timer {
