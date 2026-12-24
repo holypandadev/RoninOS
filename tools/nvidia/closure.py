@@ -10,7 +10,13 @@ those libraries separately for Debian 12 and 13, under one file name.
 Packages at the branch's version are followed through Depends and Pre-Depends. A dependency that
 the index carries only at other versions (the EGL platform libraries libnvidia-egl-*, which Debian
 13 ships too old) is taken at the newest version the index has, and followed in turn. Dependencies
-the index does not carry come from Debian and are left out."""
+the index does not carry come from Debian and are left out.
+
+With KEEP=<the mirror list before this one>, a package it had at its driver's version is taken too
+while the index has it at the new one, though nothing asks for it any more. The PCs that have it
+would otherwise be left with the old one, which holds the old driver: the update would have to
+remove it, and RoninHub refuses the whole batch then (620.70.10 stopped asking for libnvidia-fbc1)."""
+import os
 import re
 import sys
 from functools import cmp_to_key
@@ -65,6 +71,16 @@ seen, todo = {}, []
 for r in roots:
     n, _, a = r.partition(":")
     todo.append((n, a or "amd64"))
+if os.environ.get("KEEP"):
+    old = []
+    for line in open(os.environ["KEEP"]):
+        m = re.search(r"/([^/_\s]+)_([^/_\s]+)_([a-z0-9]+)\.deb \S+ (\S+)", line)
+        if m:
+            old.append((m[1], m[3], m[4]))
+    was = {v for n, a, v in old if n == "nvidia-driver"}
+    for n, a, v in old:
+        if v in was and any(f["Version"] == ver for f in by_name.get((n, a), [])):
+            todo.append((n, a))
 while todo:
     n, a = todo.pop()
     if n in DEBIAN:
@@ -78,7 +94,6 @@ while todo:
             d = alt.split("|")[0].strip().split(" ")[0]
             if d:
                 todo.append((d.partition(":")[0], a))
-import os
 prefer = {}
 if os.environ.get("PREFER"):
     for para in open(os.environ["PREFER"]).read().split("\n\n"):
