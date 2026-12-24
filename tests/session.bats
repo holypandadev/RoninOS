@@ -1054,6 +1054,16 @@ PY
   [ "$(jq .acLockTimeout "$home/.config/dms/settings.json")" = 600 ]
 }
 
+@test "the screen stays black until the login screen draws: no grey, no phrase of Hyprland's (captures of 23 Dec)" {
+  g="$x/usr/share/roninos/greeter/hyprland.lua"
+  [ -f "$g" ]
+  command -v lua5.4 >/dev/null || { apt-get update -qq && apt-get install -y -qq lua5.4 >/dev/null; }
+  stub='hl = {env = function() end, config = function(c) print(c.misc.disable_splash_rendering, c.misc.background_color) end}'
+  run lua5.4 -e "$stub" "$g"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'true\trgb(000000)')" ]
+}
+
 @test "the login screen types on the keyboard chosen when installing (Hyprland ignores XKB_DEFAULT_*: VM 17 Dec)" {
   # dms-greeter runs this file (-C) before its own start-up; it reads /etc/default/keyboard
   g="$x/usr/share/roninos/greeter/hyprland.lua"

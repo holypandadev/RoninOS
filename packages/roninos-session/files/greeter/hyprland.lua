@@ -25,7 +25,9 @@ end
 -- what dms-greeter's own config sets, which this file replaces
 hl.env("DMS_RUN_GREETER", "1")
 hl.config({
-	misc = { disable_hyprland_logo = true },
+	-- black until the login screen draws, as in the session: it was grey for a moment, with one of
+	-- Hyprland's phrases at the bottom (captures of 23 Dec)
+	misc = { disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(000000)" },
 	-- no "Hyprland updated" or donation window over the login screen (owner 18 Dec)
 	ecosystem = { no_update_news = true, no_donation_nag = true },
 	-- NumLock on, as in the session: a password with digits typed on the number pad (audit 18 Dec)
