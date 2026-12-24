@@ -638,6 +638,16 @@ PY
   grep -q "os-prober" packages/roninos-desktop/debian/control
   empty=$(mktemp -d)
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_TIMEOUT_STYLE")" = hidden ]
+  # GRUB's small font, 0.7 s less at every start; the whole one where the language needs it, and a font someone set
+  small="$bin/euro.pf2"; : > "$small"
+  font() { PATH="$bin:$PATH" LANG=$1 GRUB_FONT=${2:-} RONINOS_GRUB_SMALL_FONT=${3:-$small} sh -ec ". '$cfg'; echo \$GRUB_FONT"; }
+  [ "$(font es_PR.UTF-8)" = "$small" ]
+  [ "$(font C)" = "$small" ]
+  [ -z "$(font es_PR.UTF-8 "" /not/there.pf2)" ]
+  [ -z "$(font ja_JP.UTF-8)" ]
+  [ -z "$(font pa_IN.UTF-8)" ]
+  [ -z "$(font zh_CN.UTF-8)" ]
+  [ "$(font en_US.UTF-8 /x.pf2)" = /x.pf2 ]
   # the boot entry is the saved one: RoninHub's update falls back to the previous kernel with grub-set-default
   [ "$(PATH="$empty" /bin/sh -c ". '$cfg'; echo \$GRUB_DEFAULT")" = saved ]
   # an update applies it at once, not only at the next kernel update
