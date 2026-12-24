@@ -131,7 +131,14 @@ Extras::Extras(ICommands *cmd, DesktopSettings *desktop, const QString &home, co
     // installed, removed or switched in Dux Shell's own Settings
     connect(new FileWatch(m_home, {dms(QStringLiteral("settings.json")), dms(QStringLiteral("plugin_settings.json")),
                                    dms(QStringLiteral("plugins/any")), dms(QStringLiteral("themes/any"))}, this),
-            &FileWatch::changed, this, [this] { if (m_state == QLatin1String("ready")) rebuild(); });
+            &FileWatch::changed, this, &Extras::look);
+}
+
+Extras::~Extras()
+{
+    for (const QString &id : std::as_const(m_leaving))
+        if (!themeInUse(id))
+            deleteThemeFolder(id);
 }
 
 bool Extras::fits(const QJsonObject &p, const QString &shellVersion)
@@ -346,6 +353,12 @@ void Extras::rebuild()
     emit changed();
 }
 
+void Extras::look()
+{
+    if (m_state == QLatin1String("ready"))
+        rebuild();
+}
+
 QVariantMap Extras::plugin(const QString &id) const
 {
     for (const QVariant &v : m_plugins)
@@ -368,6 +381,8 @@ void Extras::shell(const QStringList &call, std::function<void(int, const QStrin
 
 void Extras::installPlugin(const QString &id)
 {
+    if (m_working.isEmpty())
+        look();   // what it needs may have come or gone a moment ago
     const QVariantMap p = plugin(id);
     if (!m_working.isEmpty() || p.isEmpty() || p.value(QStringLiteral("installed")).toBool())
         return;
@@ -486,6 +501,8 @@ void Extras::setPluginOn(const QString &id, bool on)
 
 void Extras::removePlugin(const QString &id)
 {
+    if (m_working.isEmpty())
+        look();
     const QVariantMap p = plugin(id);
     if (!m_working.isEmpty() || !p.value(QStringLiteral("installed")).toBool())
         return;
@@ -551,19 +568,47 @@ void Extras::useTheme(const QString &id)
 
 void Extras::removeTheme(const QString &id)
 {
-    const QString dir = dms(QStringLiteral("themes/") + id);
-    if (!okId(id) || !QFileInfo(dir).isDir())
+    if (!okId(id) || !QFileInfo(dms(QStringLiteral("themes/") + id)).isDir() || m_leaving.contains(id))
         return;
     QString name = id;
+    bool current = false;
     for (const QVariant &v : std::as_const(m_themes)) {
         const QVariantMap t = v.toMap();
         if (t.value(QStringLiteral("id")).toString() != id)
             continue;
         name = t.value(QStringLiteral("name")).toString();
-        if (t.value(QStringLiteral("current")).toBool())
-            m_desktop->applyTheme(QStringLiteral("roninos"));   // the desktop never keeps colours that are gone
+        current = t.value(QStringLiteral("current")).toBool();
     }
-    const bool gone = QFileInfo(dir).isSymLink() ? QFile::remove(dir) : QDir(dir).removeRecursively();
+    if (!current) {
+        deleteTheme(id, name);
+        return;
+    }
+    // the desktop never keeps colours that are gone, and says it can't read them when their file goes first
+    m_desktop->applyTheme(QStringLiteral("roninos"));
+    rebuild();
+    m_leaving.insert(id);
+    QTimer::singleShot(m_letGoDelay, this, [this, id, name] {
+        m_leaving.remove(id);
+        if (!themeInUse(id))
+            deleteTheme(id, name);   // else it was chosen again
+    });
+}
+
+bool Extras::themeInUse(const QString &id) const
+{
+    return readJsonObject(dms(QStringLiteral("settings.json"))).value(QStringLiteral("customThemeFile")).toString()
+        == dms(QStringLiteral("themes/") + id + QStringLiteral("/theme.json"));
+}
+
+bool Extras::deleteThemeFolder(const QString &id) const
+{
+    const QString dir = dms(QStringLiteral("themes/") + id);
+    return QFileInfo(dir).isSymLink() ? QFile::remove(dir) : QDir(dir).removeRecursively();
+}
+
+void Extras::deleteTheme(const QString &id, const QString &name)
+{
+    const bool gone = deleteThemeFolder(id);
     rebuild();
     if (gone)
         emit done(QStringLiteral("%1 was removed").arg(name));

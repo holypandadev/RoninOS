@@ -149,7 +149,7 @@ private slots:
     {
         extras->refresh();
         cmd->outputs["dms ipc call plugins enable barClock"] = "PLUGIN_ENABLE_SUCCESS: barClock";
-        put(dms("plugins/barClock/plugin.json"), "{\"id\":\"barClock\",\"name\":\"Bar Clock\",\"type\":\"widget\"}");   // what the install leaves
+        cmd->leaves["dms plugins install barClock"] = [this] { put(dms("plugins/barClock/plugin.json"), "{\"id\":\"barClock\",\"name\":\"Bar Clock\",\"type\":\"widget\"}"); };
         QSignalSpy done(extras, &Extras::done), failed(extras, &Extras::failed);
         extras->installPlugin("barClock");
         QCOMPARE(failed.count(), 0);
@@ -175,7 +175,7 @@ private slots:
         QCOMPARE(extras->working(), QString());
         QVERIFY(cmd->calls.filter("plugins install").isEmpty());   // half a plugin is no plugin
         bringOk = true;
-        put(dms("plugins/barClock/plugin.json"), "{\"id\":\"barClock\",\"name\":\"Bar Clock\",\"type\":\"widget\"}");
+        cmd->leaves["dms plugins install barClock"] = [this] { put(dms("plugins/barClock/plugin.json"), "{\"id\":\"barClock\",\"name\":\"Bar Clock\",\"type\":\"widget\"}"); };
         cmd->outputs["dms ipc call plugins enable barClock"] = "PLUGIN_ENABLE_SUCCESS: barClock";
         QSignalSpy done(extras, &Extras::done);
         extras->installPlugin("barClock");
@@ -184,6 +184,30 @@ private slots:
         QCOMPARE(brought, QStringList({"wl-mirror", "wl-mirror"}));
         QVERIFY(order.isEmpty());
         QVERIFY(cmd->calls.contains("dms plugins install barClock"));
+    }
+    // VM, 23 Dec: slurp put in with apt while RoninHub was open was asked for again, and the plugin was
+    // refused; taken out with apt, it wasn't asked for, and the plugin came without it.
+    void what_is_here_is_looked_at_again()
+    {
+        const QByteArray old = qgetenv("PATH");
+        qputenv("PATH", "/nonexistent");
+        const auto path = qScopeGuard([&old] { qputenv("PATH", old); });
+        const auto brings = [this] { return one(extras->plugins(), "barClock").value("brings").toStringList(); };
+        extras->look();
+        QCOMPARE(extras->state(), QString());   // the page was never opened: nothing to show
+        extras->refresh();
+        QCOMPARE(brings(), QStringList());
+        packages.clear();
+        extras->look();
+        QCOMPARE(brings(), QStringList("wl-mirror"));
+        // the click comes before anyone says something changed
+        packages = {"wl-mirror"};
+        extras->installPlugin("barClock");
+        QVERIFY(brought.isEmpty());
+        QTRY_COMPARE(extras->working(), QString());
+        packages.clear();
+        extras->installPlugin("barClock");
+        QCOMPARE(brought, QStringList("wl-mirror"));
     }
     // Owner, 23 Dec: what came with a plugin goes with it, never what the person had before it.
     void what_came_with_a_plugin_goes_with_it()
@@ -379,12 +403,39 @@ private slots:
         QCOMPARE(s.value("customThemeFile").toString(), file);
         QCOMPARE(s.value("keep").toInt(), 7);
         QVERIFY(one(extras->themes(), "nightOwl").value("current").toBool());
+        // the desktop lets go of its colours first: with the file gone at once it said "Failed to read theme file"
+        QSignalSpy done(extras, &Extras::done);
+        extras->setLetGoDelay(200);
         extras->removeTheme("nightOwl");
+        extras->removeTheme("nightOwl");   // a second click
+        QVERIFY(QFile::exists(file));
+        QCOMPARE(done.count(), 0);
+        extras->useTheme("nightOwl");      // chosen again before it went
+        done.clear();
+        QTest::qWait(400);
+        QVERIFY(QFile::exists(file));
+        QCOMPARE(done.count(), 0);
+        extras->removeTheme("nightOwl");
+        QVERIFY(QFile::exists(file));
+        QTRY_COMPARE(done.count(), 1);
         QVERIFY(!QFile::exists(dms("themes/nightOwl")));
         s = readJsonObject(dms("settings.json"));
         QVERIFY(s.value("customThemeFile").toString() != file);
         QVERIFY(s.value("currentThemeCategory").toString() != QLatin1String("registry"));
         QVERIFY(!one(extras->themes(), "nightOwl").value("current").toBool());
+        // RoninHub closed before it went: it goes then, unless it was chosen again
+        extras->setLetGoDelay(60000);
+        for (const bool again : {true, false}) {
+            extras->useTheme("nightOwl");
+            extras->removeTheme("nightOwl");
+            QVERIFY(QFile::exists(file));
+            if (again)
+                extras->useTheme("nightOwl");
+            make();
+            QCOMPARE(QFile::exists(file), again);
+            extras->setLetGoDelay(60000);
+            extras->refresh();
+        }
         extras->removeTheme("..");
         QVERIFY(QFile::exists(dms("settings.json")));
     }

@@ -39,6 +39,8 @@ class Extras : public QObject
 public:
     Extras(ICommands *cmd, DesktopSettings *desktop, const QString &home, const QString &cacheDir, ExtrasFetch fetch, QObject *parent = nullptr);
 
+    ~Extras() override;   // a theme on its way out goes now
+
     QString state() const { return m_state; }
     QVariantList plugins() const { return m_plugins; }
     QVariantList themes() const { return m_themes; }
@@ -49,6 +51,7 @@ public:
 
     Q_INVOKABLE void refresh();   // when the page opens: what was read last at once, then the registry
     Q_INVOKABLE void retry();
+    void look();                  // what is installed changed, by RoninHub or not
     Q_INVOKABLE void agree();
     Q_INVOKABLE void installPlugin(const QString &id);
     Q_INVOKABLE void removePlugin(const QString &id);
@@ -59,6 +62,7 @@ public:
     // Whether a registry entry runs on RoninOS: Hyprland, Debian, this shell's version, not broken.
     static bool fits(const QJsonObject &plugin, const QString &shellVersion);
     void setRetryDelay(int ms) { m_retryDelay = ms; }
+    void setLetGoDelay(int ms) { m_letGoDelay = ms; }
 
 signals:
     void changed();
@@ -70,6 +74,11 @@ private:
     void fetch();
     bool read(const QString &what, const QByteArray &json);
     void rebuild();
+    void deleteTheme(const QString &id, const QString &name);
+    bool themeInUse(const QString &id) const;       // by the desktop's settings as they are now
+    bool deleteThemeFolder(const QString &id) const;
+    QSet<QString> m_leaving;       // themes the desktop is letting go of
+    int m_letGoDelay = 2000;
     void setWorking(const QString &id, bool removing = false);
     bool m_removing = false;
     void fetchPlugin(const QString &id);

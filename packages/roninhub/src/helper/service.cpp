@@ -555,7 +555,7 @@ bool HubService::allowThen(const QString &action, bool interactive, const std::f
           << QVariant::fromValue(QMap<QString, QString>{}) << uint(interactive ? 1 : 0) << QString();
     auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(check, interactive ? 10 * 60 * 1000 : 25000), this);
     ++m_asking;   // the password can take longer than the idle minute
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, bus, call, next](QDBusPendingCallWatcher *w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, bus, call, next, interactive](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         --m_asking;
         touch();
@@ -569,7 +569,9 @@ bool HubService::allowThen(const QString &action, bool interactive, const std::f
         }
         Deferred d{bus, call, false};
         m_deferred = &d;
-        const QVariant answer = allowed ? next() : (reject(QStringLiteral("NotAllowed"), QStringLiteral("You are not allowed to do this.")), QVariant());
+        // asked for the password: most often it was cancelled, by someone who is allowed
+        const QString no = interactive ? QStringLiteral("This needs an administrator's password, which wasn't given.") : QStringLiteral("You are not allowed to do this.");
+        const QVariant answer = allowed ? next() : (reject(QStringLiteral("NotAllowed"), no), QVariant());
         m_deferred = nullptr;
         if (!d.answered)
             d.bus.send(call.createReply(answer));

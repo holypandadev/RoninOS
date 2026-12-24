@@ -160,11 +160,14 @@ struct FakeFiles : IFiles {
 struct FakeCommands : ICommands {
     QStringList calls;
     QHash<QString, QString> outputs;
+    QHash<QString, std::function<void()>> leaves;   // what a command does to the disk
     int exitCode = 0;
     int run(const QString &program, const QStringList &args, QString *out = nullptr) override
     {
         const QString call = program + QLatin1Char(' ') + args.join(QLatin1Char(' '));
         calls << call;
+        if (const auto leave = leaves.value(call))
+            leave();
         if (out)
             *out = outputs.value(call);
         return exitCode;

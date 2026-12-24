@@ -303,6 +303,8 @@ private slots:
         polkit.answerWaiting(false);
         QTRY_VERIFY(asked.isFinished());
         QCOMPARE(asked.error().name(), QStringLiteral("org.roninos.Hub1.Error.NotAllowed"));
+        // someone who may do it and pressed Cancel was told they were not allowed (VM, 23 Dec)
+        QCOMPARE(asked.error().message(), QStringLiteral("This needs an administrator's password, which wasn't given."));
     }
 
     // Log in without a password: the admin's permission for settings, then greetd's config.
