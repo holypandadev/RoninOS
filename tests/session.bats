@@ -861,6 +861,36 @@ PY
   grep -qx 'Wants=xdg-desktop-autostart.target' "$x/usr/lib/systemd/user/hyprland-session.target"
 }
 
+@test "the wallpaper shows while the shell starts, and goes once the shell is up (owner 24 Dec: black after the password)" {
+  setup_home
+  [ -L "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-early-wallpaper.service" ]
+  dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw swaybg
+  mkdir "$x/bin"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "$OUT"\nexec sleep 30\n' > "$x/bin/swaybg"
+  printf '#!/bin/sh\n[ -e "$OUT" ]\n' > "$x/bin/systemctl"
+  chmod 755 "$x/bin/"*
+  early() { rm -f "$x/out"; env PATH="$x/bin:$PATH" OUT="$x/out" HOME="$home" XDG_STATE_HOME= XDG_CONFIG_HOME= RONINOS_EARLY_WALLPAPER_STEP=0.1 RONINOS_EARLY_WALLPAPER_REST=0.3 timeout 10 "$x/usr/libexec/roninos/early-wallpaper"; }
+  s="$home/.local/state/dms/session.json"
+  # RoninOS's own, as a new account has it, if it is there; the program ends by itself
+  pic="$x/a picture.png"; : > "$pic"
+  jq --arg p "$pic" '.wallpaperPath = $p' "$s" > "$x/s"; cp "$x/s" "$s"
+  early
+  [ "$(cat "$x/out")" = "-o * -c #000000 -m fill -i $pic" ]
+  # one for each screen, a plain colour among them
+  jq '.perMonitorWallpaper = true | .monitorWallpapers = {"DP-2": "#102030"}' "$x/s" > "$s"
+  early
+  [ "$(cat "$x/out")" = "-o * -c #000000 -m fill -i $pic -o DP-2 -c #102030" ]
+  # what it can't show, or isn't there, is left alone
+  for w in /nowhere.png /a/video.mp4 "" we:123; do
+    jq --arg p "$w" '.wallpaperPath = $p' "$x/s" > "$s"
+    early
+    [ ! -e "$x/out" ]
+  done
+  rm "$s"
+  early
+  [ ! -e "$x/out" ]
+}
+
 @test "Super+T and Super+Return open the default terminal (xdg-terminal-exec)" {
   setup_home
   grep -qx 'hl.bind("SUPER + T", hl.dsp.exec_cmd("xdg-terminal-exec"))' "$home/.config/hypr/dms/binds.lua"
@@ -1308,4 +1338,26 @@ S
   # without it, the keys work as before
   run lua5.4 "$home/keys.lua" "$home/.config/hypr/roninos/env.lua" gone
   [ "${lines[0]}" = xdg-terminal-exec ]
+}
+
+@test "the first account starts with the shell's code already compiled (24 Dec: 1.7 s of its first login)" {
+  T=$(mktemp -d)
+  mkdir -p "$T/share/home" "$T/share/shell-cache/abc"; echo x > "$T/share/home/a"; echo compiled > "$T/share/shell-cache/abc/qmlcache.pack"
+  go() { env -u XDG_CACHE_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME RONINOS_SESSION_DIR="$T/share" HOME="$T/$1" XDG_RUNTIME_DIR="$2" "$x/usr/bin/roninos-session-setup"; }
+  p=.cache/quickshell/by-shell/abc/qmlcache.pack
+  mkdir "$T/first" "$T/second" "$T/none"
+  go first /run/user/1000
+  [ "$(cat "$T/first/$p")" = compiled ]
+  # the one its shell writes later is never replaced
+  echo newer > "$T/first/$p"
+  go first /run/user/1000
+  [ "$(cat "$T/first/$p")" = newer ]
+  # another account's paths are not in it: it would be 11 MB for nothing
+  go second /run/user/1001
+  [ ! -e "$T/second/.cache/quickshell" ]
+  # and a system without it starts all the same
+  rm -r "$T/share/shell-cache"
+  go none /run/user/1000
+  [ -e "$T/none/a" ]
+  rm -r "$T"
 }
