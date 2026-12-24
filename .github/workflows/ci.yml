@@ -154,6 +154,9 @@ jobs:
       - name: A PC on the published packages updates to these (before they can be published)
         if: github.event_name != 'pull_request' && matrix.group == 'meta'
         run: tools/build/run.sh env DEBS=out/debs bats tests/upgrade.bats
+      - name: A PC with either Nvidia driver, on the published packages, updates to these
+        if: matrix.group == 'meta'
+        run: tools/build/run.sh env DEBS=out/debs bats tests/upgrade-nvidia.bats
       - name: The tests' container image, which the next step starts itself
         if: matrix.group == 'nvidia'
         run: tools/build/run.sh true

@@ -9,6 +9,7 @@
 # (Debian 12's repository is the only one with 580, the last branch for Maxwell, Pascal and Volta.
 #  Its key is bound with SHA-1, which apt on trixie refuses; gpgv still checks the signature here,
 #  and RoninOS serves the packages from its own signed repository.)
+# KEEP=<the list before this one>: the packages it had stay in while Nvidia still makes them (closure.py).
 set -euo pipefail
 deb=${1:?debian release (12 or 13)} ver=${2:?version} kmod=${3:?kernel module package}
 here=$(cd "$(dirname "$0")" && pwd)

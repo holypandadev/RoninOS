@@ -33,7 +33,9 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
   # the newest one Flathub also has GL extensions for (Flatpak apps on Nvidia need them)
   want=$(tools/watch/nvidia-newest.sh "$deb" nvidia-driver "${prefix:-}") || { want=$have; echo "${pkg#roninos-}" >> out/update-skipped.txt; }
   if [ "$want" != "$have" ]; then
-    tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
+    # what the branch had stays while Nvidia still makes it (KEEP: tools/nvidia/closure.py)
+    was=$(mktemp); cp "packages/$pkg/mirror.list" "$was"
+    KEEP=$was tools/nvidia/make-list.sh "$deb" "$want" "$kmod" > "packages/$pkg/mirror.list"
     # the packages of it RoninOS patches are built from the file the new list names; a patch that no
     # longer applies fails the build, and the branch waits (an issue says so)
     while read -r p url sum v; do
