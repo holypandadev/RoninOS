@@ -57,6 +57,14 @@ for f in "$dir/grub.cfg" "$dir/loopback.cfg"; do
        END { if (done) print "fi" }' "$f" > "$f.new" && mv "$f.new" "$f"
 done
 grep -q '^set timeout=' "$dir/config.cfg" || printf 'set timeout=2\n' >> "$dir/config.cfg"
+# GRUB's small font (grub-common's euro.pf2), as in the installed system: the whole one takes it 0.7 s
+# to read (24 Dec). Without it the menu keeps the whole one.
+for c in chroot/usr/share/grub/euro.pf2 ../chroot/usr/share/grub/euro.pf2; do
+  [ -f "$c" ] || continue
+  cp "$c" "$dir/euro.pf2"
+  sed -i 's/^\([[:space:]]*font=\).*/\1$prefix\/euro.pf2/' "$dir/config.cfg"
+  break
+done
 # no beep at every start from the stick (live-build's "play"; audit 18 Dec)
 sed -i '/^[[:space:]]*\(insmod play\|play \)/d' "$dir/config.cfg"
 # The stick says it is RoninOS (live-build wrote "Debian GNU/Linux ... Snapshot ... LIVE Binary")

@@ -1,0 +1,15 @@
+#!/bin/sh
+# The stick shows up about a second after Linux starts, and live-boot slept a whole second between one
+# look for it and the next. A look every tenth (24 Dec: a faster start), for 90 seconds by the clock: 60
+# looks with a second between them were more than a minute where the disks are slow to read. "i" stays in
+# seconds, which live-media-timeout= counts in.
+set -e
+f=${RONINOS_LIVE_BOOT_MAIN:-/usr/lib/live/boot/9990-main.sh}
+awk '
+    /^[[:space:]]*while \[ "\$i" -lt 60 \]$/ { print "\t\t\tread -r up _ < /proc/uptime; since=${up%%.*}"; sub(/60/, "90"); in_loop = 1; loops++ }
+    in_loop && /^[[:space:]]*sleep 1$/ { sub(/1$/, "0.1"); sleeps++ }
+    in_loop && /^[[:space:]]*i=\$\(\(i \+ 1\)\)$/ { $0 = "\t\t\t\tread -r up _ < /proc/uptime; i=$((${up%%.*} - since))"; in_loop = 0; counts++ }
+    { print }
+    END { if (loops != 1 || sleeps != 1 || counts != 1) exit 1 }' "$f" > "$f.new" ||
+    { rm -f "$f.new"; echo "live-boot looks for the stick another way now" >&2; exit 1; }
+cat "$f.new" > "$f"; rm "$f.new"

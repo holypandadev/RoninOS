@@ -8,7 +8,8 @@
 #                        the subvolumes an install has (roninos-install). Installing writes it to the
 #                        partition as it is; the live system starts from it, read only.
 #   filesystem.squashfs  what the live system has more, less or different. On top of the other one it is
-#                        the live system live-build made, file by file (compared here).
+#                        the live system live-build made, file by file (compared here), with the start's
+#                        slow part done (first_start).
 # Both are called .squashfs because live-boot mounts as layers only files with such names, in their
 # names' order; it looks at what each one is, and mounts the first as btrfs.
 # For each of Nvidia's drivers (nvidia: 620; nvidia-legacy: 580), what it changes in the installed system:
@@ -32,7 +33,9 @@ unmount() {
   drop "$R"
 }
 finish() {
-  unmount; drop "$W/both"; drop "$W/live"; drop "$W/base"; drop "$W/lower"
+  local m
+  unmount; for m in run tmp dev proc; do drop "$W/started/$m"; done
+  drop "$W/started"; drop "$W/both"; drop "$W/live"; drop "$W/base"; drop "$W/lower"
   # never through a mount that would not go: /dev is one of them
   if grep -qF " $W/" /proc/self/mountinfo; then echo "installed-system: still mounted, left there: $W" >&2; return 0; fi
   [ -z "$other" ] || losetup -d "$other" || true
@@ -41,7 +44,7 @@ finish() {
 other=   # the loop device of shrink's second disk
 empty=   # MiB given out with nothing in them, after a shrink
 trap finish EXIT
-mkdir -p "$W/lower" "$W/base" "$W/both" "$R"
+mkdir -p "$W/lower" "$W/base" "$W/both" "$W/started" "$R"
 loop_mount() {   # <image> <where> [<option>]. A container's /dev has only the loop devices there were when it started
   local free; free=$(losetup -f) || free=""
   [ -z "$free" ] || [ -b "$free" ] || mknod "$free" b 7 "${free#/dev/loop}"
@@ -212,6 +215,25 @@ build() {   # <driver> <the system it is made from>: its changes are left in $W/
   clean "$U"
 }
 
+first_start() {   # the live system in $W/started, as live-config leaves it: its account, language and time zone
+  # It did this at every start from the stick, always the same: 2.2 of the 6.5 s the start took (24 Dec).
+  # live-config marks each part it did and skips it then. The rest is quick, or each PC's own (a key).
+  local parts=user-setup,sudo,locales,tzdata x
+  overlay "$W/lower" "$W/start" "$W/started"
+  mount -t proc proc "$W/started/proc"; mount --bind /dev "$W/started/dev"
+  mount -t tmpfs tmpfs "$W/started/run"; mount -t tmpfs tmpfs "$W/started/tmp"
+  chroot "$W/started" env LIVE_CONFIG_CMDLINE="boot=live components=$parts username=ronin" live-config
+  for x in ${parts//,/ }; do
+    [ -e "$W/started/var/lib/live/config/$x" ] || { echo "installed-system: live-config did not do $x" >&2; return 1; }
+  done
+  grep -q '^ronin:' "$W/started/etc/shadow" && [ -d "$W/started/home/ronin" ] ||
+    { echo "installed-system: the live system has no account" >&2; return 1; }
+  for x in run tmp dev proc; do umount "$W/started/$x"; done
+  rm -rf "$W"/started/var/log/live "$W"/started/var/cache/debconf/*-old "$W"/started/etc/{passwd,shadow,group,gshadow,subuid,subgid}- "$W/started/etc/.pwd.lock"
+  # to read only from here: the next overlay takes this one's work folder
+  umount "$W/started"; mount -t overlay overlay -o "ro,lowerdir=$W/start:$W/lower" "$W/started"
+}
+
 # ---- the installed system without Nvidia's drivers, as a filesystem -----------------------------
 build open "$W/lower"
 overlay "$W/lower" "$W/open" "$R"
@@ -235,17 +257,19 @@ umount "$R"
 rm -rf "${W:?}"/top/@{home,snapshots,flatpak,log,swap} "${W:?}/open"
 
 # ---- the live system, as what it changes in that one ---------------------------------------------
+first_start
 loop_mount "$W/base.img" "$W/base"
 overlay "$W/base" "$W/live" "$W/both"
-rsync -aHAX --numeric-ids --checksum --delete "$W/lower/" "$W/both/"
+rsync -aHAX --numeric-ids --checksum --delete "$W/started/" "$W/both/"
 umount "$W/both"
 # with an overlay's marks for what is gone, which its lower layers may have too
 mksquashfs "$W/live" "$W/filesystem.squashfs" -comp zstd -Xcompression-level 15 -b 1M -no-progress -quiet
 rm -rf "${W:?}/live"; mkdir "$W/live"
 loop_mount "$W/filesystem.squashfs" "$W/live"
 mount -t overlay overlay -o "lowerdir=$W/live:$W/base" "$W/both"
-same "$W/lower/" "$W/both/" "the two layers are not the live system"
-umount "$W/both"; umount "$W/live"
+same "$W/started/" "$W/both/" "the two layers are not the live system"
+umount "$W/both"; umount "$W/live"; umount "$W/started"
+rm -rf "${W:?}/start"
 
 # ---- what each of Nvidia's drivers changes ---------------------------------------------------------
 for f in ${FLAVOURS:-nvidia nvidia-legacy}; do

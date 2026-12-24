@@ -152,7 +152,9 @@ teardown() { rm -rf "${W:-}"; }
 
 @test "nothing private is in the live system" {
   cp "$LIST" "$W/list"
-  ! grep -qE '^squashfs-root/home/.|/\.gnupg/' "$W/list" || false   # no home directories, no keyrings
+  ! grep -vE '^squashfs-root/home/ronin(/|$)' "$W/list" | grep -qE '^squashfs-root/home/.|/\.gnupg/' || false   # no home directories but the live user's, no keyrings
+  # that one is as a new account's
+  [ "$(cd "$LIVE/home/ronin" && find . -type f | sort | xargs)" = "./.bash_logout ./.bashrc ./.kde/share/config/kdesurc ./.profile ./.su-to-rootrc" ]
   live_take "$W/root" etc usr/share/roninos
   # an armored key starts a line (file-type databases such as ImageMagick's mime.xml quote the marker)
   ! grep -rqaE -- '^-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}\s*$' "$W/root" || false
@@ -163,10 +165,19 @@ teardown() { rm -rf "${W:-}"; }
   grep -q '^menuentry "Start RoninOS"' "$BATS_TEST_TMPDIR/grub/grub.cfg"
   [ "$(grep -c 'Live system' "$BATS_TEST_TMPDIR/grub/grub.cfg")" -eq 0 ]
   grep -q '^set timeout=2$' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  # GRUB's small font: the whole one takes 0.7 s to read (24 Dec)
+  [ -s "$BATS_TEST_TMPDIR/grub/euro.pf2" ]
+  grep -q 'font=$prefix/euro.pf2$' "$BATS_TEST_TMPDIR/grub/config.cfg"
+  ! grep -q 'font=.*unicode' "$BATS_TEST_TMPDIR/grub/config.cfg" || false
   # safe graphics: the installer starts on the text console, graphics driver off, every core (audit 18 Dec)
   safe=$(sed -n '/^menuentry "Start RoninOS (safe graphics)"/,/}/p' "$BATS_TEST_TMPDIR/grub/grub.cfg" | grep -E '^[[:space:]]*linux[[:space:]]')
   grep -qw 'username=ronin' <<<"$safe"
   grep -qw 'nomodeset' <<<"$safe"
+  # only the parts of live-config RoninOS uses: it has 20 more, for other desktops, that each start tried (24 Dec)
+  parts=$(grep -oE ' components=[^ ]+' "$BATS_TEST_TMPDIR/grub/grub.cfg" | sort -u)
+  [ "$parts" = ' components=hostname,user-setup,sudo,locales,tzdata,keyboard-configuration,policykit,ssl-cert,util-linux,login,hooks' ]
+  live_take "$W/lc" usr/lib/live/config
+  for x in $(tr ',' ' ' <<<"${parts#*=}"); do ls "$W/lc/usr/lib/live/config/"????-"$x" >/dev/null; done
   grep -qw 'roninos.text' <<<"$safe"
   ! grep -qwE 'nosmp|noapic|quiet|splash' <<<"$safe" || false
   # no beep at every start, and the stick says it is RoninOS (audit 18 Dec)
@@ -192,9 +203,41 @@ teardown() { rm -rf "${W:-}"; }
   dpkg --compare-versions "$v" ge 0.57
 }
 
-@test "the live user is created at boot: user-setup, which live-config needs for it, is in the image" {
-  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/packages" >/dev/null 2>&1
-  grep -qE '^user-setup[[:space:]]' "$W/packages"
+@test "the live user, its language and time zone are there before the first start: live-config does not make them again (24 Dec: 2.2 s)" {
+  for x in user-setup sudo locales tzdata; do [ -e "$LIVE/var/lib/live/config/$x" ]; done
+  grep -q '^ronin:x:1000:1000:' "$LIVE/etc/passwd"
+  [ "$(stat -c %u:%g "$LIVE/home/ronin")" = 1000:1000 ]
+  g=$(awk -F: '$4 ~ /(^|,)ronin(,|$)/ {print $1}' "$LIVE/etc/group" | xargs)
+  for x in audio video sudo lpadmin; do [[ " $g " == *" $x "* ]]; done
+  grep -qx 'LANG=en_US.UTF-8' "$LIVE/etc/default/locale"
+  localedef --list-archive "$LIVE/usr/lib/locale/locale-archive" | grep -qx 'en_US.utf8'
+  # each PC's own is still made at its start
+  [ ! -e "$LIVE/var/lib/live/config/ssl-cert" ]
+  # none of it in the installed system
+  ! grep -q ronin: "$BASE/etc/passwd" || false
+  ! grep -q ronin: "$BASE/etc/shadow" || false
+  [ ! -e "$BASE/home/ronin" ]
+  [ ! -e "$BASE/etc/sudoers.d/live" ]
+  [ ! -e "$BASE/var/lib/live" ]
+}
+
+@test "the desktop's and the login screen's code is compiled in the image: the first start does not wait for it (24 Dec)" {
+  # one that did not compile stops no ISO (it may carry a security update): skipped, and whoever builds one to hand out counts that as a failure
+  n=$(find "$BASE/usr/share/roninos/session/shell-cache" "$BASE/var/cache/dms-greeter" -name qmlcache.pack 2>/dev/null | wc -l)
+  [ "$n" -eq 2 ] || skip "only $n of the 2 were compiled: the first start is slower"
+  # each in the folder named after the path of the one that opens it, or it is never used
+  p="$(printf %s /usr/share/quickshell/dms/shell.qml | md5sum | cut -d' ' -f1)"
+  [ "$(stat -c %s "$BASE/usr/share/roninos/session/shell-cache/$p/qmlcache.pack")" -gt 5000000 ]
+  c=/var/cache/dms-greeter/.cache
+  ui=$(cd "$BASE$c/dms-greeter-shell" && ls -d */); ui=${ui%/}
+  [ -f "$BASE$c/dms-greeter-shell/$ui/shell.qml" ]
+  p="$(printf %s "$c/dms-greeter-shell/$ui/shell.qml" | md5sum | cut -d' ' -f1)"
+  [ "$(stat -c %s "$BASE$c/quickshell/by-shell/$p/qmlcache.pack")" -gt 1000000 ]
+  # the login screen's account can use and replace it
+  [ "$(stat -c %u "$BASE$c/quickshell/by-shell/$p")" = "$(awk -F: '$1 == "greeter" {print $3}' "$BASE/etc/passwd")" ]
+  # nothing else of the starts that made it
+  [ "$(ls -A "$BASE/var/cache/dms-greeter")" = .cache ]
+  [ -z "$(ls -A "$BASE/tmp")" ]
 }
 
 @test "the live system says RoninOS in /etc/os-release (live-build writes its own copy)" {
@@ -217,6 +260,12 @@ teardown() { rm -rf "${W:-}"; }
   grep -q 'etc/plymouth/plymouthd.conf$' "$W/ilist"
   mkdir "$W/i"; (cd "$W/i" && unmkinitramfs "$W/initrd.img" . >/dev/null 2>&1)
   grep -rqx 'Theme=roninos' "$W/i" --include=plymouthd.conf
+  # it looks for the stick every tenth of a second, not every whole one (24 Dec)
+  f=$(find "$W/i" -name 9990-main.sh)
+  # and for 90 s by the clock, however long a look takes
+  grep -qx '[[:space:]]*while \[ "$i" -lt 90 \]' "$f"
+  grep -qF 'i=$((${up%%.*} - since))' "$f"
+  grep -qx '[[:space:]]*sleep 0.1' "$f"
 }
 
 @test "the splash is the one that lets the console set a new graphics card's mode, in the initrd and in the system (owner 23 Dec: no signal)" {
