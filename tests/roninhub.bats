@@ -511,6 +511,31 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   run hub RemoveDeb s socat
   [ "$status" -ne 0 ]
   dpkg -s socat | grep -q '^Status: install ok installed'
+  # brought by RoninHub, taken out and put back in a terminal with its helper not running: the person's now
+  apt-get remove -y -qq socat >/dev/null
+  j=$(hub InstallDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
+  note=/var/lib/roninhub/added/socat
+  [ "$(cat "$note")" = socat ]
+  kill_matching /usr/libexec/roninhub-helper; sleep 1
+  apt-get install -y -qq --reinstall socat >/dev/null   # never out: still the one RoninHub brought
+  [ "$(cat "$note")" = socat ]
+  printf 'socat\nsocat:i386\n' > "$note"                # half of it out: only that half is forgotten
+  apt-get install -y -qq --reinstall socat >/dev/null
+  [ "$(cat "$note")" = socat ]
+  apt-get remove -y -qq socat >/dev/null
+  [ ! -e "$note" ]
+  apt-get install -y -qq socat >/dev/null
+  run hub RemoveDeb s socat
+  echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"RoninHub didn't install socat, so it stays."* ]]
+  dpkg -s socat | grep -q '^Status: install ok installed'
+  # the same with dpkg alone, and its failing never makes apt fail
+  echo socat > "$note"; dpkg -r socat >/dev/null
+  [ ! -e "$note" ]
+  mv /usr/libexec/roninhub-forget-removed "$WORK/kept"
+  printf '#!/bin/sh\nexit 1\n' > /usr/libexec/roninhub-forget-removed; chmod 755 /usr/libexec/roninhub-forget-removed
+  run apt-get install -y -qq socat
+  mv "$WORK/kept" /usr/libexec/roninhub-forget-removed
+  [ "$status" -eq 0 ]
   ! grep -q cowsay /usr/share/roninhub/extra-packages.json || false
   run hub InstallDeb s cowsay
   [ "$status" -ne 0 ]

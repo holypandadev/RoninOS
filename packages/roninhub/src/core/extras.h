@@ -34,6 +34,7 @@ class Extras : public QObject
     Q_PROPERTY(QVariantList plugins READ plugins NOTIFY changed)
     Q_PROPERTY(QVariantList themes READ themes NOTIFY changed)
     Q_PROPERTY(bool agreed READ agreed NOTIFY changed)              // the warning about others' plugins was read once
+    Q_PROPERTY(bool removing READ removing NOTIFY workingChanged)   // that job takes it out
     Q_PROPERTY(QString working READ working NOTIFY workingChanged)  // the id a plugin job runs for
 public:
     Extras(ICommands *cmd, DesktopSettings *desktop, const QString &home, const QString &cacheDir, ExtrasFetch fetch, QObject *parent = nullptr);
@@ -42,6 +43,7 @@ public:
     QVariantList plugins() const { return m_plugins; }
     QVariantList themes() const { return m_themes; }
     QString working() const { return m_working; }
+    bool removing() const { return m_removing; }
     bool agreed() const;
     void setPackages(ExtrasPackages p) { m_packages = std::move(p); }
 
@@ -68,7 +70,8 @@ private:
     void fetch();
     bool read(const QString &what, const QByteArray &json);
     void rebuild();
-    void setWorking(const QString &id);
+    void setWorking(const QString &id, bool removing = false);
+    bool m_removing = false;
     void fetchPlugin(const QString &id);
     void place(const QString &id, bool here);
     void checkOn(const QString &id, int triesLeft);

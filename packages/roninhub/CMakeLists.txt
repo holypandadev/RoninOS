@@ -30,11 +30,12 @@ install(DIRECTORY data/looks/ DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub/look
 install(DIRECTORY data/themes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/roninhub/themes)
 install(FILES data/themes-NOTICE DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME NOTICE)
 install(FILES data/apt/50roninhub-appstream DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/apt/apt.conf.d)
+install(FILES data/dpkg/roninhub-added DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/dpkg/dpkg.cfg.d)
 install(FILES data/dbus/org.roninos.Hub1.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
 install(FILES data/dbus/org.roninos.Hub1.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
 install(FILES data/systemd/roninhub-helper.service data/systemd/roninhub-offline-update.service
               data/systemd/roninhub-boot-repair.service DESTINATION lib/systemd/system)
 install(FILES data/systemd/user/roninhub-check.service data/systemd/user/roninhub-check.timer DESTINATION lib/systemd/user)
-install(PROGRAMS data/libexec/roninhub-offline-update data/libexec/roninhub-boot-repair DESTINATION libexec)
+install(PROGRAMS data/libexec/roninhub-offline-update data/libexec/roninhub-boot-repair data/libexec/roninhub-forget-removed DESTINATION libexec)
 install(FILES data/polkit/org.roninos.hub.policy DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
 install(FILES data/polkit/50-roninhub.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)

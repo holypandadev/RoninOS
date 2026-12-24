@@ -133,6 +133,7 @@ Item {
                 required property int index
                 readonly property var plugin: root.plugins[index] || {}
                 readonly property bool working: Extras.working !== "" && Extras.working === plugin.id
+                readonly property bool removing: working && Extras.removing
                 objectName: "plugin-" + (plugin.id || "")
                 width: grid.cellWidth
                 height: grid.cellHeight
@@ -175,18 +176,18 @@ Item {
                     PillButton {
                         objectName: "pluginInstall"
                         anchors.fill: parent
-                        visible: !row.plugin.installed
+                        visible: !row.plugin.installed || row.removing
                         small: true
                         kind: "primary"
                         enabled: Extras.working === ""
-                        text: row.working ? "Installing…" : "Install"
+                        text: row.removing ? "Removing…" : row.working ? "Installing…" : "Install"
                         leftPadding: 6; rightPadding: 6
                         Accessible.name: text + " " + (row.plugin.name || "")
                         onClicked: row.plugin.official || Extras.agreed ? Extras.installPlugin(row.plugin.id) : root.show(row.plugin.id)
                     }
                     Toggle {
                         objectName: "pluginToggle"
-                        visible: row.plugin.installed === true && row.plugin.canSwitch === true
+                        visible: row.plugin.installed === true && row.plugin.canSwitch === true && !row.removing
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         enabled: Extras.working === ""
@@ -196,7 +197,7 @@ Item {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        visible: row.plugin.installed === true && !row.plugin.canSwitch
+                        visible: row.plugin.installed === true && !row.plugin.canSwitch && !row.removing
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Installed"
@@ -454,7 +455,7 @@ Item {
                             small: true
                             kind: details.plugin.installed ? "secondary" : "primary"
                             enabled: Extras.working === ""
-                            text: details.plugin.installed ? "Remove" : details.working ? "Installing…" : "Install"
+                            text: details.working && Extras.removing ? "Removing…" : details.plugin.installed ? "Remove" : details.working ? "Installing…" : "Install"
                             onClicked: {
                                 const id = details.pluginId
                                 const installed = details.plugin.installed

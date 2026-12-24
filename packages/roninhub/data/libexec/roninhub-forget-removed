@@ -1,0 +1,23 @@
+#!/bin/sh
+# After every dpkg run: what RoninHub wrote down as brought by it (one file per program, a package per
+# line, "name" or "name:i386") is forgotten once it is out. One in the middle of an update is not out.
+[ -z "${DPKG_ROOT:-}" ] || exit 0   # another system's packages
+for note in "${RONINHUB_STATE_DIR:-/var/lib/roninhub}"/added/*; do
+  [ -f "$note" ] || continue
+  keep=
+  while IFS= read -r package; do
+    case $package in *:*) arch=${package#*:} ;; *) arch='(amd64|all)' ;; esac
+    if dpkg-query -W -f '${Architecture} ${db:Status-Status}\n' "${package%%:*}" 2>/dev/null |
+       grep -Ev ' (not-installed|config-files)$' | grep -Eq "^$arch "; then
+      keep="$keep$package
+"
+    fi
+  done < "$note"
+  if [ -z "$keep" ]; then
+    rm -f "$note"
+  elif [ "$keep" != "$(cat "$note")
+" ]; then
+    printf %s "$keep" > "$note.new" && mv -f "$note.new" "$note"
+  fi
+done
+exit 0
