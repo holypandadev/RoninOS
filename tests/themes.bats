@@ -48,6 +48,16 @@ setup() {
   ! dpkg-deb -c "$THEMES_DEB" | grep -q 'icon-theme.cache' || false
 }
 
+@test "GTK accepts the icon caches: one name with a space spoils those of the three Hatter themes" {
+  dpkg-deb -x "$THEMES_DEB" "$BATS_TEST_TMPDIR/t"
+  # renamed, not lost (that GTK takes the caches is checked as the package is built)
+  for n in designer photo publisher; do
+    [ -s "$BATS_TEST_TMPDIR/t/usr/share/icons/Hatter-kde/apps/scalable/affinity-$n.svg" ] || { echo "no affinity-$n"; false; }
+  done
+  bad=$(find "$BATS_TEST_TMPDIR/t/usr/share/icons" -printf '%f\n' | LC_ALL=C grep -aP '[^\x21-\x7e]' || true)
+  [ -z "$bad" ] || { echo "$bad"; false; }
+}
+
 @test "Bibata is the system's default cursor, for X11 apps that skip XCURSOR_THEME (owner 19 Dec: another cursor over Steam)" {
   [ "$(id -u)" = 0 ] || skip "installs the package: run as root in a container"
   # Debian's own default (adwaita-icon-theme) is registered at 90
