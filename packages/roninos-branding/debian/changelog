@@ -1,3 +1,9 @@
+roninos-branding (0.7.0) trixie; urgency=medium
+
+  * RoninOS starts 0.7 seconds sooner: the boot menu reads a small font.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 11:16:10 -0400
+
 roninos-branding (0.6.18) trixie; urgency=medium
 
   * Newer graphics and firmware from trixie-backports, built and tested by the daily check.
