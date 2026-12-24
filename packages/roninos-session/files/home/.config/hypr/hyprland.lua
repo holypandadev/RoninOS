@@ -22,6 +22,10 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd([[printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$XCURSOR_THEME" "$XCURSOR_SIZE" | xrdb -nocpp -merge; [ ! -f ~/.Xresources ] || xrdb -merge ~/.Xresources]])
 end)
 
+-- The PC's power button opens the power menu, which asks the open apps first; systemd turned the PC off at once.
+-- roninos-power-key.service keeps systemd from it while this session runs, and only where this line is.
+hl.bind("XF86PowerOff", hl.dsp.exec_cmd("timeout 3 dms ipc call powermenu open || { /usr/libexec/roninos/leave poweroff && systemctl poweroff; }"), { locked = true })
+
 hl.config({
 	input = {
 		-- the keyboard chosen when installing, which roninos-session puts in XKB_DEFAULT_LAYOUT
