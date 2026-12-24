@@ -6,6 +6,7 @@ roninos-session (0.1.23) trixie; urgency=medium
     ISO brings it done.
   * The keyboard stays in the window that was clicked: with a tiled window and
     a floating one, moving the mouse gave it to the other.
+  * A link clicked in an app brings the browser that opens it to the front.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
 

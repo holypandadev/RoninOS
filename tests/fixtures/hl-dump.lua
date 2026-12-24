@@ -17,6 +17,7 @@ hl = setmetatable({
     if r.match and not r.match.class and r.match.content then r.match.class = "content:" .. r.match.content end
     if r["hyprbars:no_bar"] then nobar[#nobar + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") end
     if r.float and r.match and r.match.class and not r.match.title then floats[#floats + 1] = r.match.class end
+    if r.focus_on_activate then print("activate=" .. r.match.class) end
     if r.tile then tiles[#tiles + 1] = r.match.class end
     if r.center == false then nocenter[#nocenter + 1] = r.match.class end
     if r.size then sized[#sized + 1] = r.match.class .. (r.match.title and ("@" .. r.match.title) or "") .. " " .. tostring(r.size[1]) .. " " .. tostring(r.size[2]) end
