@@ -273,6 +273,18 @@ SH
   [ "$(cat "$d/log")" = "$(printf -- '--output HDMI-A-1 --on\n--output eDP-1 --off')" ]
 }
 
+@test "the desktop opened after the installer asks the check of the stick to stop reading meanwhile (24 Dec)" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d)
+  printf '#!/bin/sh\n[ ! -e "$RONINOS_INSTALLER_RESTART_DIR/quiet" ] && echo installer\n' > "$bin/cage"
+  printf '#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/roninos-installer/quiet" ] && echo desktop\n' > "$bin/session"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live" RONINOS_DRI="$(card)" XDG_RUNTIME_DIR="$run_dir" sh "$s"
+  [ "$output" = "$(printf 'installer\ndesktop')" ]
+  # the check looks for it there
+  grep -q '"/run/user/\*/roninos-installer/quiet"' "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-check"
+}
+
 @test "the desktop after the installer does not inherit its switches: an installer opened there is the desktop's own (review 17 Dec)" {
   s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
   bin=$(mktemp -d); run_dir=$(mktemp -d)

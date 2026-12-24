@@ -98,4 +98,6 @@ unset RONINOS_INSTALLER_RESTART_DIR RONINOS_INSTALLER_FIRST RONINOS_INSTALLER_IN
 if [ -n "$chosen" ]; then
     export XKB_DEFAULT_LAYOUT="$layout" XKB_DEFAULT_VARIANT="$variant" XKB_DEFAULT_OPTIONS="$options"
 fi
+# the check of the stick stops reading while the desktop opens from it (roninos-install-check)
+( : > "$dir/quiet" ) 2>/dev/null || true
 exec "$session"

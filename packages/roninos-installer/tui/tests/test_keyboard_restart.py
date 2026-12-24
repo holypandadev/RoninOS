@@ -59,12 +59,14 @@ async def test_going_on_with_another_keyboard_reopens_the_installer_with_it(rest
     assert saved["locale"] == "es_ES.UTF-8" and (saved["layout"], saved["variant"]) == ("es", "")
     assert "password" not in saved
     assert "--keyboard" not in fake_env["calls"].read_text()       # no hyprctl: there is no Hyprland here
+    assert (restart_dir / "quiet").exists()             # the check of the stick stops reading while it opens again
 
 
 async def test_reopened_it_goes_on_from_the_next_step_with_every_answer_but_the_password(restart_dir, monkeypatch):
     (restart_dir / "state.json").write_text(json.dumps(
         {"step": "timezone", "locale": "es_ES.UTF-8", "layout": "es", "variant": "", "keyboard_chosen": True,
          "username": "maria", "hostname": "maria-pc", "hostname_edited": False}))
+    (restart_dir / "quiet").touch()
     monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "es")
     app = InstallerApp(Paths.from_environment(), start_jobs=False)
     async with app.run_test(size=SIZE) as pilot:
@@ -76,6 +78,7 @@ async def test_reopened_it_goes_on_from_the_next_step_with_every_answer_but_the_
         assert (m.username, m.hostname) == ("maria", "maria-pc")
         assert m.timezone == "Europe/Madrid"            # the language's own guess, not the US default
         assert not (restart_dir / "state.json").exists()
+        assert not (restart_dir / "quiet").exists()     # open: the check of the stick reads on
         app.go_back()
         await wait_for(pilot, lambda: m.step == "keyboard", what="back to the keyboard step")
         await pilot.press("enter")                       # the same keyboard: no reopening
