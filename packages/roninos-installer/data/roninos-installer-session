@@ -83,9 +83,13 @@ if [ -n "$text" ]; then
     done
 fi
 
+# what cage and foot say goes to a file: on this console, behind the installer, it was seen for seconds
+# while the PC restarted (24 Dec)
+log=$dir/screen.log
+( : > "$log" ) 2>/dev/null || log=/dev/null
 while :; do
     XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=$variant XKB_DEFAULT_OPTIONS=$options \
-        cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer || true
+        cage -s -- /usr/lib/roninos-installer/roninos-installer-one-screen foot --config=/usr/share/roninos-installer/foot.ini --app-id=roninos-installer roninos-installer 2>> "$log" || true
     next_keyboard || break
 done
 # the desktop is not the installer's: an installer opened there is the desktop's own

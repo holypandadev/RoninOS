@@ -38,6 +38,22 @@ card() { d=$(mktemp -d); touch "$d/card0"; echo "$d"; }   # a /dev/dri with a gr
   [ "$output" = desktop ]
 }
 
+@test "what the installer's screen programs say goes to a file, not to the console behind it, seen while the PC restarts" {
+  s="$BATS_TEST_DIRNAME/../packages/roninos-installer/data/roninos-installer-session"
+  bin=$(mktemp -d); run_dir=$(mktemp -d)
+  printf '#!/bin/sh\necho opened; echo "[EGL] command: eglInitialize, error: x" >&2\n' > "$bin/cage"
+  printf '#!/bin/sh\necho desktop; echo said by the desktop >&2\n' > "$bin/session"
+  chmod +x "$bin"/*
+  run env PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run_dir" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" RONINOS_DRI="$(card)" sh "$s"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'opened\ndesktop\nsaid by the desktop')" ]
+  grep -q eglInitialize "$run_dir/roninos-installer/screen.log"
+  # a file that cannot be written never keeps the installer from opening
+  printf '#!/bin/sh\nmkdir -p "$4/screen.log"; exec /bin/mkdir "$@"\n' > "$bin/mkdir"; chmod +x "$bin/mkdir"
+  run env PATH="$bin:$PATH" XDG_RUNTIME_DIR="$(mktemp -d)" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" RONINOS_DRI="$(card)" sh "$s"
+  [ "${lines[-3]}" = opened ]
+}
+
 # A fake wlr-randr: lists the screens in $SCREENS (JSON, as wlr-randr --json), logs every change.
 fake_randr() { # <dir>
   cat > "$1/wlr-randr" <<'SH'

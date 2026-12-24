@@ -26,11 +26,12 @@ class Paths:
     keyboard_now: tuple = ("us", "")
     log: str = "/var/log/roninos-install.log"
     logo: str = "/usr/share/roninos-installer/roninos-logo.png"
-    reboot: List[str] = field(default_factory=lambda: ["systemctl", "reboot"])
+    # --no-wall: no "The system will reboot now!" on the console behind the installer
+    reboot: List[str] = field(default_factory=lambda: ["systemctl", "--no-wall", "reboot"])
     # reads and checks the stick in the background while the person answers (roninos-install-check)
     check: List[str] = field(default_factory=lambda: ["sudo", "-n", "systemctl", "start", "--no-block",
                                                       "roninos-install-check.service"])
-    firmware_setup: List[str] = field(default_factory=lambda: ["systemctl", "reboot", "--firmware-setup"])
+    firmware_setup: List[str] = field(default_factory=lambda: ["systemctl", "--no-wall", "reboot", "--firmware-setup"])
 
     @classmethod
     def from_environment(cls, env=None) -> "Paths":
