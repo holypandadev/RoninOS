@@ -68,3 +68,31 @@ QList<ExtraPackage> extraPackages()
 {
     return readExtraPackages(qEnvironmentVariable("RONINHUB_EXTRA_PACKAGES", QLatin1String(kExtraPackagesFile)), false).value_or(QList<ExtraPackage>{});
 }
+
+bool sharedPc(const QString &passwdFile)
+{
+    QFile f(passwdFile);
+    if (!f.open(QIODevice::ReadOnly))
+        return true;   // not known: nothing goes
+    int people = 0;
+    for (const QByteArray &line : f.readAll().split('\n')) {
+        const QList<QByteArray> field = line.split(':');
+        const int uid = field.value(2).toInt();
+        people += field.size() > 6 && uid >= 1000 && uid < 60000 && !field.at(6).endsWith("nologin") && !field.at(6).endsWith("false");
+    }
+    return people > 1;
+}
+
+bool inAppsMenu(const QString &package, const QString &dpkgInfoDir)
+{
+    for (const QString &name : {package + QStringLiteral(".list"), package + QStringLiteral(":amd64.list")}) {
+        QFile f(dpkgInfoDir + QLatin1Char('/') + name);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        for (const QByteArray &file : f.readAll().split('\n'))
+            if (file.startsWith("/usr/share/applications/") && file.endsWith(".desktop"))
+                return true;
+        return false;
+    }
+    return true;   // not known: it stays
+}

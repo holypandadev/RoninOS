@@ -249,6 +249,26 @@ void Extras::rebuild()
         if (const QString id = manifest.value(QStringLiteral("id")).toString(); okId(id))
             installed.insert(id, manifest);
     }
+    // what goes out with each one: brought by RoninHub, and no other plugin here uses it
+    const QSet<QString> removable = m_packages.removable && !installed.isEmpty() ? m_packages.removable() : QSet<QString>{};
+    QHash<QString, QSet<QString>> uses;
+    if (!removable.isEmpty()) {
+        for (auto it = installed.cbegin(); it != installed.cend(); ++it)
+            uses.insert(it.key(), pluginUses(strings(it.value().value(QStringLiteral("dependencies")))
+                                                 + strings(it.value().value(QStringLiteral("requires"))), packages));   // its old name
+        for (const QJsonValue &v : std::as_const(m_registry))
+            if (const QString id = v.toObject().value(QStringLiteral("id")).toString(); uses.contains(id))
+                uses[id] += pluginUses(strings(v.toObject().value(QStringLiteral("dependencies"))), packages);
+    }
+    const auto takes = [&](const QString &id) {
+        QSet<QString> out = uses.value(id) & removable;
+        for (auto it = uses.cbegin(); it != uses.cend(); ++it)
+            if (it.key() != id)
+                out -= it.value();
+        QStringList sorted(out.begin(), out.end());
+        sorted.sort();
+        return sorted;
+    };
     m_plugins.clear();
     const auto add = [&](const QJsonObject &p, const QString &id) {
         const bool here = installed.contains(id);
@@ -270,6 +290,7 @@ void Extras::rebuild()
                                  {QStringLiteral("category"), categoryOf(p.value(QStringLiteral("category")).toString())},
                                  {QStringLiteral("places"), places},
                                  {QStringLiteral("brings"), needsOf(p).packages},   // installed with it
+                                 {QStringLiteral("takes"), here && !m_registry.isEmpty() ? takes(id) : QStringList{}},   // removed with it
                                  {QStringLiteral("repo"), https(p.value(QStringLiteral("repo")))},
                                  {QStringLiteral("thumb"), https(p.value(QStringLiteral("thumbUrl")))},
                                  {QStringLiteral("picture"), https(p.value(QStringLiteral("previewUrl")))},
@@ -469,19 +490,28 @@ void Extras::removePlugin(const QString &id)
         return;
     setWorking(id);
     // off first, so the shell lets go of it; whatever it answers, the plugin goes
-    shell({QStringLiteral("plugins"), QStringLiteral("disable"), id}, [this, id, on = p.value(QStringLiteral("on")).toBool(), name = p.value(QStringLiteral("name")).toString()](int, const QString &) {
-        m_cmd->ask(QStringLiteral("dms"), {QStringLiteral("plugins"), QStringLiteral("uninstall"), id}, 120000, [this, id, on, name](int code, const QString &) {
+    shell({QStringLiteral("plugins"), QStringLiteral("disable"), id}, [this, id, on = p.value(QStringLiteral("on")).toBool(), name = p.value(QStringLiteral("name")).toString(),
+                                                                                    takes = p.value(QStringLiteral("takes")).toStringList()](int, const QString &) {
+        m_cmd->ask(QStringLiteral("dms"), {QStringLiteral("plugins"), QStringLiteral("uninstall"), id}, 120000, [this, id, on, name, takes](int code, const QString &) {
             if (code == 0)
                 place(id, false);
             else if (on)
                 shell({QStringLiteral("plugins"), QStringLiteral("enable"), id}, [](int, const QString &) {});   // still there: as it was
-            setWorking({});
-            rebuild();
             shell({QStringLiteral("plugin-scan"), QStringLiteral("scan")}, [](int, const QString &) {});
-            if (code != 0)
-                emit failed(QStringLiteral("%1 couldn't be removed.").arg(name));
+            const auto end = [this, name, code](const QStringList &gone) {
+                setWorking({});
+                rebuild();
+                if (code != 0)
+                    emit failed(QStringLiteral("%1 couldn't be removed.").arg(name));
+                else
+                    emit done(gone.isEmpty() ? QStringLiteral("%1 was removed").arg(name)
+                                             : QStringLiteral("%1 was removed. Removed with it: %2").arg(name, gone.join(QStringLiteral(", "))));
+            };
+            // the programs that came with it, now that nothing here uses them
+            if (code == 0 && !takes.isEmpty() && m_packages.remove)
+                m_packages.remove(takes, end);
             else
-                emit done(QStringLiteral("%1 was removed").arg(name));
+                end({});
         });
     });
 }

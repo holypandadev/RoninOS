@@ -14,6 +14,7 @@ const cases = {
   'admin-settings': run('org.roninos.hub.settings', subject({})),
   'admin-driver': run('org.roninos.hub.driver', subject({})),
   'admin-remove': run('org.roninos.hub.remove', subject({})),
+  'admin-remove-extra': run('org.roninos.hub.remove-extra', subject({})),
   'admin-update': run('org.roninos.hub.update', subject({})),
   'admin-refresh': run('org.roninos.hub.refresh', subject({})),
   'admin-list-updates': run('org.roninos.hub.list-updates', subject({})),

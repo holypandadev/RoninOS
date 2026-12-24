@@ -179,6 +179,53 @@ private slots:
         QCOMPARE(hub->app(steam).value("preferredKind").toString(), QStringLiteral("flatpak"));
     }
     // Owner, 23 Dec: what the Flatpak has as add-ons, Steam's .deb has as packages. One click makes one job.
+    // What RoninHub brought for a plugin can go with it; what was there before, an app of the menu, an app's
+    // add-on, and anything on a PC of two people stay.
+    void only_a_plugins_own_programs_can_go()
+    {
+        qputenv("RONINHUB_EXTRA_PACKAGES", SHIPPED_DATA "/extra-packages.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_EXTRA_PACKAGES"); });
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [](Catalog &c) { return c.load({FIXTURES "/catalog/search"}, {}); });
+        hub->load();
+        QTemporaryDir dir;
+        const auto put = [&dir](const char *name, const QByteArray &text) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(text);
+        };
+        const QByteArray one = "root:x:0:0::/root:/bin/bash\nronin:x:1000:1000::/home/ronin:/usr/bin/fish\nold:x:1001:1001::/:/usr/sbin/nologin\n";
+        put("passwd", one);
+        put("jq.list", "/usr/bin/jq\n");
+        put("socat.list", "/usr/bin/socat\n");
+        put("gamescope.list", "/usr/games/gamescope\n");
+        put("geary.list", "/usr/bin/geary\n/usr/share/applications/org.gnome.Geary.desktop\n");
+        debs->installedList = {{"jq", "1"}, {"socat", "1"}, {"gamescope", "3"}, {"geary", "46"}};
+        debs->addedList = {{"jq", {"jq"}}, {"gamescope", {"gamescope"}}, {"geary", {"geary"}}, {"slurp", {"slurp"}}};
+        const auto can = [&] { return hub->removablePrograms(dir.filePath("passwd"), dir.path()); };
+        QCOMPARE(can(), QSet<QString>{"jq"});
+        put("passwd", one + "ana:x:1002:1002::/home/ana:/bin/bash\n");
+        QVERIFY(can().isEmpty());
+        QFile::remove(dir.filePath("passwd"));
+        QVERIFY(can().isEmpty());
+
+        // one after the other; one that can't go doesn't stop the next, and no password stops them all
+        QStringList gone{"-"};
+        const auto remember = [&gone](const QStringList &g) { gone = g; };
+        hub->removePrograms({"jq", "slurp", "socat"}, remember);
+        debs->jobs.at(0)->finish(true, {});
+        QTRY_COMPARE(debs->calls.size(), 2);
+        debs->jobs.at(1)->finish(false, "slurp is needed", "WouldRemove");
+        QTRY_COMPARE(debs->calls, QStringList({"remove jq", "remove slurp", "remove socat"}));
+        debs->jobs.at(2)->finish(true, {});
+        QTRY_COMPARE(gone, QStringList({"jq", "socat"}));
+        hub->removePrograms({"jq", "socat"}, remember);
+        debs->jobs.at(3)->finish(false, "No password", "NotAllowed");
+        QTRY_COMPARE(gone, QStringList());
+        QCOMPARE(debs->calls.size(), 4);
+    }
     void steams_deb_has_its_addons()
     {
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");

@@ -31,6 +31,8 @@ roninhub (0.1.34) trixie; urgency=medium
   * Desktop shows again which look is in use.
   * A double click on Open or Install no longer opens the page below it too.
   * A plugin is said to be on only once the shell has loaded it.
+  * Removing a plugin also removes the programs RoninHub installed for it,
+    unless another plugin or program uses them. What was there before stays.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Wed, 23 Dec 2026 15:56:04 -0400
 

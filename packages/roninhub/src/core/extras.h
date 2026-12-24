@@ -15,10 +15,12 @@ struct ICommands;
 using ExtrasFetch = std::function<void(const QString &what, std::function<void(const QByteArray &)> done)>;
 ExtrasFetch registryFetch(QObject *parent);
 
-// The system's packages: what is installed, and installing some (after what RoninHub is doing).
+// The system's packages: what is installed, and installing or removing some (after what RoninHub is doing).
 struct ExtrasPackages {
     std::function<QSet<QString>()> installed;
     std::function<void(const QStringList &packages, std::function<void(bool ok)> done)> install;
+    std::function<QSet<QString>()> removable;   // the ones that came with a plugin and can go with it
+    std::function<void(const QStringList &packages, std::function<void(const QStringList &gone)> done)> remove;
 };
 
 // Plugins & Themes: what Dux Shell's public registry has for this RoninOS, and what is installed.

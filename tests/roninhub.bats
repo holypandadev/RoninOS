@@ -499,6 +499,18 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   grep -q '"package": "socat"' /usr/share/roninhub/extra-packages.json
   j=$(hub InstallDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
   dpkg -s socat | grep -q '^Status: install ok installed'
+  # out again, as RoninHub brought it; the same one installed by the person stays (owner 23 Dec)
+  j=$(hub RemoveDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
+  ! dpkg -s socat 2>/dev/null | grep -q 'install ok installed' || false
+  apt-get install -y -qq socat >/dev/null
+  run hub RemoveDeb s socat
+  echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"RoninHub didn't install socat, so it stays."* ]]
+  # also when a plugin that needs it comes later: there is nothing to install, so nothing is written down
+  run hub InstallDeb s socat
+  [ "$status" -ne 0 ]
+  run hub RemoveDeb s socat
+  [ "$status" -ne 0 ]
+  dpkg -s socat | grep -q '^Status: install ok installed'
   ! grep -q cowsay /usr/share/roninhub/extra-packages.json || false
   run hub InstallDeb s cowsay
   [ "$status" -ne 0 ]
@@ -1249,6 +1261,7 @@ PY
   [[ "$output" == *"admin-driver none"* ]]        # a kernel driver: always the password
   # fifth audit: removing asks too; updating (signed packages from the configured sources) doesn't
   [[ "$output" == *"admin-remove none"* ]]
+  [[ "$output" == *"admin-remove-extra none"* ]]  # what came with a plugin: the password, kept a few minutes
   [[ "$output" == *"admin-update yes"* ]]
   # every time: polkit keeps no "remembered for a few minutes" for it (audit 2026-12-15)
   grep -A3 '<action id="org.roninos.hub.driver">' packages/roninhub/data/polkit/org.roninos.hub.policy | grep -q '<allow_active>auth_admin</allow_active>'
