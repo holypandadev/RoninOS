@@ -86,6 +86,28 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
   grep -qx 'CHECK 100' "$M/out"
 }
 
+@test "the check stops reading while something opens from the stick, and only for a few seconds (24 Dec)" {
+  # 40 MB/s stick, 4 GB: with the check reading, the installer took 10 s of black screen to open again
+  # with another keyboard; without, 3
+  export RONINOS_CHECK_QUIET="$M/user*/quiet"; mkdir "$M/user1"; touch "$M/user1/quiet"
+  "$B/roninos-install-check" > "$M/out" 2>&1 &
+  p=$!
+  sleep 1.5
+  kill -0 $p
+  [ ! -e "$M/state/good" ]
+  # opened: it goes on at once
+  rm "$M/user1/quiet"
+  for i in $(seq 20); do [ -e "$M/state/good" ] && break; sleep 0.1; done
+  [ -e "$M/state/good" ]
+  wait $p
+  # a file left behind, or a clock set back, never holds it
+  for t in '1 minute ago' 'next year'; do
+    rm -rf "$M/state"; touch -d "$t" "$M/user1/quiet"
+    run timeout 5 "$B/roninos-install-check"
+    [ "$status" -eq 0 ] || { echo "$t: $output"; false; }
+  done
+}
+
 @test "the install checks the stick before it touches the disk, and says a damaged one changed nothing" {
   f="$B/roninos-install"
   c=$(grep -n '"$(dirname "$0")/roninos-install-check"' "$f" | cut -d: -f1)

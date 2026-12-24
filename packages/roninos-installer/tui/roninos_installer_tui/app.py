@@ -757,6 +757,7 @@ class InstallerApp(App):
     def on_mount(self):
         self.theme = "textual-dark"
         self.go(self.resume() or st.LANGUAGE)
+        self.quiet(False)
         if self.start_jobs:
             self.probe_disks()
             self.check_stick()
@@ -874,6 +875,17 @@ class InstallerApp(App):
                 setattr(m, key, saved[key])
         return saved["step"]
 
+    def quiet(self, on: bool):
+        """Asks the check of the stick not to read while the installer opens again from it, or lets it
+        read on (roninos-install-check, which waits a few seconds at most)."""
+        if not self.paths.restart_dir:
+            return
+        path = os.path.join(self.paths.restart_dir, "quiet")
+        try:
+            open(path, "w").close() if on else os.unlink(path)
+        except OSError:
+            pass
+
     def needs_reopen(self) -> bool:
         m = self.model
         return bool(self.paths.restart_dir and m.layout and (m.layout, m.variant) != tuple(self.paths.keyboard_now))
@@ -882,12 +894,14 @@ class InstallerApp(App):
         """Leaves the answers, the step to go on from and the keyboard for the session and closes;
         False when it could not."""
         m, d = self.model, self.paths.restart_dir
+        self.quiet(True)
         try:
             with open(os.path.join(d, "state.json"), "w") as f:
                 json.dump({"step": step, **{k: getattr(m, k) for k in self.RESUMED}}, f)
             with open(os.path.join(d, "keyboard"), "w") as f:
                 f.write(f"{m.layout}\n{m.variant}\n")
         except OSError:
+            self.quiet(False)
             return False
         self.exit(0)
         return True

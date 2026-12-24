@@ -2,6 +2,10 @@ roninos-installer (0.1.25) trixie; urgency=medium
 
   * Restarting after the install, no messages of the programs that draw the
     installer show on the screen for a few seconds.
+  * With a slow USB stick, choosing another keyboard no longer leaves the
+    screen black for about ten seconds: the check of the stick stops reading
+    while the installer opens again, and while the desktop opens after "Try
+    RoninOS first".
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 11:44:40 -0400
 

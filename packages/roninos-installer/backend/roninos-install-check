@@ -6,12 +6,17 @@ Started in the background when the installer opens (roninos-install-check.servic
 roninos-install, which waits for it: one runs at a time (a lock), and what one found good the next
 does not read again. Read while the person answers, the system is then in memory when it is copied;
 only on a PC with clear room for it, so on one with little memory nothing else is pushed out.
+While something else opens from the stick (QUIET, left by the installer and its session) it does not
+read: on a 40 MB/s stick the installer took 12 s to open again with another keyboard, 3 without this
+reading beside it, and the lowest I/O priority changed nothing (24 Dec).
 
 Prints "CHECK <percent>" lines (none with --quiet). Exits 0: good; 1: damaged or missing files, named
 in the log; 2: could not be checked.
-Tests: RONINOS_LIVE_MEDIUM, RONINOS_CHECK_STATE, RONINOS_MEMINFO, RONINOS_NVIDIA_FLAVOUR.
+Tests: RONINOS_LIVE_MEDIUM, RONINOS_CHECK_STATE, RONINOS_MEMINFO, RONINOS_NVIDIA_FLAVOUR,
+RONINOS_CHECK_QUIET.
 """
 import fcntl
+import glob
 import hashlib
 import os
 import subprocess
@@ -22,7 +27,9 @@ MEDIUM = os.environ.get("RONINOS_LIVE_MEDIUM", "/run/live/medium")
 STATE = os.environ.get("RONINOS_CHECK_STATE", "/run/roninos-install-check")
 MEMINFO = os.environ.get("RONINOS_MEMINFO", "/proc/meminfo")
 CHUNK = 4 << 20
-AHEAD = 32 << 20            # asked of the stick ahead of the reading, so it never waits
+AHEAD = 8 << 20             # asked of the stick ahead of the reading, so it never waits
+QUIET = os.environ.get("RONINOS_CHECK_QUIET", "/run/user/*/roninos-installer/quiet")
+QUIET_SECONDS = 20          # the longest it stays quiet for one of those files, removed or not
 ROOM = 2 << 30              # memory left to the live system and the install beside the cached files
 
 
@@ -45,6 +52,20 @@ def available():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) * 1024
     return 0
+
+
+def stay_quiet():
+    """Waits while something else opens from the stick."""
+    def asked():
+        for f in glob.glob(QUIET):
+            try:
+                if 0 <= time.time() - os.stat(f).st_mtime < QUIET_SECONDS:
+                    return True
+            except OSError:
+                pass
+        return False
+    while asked():
+        time.sleep(0.1)
 
 
 def read_list():
@@ -125,11 +146,13 @@ def main():
             with open(path, "rb", buffering=0) as src:
                 fd = src.fileno()
                 pos = 0
+                stay_quiet()
                 os.posix_fadvise(fd, 0, AHEAD, os.POSIX_FADV_WILLNEED)
                 while chunk := src.read(CHUNK):
                     h.update(chunk)
                     pos += len(chunk)
                     done += len(chunk)
+                    stay_quiet()
                     os.posix_fadvise(fd, pos + AHEAD - CHUNK, CHUNK, os.POSIX_FADV_WILLNEED)
                     # room lost meanwhile (apps opened on the live desktop): no longer kept
                     if keep and pos % (256 << 20) < CHUNK and available() < ROOM // 2:
