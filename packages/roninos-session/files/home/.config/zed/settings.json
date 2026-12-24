@@ -1,3 +1,6 @@
 {
-  "auto_update": false
+  "auto_update": false,
+  "session": {
+    "restore_unsaved_buffers": false
+  }
 }

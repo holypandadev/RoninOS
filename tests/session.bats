@@ -494,6 +494,12 @@ EOL
   [ "$(jq -r .auto_update "$home/.config/zed/settings.json")" = false ]
 }
 
+@test "Zed asks about unsaved text when it closes" {
+  # it closed without a word, and opened again by itself after its first use the text was gone (24 Dec)
+  setup_home
+  [ "$(jq -r .session.restore_unsaved_buffers "$home/.config/zed/settings.json")" = false ]
+}
+
 @test "the mouse pointer does not flicker on the basic Nvidia driver: software cursor on nouveau only (owner 18 Dec)" {
   setup_home
   command -v lua5.4 >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lua5.4 >/dev/null; }
@@ -584,6 +590,107 @@ hyprdump() {
   done
   # the setting for every app stays off
   ! grep -rnE 'misc.*focus_on_activate *= *true' "$home/.config/hypr" || false
+}
+
+# leave_with <case> <args...>: runs roninos-leave with pretend apps. Each window is a file "<pid> <class>" in $w;
+# $l/asks has the classes that ask instead of closing, $l/answer what the person presses on the notice.
+leave_setup() {
+  command -v jq >/dev/null || { apt-get update -qq; apt-get install -y -qq jq >/dev/null; }
+  l=$(mktemp -d); w=$l/w; mkdir -p "$w" "$l/bin" "$l/run"; : >"$l/asks"; : >"$l/log"
+  cat >"$l/bin/hyprctl" <<S
+#!/bin/bash
+if [ "\$1" = clients ]; then
+  for f in $w/*; do [ -f "\$f" ] && read -r p c <"\$f" && jq -n --arg a "\${f##*/}" --argjson p "\$p" --arg c "\$c" '{address: \$a, pid: \$p, class: \$c, mapped: true}'; done | jq -s .
+  exit
+fi
+echo "\$2" >>$l/log
+a=\$(sed -n 's/.*window\.close.*address:\([a-z0-9]*\).*/\1/p' <<<"\$2")
+[ -z "\$a" ] || [ ! -f "$w/\$a" ] || { read -r p c <"$w/\$a"; grep -qx "\$c" $l/asks || rm -f "$w/\$a"; }
+S
+  cat >"$l/bin/notify-send" <<S
+#!/bin/bash
+printf '%s\n' "\$@" >>$l/notice
+echo 7
+[ -s $l/answer ] || exec sleep 30
+sleep 0.2; cat $l/answer
+S
+  printf '#!/bin/bash\necho "$*" >>%s/closed\n' "$l" >"$l/bin/gdbus"
+  chmod +x "$l"/bin/*
+}
+leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_PATIENCE=3 timeout 20 bash "$BATS_TEST_DIRNAME/../packages/roninos-session/files/leave" "$@"; }
+
+@test "leaving closes the open apps first, and not the browser, the shell or RoninHub" {
+  leave_setup
+  echo "999991 org.gnome.Nautilus" >"$w/a1"
+  echo "999992 firefox" >"$w/a2"
+  echo "999993 dev.duxlabs.shell" >"$w/a3"
+  echo "999994 org.roninos.Hub" >"$w/a4"
+  run leave reboot --keep org.roninos.Hub
+  [ "$status" -eq 0 ]
+  [ "$(ls "$w" | tr '\n' ' ')" = "a2 a3 a4 " ]
+  [ ! -e "$l/notice" ]
+  # nothing open: at once
+  rm -f "$w"/*
+  run leave poweroff
+  [ "$status" -eq 0 ]
+}
+
+@test "an app with something unsaved holds up leaving, is named, and the person decides" {
+  leave_setup
+  mkdir -p "$l/.local/share/applications"
+  printf '[Desktop Entry]\nName=Writer\nName[es]=Escritor\n' >"$l/.local/share/applications/libreoffice-writer.desktop"
+  echo "999991 libreoffice-writer" >"$w/a1"
+  echo "999995 org.gnome.Loupe" >"$w/a5"
+  echo libreoffice-writer >"$l/asks"
+  echo stay >"$l/answer"
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(ls "$w")" = a1 ]
+  grep -qx 'Writer is still open' "$l/notice"
+  grep -qx 'go=Restart anyway' "$l/notice"
+  # its window is brought to the front
+  grep -qF 'hl.dsp.focus({ window = "address:a1" })' "$l/log"
+  grep -qF 'hl.dsp.window.alter_zorder({ mode = "top", window = "address:a1" })' "$l/log"
+  # taken away without an answer: stays
+  : >"$l/answer"; printf '\n' >"$l/answer"
+  run leave logout
+  [ "$status" -eq 1 ]
+  echo go >"$l/answer"
+  run leave poweroff
+  [ "$status" -eq 0 ]
+  grep -qx 'go=Power off anyway' "$l/notice"
+}
+
+@test "saved while leaving waits: the notice goes and leaving goes on by itself" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/asks"
+  (sleep 2; rm -f "$w/a1") &
+  run leave reboot
+  [ "$status" -eq 0 ]
+  grep -qx 'mousepad is still open' "$l/notice"
+  grep -q 'CloseNotification 7' "$l/closed"
+}
+
+@test "from the lock screen the apps still open are said there, and no notice could be shown is no reason to stay" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/asks"
+  run leave poweroff --locked
+  [ "$status" -eq 3 ]
+  [ "$output" = mousepad ]
+  [ ! -e "$l/notice" ]
+  printf '#!/bin/bash\nexit 1\n' >"$l/bin/notify-send"
+  run leave poweroff
+  [ "$status" -eq 0 ]
+}
+
+@test "the browsers leaving does not ask are those of the window rule" {
+  a=$(sed -n "s/^browsers='\(.*\)'$/\1/p" "$BATS_TEST_DIRNAME/../packages/roninos-session/files/leave")
+  setup_home
+  b=$(hyprdump | sed -n 's/^activate=(?i)^(\(.*\))\$$/\1/p')
+  [ -n "$a" ]
+  [ "$a" = "$b" ]
 }
 
 @test "three desktops are always there, as in KDE, even with no windows on them" {

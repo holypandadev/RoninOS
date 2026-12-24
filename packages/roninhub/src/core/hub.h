@@ -132,6 +132,7 @@ public:
 
 private:
     void needRestart(const QString &reason);
+    void restartCleared();  // the open apps closed, or the person chose to restart anyway
     void restartIfRequired(const QString &name);  // after a .deb job: /run/reboot-required asks for one
 
 public:

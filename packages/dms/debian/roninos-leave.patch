@@ -1,0 +1,129 @@
+--- a/Services/SessionService.qml
++++ b/Services/SessionService.qml
+@@ -413,7 +413,60 @@
+     }
+ 
+     // * Session management
++    // RoninOS: the open apps are asked to close first, and one with something unsaved holds this up until the person
++    // answers (/usr/libexec/roninos/leave). True once they are closed or the person leaves anyway.
++    property bool roninosCleared: false
++    property var roninosNext: null
++    property string roninosStillOpen: ""
++
++    function roninosLeave(word, next) {
++        if (roninosCleared)
++            return true;
++        if (roninosLeaveProcess.running)
++            return false;
++        // the lock screen has said which apps are open: asked again, it leaves
++        if (IdleService.isShellLocked && roninosStillOpen !== "")
++            return true;
++        roninosStillOpen = "";
++        roninosNext = next;
++        roninosLeaveProcess.command = ["sh", "-c", "[ -x /usr/libexec/roninos/leave ] || exit 0; exec /usr/libexec/roninos/leave \"$@\"", "leave", word].concat(IdleService.isShellLocked ? ["--locked"] : []);
++        roninosLeaveProcess.running = true;
++        return false;
++    }
++
++    Connections {
++        target: IdleService
++        function onIsShellLockedChanged() {
++            root.roninosStillOpen = "";
++        }
++    }
++
++    Process {
++        id: roninosLeaveProcess
++        running: false
++
++        stdout: StdioCollector {
++            id: roninosLeaveOutput
++        }
++
++        onExited: exitCode => {
++            const next = root.roninosNext;
++            root.roninosNext = null;
++            if (exitCode === 1)
++                return;
++            if (exitCode === 3) {
++                root.roninosStillOpen = roninosLeaveOutput.text.trim();
++                return;
++            }
++            root.roninosCleared = true;
++            next();
++            root.roninosCleared = false;
++        }
++    }
++
+     function logout() {
++        if (!roninosLeave("logout", logout))
++            return;
+         if (hasUwsm) {
+             if (uwsmLogout.running)
+                 return;
+@@ -568,6 +621,8 @@
+     }
+ 
+     function reboot() {
++        if (!roninosLeave("reboot", reboot))
++            return;
+         if (SettingsData.customPowerActionReboot.length === 0) {
+             Quickshell.execDetached(powerManagerCommand("reboot"));
+         } else {
+@@ -576,11 +631,15 @@
+     }
+ 
+     function softReboot() {
++        if (!roninosLeave("reboot", softReboot))
++            return;
+         Quickshell.execDetached(["systemctl", "soft-reboot"]);
+     }
+ 
+     // Skips customPowerActionReboot: no systemctl or loginctl command sets the firmware flag without also rebooting.
+     function rebootToFirmwareSetup() {
++        if (!roninosLeave("reboot", rebootToFirmwareSetup))
++            return;
+         firmwareSetupProcess.running = true;
+     }
+ 
+@@ -601,6 +660,8 @@
+     }
+ 
+     function poweroff() {
++        if (!roninosLeave("poweroff", poweroff))
++            return;
+         if (SettingsData.customPowerActionPowerOff.length === 0) {
+             Quickshell.execDetached(powerManagerCommand("poweroff"));
+         } else {
+--- a/Services/NotificationService.qml
++++ b/Services/NotificationService.qml
+@@ -533,7 +533,8 @@
+             "disablePopup": false,
+             "hideFromCenter": false,
+             "disableHistory": false,
+-            "bypassDnd": false,
++            // RoninOS: what holds up a restart shows with Do Not Disturb on too, or nothing would say why it waits
++            "bypassDnd": !!notif.hints?.["x-roninos-leave"],
+             "urgency": baseUrgency
+         };
+ 
+@@ -548,7 +549,7 @@
+             "body": notif.body || ""
+         };
+ 
+-        policy.bypassDnd = rules.some(rule => rule.bypassDnd === true && _matchesNotificationRule(rule, info));
++        policy.bypassDnd = policy.bypassDnd || rules.some(rule => rule.bypassDnd === true && _matchesNotificationRule(rule, info));
+         policy.disablePopup = rules.some(rule => (rule.action || "default").toString().toLowerCase() === "mute" && !SettingsData.isNotificationRuleExpired(rule) && _matchesNotificationRule(rule, info));
+ 
+         for (const rule of rules) {
+--- a/Modules/Lock/Widgets/LockAuthWidget.qml
++++ b/Modules/Lock/Widgets/LockAuthWidget.qml
+@@ -94,6 +94,8 @@
+             return I18n.tr("Insert your security key...");
+         if (pam.u2fState === "waiting" && (!pam.u2fPending || promptInFeedback))
+             return I18n.tr("Touch your security key...");
++        if (SessionService.roninosStillOpen !== "")
++            return "Still open: " + SessionService.roninosStillOpen + ". Unlock to save, or choose it again to lose what isn't saved.";
+         if (pam.lockMessage && pam.lockMessage.length > 0)
+             return pam.lockMessage;
+         if (pamState === "error")

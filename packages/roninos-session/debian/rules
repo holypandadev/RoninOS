@@ -24,5 +24,6 @@ override_dh_auto_install:
 	install -Dm644 files/roninos-first-login.service $(D)/usr/lib/systemd/user/roninos-first-login.service
 	ln -s ../roninos-first-login.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service
 	install -Dm755 files/early-wallpaper $(D)/usr/libexec/roninos/early-wallpaper
+	install -Dm755 files/leave $(D)/usr/libexec/roninos/leave
 	install -Dm644 files/roninos-early-wallpaper.service $(D)/usr/lib/systemd/user/roninos-early-wallpaper.service
 	ln -s ../roninos-early-wallpaper.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-early-wallpaper.service

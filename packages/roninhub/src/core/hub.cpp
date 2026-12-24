@@ -2248,6 +2248,26 @@ void Hub::restartNow()
         setMessage(QStringLiteral("RoninHub is still working. Restart when it's done."));
         return;
     }
+    if (!m_commands) {
+        restartCleared();
+        return;
+    }
+    // The open apps are asked to close first; one with something unsaved holds the restart up until the
+    // person answers. 1: they stay. Anything else, this step missing too: restart.
+    m_commands->start(QStringLiteral("/usr/libexec/roninos/leave"),
+                      {QStringLiteral("reboot"), QStringLiteral("--keep"), QStringLiteral("org.roninos.Hub")},
+                      [hub = QPointer<Hub>(this)](int code) {
+                          if (hub && code != 1)
+                              hub->restartCleared();
+                      });
+}
+
+void Hub::restartCleared()
+{
+    if (busy() || (m_debs && m_debs->systemBusy())) {   // started while the apps were closing
+        setMessage(QStringLiteral("RoninHub is still working. Restart when it's done."));
+        return;
+    }
     // A downloaded RoninOS update installs during this restart, with no desktop running.
     if (m_debs && m_debs->staged()) {
         enqueue({QStringLiteral("restart"), [this] { return m_debs->restartToUpdate(); }, [](bool) {}});
