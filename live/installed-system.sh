@@ -39,6 +39,7 @@ finish() {
   rm -rf "${W:?}"
 }
 other=   # the loop device of shrink's second disk
+empty=   # MiB given out with nothing in them, after a shrink
 trap finish EXIT
 mkdir -p "$W/lower" "$W/base" "$W/both" "$R"
 loop_mount() {   # <image> <where> [<option>]. A container's /dev has only the loop devices there were when it started
@@ -61,60 +62,67 @@ can_write_btrfs() {   # the kernel of the computer that builds writes the image:
     umount "$W/base"; rm "$W/try.img"
   else echo "installed-system: this kernel does not write btrfs with $COMPRESS" >&2; return 1; fi
 }
-shrink() {   # <image>: the filesystem in it as small as what it has
+shrink() {   # <image> <MiB to spare>: the filesystem in it as small as what it has. 1: it could not, and the image is lost
   # Space is given out in pieces of up to 1 GiB, with room for what each file would take uncompressed, so
-  # some end half empty; so do those of the index of all of it. What is in them goes to a second disk for
-  # a moment, the first is cut to the full ones and the room the rest needs, and it comes back. (Moved
-  # within the disk, it would take pieces as big again. Moving the full ones too would fill the index,
-  # which grows with what is on its way.)
-  local more data n m=$W/base opts="rw,noatime,$COMPRESS"
-  data() { btrfs filesystem df --raw "$m" | sed -n 's/^Data.* used=//p'; }
-  cut_end() { btrfs filesystem resize "1:$(chunks | awk '$6 > end { end = $6 } END { printf "%d", end }')" "$m" >/dev/null; }
-  truncate -s 24G "$W/other.img"
+  # some end half empty. What is in them goes to a second disk for a moment, the first is cut to the full
+  # ones and the room the rest needs, and it comes back. (Moved within the disk, it would take pieces as
+  # big again.)
+  # The index of all of it grows with what is on its way, and where it has no room to the kernel stops
+  # halfway, with some of the data in both places (4.4 GB instead of 3.85: 24 Dec). So it waits on the
+  # second disk, in a piece of 1 GiB, until the data is back, and then the first gets the room for it.
+  local index data m=$W/base opts="rw,noatime,$COMPRESS"
+  truncate -s 60G "$W/other.img"   # the index's pieces are of 1 GiB when a mount finds over 50 GB; of 256 MiB if not
   other=$(losetup -f); [ -b "$other" ] || mknod "$other" b 7 "${other#/dev/loop}"
-  losetup "$other" "$W/other.img"
-  loop_mount "$1" "$m" "$opts"
-  cut_end
-  btrfs device add "$other" "$m" >/dev/null
-  data=$(data)
-  for more in 32 96 640 0; do
-    [ "$more" != 0 ] || { echo "installed-system: the data does not fit back" >&2; return 1; }
-    btrfs balance start -dusage=97 -musage=50 "$m" >/dev/null
-    btrfs filesystem sync "$m"
-    # what stays, what comes back, and a little for what does not fit exactly. An empty piece is about to
-    # go; what comes back of the index goes into the one that stayed, if there is one.
-    n=$(chunks | awk '$9 == 0 { next } $1 == 1 && $3 ~ /^Metadata/ { stays = 1 } $1 == 2 && $3 ~ /^Metadata/ { index_back += $5; next }
-      { n += $1 == 2 && $3 ~ /^Data/ ? $5 * $9 / 100 * 1.005 : $5 } END { printf "%d", n + (stays ? 0 : index_back) }')
-    btrfs filesystem resize "1:$(((n >> 20) + more))M" "$m" >/dev/null
-    if btrfs device remove "$other" "$m"; then break; fi
-    where_it_is
-    # what could not be moved takes room in both places, until it is cleaned after the next mount
-    umount "$m"; btrfs device scan "$other" >/dev/null; loop_mount "$1" "$m" "$opts"
-    for ((n = 0; n < 60; n++)); do
-      btrfs filesystem sync "$m"
-      if [ "$(data)" -le $((data + (1 << 20))) ]; then break; fi
-      sleep 1
-    done
-  done
-  cut_end
-  umount "$m"
-  losetup -d "$other"; other=; rm "$W/other.img"
+  losetup "$other" "$W/other.img" || return 1
+  loop_mount "$1" "$m" "$opts" && cut_end && btrfs device add "$other" "$m" >/dev/null && umount "$m" &&
+    btrfs device scan "$other" >/dev/null && loop_mount "$1" "$m" "$opts" || return 1
+  # the index first, so it is at the start of the second disk and that one can be cut right after it
+  btrfs balance start -m "$m" >/dev/null && btrfs balance start -dusage=97 "$m" >/dev/null && btrfs filesystem sync "$m" || return 1
+  # the data that stays, and what comes back with a little for what does not fit exactly
+  data=$(chunks | awk '$3 ~ /^Data/ { n += $1 == 2 ? $5 * $9 / 100 * 1.005 : $5 } END { printf "%d", n / 1048576 }')
+  btrfs filesystem resize "1:$((data + $2))M" "$m" >/dev/null &&
+    btrfs filesystem resize "2:$(chunks | awk '$1 == 2 && $3 !~ /^Data/ && $6 > end { end = $6 } END { printf "%d", end }')" "$m" >/dev/null &&
+    btrfs filesystem sync "$m" || { where_it_is; return 1; }
+  index=$(btrfs filesystem df --raw "$m" | sed -n 's/^Metadata.* used=//p')
+  # twice what the index takes, with room to move in; and the system's own piece
+  btrfs filesystem resize "1:+$((index * 13 / 10 / 1048576 * 2 + 64))M" "$m" >/dev/null &&
+    btrfs device remove "$other" "$m" && cut_end || { where_it_is; return 1; }
+  empty=$(chunks | awk '{ n += $5 * (100 - $9) / 100 } END { printf "%d", n / 1048576 }')
+  umount "$m" && losetup -d "$other" && rm "$W/other.img" && other= || return 1
 }
+cut_end() { btrfs filesystem resize "1:$(chunks | awk '$1 == 1 && $6 > end { end = $6 } END { printf "%d", end }')" "$W/base" >/dev/null; }
 chunks() { btrfs inspect-internal list-chunks --raw "$W/base" | awk '$1 ~ /^[0-9]+$/'; }   # device number type start length end number start used%
 where_it_is() { btrfs filesystem usage -m "$W/base" >&2; btrfs inspect-internal list-chunks "$W/base" >&2; }
 declared() { btrfs inspect-internal dump-super "$1" | awk '$1 == "total_bytes" { print $2 }'; }   # the size a filesystem says it has
-make_image() {   # $W/top as a filesystem, in $W/base.img
+write_image() {   # $W/top as a filesystem, in $W/base.img
   # The kernel writes it, not mkfs.btrfs --rootdir: that one compresses with one core, and it leaves the
   # space each file would take uncompressed, a third of the image (5.95 GB: 23 Dec).
-  local x size limit=$((4 << 30)) room=$((200 << 20))
-  truncate -s 24G "$W/base.img"
+  local x
+  rm -f "$W/base.img"; truncate -s 24G "$W/base.img"
   mkfs.btrfs -q -L RoninOS "$W/base.img"
   loop_mount "$W/base.img" "$W/base" "rw,noatime,$COMPRESS"
   for x in "$W"/top/@*; do btrfs subvolume create "$W/base/${x##*/}" >/dev/null; done
   rsync -aHAX --numeric-ids "$W/top/" "$W/base/"
   btrfs subvolume set-default "$W/base/@"
   umount "$W/base"
-  shrink "$W/base.img"
+}
+make_image() {   # $W/top as a filesystem as small as it goes, in $W/base.img
+  local size spare turn whole limit=$((4 << 30)) room=$((200 << 20))
+  for spare in 32 160 320 0; do
+    [ "$spare" != 0 ] || { echo "installed-system: the image does not shrink" >&2; return 1; }
+    write_image
+    # again while it has room to win: how the pieces fall changes from one time to the next
+    for turn in 1 2 3; do
+      whole=; shrink "$W/base.img" "$spare" || break
+      whole=1
+      echo "installed-system: turn $turn, $spare MiB to spare: $(($(declared "$W/base.img") >> 20)) MiB, $empty of them empty"
+      if [ "$empty" -le $((220 + spare)) ]; then break; fi   # 180 in the index and the system's piece, and what was to spare
+    done
+    [ -z "$whole" ] || break
+    # one the kernel stopped halfway is never the one on the stick, even if it looks good: from the start
+    echo "installed-system: stopped halfway with $spare MiB to spare; the image is written again"
+    drop "$W/base"; [ -z "$other" ] || losetup -d "$other"; other=; rm -f "$W/other.img"
+  done
   size=$(declared "$W/base.img")
   [ "$size" -gt $((1 << 30)) ] && [ "$size" -lt "$(stat -c %s "$W/base.img")" ] && [ $((size % 4096)) = 0 ] ||
     { echo "installed-system: the image did not shrink ($size bytes)" >&2; return 1; }
