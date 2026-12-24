@@ -147,7 +147,7 @@ teardown() { rm -rf "${W:-}"; }
   grep -qE '^squashfs-root/usr/lib/python3/dist-packages/textual/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
   grep -qE '^squashfs-root/usr/lib/roninos-installer/tui/roninos_installer_tui/__pycache__/app\.cpython-[0-9]+\.pyc$' "$W/list"
   grep -qE '^squashfs-root/usr/lib/python3\.[0-9]+/__pycache__/os\.cpython-[0-9]+\.pyc$' "$W/list"
-  for t in hicolor Adwaita; do grep -qx "squashfs-root/usr/share/icons/$t/icon-theme.cache" "$W/list"; done
+  for t in hicolor Adwaita Hatter-kde Hatter-kde-dark Hatter-kde-light; do grep -qx "squashfs-root/usr/share/icons/$t/icon-theme.cache" "$W/list"; done
 }
 
 @test "nothing private is in the live system" {

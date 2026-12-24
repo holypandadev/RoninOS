@@ -16,6 +16,12 @@ override_dh_auto_install:
 	# The KDE editions have a big empty bin and only small one-colour full ones: the dock's changed to a
 	# white line drawing as soon as something was in it (owner 23 Dec)
 	for v in Hatter-kde Hatter-kde-dark; do cp -a $(HATTER)/Hatter/scalable/status/user-trash-full.svg $(T)/$$v/places/scalable/; done
+	# One icon with a space in its name and GTK throws away the cache of all three themes, which share
+	# folders. The new names are those of the same icons in apps/symbolic
+	for n in Designer Photo Publisher; do f="$(T)/Hatter-kde/apps/scalable/Affinity $$n.svg"; [ ! -e "$$f" ] || mv "$$f" "$(T)/Hatter-kde/apps/scalable/affinity-$$(echo $$n | tr DP dp).svg" || exit 1; done
+	# The caches are made on each PC: here, on a copy, only that GTK takes them, whatever the reason not to
+	mkdir -p debian/icon-check && cp -a $(T)/. debian/icon-check/
+	for v in Hatter-kde Hatter-kde-dark Hatter-kde-light; do gtk-update-icon-cache -f debian/icon-check/$$v && [ -s debian/icon-check/$$v/icon-theme.cache ] || exit 1; done
 	cp -a fetched/bibata $(T)/Bibata-Modern-Classic
 	# Bibata writes Inherits="..." with quotes, which X11's cursor library takes as part of the name:
 	# as the system's default cursor (cursor.theme, via x-cursor-theme) it found nothing (audit 20 Dec)
