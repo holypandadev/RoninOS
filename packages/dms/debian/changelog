@@ -2,6 +2,8 @@ dms (2.2.1+roninos4) trixie; urgency=medium
 
   * A notice fades out once and whole: it blinked, and came back for a moment
     with only its icon.
+  * Logging out, restarting and powering off wait for an app that has something
+    unsaved, and say which one it is. You can always leave anyway.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
 
