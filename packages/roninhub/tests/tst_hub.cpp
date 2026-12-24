@@ -1257,6 +1257,24 @@ private slots:
         QCOMPARE(readStatus(status).value("failed").toBool(), false);
         QCOMPARE(hub->listFailed(), false);
         QCOMPARE(hub->updatesError(), QStringLiteral("Only an administrator can check for updates."));
+        // and nothing over the page they are on: RoninHub checks by itself when it opens (24 Dec)
+        QCOMPARE(hub->message(), QString());
+    }
+
+    // only that one is kept quiet: any other check that fails, and any other job turned away, says why
+    void a_failed_check_and_another_job_turned_away_still_say_why()
+    {
+        wireRestart();
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last(), false, kRefreshNoNetwork);
+        QCOMPARE(hub->message(), QString(kRefreshNoNetwork));
+        hub->clearMessage();
+        const int before = debs->jobs.size();
+        hub->removePrograms({QStringLiteral("some-program")}, [](const QStringList &) {});
+        QCOMPARE(debs->jobs.size(), before + 1);
+        finish(debs->jobs.last(), false, "You are not allowed to do this.", "NotAllowed");
+        QCOMPARE(hub->message(), QStringLiteral("You are not allowed to do this."));
     }
 
     void a_refresh_apt_says_failed_for_want_of_a_network_is_offline()

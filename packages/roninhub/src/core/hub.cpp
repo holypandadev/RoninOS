@@ -1755,10 +1755,12 @@ void Hub::runNext()
             job->deleteLater();
         m_running.clear();
         setJob(p.key, QString(), 0);
-        if (!message.isEmpty())   // one that ended well may have a word to say too
-            setMessage(message);
         m_doneMessage = message;  // for p.done: why it failed
         m_doneRefusal = job->isFinished() && !ok ? job->refusal() : QString();
+        // one that ended well may have a word to say too. Someone who isn't an administrator hears nothing
+        // of the check RoninHub makes by itself when it opens: the Updates page says who can check
+        if (!message.isEmpty() && !(p.key == checkKey && m_doneRefusal == QLatin1String("NotAllowed")))
+            setMessage(message);
         if (p.done)
             p.done(ok);
         if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())
