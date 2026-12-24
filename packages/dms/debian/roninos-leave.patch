@@ -1,6 +1,21 @@
+--- a/DMSShellIPC.qml
++++ b/DMSShellIPC.qml
+@@ -178,7 +178,11 @@
+ 
+     IpcHandler {
+         function open() {
+-            PopoutService.openPowerMenu();
++            // RoninOS: over the lock screen it would not be seen; the lock screen has its own
++            if (IdleService.isShellLocked)
++                SessionService.roninosLockPowerMenu();
++            else
++                PopoutService.openPowerMenu();
+             return "POWERMENU_OPEN_SUCCESS";
+         }
+ 
 --- a/Services/SessionService.qml
 +++ b/Services/SessionService.qml
-@@ -413,7 +413,60 @@
+@@ -413,7 +413,72 @@
      }
  
      // * Session management
@@ -8,13 +23,23 @@
 +    // answers (/usr/libexec/roninos/leave). True once they are closed or the person leaves anyway.
 +    property bool roninosCleared: false
 +    property var roninosNext: null
++    property var roninosQueued: null
 +    property string roninosStillOpen: ""
++    // the power button, with the screen locked: the lock screen opens its own menu
++    signal roninosLockPowerMenu
 +
 +    function roninosLeave(word, next) {
 +        if (roninosCleared)
 +            return true;
-+        if (roninosLeaveProcess.running)
++        if (roninosLeaveProcess.running) {
++            // the last one asked for wins: the one that waits is stopped, and this one starts when it has ended
++            roninosQueued = {
++                "word": word,
++                "next": next
++            };
++            roninosLeaveProcess.running = false;
 +            return false;
++        }
 +        // the lock screen has said which apps are open: asked again, it leaves
 +        if (IdleService.isShellLocked && roninosStillOpen !== "")
 +            return true;
@@ -23,13 +48,6 @@
 +        roninosLeaveProcess.command = ["sh", "-c", "[ -x /usr/libexec/roninos/leave ] || exit 0; exec /usr/libexec/roninos/leave \"$@\"", "leave", word].concat(IdleService.isShellLocked ? ["--locked"] : []);
 +        roninosLeaveProcess.running = true;
 +        return false;
-+    }
-+
-+    Connections {
-+        target: IdleService
-+        function onIsShellLockedChanged() {
-+            root.roninosStillOpen = "";
-+        }
 +    }
 +
 +    Process {
@@ -42,7 +60,16 @@
 +
 +        onExited: exitCode => {
 +            const next = root.roninosNext;
++            const queued = root.roninosQueued;
 +            root.roninosNext = null;
++            root.roninosQueued = null;
++            if (queued) {
++                Qt.callLater(() => {
++                    if (root.roninosLeave(queued.word, queued.next))
++                        queued.next();
++                });
++                return;
++            }
 +            if (exitCode === 1)
 +                return;
 +            if (exitCode === 3) {
@@ -61,7 +88,7 @@
          if (hasUwsm) {
              if (uwsmLogout.running)
                  return;
-@@ -568,6 +621,8 @@
+@@ -568,6 +633,8 @@
      }
  
      function reboot() {
@@ -70,7 +97,7 @@
          if (SettingsData.customPowerActionReboot.length === 0) {
              Quickshell.execDetached(powerManagerCommand("reboot"));
          } else {
-@@ -576,11 +631,15 @@
+@@ -576,11 +643,15 @@
      }
  
      function softReboot() {
@@ -86,7 +113,7 @@
          firmwareSetupProcess.running = true;
      }
  
-@@ -601,6 +660,8 @@
+@@ -601,6 +672,8 @@
      }
  
      function poweroff() {
@@ -116,6 +143,39 @@
          policy.disablePopup = rules.some(rule => (rule.action || "default").toString().toLowerCase() === "mute" && !SettingsData.isNotificationRuleExpired(rule) && _matchesNotificationRule(rule, info));
  
          for (const rule of rules) {
+--- a/Modules/Lock/LockScreenContent.qml
++++ b/Modules/Lock/LockScreenContent.qml
+@@ -73,6 +73,9 @@
+ 
+     Component.onCompleted: {
+         WeatherService.addRef();
++        // from here and not by watching IdleService in SessionService: IdleService needs SessionService to start, and
++        // the shell came up without its icons and wallpaper
++        SessionService.roninosStillOpen = "";
+ 
+         lockerReadyArmed = true;
+     }
+@@ -222,6 +225,20 @@
+         }
+     }
+ 
++    Connections {
++        target: SessionService
++        // the key held in the menu went on into the password once the menu had gone
++        function onRoninosStillOpenChanged() {
++            if (SessionService.roninosStillOpen !== "")
++                root.passwordEdited("");
++        }
++        function onRoninosLockPowerMenu() {
++            const focused = CompositorService.getFocusedScreenName();
++            if (!focused || focused === root.screenName)
++                root.showPowerMenu();
++        }
++    }
++
+     LockPowerMenu {
+         id: powerMenu
+         expressive: true
 --- a/Modules/Lock/Widgets/LockAuthWidget.qml
 +++ b/Modules/Lock/Widgets/LockAuthWidget.qml
 @@ -94,6 +94,8 @@

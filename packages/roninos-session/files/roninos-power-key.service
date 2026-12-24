@@ -1,0 +1,13 @@
+[Unit]
+Description=The power button opens the power menu while the desktop runs
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+# only where Hyprland answers the button: someone's own hyprland.lua may not have the line, and it would do nothing
+ExecCondition=/bin/sh -c 'hyprctl binds | grep -q XF86PowerOff'
+ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key --mode=block --who=RoninOS --why="The power button opens the power menu" /usr/bin/sleep infinity
+Restart=on-failure
+RestartSec=2

@@ -420,10 +420,18 @@ JS
   grep -qx 'rebootToFirmwareSetup: asks reboot, then once' <<<"$output"
   grep -qx 'poweroff: asks poweroff, then once' <<<"$output"
   grep -qx 'stays: nothing' <<<"$output"
-  grep -qx 'pressed twice: one question' <<<"$output"
+  grep -qx 'another way out: the first stops, asks poweroff, then once' <<<"$output"
+  grep -qx 'locked while it waits: poweroff --locked' <<<"$output"
+  # the power button with the screen locked: the lock screen's own menu
+  grep -qF 'SessionService.roninosLockPowerMenu();' "$q/DMSShellIPC.qml"
+  grep -qF 'function onRoninosLockPowerMenu()' "$q/Modules/Lock/LockScreenContent.qml"
   grep -qx 'locked: --locked, says Writer, then nothing; again: once' <<<"$output"
   grep -qF 'SessionService.roninosStillOpen' "$q/Modules/Lock/Widgets/LockAuthWidget.qml"
   grep -qF 'x-roninos-leave' "$q/Services/NotificationService.qml"
+  # IdleService needs SessionService to start: the other way round too, and the shell came up without its icons and
+  # wallpaper (24 Dec)
+  run grep -nE '(target|property[^:]*): *IdleService' "$q/Services/SessionService.qml"
+  [ "$status" -eq 1 ]
 }
 
 @test "a notice keeps its text, colour and buttons until it is gone, and the next one is whole" {
