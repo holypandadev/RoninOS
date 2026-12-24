@@ -1,0 +1,24 @@
+#!/bin/sh
+# When the stick is not found, or cannot be read, live-boot wrote why under the splash, which wiped it as
+# it left: a bare "(initramfs)" on a black screen was all there was. Its text also sent people to Debian.
+# The splash goes first now, and what is said is for whoever is in front of the PC. The console stays.
+set -e
+f=${RONINOS_LIVE_BOOT_PANIC:-/usr/lib/live/boot/9990-initramfs-tools.sh}
+awk '
+    /^[[:space:]]*kill \$\{tailpid\}$/ {
+        print
+        print "\t# once: initramfs-tools closing it again would add an error of its own to what is read"
+        print "\t[ ! -x /usr/bin/plymouth ] || { /usr/bin/plymouth quit 2>/dev/null; sed -i /plymouth/d /scripts/panic/ORDER; }"
+        print "\tprintf \"\\033[H\\033[2J\\n  \\033[1;31mRoninOS could not start from this USB stick.\\033[0m\\n\\n\""
+        print "\tcase \"$*\" in"
+        print "\t*\"Unable to find a medium\"*) printf \"  The PC no longer sees the stick. Unplug it, plug it into another port and\\n  press Ctrl+Alt+Del to restart.\\n\\n\" ;;"
+        print "\t*) printf \"  Press Ctrl+Alt+Del to restart and try again.\\n\\n\" ;;"
+        print "\tesac"
+        print "\tprintf \"  If it happens again, write RoninOS to the stick again: it may be damaged.\\n\\n  Details: \""
+        skip = 1; starts++; next
+    }
+    skip && /^[[:space:]]*# Call original panic$/ { print ""; skip = 0; ends++ }
+    !skip { print }
+    END { if (starts != 1 || ends != 1) exit 1 }' "$f" > "$f.new" ||
+    { rm -f "$f.new"; echo "live-boot says why it stopped another way now" >&2; exit 1; }
+cat "$f.new" > "$f"; rm "$f.new"

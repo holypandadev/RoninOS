@@ -268,6 +268,30 @@ teardown() { rm -rf "${W:-}"; }
   grep -qx '[[:space:]]*sleep 0.1' "$f"
 }
 
+@test "a PC that does not find the stick says so, and what to do: not a bare (initramfs)" {
+  # live-boot wrote why under the splash, which wiped it as it left (24 Dec)
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" >/dev/null 2>&1
+  initrd=$(sed -n 's/^[[:space:]]*initrd[[:space:]]\+//p' "$W/grub.cfg" | head -n1)
+  xorriso -osirrox on -indev "$ISO" -extract "$initrd" "$W/initrd.img" >/dev/null 2>&1
+  mkdir "$W/why"; (cd "$W/why" && unmkinitramfs "$W/initrd.img" . >/dev/null 2>&1)
+  f=$(find "$W/why" -name 9990-initramfs-tools.sh)
+  # the function itself, up to where it hands over to initramfs-tools' own
+  sed -n '/^panic()/,/^}/p' "$f" | sed 's#\. /scripts/functions#panic() { echo "$*"; }#; s#/usr/bin/plymouth#"$SPLASH"#g' > "$W/panic.sh"
+  printf '#!/bin/sh\necho "splash $1"\n' > "$W/splash"; chmod +x "$W/splash"
+  say() { SPLASH="$W/splash" sh -c '. "$1"; tailpid=$2; exec 6>&1 7>&2; panic "$3"' - "$W/panic.sh" 99999999 "$1" 2>/dev/null; }
+  none=$(say 'Unable to find a medium containing a live file system'); echo "$none"
+  other=$(say 'No supported filesystem images found at /live.'); echo "$other"
+  # the splash goes before anything is written
+  [ "$(head -n1 <<<"$none")" = 'splash quit' ]
+  grep -q 'The PC no longer sees the stick' <<<"$none"
+  grep -q 'Ctrl+Alt+Del' <<<"$none"
+  # any other fault does not blame the port, and gives its own reason
+  ! grep -q 'no longer sees' <<<"$other" || false
+  grep -q 'Details: No supported filesystem images found at /live.' <<<"$other"
+  ! grep -qi 'debian' <<<"$none$other" || false
+  [ "$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' <<<"$none$other" | awk '{ if (length > n) n = length } END { print n }')" -le 80 ]
+}
+
 @test "the splash is the one that lets the console set a new graphics card's mode, in the initrd and in the system (owner 23 Dec: no signal)" {
   # plymouthd starts in the initrd: Debian's there would take the card first even with ours in the system
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" -extract /live/filesystem.packages "$W/plist" >/dev/null 2>&1
