@@ -195,6 +195,25 @@ pull_base() { PATH="$fake:$PATH" RONINOS_PULL_WAIT=0 tools/pull-base; }
   grep -q 'ref: ${{ inputs.ref }}' "$b"
 }
 
+@test "the ISO build shows the size of the system's image, and its warning when it gets close to 4 GiB" {
+  show=$(grep -oE 'grep -E "[^"]+" build\.log' .github/workflows/iso-build.yml)
+  [ -n "$show" ]
+  d=$(mktemp -d)
+  # what the script says, as it says it
+  size=3950000000 limit=$((4 << 30)) room=$((200 << 20)) turn=1 spare=32 empty=211 W=$d
+  declared() { echo "$size"; }
+  { echo "P: Begin"; eval "$(grep -E '^ *(echo "installed-system: (turn|stopped|the image is \$size)|\[ .* \|\| echo "::warning::)' live/installed-system.sh)"; echo "P: End"; } > "$d/build.log"
+  cat "$d/build.log"
+  size=4200000000; eval "$(grep '::warning::installed-system:' live/installed-system.sh)" >> "$d/build.log"
+  run bash -c "cd '$d' && $show"
+  echo "$output"
+  rm -rf "$d"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 4 ]
+  grep -qx 'installed-system: the image is 3950000000 bytes, 328 MiB under 4 GiB' <<<"$output"
+  grep -qx '::warning::installed-system: the image is close to 4 GiB: 4200000000 bytes' <<<"$output"
+}
+
 @test "the install tests work on the runner's second disk when it has room, and free the first one only when not (audit 21 Dec)" {
   # freeing the first disk took 74 to 205 s of each install test
   s=$(sed -n '/^  install-test:$/,/^  boot-test:$/p' .github/workflows/iso.yml)
