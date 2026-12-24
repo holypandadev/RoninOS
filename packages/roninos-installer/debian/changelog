@@ -1,3 +1,10 @@
+roninos-installer (0.1.25) trixie; urgency=medium
+
+  * Restarting after the install, no messages of the programs that draw the
+    installer show on the screen for a few seconds.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 11:44:40 -0400
+
 roninos-installer (0.1.24) trixie; urgency=medium
 
   * The mouse on another monitor no longer writes odd text in the installer.
