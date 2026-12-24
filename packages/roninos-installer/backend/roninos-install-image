@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""roninos-install-image <image> <partition>: writes the image over the start of the partition as it is.
+
+Past the memory's cache (O_DIRECT), with the reading and the writing at the same time: the stick, or
+the copy of it in memory, never waits for the disk's cache to fill and empty. The image is a whole
+filesystem, so nothing is made file by file. Its first block, which says what it is, goes last: a PC
+that loses power halfway is left with nothing that looks like a system, or like the stick the image is
+the copy of. What it says is on the disk when it ends.
+Prints the percent done, one per line. Exits 1, with why, when it could not.
+"""
+import mmap
+import os
+import queue
+import stat
+import sys
+import threading
+
+BLOCK = 8 << 20
+BUFFERS = 5     # one of them keeps the first block until the end
+
+
+def main(image, target):
+    src = os.open(image, os.O_RDONLY | os.O_CLOEXEC)
+    size = os.fstat(src).st_size
+    if not size or size % 4096:
+        raise OSError(f"{image}: {size} bytes is not a filesystem's size")
+    dst = os.open(target, os.O_WRONLY | os.O_CLOEXEC | os.O_DIRECT)
+    if stat.S_ISBLK(os.fstat(dst).st_mode) and os.lseek(dst, 0, os.SEEK_END) < size:
+        raise OSError(f"{target} is smaller than the system")
+    os.posix_fadvise(src, 0, 0, os.POSIX_FADV_SEQUENTIAL)
+    free, full, failed = queue.Queue(), queue.Queue(), []
+    for _ in range(BUFFERS):
+        free.put(mmap.mmap(-1, BLOCK))      # memory aligned as O_DIRECT needs
+
+    def read():
+        try:
+            pos = 0
+            while pos < size:
+                buf = free.get()
+                if buf is None:
+                    return
+                want, got = min(BLOCK, size - pos), 0
+                with memoryview(buf) as view:
+                    while got < want:
+                        n = os.preadv(src, [view[got:want]], pos + got)
+                        if not n:
+                            raise OSError(f"{image} ends before its size")
+                        got += n
+                full.put((buf, want))
+                pos += want
+        except BaseException as e:          # said by the writer, which stops
+            failed.append(e)
+        full.put(None)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    def write(buf, count, at):
+        done = 0
+        with memoryview(buf) as view:
+            while done < count:
+                n = os.pwritev(dst, [view[done:count]], at + done)
+                if n <= 0 or n % 512:
+                    raise OSError(f"{target} took {n} bytes")
+                done += n
+
+    pos, shown, first = 0, None, None
+    try:
+        while (item := full.get()) is not None:
+            buf, count = item
+            if first is None:
+                first = item
+            else:
+                write(buf, count, pos)
+                free.put(buf)
+            pos += count
+            if (percent := pos * 100 // size) != shown:
+                shown = percent
+                print(percent, flush=True)
+    finally:
+        free.put(None)
+    reader.join()
+    if failed:
+        raise failed[0]
+    os.fsync(dst)
+    write(*first, 0)
+    os.fsync(dst)
+    os.close(dst)
+
+
+try:
+    main(*sys.argv[1:3])
+except OSError as e:
+    print(f"roninos-install-image: {e}", file=sys.stderr)
+    sys.exit(1)

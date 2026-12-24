@@ -30,12 +30,14 @@ if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
   ln -sf ../roninos-late-driver-verdict.service config/includes.chroot/etc/systemd/system/graphical.target.wants/roninos-late-driver-verdict.service
   echo jq > config/package-lists/selftest.list.chroot   # the self-test reads hyprctl's JSON
 fi
+# A checkout made with a loose umask has files its group can write; in the image they would be too.
+chmod -R go-w config/includes.chroot
 # Left out of the live system's image: Nvidia's packages and the initramfs the stick starts from (it has
 # it in /live). The ready-made installed systems have what an installed one needs of them, made from the
 # image by config/hooks/normal/0600-installed-system.hook.binary, with these tools.
 mkdir -p config/rootfs
 printf '%s\n' usr/share/roninos-installer/nvidia 'boot/initrd.img-*' > config/rootfs/excludes
-command -v mksquashfs >/dev/null && command -v getfattr >/dev/null || apt-get install -y -qq --no-install-recommends squashfs-tools attr >/dev/null
+apt-get install -y -qq --no-install-recommends squashfs-tools attr rsync btrfs-progs >/dev/null
 lb build   # auto/build keeps the log in build.log
 mkdir -p ../out
 mv roninos-amd64.hybrid.iso "../out/roninos-${RONINOS_BATCH:-dev}-amd64.iso"

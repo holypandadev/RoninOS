@@ -5,9 +5,8 @@
 setup() {
   B="$BATS_TEST_DIRNAME/../packages/roninos-installer/backend"
   M=$(mktemp -d); mkdir -p "$M/live" "$M/roninos"
-  head -c 9000000 /dev/urandom > "$M/live/filesystem.squashfs"
-  for f in open nvidia; do head -c 5000000 /dev/urandom > "$M/roninos/$f.sfs"; echo boot/x > "$M/roninos/$f.exclude"; echo "$f+" > "$M/roninos/$f.initrd"; done
-  echo shared > "$M/roninos/initrd.img-7.3"
+  head -c 9000000 /dev/urandom > "$M/live/base.squashfs"
+  for f in nvidia nvidia-legacy; do head -c 5000000 /dev/urandom > "$M/roninos/$f.sfs"; echo boot/x > "$M/roninos/$f.gone"; echo "$f+" > "$M/roninos/$f.initrd"; done
   sums
   export RONINOS_LIVE_MEDIUM="$M" RONINOS_CHECK_STATE="$M/state" RONINOS_NVIDIA_FLAVOUR=nvidia
   printf 'MemTotal: 32000000 kB\nMemAvailable: 28000000 kB\n' > "$M/mem"; export RONINOS_MEMINFO="$M/mem"
@@ -27,23 +26,26 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
 }
 
 @test "only the files this PC will use are read: another driver's damage does not stop it" {
-  printf x >> "$M/roninos/open.sfs"
+  printf x >> "$M/roninos/nvidia-legacy.sfs"
   run "$B/roninos-install-check"
   [ "$status" -eq 0 ]
+  # without an Nvidia card, the system alone
   RONINOS_NVIDIA_FLAVOUR='' run "$B/roninos-install-check"
+  [ "$status" -eq 0 ]
+  RONINOS_NVIDIA_FLAVOUR=nvidia-legacy run "$B/roninos-install-check"
   [ "$status" -eq 1 ]
-  grep -q 'roninos/open.sfs is damaged' <<<"$output"
+  grep -q 'roninos/nvidia-legacy.sfs is damaged' <<<"$output"
 }
 
 @test "a damaged stick is found, said each time, and good again once it is" {
-  cp "$M/live/filesystem.squashfs" "$M/copy"
-  printf '\001' | dd of="$M/live/filesystem.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
+  cp "$M/live/base.squashfs" "$M/copy"
+  printf '\001' | dd of="$M/live/base.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
   for i in 1 2; do
     run "$B/roninos-install-check"
     [ "$status" -eq 1 ]
-    grep -q 'live/filesystem.squashfs is damaged' <<<"$output"
+    grep -q 'live/base.squashfs is damaged' <<<"$output"
   done
-  cat "$M/copy" > "$M/live/filesystem.squashfs"
+  cat "$M/copy" > "$M/live/base.squashfs"
   run "$B/roninos-install-check"
   [ "$status" -eq 0 ]
 }
@@ -57,7 +59,7 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
   [ "$status" -eq 1 ]
 }
 
-@test "a stick without ready-made systems is checked all the same: the install goes step by step" {
+@test "a stick without ready-made drivers is checked all the same: the install puts the driver in itself" {
   rm -rf "$M/roninos"; sums
   run "$B/roninos-install-check"
   [ "$status" -eq 0 ]
@@ -101,7 +103,7 @@ ask_check() {   # <roninos-install-check to use>
   mkdir -p "$M/b"; ln -sf "$1" "$M/b/roninos-install-check"
   { echo 'set -Eeuo pipefail; READY_DIR=$LIVE_MEDIUM/roninos; exec 3>&1 >>"$LOG" 2>&1'
     sed -n '/^say() /,/^trap .fail .*ERR$/p' "$B/roninos-install"
-    sed -n '/^# ---- the stick: checked/,/^# the ready-made difference/p' "$B/roninos-install"
+    sed -n '/^# ---- the stick: checked/,/^# the ready-made driver for this PC/p' "$B/roninos-install"
     echo 'say "goes on, $flavour"'; } > "$M/part"
   grep -q 'roninos-install-check' "$M/part"; grep -q '^trap ' "$M/part"
   LOG="$M/log" LIVE_MEDIUM="$M" run bash -c "$(cat "$M/part")" "$M/b/roninos-install"
@@ -117,7 +119,7 @@ ask_check() {   # <roninos-install-check to use>
   [ "$(grep -c FAILED <<<"$output" || true)" = 0 ]
 
   rm -rf "$M/state"
-  printf '\001' | dd of="$M/live/filesystem.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
+  printf '\001' | dd of="$M/live/base.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
   ask_check "$B/roninos-install-check"
   [ "$status" -eq 1 ]
   [ "$(grep -c FAILED <<<"$output")" = 1 ]
@@ -176,42 +178,178 @@ ask_check() {   # <roninos-install-check to use>
   echo "$output"; [ "$status" -eq 1 ]
   [ "$(grep -c FAILED <<<"$output")" -eq 1 ]
   ! grep -qx after <<<"$output" || false
+  # one of them alone: the others go on
+  run bash -c "set -Eeuo pipefail; trap 'echo FAILED; exit 1' ERR; $fn"$'\nbeside slow sh -c "sleep 1; echo slow"; beside quick echo quick; together quick; echo between; together; echo after'
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(grep -xE 'quick|between|slow|after' <<<"$output" | tr '\n' ' ')" = "quick between slow after " ]
 }
 
 @test "the ready-made system's files go outside /live, where live-boot would mount them" {
   h="$BATS_TEST_DIRNAME/../live/config/hooks/normal/0600-installed-system.hook.binary"
-  grep -q 'installed-system.sh live/filesystem.squashfs .* roninos$' "$h"
+  grep -q 'installed-system.sh live .* roninos$' "$h"
   # and the log of the install goes with the installed system
   grep -q 'cat "$LOG" > "$T/var/log/roninos-install.log"' "$B/roninos-install"
 }
 
-@test "the ready-made system is used only when it is whole and on the stick's list; one that does not go in is cleared away" {
+@test "a ready-made driver is used only when it is whole and on the stick's list" {
   f="$B/roninos-install"
-  part=$(sed -n '/^ready=1$/,/^done$/p' "$f")
+  part=$(sed -n '/^ready=1$/,/^fi$/p' "$f")
   [ -n "$part" ]
   try() { bash -c "set -Eeuo pipefail; flavour=$1 READY_DIR=$M/roninos LIVE_MEDIUM=$M; $part"$'\necho "ready=$ready"'; }
+  [ "$(try open)" = ready=1 ]
   [ "$(try nvidia)" = ready=1 ]
-  [ "$(try nvidia-legacy)" = ready= ]
-  sed -i '/nvidia.exclude/d' "$M/sha256sum.txt"
+  : > "$M/roninos/nvidia.gone"; sums   # a driver that takes nothing away
+  [ "$(try nvidia)" = ready=1 ]
+  sed -i '/nvidia.gone/d' "$M/sha256sum.txt"
   [ "$(try nvidia)" = ready= ]
-  : > "$M/roninos/open.exclude"; sums
-  [ "$(try open)" = ready= ]
-  # the copy: a difference that fails half way leaves nothing behind, and the live system goes in whole
-  part=$(sed -n '/^copy() {/,/^\[ -n "\$ready" \] || copy/p' "$f" | grep -v '^progress 10')
-  mkdir -p "$M/bin" "$M/T/var/log" "$M/T/home"
-  printf '#!/bin/bash\nd=; while [ $# -gt 1 ]; do [ "$1" != -d ] || d=$2; shift; done\necho "$1" >> "$CALLS"; echo 50\ncase $1 in *nvidia.sfs) touch "$d/half" "$d/home/half"; exit 1 ;; esac\ntouch "$d/base"\n' > "$M/bin/unsquashfs"; chmod +x "$M/bin/unsquashfs"
-  run env PATH="$M/bin:$PATH" CALLS="$M/calls" bash -c "set -Eeuo pipefail; progress() { :; }; ready=1 flavour=nvidia READY_DIR=$M/roninos SQUASHFS=$M/live/filesystem.squashfs T=$M/T; $part"
+  rm "$M/roninos/nvidia-legacy.initrd"
+  [ "$(try nvidia-legacy)" = ready= ]
+}
+
+@test "the image goes onto the partition byte for byte, and one that does not fit or is cut short is said" {
+  t="$M/part"; img="$M/live/base.squashfs"
+  truncate -s 20M "$img"; head -c 20971520 /dev/urandom > "$img"
+  head -c 30000000 /dev/zero > "$t"
+  run "$B/roninos-install-image" "$img" "$t"
   echo "$output"; [ "$status" -eq 0 ]
-  [ "$(sed 's|.*/||' "$M/calls" | tr '\n' ' ')" = "filesystem.squashfs nvidia.sfs filesystem.squashfs " ]
-  [ -e "$M/T/base" ]
-  [ ! -e "$M/T/half" ]
-  [ ! -e "$M/T/home/half" ]
-  # one that goes in has its initramfs, the driver's settings in front of the shared part
-  sed -i 's/ exit 1 ;; esac/ ;; esac/' "$M/bin/unsquashfs"
-  mkdir "$M/T/boot"
-  env PATH="$M/bin:$PATH" CALLS="$M/calls2" bash -c "set -Eeuo pipefail; progress() { :; }; ready=1 flavour=nvidia READY_DIR=$M/roninos SQUASHFS=$M/live/filesystem.squashfs T=$M/T; $part"
-  [ "$(wc -l < "$M/calls2")" -eq 2 ]
+  [ "$(tail -n 1 <<<"$output")" = 100 ]
+  [ "$(sort -n <<<"$output")" = "$output" ]
+  cmp -n 20971520 "$img" "$t"
+  [ "$(stat -c %s "$t")" -eq 30000000 ]
+  head -c 5000 /dev/zero > "$img"          # not a whole filesystem
+  run "$B/roninos-install-image" "$img" "$t"
+  [ "$status" -eq 1 ]
+  run "$B/roninos-install-image" "$M/none" "$t"
+  [ "$status" -eq 1 ]
+  grep -q '^roninos-install-image: ' <<<"$output"
+}
+
+@test "the image's first block goes last: power lost, or a disk that fails, halfway leaves nothing that looks like the stick (review 23 Dec)" {
+  t="$M/part"; img="$M/live/base.squashfs"
+  head -c 41943040 /dev/urandom > "$img"
+  cat > "$M/traced.py" <<'PY'
+import os, runpy, sys
+real, sync, cut = os.pwritev, os.fsync, int(os.environ["CUT"])
+def pwritev(fd, bufs, at):
+    print("write", at, file=sys.stderr)
+    if at == cut:
+        raise OSError(5, "the disk failed")
+    return real(fd, bufs, at)
+def fsync(fd):
+    print("sync", file=sys.stderr)
+    return sync(fd)
+os.pwritev, os.fsync = pwritev, fsync
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+  head -c 41943040 /dev/zero > "$t"
+  CUT=-1 python3 "$M/traced.py" "$B/roninos-install-image" "$img" "$t" 2>"$M/order" >/dev/null
+  [ "$(tr '\n' ',' < "$M/order")" = "write 8388608,write 16777216,write 25165824,write 33554432,sync,write 0,sync," ]
+  cmp "$img" "$t"
+  head -c 41943040 /dev/zero > "$t"
+  CUT=25165824 run python3 "$M/traced.py" "$B/roninos-install-image" "$img" "$t"
+  [ "$status" -eq 1 ]
+  cmp -n 8388608 "$t" /dev/zero
+}
+
+# write_image and what follows it, with the disk's tools noting what they are asked
+image_part() {
+  mkdir -p "$M/bin" "$M/T" "$M/b"
+  for x in blkdiscard wipefs btrfstune udevadm btrfs mount umount mkfs.btrfs; do
+    printf '#!/bin/sh\necho "%s $*" >> "$CALLS"\ncase " $FAIL " in *" %s "*) exit 1 ;; esac\n' "$x" "$x" > "$M/bin/$x"
+  done
+  printf '#!/bin/sh\necho "image $*" >> "$CALLS"; flock -n "$DISK" true && echo "NOT LOCKED" >> "$CALLS"\necho 50; echo 100; case " $FAIL " in *" image "*) exit 1 ;; esac\n' > "$M/b/roninos-install-image"
+  printf 'flock -n "$DISK" true || echo "wiped before letting go" >> "$CALLS"\n' >> "$M/bin/wipefs"
+  # its id is the stick's until btrfstune gave it one
+  printf '#!/bin/sh\nif grep -q ^btrfstune "$CALLS" && [ -z "$SAMEID" ]; then echo new; else echo stick; fi\n' > "$M/bin/blkid"
+  chmod +x "$M/bin"/* "$M/b/roninos-install-image"
+  : > "$M/disk"; : > "$M/calls"
+  { echo 'set -Eeuo pipefail; trap "echo FAILED; exit 1" ERR; progress() { echo "P $1"; }; fail() { echo "FAILED $*"; exit 1; }'
+    echo "disk=$M/disk root=$M/disk1 T=$M/T IMAGE=$M/live/base.squashfs others=$M/others IMAGE_MOUNTED=/none flavour=open ready=1 esp=e"
+    sed -n '/^percents() {/,/^# The same system, made here/p' "$B/roninos-install"
+    sed -n '/^opts=compress/p' "$B/roninos-install"
+    echo 'if write_image; then echo WRITTEN; else echo "NOT WRITTEN"; fi'; } > "$M/part.sh"
+  run env PATH="$M/bin:$PATH" CALLS="$M/calls" DISK="$M/disk" FAIL="${1:-}" SAMEID="${2:-}" bash -c "$(cat "$M/part.sh")" "$M/b/roninos-install"
+  echo "$output"; cat "$M/calls"
+}
+
+@test "the partition gets an id of its own before udev sees it, then its whole size; a step that fails is not a system" {
+  image_part
+  [ "$status" -eq 0 ]
+  grep -qx WRITTEN <<<"$output"
+  grep -v '^udevadm\|^blkdiscard' "$M/calls" | cut -d' ' -f1,2 | tr '\n' ',' > "$M/order"
+  [ "$(cat "$M/order")" = "wipefs -a,image $M/live/base.squashfs,btrfstune -f,btrfs device,mount -o,btrfs filesystem,btrfs subvolume,umount $M/T," ]
+  ! grep -q 'NOT LOCKED' "$M/calls" || false
+  flock -n "$M/disk" true                      # and let go of afterwards
+  for x in image btrfstune mount btrfs; do
+    image_part "$x"
+    grep -qx 'NOT WRITTEN' <<<"$output" || { echo "$x failed, and the system counted as written"; false; }
+  done
+  image_part "" 1
+  grep -qx 'NOT WRITTEN' <<<"$output"
+  # with the stick's id still on it, or half written: udev never gets to see it
+  for x in image btrfstune ""; do
+    image_part "$x" 1
+    [ "$(tail -n 1 "$M/calls")" = "wiped before letting go" ] || { echo "after $x: $(cat "$M/calls")"; false; }
+  done
+}
+
+@test "what a driver takes away stays inside the new system, and its settings go in front of the initramfs" {
+  fn=$(sed -n '/^percents() {/,/^}/p;/^ready_driver() {/,/^}/p' "$B/roninos-install")
+  mkdir -p "$M/bin" "$M/T/boot" "$M/T/etc/a b" "$M/outside"
+  printf '#!/bin/sh\necho 100; touch "%s/T/driver"\n' "$M" > "$M/bin/unsquashfs"; chmod +x "$M/bin/unsquashfs"
+  driver() { env PATH="$M/bin:$PATH" bash -c "set -Eeuo pipefail; progress() { :; }; flavour=nvidia READY_DIR=$M/roninos T=$M/T; $fn"$'\nif ready_driver; then echo in; else echo "not in"; fi'; }
+  echo shared > "$M/T/boot/initrd.img-7.3"; touch "$M/T/etc/kept"
+  printf 'etc/a b\nboot/gone-already\n' > "$M/roninos/nvidia.gone"
+  [ "$(driver)" = in ]
+  [ ! -e "$M/T/etc/a b" ]
+  [ -e "$M/T/etc/kept" ]
+  [ -e "$M/T/driver" ]
   [ "$(cat "$M/T/boot/initrd.img-7.3")" = "$(printf 'nvidia+\nshared')" ]
+  [ "$(ls "$M/T/boot")" = initrd.img-7.3 ]
+  for bad in ../outside /etc etc/../../outside ''; do
+    printf '%s\n' "$bad" > "$M/roninos/nvidia.gone"
+    [ "$(driver)" = "not in" ] || { echo "took: $bad"; false; }
+  done
+  [ -d "$M/outside" ]
+}
+
+@test "a ready-made driver that does not go in: the system and the driver again, and only then from the internet (24 Dec)" {
+  part=$(sed -n '/^put_system() {/,/^beside scrub/p' "$B/roninos-install")
+  [ -n "$part" ]
+  put() {   # <flavour> <what fails>
+    bash -c "set -Eeuo pipefail; trap 'echo TRAP; exit 1' ERR; T=/t flavour=$1 ready=1
+      no() { echo \"\$1\"; [[ ' $2 ' != *\" \$1 \"* ]]; }
+      progress() { :; }; fail() { echo \"FAILED \$*\"; exit 1; }; umount() { echo \"umount \$*\"; }
+      beside() { echo \"beside \$1\"; }; together() { echo \"together \$1\"; }; mount_target() { echo mounted; }
+      write_image() { no write_image; }; copy_files() { no copy_files; }
+      ready_driver() { if [[ ' $2 ' = *' once '* && ! -e $BATS_TEST_TMPDIR/once ]]; then : > $BATS_TEST_TMPDIR/once; echo ready_driver; return 1; fi; no ready_driver; }
+      $part"$'\necho "ready=$ready"' | grep -v '^---' | tr '\n' ','
+  }
+  [ "$(put open "")" = "write_image,mounted,beside others,beside scrub,ready=1," ]
+  [ "$(put nvidia "")" = "write_image,mounted,beside others,ready_driver,beside scrub,ready=1," ]
+  # once: the stick has the driver only ready-made, so a PC with no internet was left without it
+  [ "$(put nvidia once)" = "write_image,mounted,beside others,ready_driver,together others,umount -R /t,write_image,mounted,ready_driver,beside scrub,ready=1," ]
+  [ -e "$BATS_TEST_TMPDIR/once" ]
+  # twice: a system with nothing of it, and the internet
+  [ "$(put nvidia ready_driver)" = "write_image,mounted,beside others,ready_driver,together others,umount -R /t,write_image,mounted,ready_driver,umount -R /t,write_image,mounted,beside scrub,ready=," ]
+  [ "$(put open write_image)" = "write_image,umount -q /t,copy_files,mounted,beside others,beside scrub,ready=1," ]
+  [ "$(put open "write_image copy_files")" = "write_image,umount -q /t,copy_files,FAILED Copying the system failed.," ]
+}
+
+@test "what was written to the disk is read again before the install says it is done (review 23 Dec)" {
+  f="$B/roninos-install"
+  read_again=$(grep '^beside scrub ' "$f")
+  run bash -c 'T=/t; beside() { shift; "$@"; }; sync() { echo "sync $*"; }; btrfs() { echo "btrfs $*"; }
+    export -f sync btrfs; '"${read_again//exec /}"
+  echo "$output"; [ "$output" = $'sync -f /t\nbtrfs scrub start -B /t' ]
+  waited=$(grep -n '^together scrub || fail ' "$f" | cut -d: -f1)
+  [ "$waited" -lt "$(grep -n '^installed=1' "$f" | cut -d: -f1)" ]
+  part=$(sed -n '/^beside_names=()/,/^}/p;/^together() {/,/^}/p' "$f")
+  run bash -c "set -Eeuo pipefail; trap 'echo TRAP' ERR; fail() { echo \"FAILED \$*\"; exit 1; }; $part"$'\nbeside scrub sh -c "echo uncorrectable; exit 3"\n'"$(sed -n "${waited}p" "$f")"$'\necho "went on"'
+  echo "$output"; [ "$status" -eq 1 ]
+  grep -q '^FAILED The copy of RoninOS on the disk has errors' <<<"$output"
+  grep -qx uncorrectable <<<"$output"
 }
 
 @test "the other systems are looked for once, and the boot menu gets that answer each time it asks" {

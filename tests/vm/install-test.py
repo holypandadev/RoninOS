@@ -137,6 +137,7 @@ def grub_done(serial, seen=0, t=120):
                 if any(m in f.read() for m in GRUB_DONE): return True
         except FileNotFoundError: pass
         time.sleep(0.5)
+    log(f"GRUB did not say it was done in {t} s ({os.path.basename(serial)}): going on")
     return False
 
 def settles(cmd, want, t=90):
@@ -447,11 +448,13 @@ else:
             sh.run("echo " + base64.b64encode(line.encode()).decode() + " | base64 -d >> /tmp/answers; echo >> /tmp/answers")
 
     if MODE != "whole":
-        # A try that fails after shrinking Windows and making RoninOS's partition (its file system
-        # can't be made): the partition goes again, so the next try is offered "next to Windows"
+        # A try that fails after shrinking Windows and making RoninOS's partition (the image can't get
+        # an id of its own, nor can a file system be made for the copy file by file): the partition goes
+        # again, so the next try is offered "next to Windows"
         # and uses the room as it is (audit 2026-12-13). The same for the free space.
         write_answers()
-        sh.run("m=$(command -v mkfs.btrfs); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
+        for tool in ("btrfstune", "mkfs.btrfs"):
+            sh.run(f"m=$(command -v {tool}); mv \"$m\" \"$m.real\"; printf '#!/bin/sh\\nexit 1\\n' > \"$m\"; chmod 755 \"$m\"")
         # Started the way the app starts it (no input, its own session), in the background, so a
         # try that never ends is caught with what was still running instead of stalling the shell.
         sh.run("rm -f /tmp/try.out; (setsid sh -c '/usr/lib/roninos-installer/roninos-install --config /tmp/answers"
@@ -465,7 +468,7 @@ else:
             log("the failed try is still running after 10 minutes:\n"
                 + sh.run("ps -eo pid,ppid,stat,wchan:24,args --forest | grep -v ' \\[' | tail -n 40", 30)
                 + "\n" + sh.run("tail -n 30 /var/log/roninos-install.log", 10))
-        sh.run("m=$(command -v mkfs.btrfs); mv \"$m.real\" \"$m\"")
+        for tool in ("btrfstune", "mkfs.btrfs"): sh.run(f"m=$(command -v {tool}); mv \"$m.real\" \"$m\"")
         check("RC=1" in out and "FAILED" in out, "a try that fails after making RoninOS's partition says it failed")
         check(sh.run("lsblk -lno TYPE /dev/vda | grep -c part").strip() == {"alongside": "4", "free": "2"}.get(MODE, "1"),
               "it takes RoninOS's partitions away again")
@@ -505,8 +508,8 @@ else:
     if MODE == "whole" and not NVIDIA:
         # A damaged stick (its own list says another sum): said, with nothing on the disk changed
         write_answers()
-        out = sh.run("rm -rf /tmp/bad; mkdir -p /tmp/bad/live; ln -s /run/live/medium/live/filesystem.squashfs /tmp/bad/live/; "
-                     "ln -s /run/live/medium/roninos /tmp/bad/; sed '/filesystem.squashfs/s/^./x/' /run/live/medium/sha256sum.txt > /tmp/bad/sha256sum.txt; "
+        out = sh.run("rm -rf /tmp/bad; mkdir -p /tmp/bad/live; ln -s /run/live/medium/live/base.squashfs /tmp/bad/live/; "
+                     "ln -s /run/live/medium/roninos /tmp/bad/; sed '/base.squashfs/s/^./x/' /run/live/medium/sha256sum.txt > /tmp/bad/sha256sum.txt; "
                      "head -c 4M /dev/vda | sha256sum > /tmp/before; RONINOS_LIVE_MEDIUM=/tmp/bad RONINOS_CHECK_STATE=/tmp/bad/state "
                      "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null | grep '^FAILED' | sed 's/$/ ;/'; "
                      "head -c 4M /dev/vda | sha256sum | cmp - /tmp/before && echo SAME; lsblk -lno TYPE /dev/vda | grep -c part", 900, again=False)
@@ -557,11 +560,11 @@ check(sh.run("chroot /mnt/t dpkg -l live-boot live-config roninos-installer cage
 if NVIDIA:
     if NVIDIA in ("offline", "580"):
         want = "nvidia-legacy" if NVIDIA == "580" else "nvidia"
-        check(sh.run(f"grep -acx -- \"--- with the ready-made system for this PC's graphics: {want}\" /var/log/roninos-install.log || true").strip() == "1",
-              "with no internet, the NVIDIA driver came from the USB stick, in the ready-made system")
+        check(sh.run(f"grep -acx -- \"--- with the ready-made driver for this PC's graphics: {want}\" /var/log/roninos-install.log || true").strip() == "1",
+              "with no internet, the NVIDIA driver came from the USB stick, ready-made")
     if NVIDIA == "internet":
-        check(sh.run("grep -ac 'ready-made system for this\\|from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
-              "the system was made step by step, with the NVIDIA driver from the internet, not the USB stick")
+        check(sh.run("grep -ac 'ready-made driver for this\\|from the USB stick' /var/log/roninos-install.log || true").strip() == "0",
+              "the driver was put in on the PC, with the NVIDIA driver from the internet, not the USB stick")
     LOG.write(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/; chroot /mnt/t dpkg -l roninos-nvidia roninos-nvidia-legacy "
                      "roninos-nvidia-legacy-pin nvidia-kernel-open-dkms nvidia-kernel-dkms 2>/dev/null | tail -n 5") + "\n")
     check(sh.run("ls /mnt/t/lib/modules/*/updates/dkms/ | grep -c '^nvidia.*\\.ko' || true").strip() not in ("", "0"),
@@ -973,8 +976,8 @@ if MODE == "whole" and NVIDIA in ("", "offline"):
     check(sh.run(f"cat /home/{USER}/keep.txt") == "mine", "personal files are as they were left")
     check(sh.run("cat /var/lib/flatpak/app/org.roninos.TestApp/mark") == "app", "apps installed after the snapshot are still there")
     check(sh.run("cat /var/log/roninos-test.log") == "seen", "the logs written after the snapshot are still there")
-    no_failed_services("nothing failed starting the earlier version")
     check(login_screen_up(), "the login screen is up on the earlier version")
+    no_failed_services("nothing failed starting the earlier version")   # once all of it has started
     qmp.shot("17-earlier-version-login")
     qmp.keys(PASSWORD_KEYS); qmp.key("ret")
     if not check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active", 150),

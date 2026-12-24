@@ -340,7 +340,9 @@ SH
 
 @test "the installer turns snapshots on: @snapshots at /.snapshots, snapper config, start mark" {
   b=packages/roninos-installer/backend/roninos-install
-  grep -q 'btrfs subvolume create "$T/@snapshots"' $b
+  grep -q '^  for x in .*@snapshots .*; do' $b
+  grep -qE '^mkdir -p "\$W"/top/@\{([a-z]+,)*snapshots[,}]' live/installed-system.sh
+  grep -qF 'for x in "$W"/top/@*; do btrfs subvolume create "$W/base/${x##*/}"' live/installed-system.sh
   grep -q '/.snapshots btrfs subvol=@snapshots,' $b
   grep -q 'inroot /usr/lib/roninos-snapshots/setup' $b
   grep -q 'roninos-snapshots' packages/roninos-desktop/debian/control
@@ -349,19 +351,18 @@ SH
 @test "earlier versions' setuid programs can't be run by users: /.snapshots is root's only, nosuid and nodev" {
   # audit 2026-12-13: @snapshots' own top was 755 without nosuid; setup's 750 went to the mount point under it
   b=packages/roninos-installer/backend/roninos-install
-  grep -q 'chmod 750 "$T/@snapshots"' $b
-  [ "$(grep -n 'chmod 750 "$T/@snapshots"' $b | cut -d: -f1)" -lt "$(grep -n '^umount "$T"$' $b | head -n1 | cut -d: -f1)" ]
+  grep -q '^chmod 750 "$W/top/@snapshots"' live/installed-system.sh   # the image an install writes (iso.bats looks at it)
   grep -q '/.snapshots btrfs subvol=@snapshots,$opts,nosuid,nodev ' $b
 }
 
-@test "apps from Flathub and the logs stay out of the snapshots: their own subvolumes, mounted before the copy" {
+@test "apps from Flathub and the logs stay out of the snapshots: their own subvolumes, with what the system ships there" {
   b=packages/roninos-installer/backend/roninos-install
   for v in flatpak:/var/lib/flatpak log:/var/log; do
     sv=${v%%:*}; at=${v#*:}
-    grep -q "btrfs subvolume create \"\$T/@$sv\"" $b
+    # in the image, and in the system copied file by file from it
+    grep -q "^for x in .*${at#/}:@$sv" live/installed-system.sh
+    grep -q "^  for x in .*@$sv .*; do" $b
     grep -q "UUID=\$(uuid \"\$root\") $at .*btrfs subvol=@$sv," $b
-    # mounted before the first copy, so the files the system ships there land in the subvolume
-    [ "$(grep -n "subvol=@$sv,\$opts\" \"\$root\" \"\$T$at\"" $b | cut -d: -f1)" -lt "$(grep -n ' copy "\$SQUASHFS"' $b | head -n 1 | cut -d: -f1)" ]
   done
   ! grep -q '/var/cache .*subvol' $b || false     # debconf's database lives in /var/cache: it goes back with the system
 }
