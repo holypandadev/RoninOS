@@ -76,4 +76,6 @@ login || login || login || failed "login screen"
 find "$greeter" -mindepth 1 -maxdepth 1 ! -name .cache -exec rm -rf {} +
 [ ! -d "$greeter/.cache" ] || find "$greeter/.cache" -mindepth 1 -maxdepth 1 ! -name quickshell ! -name dms-greeter-shell -exec rm -rf {} +
 rm -f /tmp/dms-greeter-*.lua
+# X's sockets' folder, which cage makes and here would be nobody's
+rm -rf /tmp/.X11-unix /tmp/.X*-lock
 rmdir /run/user 2>/dev/null || true
