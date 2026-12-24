@@ -1,0 +1,39 @@
+#!/bin/bash
+# RoninOS: shows the person's wallpaper from the moment the session can draw until the shell (DMS), which
+# takes some seconds to start, draws it itself. It is the screen's bottom layer: the shell's goes over it.
+# Reads what DMS keeps; whatever it can't show (a video, a shader) leaves the screen black, as without it.
+set -u
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dms/session.json
+settings=${XDG_CONFIG_HOME:-$HOME/.config}/dms/settings.json
+
+mode=$(jq -r '.wallpaperFillMode // "Fill"' "$settings" 2>/dev/null)
+case ${mode:-Fill} in
+  Fill|PreserveAspectCrop) mode=fill ;; Fit|PreserveAspectFit) mode=fit ;; Stretch) mode=stretch ;; Tile*) mode=tile ;; Pad) mode=center ;; *) exit 0 ;;
+esac
+
+args=() any=
+show() { # <screen, * for all> <wallpaper>
+  case $2 in
+    \#??????) args+=(-o "$1" -c "$2") ;;
+    /*.png|/*.jpg|/*.jpeg|/*.PNG|/*.JPG|/*.JPEG) [ -r "$2" ] || return 0; args+=(-o "$1" -c '#000000' -m "$mode" -i "$2") ;;
+    *) return 0 ;;
+  esac
+  any=1
+}
+{ IFS= read -r -d '' all && show '*' "$all"
+  while IFS= read -r -d '' screen && IFS= read -r -d '' path; do show "$screen" "$path"; done
+} < <(jq -j '(.wallpaperPath // ""), "\u0000", (if .perMonitorWallpaper == true then .monitorWallpapers // {} else {} end
+  | to_entries[] | select(.value | type == "string") | .key, "\u0000", .value, "\u0000")' "$state" 2>/dev/null)
+[ -n "$any" ] || exit 0
+
+swaybg "${args[@]}" &
+bg=$!
+trap 'kill "$bg" 2>/dev/null; exit 0' TERM
+# the shell says it is ready once its bar is up; a moment more for its wallpaper. Never longer than a minute
+for _ in $(seq 120); do
+  systemctl --user is-active --quiet dms.service && break
+  kill -0 "$bg" 2>/dev/null || exit 0
+  sleep "${RONINOS_EARLY_WALLPAPER_STEP:-0.5}"
+done
+sleep "${RONINOS_EARLY_WALLPAPER_REST:-3}"
+kill "$bg" 2>/dev/null || true

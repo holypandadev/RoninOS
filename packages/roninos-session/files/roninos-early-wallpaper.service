@@ -1,0 +1,9 @@
+[Unit]
+Description=Show the wallpaper while the desktop starts
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/roninos/early-wallpaper

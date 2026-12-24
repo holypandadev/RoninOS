@@ -1,3 +1,12 @@
+roninos-session (0.1.23) trixie; urgency=medium
+
+  * The wallpaper shows as soon as the session can draw, not black for the
+    seconds the shell takes to start.
+  * The first login no longer waits for the shell to compile its code: the
+    ISO brings it done.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 06:57:55 -0400
+
 roninos-session (0.1.22) trixie; urgency=medium
 
   * Each app opened from the menu, the dock or a key goes to a group of its
