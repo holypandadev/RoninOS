@@ -1,3 +1,10 @@
+dms (2.2.1+roninos4) trixie; urgency=medium
+
+  * A notice keeps its text, colour and buttons until it is gone: for a
+    moment only its icon was left.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
+
 dms (2.2.1+roninos3) trixie; urgency=medium
 
   * A game that is the only app open shows in the dock.

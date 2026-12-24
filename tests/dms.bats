@@ -407,3 +407,16 @@ JS
     grep -q 'SessionService.apart(\[' "$x/usr/share/quickshell/dms/$f"
   done
 }
+
+@test "a notice keeps its text, colour and buttons until it is gone, and the next one is whole" {
+  # its text went first and an icon alone was left for a moment (24 Dec)
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/toast-fade-test.js" "$x/usr/share/quickshell/dms/Services/ToastService.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'fading: false|Failed|2|why|cmd|cat|true' <<<"$output"
+  grep -qx 'fading, folded: false, timer: false' <<<"$output"
+  grep -qx 'new: true|Next|0||||false, folded: true, timer: true' <<<"$output"
+  grep -qx 'queued: true|Waiting|1|||w|false' <<<"$output"
+  grep -qx 'same category after it left: true|Failed again|2|||w|false' <<<"$output"
+}

@@ -1,0 +1,19 @@
+--- a/Services/ToastService.qml
++++ b/Services/ToastService.qml
+@@ -112,15 +112,9 @@
+     }
+ 
+     function hideToast() {
++        // RoninOS: the notice keeps its text, colour and buttons while it fades out; processQueue sets the next one's
+         toastVisible = false;
+-        currentMessage = "";
+-        currentDetails = "";
+-        currentCommand = "";
+-        currentCategory = "";
+-        hasDetails = false;
+-        currentLevel = levelInfo;
+         toastTimer.stop();
+-        resetToastState();
+         if (toastQueue.length > 0) {
+             processQueue();
+         }
