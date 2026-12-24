@@ -39,6 +39,7 @@ class TstUi : public QObject
     QList<Disk> disks;   // set before open()
     SystemInfo *system = nullptr;
     Extras *extras = nullptr;
+    QSet<QString> brought;   // by RoninHub, for plugins
     SystemReading reading;   // what "About this System" reads; set before open()
     bool withSteam = false;    // the one with Steam
     bool withAddons = false;   // the catalogue with Lutris and MangoHud; set before open()
@@ -86,7 +87,9 @@ class TstUi : public QObject
             QFile f(QStringLiteral(FIXTURES "/extras/") + what + ".json");
             done(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray());
         });
-        extras->setPackages({[] { return QSet<QString>{}; }, [this](const QStringList &p, std::function<void(bool)> done) { hub->installPrograms(p, std::move(done)); }});
+        extras->setPackages({[] { return QSet<QString>{}; }, [this](const QStringList &p, std::function<void(bool)> done) { hub->installPrograms(p, std::move(done)); },
+                              [this] { return brought; },
+                              [this](const QStringList &p, std::function<void(const QStringList &)> done) { hub->removePrograms(p, std::move(done)); }});
         registerHub(hub, desktop, pc, new DiskList(diskHelper, cmd, [d = disks](bool *ok) { *ok = true; return d; }), system, extras);
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("RoninHub", "Main");
@@ -683,6 +686,29 @@ private slots:
         QTRY_VERIFY(cmd->calls.contains("dms plugins install barClock"));
         QTRY_VERIFY(shown(findIn(find("plugin-barClock"), "pluginToggle")));
         QVERIFY(shown(find("extrasCategory-installed")));
+        // out again, with what it brought: it says so before, and while the password and the program take their time
+        brought = {"wl-mirror"};
+        const auto unset = qScopeGuard([this] { brought.clear(); });
+        extras->refresh();
+        QVERIFY(QMetaObject::invokeMethod(find("extrasPage"), "show", Q_ARG(QVariant, "barClock")));
+        QTRY_VERIFY(shown(find("pluginTakes")));
+        QVERIFY(find("pluginTakes")->property("text").toString().endsWith("wl-mirror"));
+        QCOMPARE(find("pluginDetailsAct")->property("text").toString(), QStringLiteral("Remove"));
+        QVERIFY(QMetaObject::invokeMethod(find("pluginDetailsAct"), "clicked"));
+        QTRY_VERIFY(debs->calls.contains("remove wl-mirror"));
+        QVERIFY(QDir(home->path() + "/.config/dms/plugins/barClock").removeRecursively());
+        extras->refresh();   // the folder is gone, and the page saw it
+        QQuickItem *button = findIn(find("plugin-barClock"), "pluginInstall");
+        QTRY_VERIFY(shown(button));
+        QCOMPARE(button->property("text").toString(), QStringLiteral("Removing…"));
+        QVERIFY(!button->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(find("extrasPage"), "show", Q_ARG(QVariant, "barClock")));
+        QTRY_VERIFY(shown(find("pluginDetailsAct")));
+        QCOMPARE(find("pluginDetailsAct")->property("text").toString(), QStringLiteral("Removing…"));
+        QVERIFY(QMetaObject::invokeMethod(find("pluginDetailsClose"), "clicked"));
+        debs->jobs.last()->finish(true, {});
+        QTRY_COMPARE(findIn(find("plugin-barClock"), "pluginInstall")->property("text").toString(), QStringLiteral("Install"));
+        QVERIFY(findIn(find("plugin-barClock"), "pluginInstall")->isEnabled());
         // themes
         QVERIFY(QMetaObject::invokeMethod(find("extras-themes"), "clicked"));
         QTRY_VERIFY(shown(find("theme-nightOwl")));

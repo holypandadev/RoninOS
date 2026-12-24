@@ -856,6 +856,7 @@ private slots:
         extrasReady("Remv gamescope [3]\\nRemv their-game [1]", {}, dpkgHas({"gamescope", "their-game"}));
         QCOMPARE(run("RemoveDeb", "gamescope"), QStringLiteral("WouldRemove"));
         // a plugin's program: only one RoninHub brought, never the person's own, nor one something else needs
+        QFile::remove(state.path() + "/added/wtype");   // an earlier test's
         extrasReady("Remv wtype [1]", {}, dpkgHas({"wtype"}));
         QCOMPARE(run("RemoveDeb", "wtype"), QStringLiteral("NotAnApp"));
         QVERIFY2(!aptLog().contains("remove"), qPrintable(aptLog()));

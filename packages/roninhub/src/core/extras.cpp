@@ -354,9 +354,10 @@ QVariantMap Extras::plugin(const QString &id) const
     return {};
 }
 
-void Extras::setWorking(const QString &id)
+void Extras::setWorking(const QString &id, bool removing)
 {
     m_working = id;
+    m_removing = removing;
     emit workingChanged();
 }
 
@@ -488,7 +489,7 @@ void Extras::removePlugin(const QString &id)
     const QVariantMap p = plugin(id);
     if (!m_working.isEmpty() || !p.value(QStringLiteral("installed")).toBool())
         return;
-    setWorking(id);
+    setWorking(id, true);
     // off first, so the shell lets go of it; whatever it answers, the plugin goes
     shell({QStringLiteral("plugins"), QStringLiteral("disable"), id}, [this, id, on = p.value(QStringLiteral("on")).toBool(), name = p.value(QStringLiteral("name")).toString(),
                                                                                     takes = p.value(QStringLiteral("takes")).toStringList()](int, const QString &) {
