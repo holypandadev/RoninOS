@@ -45,7 +45,7 @@ for b in "roninos-nvidia 13 nvidia-kernel-open-dkms" "roninos-nvidia-legacy 12 n
     # 580's modules are built from the same file (packages/roninos-modules)
     if [ "$pkg" = roninos-nvidia-legacy ]; then
       read -r url sum v < <(grep "/${kmod}_" "packages/$pkg/mirror.list")
-      sed -i "/^\[files\.roninos-modules\]\$/,/^\]/ { s/^version = .*/version = \"$v\"/; s|^  { url = .*, dest = |  { url = \"$url\", sha256 = \"$sum\", dest = | }" versions.toml
+      sed -i "/^\[files\.roninos-modules\]\$/,/^\]/ { s/^version = .*/version = \"$v\"/; s|^  { url = .*, dest = \(\"fetched/$kmod\.deb\"\)|  { url = \"$url\", sha256 = \"$sum\", dest = \1| }" versions.toml
     fi
     bump "packages/$pkg" "${want%-*}" "Nvidia ${want%-*} driver (was ${have%-*}), built and tested by the daily check."
     echo "- Nvidia ($pkg): ${have%-*} → ${want%-*}" >> out/watch.md

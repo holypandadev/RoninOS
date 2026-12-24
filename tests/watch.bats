@@ -95,7 +95,7 @@ fake_tree() {
   [ "$(git -C "$t" diff -U0 versions.toml | grep -c '^[-+] *[v{]')" -eq 4 ]
   grep -qx 'version = "620.80.01-1"' "$t/versions.toml"
   # the 580 branch has nothing patched, but RoninOS builds its modules from the same file (roninos-modules)
-  printf '\n[files.roninos-modules]\nversion = "580.196.11-1"\nfetch = [\n  { url = "https://x/nvidia-kernel-dkms_580.196.11-1_amd64.deb", sha256 = "%s", dest = "fetched/nvidia-kernel-dkms.deb" },\n]\n' "$(printf 'a%.0s' $(seq 64))" >> "$t/versions.toml"
+  printf '\n[files.roninos-modules]\nversion = "580.196.11-1"\nfetch = [\n  { url = "https://x/nvidia-kernel-dkms_580.196.11-1_amd64.deb", sha256 = "%s", dest = "fetched/nvidia-kernel-dkms.deb" },\n  { url = "https://x/linux-headers-1.deb", sha256 = "%s", dest = "fetched/linux-headers-previous.deb" },\n]\n' "$(printf 'a%.0s' $(seq 64))" "$(printf 'c%.0s' $(seq 64))" >> "$t/versions.toml"
   printf '#!/bin/sh\necho "https://x/nvidia-driver_$2_amd64.deb 00 $2"\necho "https://x/nvidia-kernel-dkms_$2_amd64.deb %s $2"\n' "$(printf 'f%.0s' $(seq 64))" > "$t/tools/nvidia/make-list.sh"
   git -C "$t" add -A; git -C "$t" -c user.name=t -c user.email=t@t commit -qm moved
   run env WATCH_ONLY=nvidia-legacy "$t/tools/watch/update.sh" "$t"
@@ -103,6 +103,8 @@ fake_tree() {
   git -C "$t" diff --quiet -- packages/nvidia-kernel-open-dkms
   [ "$(git -C "$t" diff -U0 versions.toml | grep -c '^[-+] *[v{]')" -eq 4 ]
   grep -qx "  { url = \"https://x/nvidia-kernel-dkms_580.200.02-1_amd64.deb\", sha256 = \"$(printf 'f%.0s' $(seq 64))\", dest = \"fetched/nvidia-kernel-dkms.deb\" }," "$t/versions.toml"
+  # the previous kernel's headers, in the same list, are not the driver's
+  grep -qx "  { url = \"https://x/linux-headers-1.deb\", sha256 = \"$(printf 'c%.0s' $(seq 64))\", dest = \"fetched/linux-headers-previous.deb\" }," "$t/versions.toml"
 }
 
 @test "a driver package that nothing asks for any more stays in the list while Nvidia makes it" {

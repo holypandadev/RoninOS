@@ -95,7 +95,7 @@ PY
 
 # A tree with the kernel's files, a signing key of the test's own, and the downloads of <version> faked
 tree() { # <version>
-  git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch | xargs -0 cp --parents -t "$W"
+  git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch versions.toml | xargs -0 cp --parents -t "$W"
   cp tools/watch/kernel.py "$W/tools/watch/"
   mkdir -p "$W/web" "$W/gpg"; chmod 700 "$W/gpg"
   gpg -q --homedir "$W/gpg" --batch --passphrase '' --quick-gen-key 'test <t@t>' ed25519 sign never 2>/dev/null
@@ -108,7 +108,14 @@ tree() { # <version>
   xz "$W/web/linux-$1.tar"; echo cachy > "$W/web/cachyos-$1-1.tar.gz"
   gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/cachyos-$1-1.tar.gz.asc" "$W/web/cachyos-$1-1.tar.gz"
   printf 'config of 7.4\n' > "$W/web/linux-base-7.4.3-amd64_7.4.3-1_amd64.deb"
-  git -C "$W" init -q; git -C "$W" add kernel tools packages; git -C "$W" -c user.name=t -c user.email=t@t commit -qm base
+  # the published repository, with the kernel people have
+  mkdir -p "$W/repo" "$W/h/DEBIAN"; printf 'Package: linux-headers-7.3.9.1-roninos\nVersion: 1\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' > "$W/h/DEBIAN/control"
+  dpkg-deb -b "$W/h" "$W/repo/linux-headers-7.3.9.1-roninos_1_amd64.deb" >/dev/null
+  sed -i 's/^Package: .*/Package: linux-headers-roninos\nDepends: linux-headers-7.3.9.1-roninos (= 1)/' "$W/h/DEBIAN/control"
+  dpkg-deb -b "$W/h" "$W/repo/linux-headers-roninos_1_amd64.deb" >/dev/null
+  (cd "$W/repo" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release && gpg -q --homedir "$W/gpg" --batch --clearsign -o InRelease Release)
+  gpg --homedir "$W/gpg" --export > "$W/repo.pgp"; export REPO_URL="file://$W/repo" REPO_KEYRING="$W/repo.pgp"
+  git -C "$W" init -q; git -C "$W" add kernel tools packages versions.toml; git -C "$W" -c user.name=t -c user.email=t@t commit -qm base
 }
 move() { # <version>
   (cd "$W" && python3 -I - "$1" "$W/web" <<'PY'
@@ -140,11 +147,21 @@ toml() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/kernel/kerne
   grep -q '^Depends: ${misc:Depends}, linux-headers-7.3.11.1-roninos (= 7.3.11-1)$' "$W/packages/linux-roninos/debian/control"
   [ "$(dpkg-parsechangelog -l "$W/packages/linux-roninos/debian/changelog" -S Version)" = 7.3.11-1 ]
   grep -q "@sha256:$(printf 'e%.0s' $(seq 64))$" "$W/tools/base-image"
+  # the drivers' modules are built for the kernel people had until now too (tools/kernel/previous.sh)
+  grep -q "download/linux-headers-7.3.9.1-roninos_1_amd64.deb\", sha256 = \"$(sha256sum < "$W/repo/linux-headers-7.3.9.1-roninos_1_amd64.deb" | cut -c1-64)\", dest = \"fetched/linux-headers-previous.deb\"" "$W/versions.toml"
   # what push-candidate.sh commits (git commit -a) has the new signatures too
   run git -C "$W" diff --quiet; [ "$status" -eq 1 ]
   git -C "$W" -c user.name=t -c user.email=t@t commit -qam moved
   git -C "$W" ls-files --error-unmatch kernel/signatures/linux-7.3.11.tar.sign kernel/signatures/cachyos-7.3.11-1.tar.gz.asc
   [ "$("$W/tools/kernel/key.sh")" != "$k0" ]
+}
+
+@test "a published repository that does not answer stops no new kernel: the drivers keep the kernel before they had" {
+  tree 7.3.11; export REPO_URL=http://127.0.0.1:9     # nobody listens there
+  run move 7.3.11; echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *"stays as it was pinned"* ]]
+  [ "$(toml linux version)" = 7.3.11 ]
+  git -C "$W" diff --quiet -- versions.toml
 }
 
 @test "a new series takes Debian's config of that series" {

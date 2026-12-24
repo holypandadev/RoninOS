@@ -20,12 +20,7 @@ case $rc:$code in
   *) die "cannot tell which kernel is published: $(cat "$w/err")" ;;
 esac
 [ "$pub" = "$key" ] || { echo "kernel-fetch: the published kernel is ${pub:-none}, this tree's key is $key"; exit 3; }
-curl -sSfL --retry 3 -o "$w/InRelease" "$url/InRelease" || die "cannot download InRelease"
-gpgv --keyring "${REPO_KEYRING:-$root/packages/roninos-archive-keyring/roninos-archive-keyring.pgp}" --output "$w/Release" "$w/InRelease" 2>/dev/null \
-  || die "the repository's InRelease does not verify"
-curl -sSfL --retry 3 -o "$w/Packages" "$url/Packages" || die "cannot download Packages"
-want=$(awk '$3 == "Packages" && NF == 3 {print $1}' <(sed -n '/^SHA256:/,/^[A-Z]/p' "$w/Release"))
-[ "$(sha256sum < "$w/Packages" | cut -c1-64)" = "$want" ] || die "Packages is not the one InRelease lists"
+"$root/tools/kernel/index.sh" "$w" || die "the repository's index cannot be used"
 ver=$(awk -F' = ' '$1=="version"{gsub(/"/,"",$2); print $2; exit}' "$root/kernel/kernel.toml")
 ver=$ver.$(awk -F' = ' '$1=="revision"{print $2; exit}' "$root/kernel/kernel.toml")-roninos   # as its packages are named
 mkdir -p "$out"

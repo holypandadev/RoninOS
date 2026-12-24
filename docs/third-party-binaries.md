@@ -53,7 +53,7 @@ kernel modules (`files.nvidia-kernel-open-dkms`, MIT or GPL-2), with the patches
 that package is NVIDIA's, and its version ends in `+roninos`.
 
 The kernel modules of both Nvidia drivers, of Broadcom's Wi-Fi, of xone and xpadneo (Xbox controllers) and
-of v4l2loopback (the virtual camera) are built here for RoninOS's kernel (`packages/roninos-modules`, `files.roninos-modules`), from
+of v4l2loopback (the virtual camera) are built here for RoninOS's two latest kernels (`packages/roninos-modules`, `files.roninos-modules`), from
 the same `-dkms` packages RoninOS ships, so no PC compiles them. Two of them contain a binary part of the
 driver's maker that nobody else can build: Nvidia 580's and Broadcom's. On another kernel, DKMS builds them
 on the PC, as before.

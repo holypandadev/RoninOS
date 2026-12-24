@@ -8,10 +8,13 @@ repo=${1:?repo dir} dest=${2:?dest dir}
 here=$(cd "$(dirname "$0")/.." && pwd)
 skip=$(cat "$here"/packages/roninos-nvidia*/mirror.list | grep -v '^#' | awk '{print $1}' \
   | sed -e 's|.*/||' -e 's/%2[bB]/+/g' -e 's/%7[eE]/~/g' -e 's/%3[aA]/:/g')   # plain shell: the ISO build container has no python
+# the drivers built for the kernel before the newest (packages/roninos-modules): for PCs that have it
+k=$(grep -om1 'linux-image-[0-9][^ ]*-roninos' "$here/packages/linux-roninos/debian/control"); k=${k#linux-image-}
 mkdir -p "$dest"
 for f in "$repo"/*.deb; do
   b=${f##*/}
   case $b in roninos-nvidia*|nvidia-kernel-open-dkms_*) continue ;; esac
+  case $b in roninos-*-modules-"$k"_*) ;; roninos-*-modules-[0-9]*-roninos_*) continue ;; esac
   case $b in *-dev_*|*-dbgsym_*) continue ;; esac   # to build or debug programs with: nothing in the image asks for them
   grep -qxF "$b" <<<"$skip" && continue
   case $b in

@@ -114,7 +114,7 @@ entry() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/versions.to
   python3 -I - <<'PY'
 import tomllib
 v = tomllib.load(open('versions.toml', 'rb'))
-f, = v['files']['roninos-modules']['fetch']
+f, = [f for f in v['files']['roninos-modules']['fetch'] if f['dest'] == 'fetched/nvidia-kernel-dkms.deb']
 ship, = [l.split() for l in open('packages/roninos-nvidia-legacy/mirror.list') if '/nvidia-kernel-dkms_' in l]
 assert [f['url'], f['sha256'], v['files']['roninos-modules']['version']] == ship, (f, ship)
 PY
