@@ -128,13 +128,14 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -rq 'Hatter' "$home/.config/hypr"
 }
 
-@test "title bars only on windows that do not draw their own (no double bars)" {
+@test "who draws a window's title bar is asked, not listed: only windows that want none and don't say so are (owner 23 Dec)" {
+  # VS Code, not listed under one of its names, showed two; Firefox set to use the system's had none
   setup_home
-  t="$home/.config/hypr/roninos/titlebars.lua"
-  [ -f "$t" ]
-  for app in discord firefox Nautilus Terminal quickshell duxlabs zenity 'roninos.*Hub'; do   # RoninHub draws its own (0.1.5)
-    grep -q "$app" "$t"
+  nobar=$(hyprdump | sed -n 's/^no_bar=//p'); echo "$nobar"
+  for app in quickshell duxlabs zenity 'roninos.*Hub' steam; do
+    grep -q "$app" <<<"$nobar"
   done
+  ! grep -qiE 'firefox|chrom|code|discord|spotify|gnome|github' <<<"$nobar" || false
 }
 
 @test "Zed gets RoninOS's title bar; Steam keeps only its own, which drags it (owner 18 and 19 Dec)" {
