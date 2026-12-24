@@ -360,8 +360,8 @@ SH
     sv=${v%%:*}; at=${v#*:}
     grep -q "btrfs subvolume create \"\$T/@$sv\"" $b
     grep -q "UUID=\$(uuid \"\$root\") $at .*btrfs subvol=@$sv," $b
-    # mounted before unsquashfs, so the files the system ships there land in the subvolume
-    [ "$(grep -n "subvol=@$sv,\$opts\" \"\$root\" \"\$T$at\"" $b | cut -d: -f1)" -lt "$(grep -n '^unsquashfs' $b | cut -d: -f1)" ]
+    # mounted before the first copy, so the files the system ships there land in the subvolume
+    [ "$(grep -n "subvol=@$sv,\$opts\" \"\$root\" \"\$T$at\"" $b | cut -d: -f1)" -lt "$(grep -n ' copy "\$SQUASHFS"' $b | head -n 1 | cut -d: -f1)" ]
   done
   ! grep -q '/var/cache .*subvol' $b || false     # debconf's database lives in /var/cache: it goes back with the system
 }

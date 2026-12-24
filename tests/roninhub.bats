@@ -1693,6 +1693,7 @@ tiny_deb() {
   vendor_deb 1.0 'Recommends: maker-libs\n'
   # only the maker's source has it, known once the app is in
   tiny_deb maker-libs 1 '' "$WORK/v/site/pool/maker-libs_1_amd64.deb"; vendor_publish
+  dpkg -P maker-libs >/dev/null 2>&1 || true      # an earlier test leaves it in
   tiny_deb solo-tool 1 'Conflicts: maker-libs\n' "$WORK/solo.deb"; dpkg -i "$WORK/solo.deb" >/dev/null
   j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
   j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"
@@ -1700,6 +1701,7 @@ tiny_deb() {
   dpkg -s maker-app | grep -q '^Status: install ok installed'
   dpkg -s solo-tool | grep -q '^Status: install ok installed'
   not_installed maker-libs
+  dpkg -P maker-app solo-tool >/dev/null
 }
 
 @test "a maker's .deb with another key, unsigned, changed or unreachable is not installed, and RoninHub says why" {
