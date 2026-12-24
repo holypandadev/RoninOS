@@ -592,20 +592,29 @@ hyprdump() {
   ! grep -rnE 'misc.*focus_on_activate *= *true' "$home/.config/hypr" || false
 }
 
-# leave_with <case> <args...>: runs roninos-leave with pretend apps. Each window is a file "<pid> <class>" in $w;
-# $l/asks has the classes that ask instead of closing, $l/answer what the person presses on the notice.
+# runs roninos-leave with pretend apps: each window is a file "<pid> <class>" in $w. $l/asks has the classes that
+# ask inside their window, $l/dialog those whose question is a window of its own (q<address>), $l/answer what the
+# person presses on the notice, $l/fails how many times in a row Hyprland does not answer.
 leave_setup() {
   command -v jq >/dev/null || { apt-get update -qq; apt-get install -y -qq jq >/dev/null; }
-  l=$(mktemp -d); w=$l/w; mkdir -p "$w" "$l/bin" "$l/run"; : >"$l/asks"; : >"$l/log"
+  l=$(mktemp -d); w=$l/w; mkdir -p "$w" "$l/bin" "$l/run"; : >"$l/asks"; : >"$l/dialog"; : >"$l/log"
   cat >"$l/bin/hyprctl" <<S
 #!/bin/bash
 if [ "\$1" = clients ]; then
-  for f in $w/*; do [ -f "\$f" ] && read -r p c <"\$f" && jq -n --arg a "\${f##*/}" --argjson p "\$p" --arg c "\$c" '{address: \$a, pid: \$p, class: \$c, mapped: true}'; done | jq -s .
+  n=\$(cat $l/fails 2>/dev/null || echo 0)
+  if [ "\$n" -gt 0 ]; then echo \$((n - 1)) >$l/fails; exit 1; fi
+  for f in $w/*; do [ -f "\$f" ] && s=\$(stat -c %.9Y "\$f") && read -r p c <"\$f" && jq -n --arg a "\${f##*/}" --arg s "\$s" --argjson p "\$p" --arg c "\$c" '{address: \$a, stableId: \$s, focusHistoryID: (if (\$c | test("dialog")) then 0 else 1 end), pid: \$p, class: \$c, mapped: true}'; done | jq -s .
   exit
 fi
 echo "\$2" >>$l/log
 a=\$(sed -n 's/.*window\.close.*address:\([a-z0-9]*\).*/\1/p' <<<"\$2")
-[ -z "\$a" ] || [ ! -f "$w/\$a" ] || { read -r p c <"$w/\$a"; grep -qx "\$c" $l/asks || rm -f "$w/\$a"; }
+[ -n "\$a" ] && [ -f "$w/\$a" ] || exit 0
+read -r p c <"$w/\$a"
+if grep -qx "\$c" $l/dialog; then echo "\$p \$c" >"$w/q\$a"
+elif [ "\$c" = restore ]; then echo "\$p mousepad" >"$w/\$a"
+elif [ "\$c" = returns ]; then sleep 0.01; echo "\$p \$c" >"$w/\$a"
+elif [ "\$c" = respawns ]; then sleep 0.01; echo "\$((p + 1)) \$c" >"$w/\$a"
+elif ! grep -qx "\$c" $l/asks; then unlink "$w/\$a"; fi
 S
   cat >"$l/bin/notify-send" <<S
 #!/bin/bash
@@ -617,11 +626,16 @@ S
   printf '#!/bin/bash\necho "$*" >>%s/closed\n' "$l" >"$l/bin/gdbus"
   chmod +x "$l"/bin/*
 }
-leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_PATIENCE=3 timeout 20 bash "$BATS_TEST_DIRNAME/../packages/roninos-session/files/leave" "$@"; }
+leave() {
+  PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" HYPRLAND_INSTANCE_SIGNATURE=x RONINOS_LEAVE_PATIENCE="${patience:-1}" RONINOS_LEAVE_GRACE=1 \
+    RONINOS_LEAVE_LIMIT="${limit:-20}" RONINOS_LEAVE_MUTE="${mute:-10}" timeout 30 bash "$BATS_TEST_DIRNAME/../packages/roninos-session/files/leave" "$@"
+}
+closes() { grep -c "window.close.*address:$1\"" "$l/log" || true; }
 
 @test "leaving closes the open apps first, and not the browser, the shell or RoninHub" {
   leave_setup
   echo "999991 org.gnome.Nautilus" >"$w/a1"
+  echo "999991 org.gnome.Nautilus" >"$w/a6"
   echo "999992 firefox" >"$w/a2"
   echo "999993 dev.duxlabs.shell" >"$w/a3"
   echo "999994 org.roninos.Hub" >"$w/a4"
@@ -630,7 +644,7 @@ leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_P
   [ "$(ls "$w" | tr '\n' ' ')" = "a2 a3 a4 " ]
   [ ! -e "$l/notice" ]
   # nothing open: at once
-  rm -f "$w"/*
+  unlink "$w/a2"; unlink "$w/a3"; unlink "$w/a4"
   run leave poweroff
   [ "$status" -eq 0 ]
 }
@@ -639,6 +653,7 @@ leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_P
   leave_setup
   mkdir -p "$l/.local/share/applications"
   printf '[Desktop Entry]\nName=Writer\nName[es]=Escritor\n' >"$l/.local/share/applications/libreoffice-writer.desktop"
+  printf '[Desktop Entry]\nName=Mousepad\n[Desktop Action p]\nName=Preferences\n' >"$l/.local/share/applications/org.xfce.mousepad.desktop"
   echo "999991 libreoffice-writer" >"$w/a1"
   echo "999995 org.gnome.Loupe" >"$w/a5"
   echo libreoffice-writer >"$l/asks"
@@ -652,27 +667,154 @@ leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_P
   grep -qF 'hl.dsp.focus({ window = "address:a1" })' "$l/log"
   grep -qF 'hl.dsp.window.alter_zorder({ mode = "top", window = "address:a1" })' "$l/log"
   # taken away without an answer: stays
-  : >"$l/answer"; printf '\n' >"$l/answer"
+  printf '\n' >"$l/answer"
   run leave logout
   [ "$status" -eq 1 ]
   echo go >"$l/answer"
   run leave poweroff
   [ "$status" -eq 0 ]
   grep -qx 'go=Power off anyway' "$l/notice"
+  # an app whose window does not carry the whole name of its file
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/asks"
+  run leave poweroff --locked
+  [ "$status" -eq 3 ]
+  [ "$output" = Mousepad ]
 }
 
 @test "saved while leaving waits: the notice goes and leaving goes on by itself" {
   leave_setup
   echo "999991 mousepad" >"$w/a1"
   echo mousepad >"$l/asks"
-  (sleep 2; rm -f "$w/a1") &
+  (sleep 3; unlink "$w/a1") &
   run leave reboot
   [ "$status" -eq 0 ]
   grep -qx 'mousepad is still open' "$l/notice"
   grep -q 'CloseNotification 7' "$l/closed"
 }
 
-@test "from the lock screen the apps still open are said there, and no notice could be shown is no reason to stay" {
+@test "Hyprland not answering is not taken for nothing being open" {
+  # review 24 Dec: one failed answer, at the start or later, and it left with the text unsaved
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/asks"
+  echo stay >"$l/answer"
+  echo 1 >"$l/fails"
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(ls "$w")" = a1 ]
+  : >"$l/answer"
+  (sleep 2; echo 1 >"$l/fails"; sleep 2; [ -e "$w/a1" ] && echo waits >"$l/still"; unlink "$w/a1") &
+  run leave reboot
+  [ "$status" -eq 0 ]
+  [ "$(cat "$l/still")" = waits ]
+  # it never answers: it says so, and the person decides
+  echo 9999 >"$l/fails"; echo "999991 mousepad" >"$w/a1"
+  echo stay >"$l/answer"
+  run leave reboot
+  [ "$status" -eq 1 ]
+  grep -qx "RoninOS can't tell which apps are open" "$l/notice"
+  run leave reboot --locked
+  [ "$status" -eq 3 ]
+  [ -n "$output" ]
+}
+
+@test "Cancel in the app is staying, and its question does not come back" {
+  # review 24 Dec: a question in a window of its own was asked again each time it was answered
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/dialog"
+  (sleep 2; unlink "$w/qa1") &
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(closes a1)" -eq 1 ]
+  [ "$(ls "$w")" = a1 ]
+  grep -q 'CloseNotification 7' "$l/closed"
+}
+
+@test "Cancel is staying also when the question's window has the address of one already closed" {
+  # Hyprland gives a new window the address of a closed one (seen 24 Dec): the second question was taken for the first document
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo "999991 mousepad" >"$w/a2"
+  echo mousepad >"$l/dialog"
+  (sleep 2; unlink "$w/qa1"; unlink "$w/a1"; sleep 1; mv "$w/qa2" "$w/a1"; sleep 2; unlink "$w/a1") &
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(ls "$w")" = a2 ]
+  [ "$(closes a2)" -eq 1 ]
+  # and with no moment between the two: the new window is asked too
+  leave_setup
+  echo "999991 restore" >"$w/a1"
+  echo mousepad >"$l/dialog"
+  echo stay >"$l/answer"
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(closes a1)" -eq 2 ]
+  [ "$(closes qa1)" -eq 0 ]
+}
+
+@test "saving a new document: the window where its name is chosen is left alone" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/dialog"
+  # Save, then the file window of the app (or of the portal, another program), then it closes
+  (sleep 1; unlink "$w/qa1"; sleep 0.3; echo "999997 xdg-desktop-portal-gtk" >"$w/f1"; sleep 3; [ -e "$w/f1" ] && echo there >"$l/still"; unlink "$w/f1"; sleep 0.3; unlink "$w/a1") &
+  run leave reboot
+  [ "$status" -eq 0 ]
+  [ "$(cat "$l/still")" = there ]
+  [ "$(closes a1)" -eq 1 ]
+  [ "$(closes f1)" -eq 0 ]
+  [ "$(closes qa1)" -eq 0 ]
+}
+
+@test "two unsaved documents of one app are asked about one after the other" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo "999991 mousepad" >"$w/a2"
+  echo mousepad >"$l/dialog"
+  (sleep 2; closes a2 >"$l/second"; unlink "$w/qa1"; unlink "$w/a1"; sleep 2; unlink "$w/qa2"; unlink "$w/a2") &
+  run leave reboot
+  [ "$status" -eq 0 ]
+  [ "$(cat "$l/second")" = 0 ]
+  # each one is brought to the front before its question comes: the first was seen over the second's text
+  [ "$(grep -n 'alter_zorder.*address:a2"' "$l/log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'close.*address:a2"' "$l/log" | cut -d: -f1)" ]
+  grep -qF 'hl.dsp.focus({ window = "address:qa1" })' "$l/log"
+  # its own window has the keyboard before its question does: with "Cancel" it went to the app used before
+  [ "$(grep -n 'focus.*address:a1"' "$l/log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'focus.*address:qa1"' "$l/log" | head -n 1 | cut -d: -f1)" ]
+  grep -qF 'hl.dsp.focus({ window = "address:qa2" })' "$l/log"
+  [ "$(closes a1)" -eq 1 ]
+  [ "$(closes a2)" -eq 1 ]
+}
+
+@test "a dialog that was already open is closed before its window, and is not named as another app" {
+  leave_setup
+  mkdir -p "$l/.local/share/applications"
+  printf '[Desktop Entry]\nName=Writer\n' >"$l/.local/share/applications/writer.desktop"
+  echo "999991 writer" >"$w/a1"
+  echo "999991 sodialog" >"$w/a2"
+  printf '%s\n' writer sodialog >"$l/asks"
+  echo stay >"$l/answer"
+  run leave reboot
+  [ "$status" -eq 1 ]
+  [ "$(closes a2)" -eq 1 ]
+  [ "$(closes a1)" -eq 0 ]
+  [ "$(grep -o 'hl.dsp.focus.*' "$l/log" | tail -n 1)" = 'hl.dsp.focus({ window = "address:a2" })' ]
+  grep -qx 'Writer is still open' "$l/notice"
+}
+
+@test "an app opened while leaving waits is asked too" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  printf '%s\n' mousepad writer >"$l/asks"
+  (sleep 2; echo "999998 writer" >"$w/b1"; sleep 1; unlink "$w/a1"; sleep 2; [ -e "$w/b1" ] && echo waits >"$l/still"; unlink "$w/b1") &
+  run leave reboot
+  [ "$status" -eq 0 ]
+  [ "$(cat "$l/still")" = waits ]
+  [ "$(closes b1)" -eq 1 ]
+}
+
+@test "from the lock screen the apps still open are said there, also with another way out waiting" {
   leave_setup
   echo "999991 mousepad" >"$w/a1"
   echo mousepad >"$l/asks"
@@ -680,9 +822,131 @@ leave() { PATH="$l/bin:$PATH" XDG_RUNTIME_DIR="$l/run" HOME="$l" RONINOS_LEAVE_P
   [ "$status" -eq 3 ]
   [ "$output" = mousepad ]
   [ ! -e "$l/notice" ]
-  printf '#!/bin/bash\nexit 1\n' >"$l/bin/notify-send"
+  # review 24 Dec: with RoninHub's restart waiting, powering off did nothing and said nothing
+  (r=0; leave reboot || r=$?; echo "$r" >"$l/first") 3>&- &
+  sleep 2
+  run leave poweroff --locked
+  [ "$status" -eq 3 ]
+  [ "$output" = mousepad ]
+  wait
+  [ "$(cat "$l/first")" = 1 ]
+}
+
+@test "an app that opens its window again each time is said too, and does not hold it for ever" {
+  # review 24 Dec: each window asked put the notice and the limit off
+  for c in returns respawns; do
+    leave_setup
+    echo "999991 $c" >"$w/a1"
+    echo stay >"$l/answer"
+    run leave reboot
+    [ "$status" -eq 1 ]
+    grep -qx "$c is still open" "$l/notice"
+    : >"$l/answer"
+    limit=4 run leave reboot
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "a leaving that cannot say anything waits, and asked again it leaves; it does not wait for ever" {
+  leave_setup
+  echo "999991 mousepad" >"$w/a1"
+  echo mousepad >"$l/asks"
+  limit=3 run leave reboot
+  [ "$status" -eq 1 ]
+  grep -q 'CloseNotification 7' "$l/closed"
+  # the shell gone (it fails at once) or hung (no answer): it left with the text unsaved
+  for n in 'exit 1' 'exec sleep 30'; do
+    printf '#!/bin/bash\n%s\n' "$n" >"$l/bin/notify-send"
+    limit=4 run leave poweroff
+    [ "$status" -eq 1 ]
+    : >"$l/log"
+    (r=0; leave poweroff || r=$?; echo "$r" >"$l/first") 3>&- &
+    sleep 2.5
+    # again at once is not having read it, however many times: the one before goes on, and asks nothing twice
+    for _ in 1 2; do
+      mute=3 run leave poweroff
+      [ "$status" -eq 1 ]
+    done
+    [ "$(closes a1)" = 1 ]
+    # it counts from the first time it could not be shown, not from the last
+    sleep 2.5
+    mute=3 run leave poweroff
+    [ "$status" -eq 0 ]
+    unlink "$w/a1"
+    wait
+    [ "$(cat "$l/first")" = 0 ]
+    echo "999991 mousepad" >"$w/a1"
+  done
+}
+
+@test "with the shell slow, leaving asked twice waits for the notice, and the person decides" {
+  # review 24 Dec: the second time left, with nobody having seen it
+  leave_setup
+  echo mousepad >"$l/asks"
+  sed -i 's/^echo 7$/sleep 3; echo 7/' "$l/bin/notify-send"
+  for a in stay go; do
+    echo "999991 mousepad" >"$w/a1"
+    echo "$a" >"$l/answer"
+    (r=0; leave poweroff || r=$?; echo "$r" >"$l/first") 3>&- &
+    sleep 2
+    run leave poweroff
+    [ "$status" -eq 1 ]
+    run leave poweroff
+    [ "$status" -eq 1 ]
+    wait
+    [ "$(cat "$l/first")" = "$([ "$a" = go ]; echo $?)" ]
+  done
+  # what one that was killed left behind does not count
+  : >"$l/answer"
+  echo 1 >"$l/run/roninos-leave.mute"
+  (r=0; leave poweroff || r=$?; echo "$r" >"$l/first") 3>&- &
+  sleep 2
   run leave poweroff
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  unlink "$w/a1"
+  wait
+}
+
+@test "the power button asks the open apps also when the shell does not answer" {
+  # review 24 Dec: with the shell slow or stopped it turned the PC off at once
+  c=$(sed -n 's/^hl.bind("XF86PowerOff", hl.dsp.exec_cmd("\(.*\)"), { locked = true })$/\1/p' "$BATS_TEST_DIRNAME/../packages/roninos-session/files/home/.config/hypr/hyprland.lua")
+  [ -n "$c" ]
+  d=$(mktemp -d)
+  printf '#!/bin/sh\necho off >>%s/did\n' "$d" >"$d/systemctl"
+  printf '#!/bin/sh\necho "$@" >>%s/did\nexit $(cat %s/rc)\n' "$d" "$d" >"$d/leave"
+  printf '#!/bin/sh\nexec sleep $(cat %s/slow)\n' "$d" >"$d/dms"
+  chmod +x "$d"/{systemctl,leave,dms}
+  c=${c//\/usr\/libexec\/roninos\//$d/}
+  # it answers: the menu, and nothing else
+  echo 0 >"$d/slow"; echo 0 >"$d/rc"
+  PATH="$d:$PATH" sh -c "$c"
+  [ ! -e "$d/did" ]
+  # it does not: the apps are asked, and it turns off only when they let it
+  echo 9 >"$d/slow"; echo 1 >"$d/rc"
+  run env PATH="$d:$PATH" sh -c "$c"
+  [ "$(cat "$d/did")" = poweroff ]
+  echo 0 >"$d/rc"
+  PATH="$d:$PATH" sh -c "$c"
+  [ "$(tail -n 1 "$d/did")" = off ]
+}
+
+@test "the power button opens the power menu, only where Hyprland answers it" {
+  setup_home
+  hyprdump | grep -q 'XF86PowerOff'
+  u="$BATS_TEST_DIRNAME/../packages/roninos-session/files/roninos-power-key.service"
+  # run as systemd runs it: it took the quotes inside away, the check failed and the PC turned off (24 Dec)
+  c=$(sed -n "s/^ExecCondition=\/bin\/sh -c '\(.*\)'\$/\1/p" "$u")
+  [ -n "$c" ]
+  [[ $c != *[\"\\%\$]* ]]
+  d=$(mktemp -d)
+  printf '#!/bin/sh\nprintf "bindl\\n\\tkey: XF86PowerOff\\n"\n' >"$d/hyprctl"
+  chmod +x "$d/hyprctl"
+  PATH="$d:$PATH" sh -c "$c"
+  printf '#!/bin/sh\nprintf "bind\\n\\tkey: X\\n"\n' >"$d/hyprctl"
+  run env PATH="$d:$PATH" sh -c "$c"
+  [ "$status" -ne 0 ]
+  grep -q '^ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key --mode=block ' "$u"
+  grep -qx 'PartOf=graphical-session.target' "$u"
 }
 
 @test "the browsers leaving does not ask are those of the window rule" {

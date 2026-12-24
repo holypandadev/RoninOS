@@ -19,87 +19,207 @@ case $word in
   poweroff) anyway="Power off anyway" ;;
   *) anyway="Log out anyway" ;;
 esac
-PATIENCE=${RONINOS_LEAVE_PATIENCE:-20}   # tenths of a second an app has to close before anything is said
+PATIENCE=${RONINOS_LEAVE_PATIENCE:-2}   # seconds an app has to close before anything is said
+GRACE=${RONINOS_LEAVE_GRACE:-3}         # seconds its window has to go once its question was answered: longer, it was "Cancel"
+MUTE=${RONINOS_LEAVE_MUTE:-10}           # seconds the notice has to be missing before asking again is leaving
+LIMIT=${RONINOS_LEAVE_LIMIT:-180}       # seconds without an answer after which one stays: not a restart out of nowhere later
 
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/roninos-leave.lock"
-flock -n 9 || exit 1   # already leaving
+# Not Hyprland (nothing to ask): leave.
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 0
 
-# Not asked: the shell itself, and browsers. A browser brings its windows and tabs back by itself, but only those
+# One at a time, and the last one asked for wins: the one before stays (1), and its notice goes.
+# While the notice cannot be shown (the shell hung or gone) nobody is told how to leave anyway: asking again is leaving.
+# Not at once: with a slow shell, pressing the power button twice is not having read it. $mute has since when.
+mute=${XDG_RUNTIME_DIR:-/tmp}/roninos-leave.mute
+now() { local t=${EPOCHREALTIME/[.,]/}; echo $((t / 100000)); }   # tenths of a second
+exec 9<>"${XDG_RUNTIME_DIR:-/tmp}/roninos-leave.lock"
+if ! flock -n 9; then
+  if [ -z "$locked" ] && since=$(cat "$mute" 2>/dev/null) && [[ $since =~ ^[0-9]+$ ]]; then
+    [ $(($(now) - since)) -lt $((MUTE * 10)) ] || exit 0
+    exit 1   # the one before goes on, and its question stays
+  fi
+  read -r other <&9
+  [[ ${other:-} =~ ^[0-9]+$ ]] && grep -qaz leave "/proc/$other/cmdline" 2>/dev/null && kill "$other" 2>/dev/null
+  flock -w 5 9 || exit 1
+fi
+echo $$ >"${XDG_RUNTIME_DIR:-/tmp}/roninos-leave.lock"
+rm -f "$mute"   # of one that was killed
+unseen() { [ -e "$mute" ] || now >"$mute"; }
+
+# Not asked: the shell itself, and browsers. A browser saves its windows as it goes and offers them again, but only those
 # open at the end: closed one at a time, the last one alone came back. The same browsers as in windows.lua.
 browsers='firefox|firefox-(esr|beta|devedition|nightly)|org\.mozilla\.firefox|librewolf|io\.gitlab\.librewolf-community|waterfox|net\.waterfox\.waterfox|floorp|one\.ablaze\.floorp|zen|app\.zen_browser\.zen|mullvad-?browser|net\.mullvad\.mullvadbrowser|chromium|chromium-browser|org\.chromium\.chromium|io\.github\.ungoogled_software\.ungoogled_chromium|google-chrome|com\.google\.chrome|brave-browser|com\.brave\.browser|vivaldi|vivaldi-stable|com\.vivaldi\.vivaldi|microsoft-edge|com\.microsoft\.edge|opera|com\.opera\.opera|helium|net\.imput\.helium|org\.gnome\.epiphany|org\.kde\.falkon'
-windows() {   # address, pid and class of each window that is asked
-  timeout 3 hyprctl clients -j 2>/dev/null | jq -r --arg skip "^($browsers|dev\\.duxlabs\\..*|org\\.quickshell.*)\$" --arg keep "$keep" \
-    '.[] | select(.mapped != false and .pid > 0 and (.class | test($skip; "i") | not) and .class != $keep) | [.address, .pid, (if .class == "" then "?" else .class end)] | @tsv' 2>/dev/null
+# id, pid and class of each window that is asked or is a dialog for one, in $list. It fails when Hyprland does not
+# answer: that is not the same as nothing being open.
+# The id is "stableId/address": Hyprland gives a new window the address of a closed one, sometimes at once.
+# The one used last goes first: a dialog that is already open is over its window, and the window does not close before it.
+look() {
+  local json
+  json=$(timeout 2 hyprctl clients -j 2>/dev/null) || return 1
+  list=$(jq -er --arg skip "^($browsers|dev\\.duxlabs\\..*|org\\.quickshell.*)\$" --arg keep "$keep" \
+    'if type != "array" then error else "ok", (sort_by(.focusHistoryID)[] | select(.mapped != false and .pid > 0 and (.class | test($skip; "i") | not) and .class != $keep) | ["\(.stableId // "")/\(.address)", .pid, (if .class == "" then "?" else .class end)] | @tsv) end' <<<"$json" 2>/dev/null) || return 1
+  list=$(tail -n +2 <<<"$list")
 }
-ask() { timeout 3 hyprctl dispatch "hl.dsp.window.close({ window = \"address:$1\" })" >/dev/null 2>&1; }
+act() { timeout 2 hyprctl dispatch "$1" >/dev/null 2>&1; }
+focus() { act "hl.dsp.focus({ window = \"address:${1#*/}\" })"; }
+top() { act "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:${1#*/}\" })"; }
+# to the front first: with two documents open, the question about one was seen over the other
+ask() { asked[$1]=1; top "$1"; act "hl.dsp.window.close({ window = \"address:${1#*/}\" })"; }
 app_name() {   # the name the person knows the app by
   local f d
   for d in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share /usr/local/share /usr/share; do
     f=$d/applications/$1.desktop
+    # "mousepad" is org.xfce.mousepad.desktop
+    [ -f "$f" ] || f=$(find "$d/applications" -maxdepth 1 -iname "*.$1.desktop" 2>/dev/null | head -n 1)
     [ -f "$f" ] || f=$(grep -lisx -- "StartupWMClass=$1" "$d"/applications/*.desktop 2>/dev/null | head -n 1)
     [ -n "$f" ] && [ -f "$f" ] && sed -n '/^\[Desktop Entry\]/,/^\[/s/^Name=//p' "$f" | head -n 1 && return
   done
-  echo "$1"
+  return 1
+}
+names() {   # of the apps still open, once each; a window with a class of its own ("soffice") is not another app
+  local p c n
+  for p in $pids; do
+    n=$(grep "^$p " <<<"$classes" | sort -u | while read -r _ c; do app_name "$c"; done)
+    [ -n "$n" ] || n=$(grep "^$p " <<<"$classes" | head -n 1 | cut -d' ' -f2-)
+    [ -z "$n" ] || echo "$n"
+  done | sort -u | paste -sd, | sed 's/,/, /g'
 }
 
-first=$(windows)
-[ -n "$first" ] || exit 0
-pids=" $(cut -f2 <<<"$first" | sort -u | tr '\n' ' ')"
-left() {   # the windows still open of the apps that were asked; one opened since by another app does not count
-  windows | while IFS=$'\t' read -r a p c; do [[ $pids == *" $p "* ]] && printf '%s\t%s\t%s\n' "$a" "$p" "$c"; done
-}
-while IFS=$'\t' read -r a _; do ask "$a"; done <<<"$first"
-
-out=$(mktemp) said= notice= n=0 before=$(wc -l <<<"$first")
+out=$(mktemp) said= notice= shown=
 unsay() {
   [ -n "$notice" ] || return 0
+  local id
   id=$(head -n 1 "$out" | tr -dc 0-9)
-  [ -z "$id" ] || gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+  [ -z "$id" ] || timeout 3 gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
     --method org.freedesktop.Notifications.CloseNotification "$id" >/dev/null 2>&1
   kill "$notice" 2>/dev/null
   wait "$notice" 2>/dev/null
   notice=
 }
-trap 'unsay; rm -f "$out"' EXIT
+trap 'unsay; rm -f "$out" "$mute"' EXIT
+trap 'exit 1' TERM INT HUP
+say() {   # title, body
+  unsay
+  unseen
+  : >"$out"
+  notify-send -p -w -t 0 -u critical -a RoninOS -i system-shutdown -h boolean:x-roninos-leave:true -A "go=$anyway" -A "stay=Stay" "$1" "$2" >"$out" 2>/dev/null 9>&- &
+  notice=$!
+}
+answered() {   # leaves or stays once the person has answered the notice
+  [ ! -s "$out" ] || rm -f "$mute"   # it has its number: it is on the screen
+  [ -n "$notice" ] && ! kill -0 "$notice" 2>/dev/null || return 0
+  wait "$notice"
+  local rc=$?
+  notice=
+  if [ "$rc" -ne 0 ]; then   # it could not be shown: once more in a moment
+    said= again=$(($(now) + 20))
+    unseen
+    return 0
+  fi
+  [ "$(tail -n 1 "$out")" = go ] && exit 0
+  exit 1
+}
+
+declare -A asked=() first=() dialog=() quiet=()
+pids= all= list= blind= round=0 again=0 progress=$(now)
 while :; do
-  now=$(left)
-  [ -n "$now" ] || break
-  # one window closed and others of its app are open: an app with a question on the screen may not have heard the rest
-  count=$(wc -l <<<"$now")
-  if [ "$count" -lt "$before" ] && [ -n "$said" ]; then
-    while IFS=$'\t' read -r a _; do ask "$a"; done <<<"$now"
-  fi
-  before=$count
-  if [ "$n" -ge "$PATIENCE" ]; then
-    names=$(cut -f3 <<<"$now" | sort -u | while read -r c; do app_name "$c"; done | sort -u | paste -sd, | sed 's/,/, /g')
-    if [ -n "$locked" ]; then echo "$names"; exit 3; fi
-    if [ "$names" != "$said" ]; then
-      unsay
-      # its question may be behind another window, on another desktop or minimized
-      a=$(head -n 1 <<<"$now" | cut -f1)
-      timeout 3 hyprctl dispatch "hl.dsp.focus({ window = \"address:$a\" })" >/dev/null 2>&1
-      timeout 3 hyprctl dispatch "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:$a\" })" >/dev/null 2>&1
-      many=$([[ $names == *", "* ]] && echo are || echo is)
-      : >"$out"
-      notify-send -p -w -t 0 -u critical -a RoninOS -i system-shutdown -h boolean:x-roninos-leave:true -A "go=$anyway" -A "stay=Stay" \
-        "$names $many still open" "Save or close what it asks about and RoninOS goes on by itself. What isn't saved may be lost." >"$out" 2>/dev/null 9>&- &
-      notice=$!
-      said=$names
-    elif [ -n "$notice" ] && ! kill -0 "$notice" 2>/dev/null; then   # answered, or taken away
-      wait "$notice"; rc=$?
-      notice=
-      [ "$rc" -eq 0 ] || exit 0   # it could not be shown at all: leaving must not depend on it
-      [ "$(tail -n 1 "$out")" = go ] && exit 0
-      exit 1
+  t=$(now)
+  if ! look; then
+    [ -n "$blind" ] || blind=$t
+    if [ $((t - blind)) -ge 30 ]; then
+      if [ -n "$locked" ]; then echo "an app"; exit 3; fi
+      [ "$said" = "?" ] || [ "$t" -lt "$again" ] || { say "RoninOS can't tell which apps are open" "Save what you have open before you go on. What isn't saved may be lost."; said="?"; }
+      answered
+      [ $((t - progress)) -lt $((LIMIT * 10)) ] || exit 1
     fi
+    sleep 0.2
+    continue
   fi
-  n=$((n + 1))
+  blind=
+  [ "$said" != "?" ] || { unsay; said=; }
+
+  if [ -z "$pids" ]; then   # the first look: these are the windows to close
+    while IFS=$'\t' read -r a p c; do
+      [ -n "$a" ] && [[ $c != xdg-desktop-portal* ]] || continue
+      first[$a]=$p
+      [[ " $pids " == *" $p "* ]] || pids="$pids $p"
+    done <<<"$list"
+    [ -n "$pids" ] || break
+    round=$((round + 1))
+    all+=$pids
+  fi
+
+  # What is still open, app by app. One window of an app is asked at a time, and never twice: a second window asked
+  # while the first one's question is on the screen may not hear it, and asking again puts back a question that was
+  # answered, or takes away the window where the file's name is chosen.
+  open= classes= front= owner= choosing=
+  while IFS=$'\t' read -r a p c; do [[ $c != xdg-desktop-portal* ]] || choosing=$a; done <<<"$list"
+  for p in $pids; do
+    mine= extra= waits= new=
+    while IFS=$'\t' read -r a q c; do
+      [ "$q" = "$p" ] && [[ $c != xdg-desktop-portal* ]] || continue
+      open=1
+      classes+="$p $c"$'\n'
+      if [ -n "${asked[$a]:-}" ]; then
+        waits=$a
+      elif [ -z "${first[$a]:-}" ]; then
+        extra=$a
+      else
+        mine=${mine:-$a}
+      fi
+    done <<<"$list"
+    if [ -z "$waits" ]; then
+      # the window asked last is gone: the next one, or one the app opened after its own were closed
+      new=$mine
+      [ -n "$new" ] || [ -z "$extra" ] || [ -n "${asked[$extra]:-}" ] || new=$extra
+      if [ -n "$new" ]; then
+        ask "$new"
+        dialog[$p]= quiet[$p]=
+        # only for what was open at first: an app that opens its window again each time put the notice off for ever
+        [ "$round" != 1 ] || [ "$new" != "$mine" ] || progress=$t
+      fi
+    elif [ -n "$extra$choosing" ]; then
+      dialog[$p]=1 quiet[$p]=   # its question is a window of its own, or it is choosing where to save
+    elif [ -n "${dialog[$p]:-}" ]; then
+      # answered, and its window is still there: "Cancel" is staying
+      [ -n "${quiet[$p]:-}" ] || quiet[$p]=$t
+      [ $((t - quiet[$p])) -lt $((GRACE * 10)) ] || exit 1
+    fi
+    [ -n "$front" ] || front=${extra:-$waits} owner=$waits
+  done
+  answered   # "Stay" pressed as the last window went is still staying
+  if [ -z "$open" ]; then
+    [ -n "$list" ] || break
+    pids=   # an app opened while this waited: it is asked too
+    continue
+  fi
+
+  if [ $((t - progress)) -ge $((PATIENCE * 10)) ]; then
+    names=$(names)
+    if [ -n "$locked" ]; then echo "$names"; exit 3; fi
+    if [ -n "$owner" ] && [ "$owner" != "$shown" ]; then
+      # its question may be behind another window, on another desktop or minimized
+      top "$owner"
+      # the window first: once its question is answered, the keyboard goes back to the one that had it before
+      focus "$owner"
+      [ "$front" = "$owner" ] || focus "$front"
+      top "$front"
+      shown=$owner
+    fi
+    if [ "$names" != "$said" ] && [ "$t" -ge "$again" ]; then
+      many=$([[ $names == *", "* ]] && echo are || echo is)
+      say "$names $many still open" "Save or close what it asks about and RoninOS goes on by itself. What isn't saved may be lost."
+      said=$names
+    fi
+    answered
+    [ $((t - progress)) -lt $((LIMIT * 10)) ] || exit 1
+  fi
   sleep 0.1
 done
 # an app can still be writing after its window is gone; one that stays in the tray does not hold this up
 for _ in 1 2 3 4 5; do
   alive=
-  for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+  for p in $all; do kill -0 "$p" 2>/dev/null && alive=1; done
   [ -n "$alive" ] || break
   sleep 0.1
 done

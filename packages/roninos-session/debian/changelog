@@ -8,6 +8,8 @@ roninos-session (0.1.23) trixie; urgency=medium
     a floating one, moving the mouse gave it to the other.
   * A link clicked in an app brings the browser that opens it to the front.
   * The step that asks the open apps to close before the session ends.
+  * The PC's power button opens the power menu instead of turning it off at
+    once. In the login screen it still turns it off.
   * Zed asks what to do with unsaved text when it is closed. Opened again by
     itself after its first use, it had lost it.
 
