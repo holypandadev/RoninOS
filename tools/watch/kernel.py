@@ -184,6 +184,9 @@ def move(tag):
     # the candidate is committed with git commit -a, which leaves out files git does not know
     subprocess.run(["git", "add", "-N", "--", *new], check=True)
     upstream.bump_changelog("linux-roninos", f"{version}-{revision}", f"Linux {version} with CachyOS's changes ({tag}), built and tested by the daily check.")
+    # the drivers are built for the kernel people have until now too; without it their PCs build them (DKMS)
+    if subprocess.run(["tools/kernel/previous.sh"]).returncode:
+        print("the kernel before this one, for the drivers, stays as it was pinned", file=sys.stderr)
     try:
         image = upstream.move_base_image()
     except (OSError, ValueError, KeyError) as err:

@@ -23,7 +23,7 @@ clone() {
     git reset -q --hard HEAD~1
   done
   # nor the tools that only carry the kernel about: it takes almost two hours to build it twice
-  for f in get fetch same key; do
+  for f in get fetch index same key previous; do
     echo "# x" >> "tools/kernel/$f.sh"; git commit -qam "$f"
     [ "$(tools/kernel/key.sh)" = "$k0" ] || { echo "$f.sh changes the key"; false; }
   done
@@ -74,6 +74,56 @@ clone() {
   sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/InRelease"; grep -q '^Date: Thu, 01 Jan 2026' "$r/InRelease"
   run tools/kernel/fetch.sh "$W/out"
   [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]
+}
+
+# A published repository of the test's own, signed: the kernels it carries, the newest first
+published() { # <kernel>...
+  export GNUPGHOME="$W/g"; r="$W/repo"; rm -rf "$r" "$W/p"; mkdir -p "$r"
+  [ -d "$GNUPGHOME" ] || { mkdir -m 700 "$GNUPGHOME"; gpg --batch --quiet --passphrase '' --quick-gen-key "test <t@t>" ed25519 sign never; gpg --export > "$W/key.pgp"; }
+  deb() { mkdir -p "$W/p/$1/DEBIAN"; printf 'Package: %s\nVersion: 1\nArchitecture: amd64\nMaintainer: t <t@t>\n%sDescription: t\n' "$1" "${2:+Depends: $2
+}" > "$W/p/$1/DEBIAN/control"; dpkg-deb -b -Zxz "$W/p/$1" "$r/${1}_1_amd64.deb" >/dev/null; }
+  for v; do deb "linux-headers-$v"; done
+  deb linux-headers-roninos "linux-headers-$1 (= 1)"
+  (cd "$r" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release && gpg --batch --yes --clearsign -o InRelease Release)
+  export REPO_URL="file://$r" REPO_KEYRING="$W/key.pgp"
+}
+pins() { python3 -I -c "import tomllib; [print(f['dest'], f['url'], f['sha256']) for f in tomllib.load(open('versions.toml', 'rb'))['files']['roninos-modules']['fetch']]"; }
+
+@test "the drivers are built for the kernel people have too: a new kernel pins the headers of the published one" {
+  clone; cd "$W/r"
+  k=$(grep -om1 'linux-headers-[0-9][^ ]*-roninos' packages/linux-roninos/debian/control); k=${k#linux-headers-}
+  other=$(pins | grep -v ^fetched/linux-headers-previous.deb)
+  published 7.3.9.1-roninos
+  want="fetched/linux-headers-previous.deb https://github.com/holypandadev/RoninOS/releases/latest/download/linux-headers-7.3.9.1-roninos_1_amd64.deb $(sha256sum < "$r/linux-headers-7.3.9.1-roninos_1_amd64.deb" | cut -c1-64)"
+  # this tree's kernel is new, and what it pins is not the published one
+  run tools/kernel/previous.sh check; echo "$output"
+  [ "$status" -eq 1 ]; [[ $output == *"run tools/kernel/previous.sh"* ]]
+  run tools/kernel/previous.sh; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(pins | grep ^fetched/linux-headers-previous.deb)" = "$want" ]
+  [ "$(pins | grep -v ^fetched/linux-headers-previous.deb)" = "$other" ]
+  run tools/kernel/previous.sh check; [ "$status" -eq 0 ]
+  cp versions.toml "$W/once"; run tools/kernel/previous.sh; [ "$status" -eq 0 ]; cmp versions.toml "$W/once"
+  # no such line yet
+  sed -i '/fetched\/linux-headers-previous\.deb/d' versions.toml
+  run tools/kernel/previous.sh; [ "$status" -eq 0 ]; cmp <(pins | sort) <(printf '%s\n%s\n' "$other" "$want" | sort)
+  # once this tree's kernel is the published one, the one before it stays
+  published "$k"; cp versions.toml "$W/once"
+  run tools/kernel/previous.sh; [ "$status" -eq 0 ]; cmp versions.toml "$W/once"
+  run tools/kernel/previous.sh check; [ "$status" -eq 0 ]
+  # nothing published (a first batch): nothing to pin, no failure
+  run env REPO_URL="file://$W/none" tools/kernel/previous.sh; echo "$output"; [ "$status" -eq 0 ]; cmp versions.toml "$W/once"
+  # an index the key did not sign pins nothing
+  published 7.3.8.1-roninos; sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/InRelease"
+  run tools/kernel/previous.sh; [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]; cmp versions.toml "$W/once"
+}
+
+@test "the kernel before this one, whose drivers are built too, is another kernel" {
+  k=$(grep -om1 'linux-headers-[0-9][^ ]*-roninos' packages/linux-roninos/debian/control)
+  p=$(pins | sed -n 's/^fetched\/linux-headers-previous.deb //p'); echo "$p"
+  [[ $p == https://github.com/holypandadev/RoninOS/releases/latest/download/linux-headers-*-roninos_*_amd64.deb\ * ]]
+  [[ $p != *"/${k}_"* ]]
+  # a pull request is told when its new kernel does not have the published one there
+  grep -q 'tools/kernel/previous.sh check' .github/workflows/ci.yml
 }
 
 @test "two builds of the kernel pass only when they are the same files, and the check says which file differs" {

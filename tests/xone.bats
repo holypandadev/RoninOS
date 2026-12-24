@@ -233,7 +233,7 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
 }
 
 @test "an update with every built driver makes the modules' index once, and the initramfs only if someone put a driver there" {
-  k=$(basename "$(ls "$DEBS"/roninos-xone-modules-*.deb)"); k=${k#roninos-xone-modules-}; k=${k%%_*}
+  k=$(dpkg-deb -f "$DEBS"/linux-headers-roninos_*.deb Depends | grep -o 'linux-headers-[^ ,]*-roninos'); k=${k#linux-headers-}
   mkdir -p "$W/bin" "$W/root" "$W/initramfs-tools"
   # the real packages' scripts, on a folder of this test's
   printf '#!/bin/sh\necho depmod >> %s/log\nsleep 0.1\ncd %s/root/lib/modules/$2 && find updates -name "*.ko.xz" -printf "%%p:\\n" > modules.dep\n' "$W" "$W" > "$W/bin/depmod"
@@ -257,6 +257,80 @@ fetch() { # runs roninos-xone's firmware fetcher against the fake /sys
   rm "$W/root/lib/modules/$k/modules.dep"; run all; [ "$output" = "1 depmod" ]
   # Nvidia's driver loaded early, as some guides say (the names with _ too), and a line that is only a comment
   printf '# xone_dongle\nnvidia_drm modeset=1\n' > "$W/initramfs-tools/modules"; run all; [ "$output" = "1 initramfs" ]
+}
+
+# <deb> as an older version of its driver had it: the -dkms package's source and scripts, or the mark that says
+# which version the built modules are of
+older() {
+  local x c n m v old; x=$(mktemp -d); dpkg-deb -R "$1" "$x"
+  c=$(ls "$x"/usr/src/*/dkms.conf 2>/dev/null || true)
+  if [ -n "$c" ]; then
+    n=$(basename "$(dirname "$c")"); m=$(bash -c '. "$1" >/dev/null 2>&1; echo "$PACKAGE_NAME"' _ "$c"); v=${n#"$m"-}
+    mv "$x/usr/src/$n" "$x/usr/src/$m-0.1"
+    sed -i "s/${v//./\\.}/0.1/g" "$x/usr/src/$m-0.1/dkms.conf" "$x"/DEBIAN/p[or]*[mt]
+  fi
+  for n in "$x"/usr/share/roninos-modules/*/*; do [ ! -f "$n" ] || mv "$n" "$(dirname "$n")/$(basename "$n" | sed 's/-[^-]*$//')-0.1"; done
+  # a version just below the driver's: dkms refuses to be with a very old broadcom-sta-dkms
+  v=$(dpkg-deb -f "$1" Version); case $v in *+k[0-9]*) old=${v%+k*}~old+k${v##*+k} ;; *) old=$v~old ;; esac
+  sed -i -E "/^Breaks:/d; s/^Version: .*/Version: $old/; s/^(Depends: roninos-[a-z0-9-]+-modules-[^ ]*) .*/\\1 (= $old)/" "$x/DEBIAN/control"
+  rm -f "$x/DEBIAN/md5sums"; dpkg-deb -b -Znone "$x" "$2" >/dev/null; rm -rf "$x"
+}
+
+@test "a new version of a driver compiles nothing on a PC that keeps the kernel before: it comes built for both" {
+  rm -f /etc/apt/apt.conf.d/docker-clean; export DEBIAN_FRONTEND=noninteractive
+  k=$(dpkg-deb -f "$DEBS"/linux-headers-roninos_*.deb Depends | grep -o 'linux-headers-[^ ,]*-roninos'); k=${k#linux-headers-}
+  p=$(sed -n 's/^.*\/linux-headers-\([^_]*\)_.*dest = "fetched\/linux-headers-previous.deb".*/\1/p' versions.toml)
+  [ -n "$p" ]; [ "$p" != "$k" ]
+  printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' > /etc/apt/sources.list.d/backports.sources
+  sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+  cp packages/roninos-branding/files/preferences.d/roninos /etc/apt/preferences.d/
+  # nothing of the tests before: one had DKMS build xone here
+  apt-get purge -y -qq 'xone-dkms*' 'roninos-xone*' >/dev/null 2>&1 || true
+  rm -rf /usr/share/roninos-modules /lib/modules/*/updates
+  A=$(mktemp -d) B=$(mktemp -d); chmod 755 "$A" "$B"
+  # the two kernels: no more of them than DKMS looks at to build (the headers' folder)
+  for v in "$p" "$k"; do for t in image headers; do
+    x=$(mktemp -d); mkdir -p "$x/DEBIAN"; [ $t = image ] || mkdir -p "$x/lib/modules/$v/build/include"
+    printf 'Package: linux-%s-%s\nVersion: 1\nArchitecture: amd64\nMaintainer: t <t@t>\nProvides: linux-%s-generic\nDescription: t\n' $t "$v" $t > "$x/DEBIAN/control"
+    dpkg-deb -b "$x" "$A/linux-$t-${v}_1_amd64.deb" >/dev/null; cp "$A/linux-$t-${v}_1_amd64.deb" "$B/"
+  done; done
+  dkmsof() { case $1 in nvidia) echo nvidia-kernel-open-dkms ;; nvidia-legacy) echo nvidia-kernel-dkms ;; broadcom) echo broadcom-sta-dkms ;; *) echo "$1-dkms" ;; esac; }
+  for m in nvidia nvidia-legacy xone xpadneo v4l2loopback broadcom; do
+    for f in "$DEBS/$(dkmsof $m)"_*.deb "$DEBS/roninos-$m-modules"_*.deb "$DEBS/roninos-$m-modules-$k"_*.deb "$DEBS/roninos-$m-modules-$p"_*.deb; do
+      cp "$f" "$B/"; older "$f" "$A/$(dpkg-deb -f "$f" Package)_old_amd64.deb"
+    done
+  done
+  serve() { (cd "$1" && dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null); echo "deb [trusted=yes] file:$1 ./" > /etc/apt/sources.list.d/roninos-test.list; apt-get update -qq; }
+  for set in "nvidia xone xpadneo v4l2loopback broadcom" nvidia-legacy; do
+    # what Nvidia's -dkms package asks for, of its branch, the same in both
+    v=$(dpkg-deb -f "$DEBS/$(dkmsof "${set%% *}")"_*.deb Version); echo "== $set"
+    for n in firmware-nvidia-gsp nvidia-kernel-support nvidia-modprobe; do
+      rm -f "$A/$n"_* "$B/$n"_*; cp "$DEBS/${n}_${v%%.*}".*.deb "$A/"; cp "$DEBS/${n}_${v%%.*}".*.deb "$B/"
+    done
+    serve "$A"
+    want="linux-image-$p linux-headers-$p linux-image-$k linux-headers-$k"
+    for m in $set; do want+=" $(dkmsof $m) roninos-$m-modules roninos-$m-modules-$k roninos-$m-modules-$p"; done
+    run apt-get install -y --allow-downgrades --no-install-recommends $want
+    [ "$status" -eq 0 ] || { echo "$output" | tail -n 40; false; }
+    [ -z "$(dkms status | grep -v ': added$')" ]
+    for m in $set; do for v in "$p" "$k"; do dpkg-query -L "roninos-$m-modules-$v" | grep -q "^/usr/share/roninos-modules/$v/.*-0\.1$"; done; done
+    serve "$B"
+    # one driver's update alone, chosen in RoninHub: the modules for the other kernel come with it
+    first=${set%% *}
+    run apt-get install -s --no-remove --only-upgrade "$(dkmsof "$first")" "roninos-$first-modules"
+    grep -q "^Inst roninos-$first-modules-$p " <<<"$output"
+    run apt-get -y -o Dpkg::Options::=--force-confold --no-remove full-upgrade
+    [ "$status" -eq 0 ] || { echo "$output" | tail -n 60; false; }
+    ! grep -E 'Building module|Cleaning build area' <<<"$output" || false
+    [ -z "$(dkms status | grep -v ': added$')" ]
+    for m in $set; do for v in "$p" "$k"; do
+      new=$(dpkg-deb -f "$DEBS/roninos-$m-modules-$v"_*.deb Version)
+      [ "$(dpkg-query -W -f='${db:Status-Abbrev}${Version}' "roninos-$m-modules-$v")" = "ii $new" ]
+      dpkg --verify "roninos-$m-modules-$v"
+    done; done
+    apt-get purge -y -qq $(for m in $set; do echo "$(dkmsof $m) roninos-$m-modules roninos-$m-modules-$k roninos-$m-modules-$p"; done) \
+      firmware-nvidia-gsp $(dpkg-query -W -f='${Package}\n' nvidia-kernel-support nvidia-modprobe 2>/dev/null) >/dev/null
+  done
 }
 
 @test "Secure Boot refusing the adapter's driver is said with how to turn it off, and leaves no failed service at every start (audit 18 Dec)" {

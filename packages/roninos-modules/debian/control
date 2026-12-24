@@ -10,4 +10,5 @@ Architecture: amd64
 Description: the drivers outside the kernel, built for the RoninOS kernel
  debian/build.sh makes two packages for each driver instead of this one:
  roninos-<driver>-modules-<kernel>, the modules, and roninos-<driver>-modules,
- which always depends on the ones for the newest RoninOS kernel.
+ which always depends on the ones for the newest RoninOS kernel. They are
+ built for the two latest kernels: a PC keeps the one before the newest.

@@ -118,11 +118,13 @@ version = "620.70.10-1"
 list = "packages/roninos-nvidia/mirror.list"
 
 # the drivers outside the kernel, built for it (packages/roninos-modules): 580's modules are built from the
-# file packages/roninos-nvidia-legacy/mirror.list pins (tools/watch/update.sh moves both together)
+# file packages/roninos-nvidia-legacy/mirror.list pins (tools/watch/update.sh moves both together). The headers are
+# the kernel's before the newest one, which PCs keep: built for it too (tools/kernel/previous.sh moves them)
 [files.roninos-modules]
 version = "580.196.11-1"
 fetch = [
   { url = "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nvidia-kernel-dkms_580.196.11-1_amd64.deb", sha256 = "e3cba910f638d7b8b90f713b78d9fd19da9eabdb01b9388f1b2ea966d6cfaf76", dest = "fetched/nvidia-kernel-dkms.deb" },
+  { url = "https://github.com/holypandadev/RoninOS/releases/latest/download/linux-headers-7.3.10.2-roninos_7.3.10-2_amd64.deb", sha256 = "e1dee2c76a02dd257772925d60709f8131cb75641f8cc3a6102fb39be2151ff5", dest = "fetched/linux-headers-previous.deb" },
 ]
 
 # the one package of 620's branch RoninOS changes: its kernel modules' source, with
