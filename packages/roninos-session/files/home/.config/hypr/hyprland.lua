@@ -32,6 +32,8 @@ hl.config({
 		kb_options = os.getenv("XKB_DEFAULT_OPTIONS") or "",
 		numlock_by_default = true,
 		follow_mouse = 0,
+		-- else the mouse still takes the keyboard to the window under it, between a tiled and a floating one
+		float_switch_override_focus = 0,
 		-- dms/input.lua is required later and wins per key
 		touchpad = {
 			tap_to_click = true,
