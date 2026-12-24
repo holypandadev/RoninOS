@@ -230,8 +230,11 @@ first_start() {   # the live system in $W/started, as live-config leaves it: its
     { echo "installed-system: the live system has no account" >&2; return 1; }
   for x in run tmp dev proc; do umount "$W/started/$x"; done
   rm -rf "$W"/started/var/log/live "$W"/started/var/cache/debconf/*-old "$W"/started/etc/{passwd,shadow,group,gshadow,subuid,subgid}- "$W/started/etc/.pwd.lock"
+  umount "$W/started"
+  # mksquashfs gives what is newer than the build's date that date: here too, or the comparison finds them different
+  [ -z "${SOURCE_DATE_EPOCH:-}" ] || find "$W/start" -newermt "@$SOURCE_DATE_EPOCH" -exec touch -hd "@$SOURCE_DATE_EPOCH" {} +
   # to read only from here: the next overlay takes this one's work folder
-  umount "$W/started"; mount -t overlay overlay -o "ro,lowerdir=$W/start:$W/lower" "$W/started"
+  mount -t overlay overlay -o "ro,lowerdir=$W/start:$W/lower" "$W/started"
 }
 
 # ---- the installed system without Nvidia's drivers, as a filesystem -----------------------------
