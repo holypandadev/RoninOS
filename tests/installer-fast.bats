@@ -132,6 +132,16 @@ ask_check() {   # <roninos-install-check to use>
   grep -q '^FAILED The USB stick could not be checked' <<<"$output"
 }
 
+@test "the bar never goes back while the stick is checked: a check cut short, or for other files, starts its own from 0 (24 Dec)" {
+  # the VM's went from 39 back to 0: the check in the background ended and the install's read what was left
+  printf '#!/bin/sh\nfor n in 0 50 97 0 1 60 98 100; do echo "CHECK $n"; done\n' > "$M/again"; chmod +x "$M/again"
+  ask_check "$M/again"
+  [ "$status" -eq 0 ]
+  p=$(grep -oE '^PROGRESS [0-9]+' <<<"$output" | cut -d' ' -f2)
+  [ "$(tail -n 1 <<<"$p")" = 39 ]
+  [ "$p" = "$(sort -n <<<"$p")" ]
+}
+
 @test "only the chosen disk's swap is turned off: the live system's in memory stays (a PC with little of it needs it)" {
   f="$B/roninos-install"
   ! grep -qE '^[^#]*swapoff -a' "$f" || false
