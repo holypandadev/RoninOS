@@ -21,6 +21,9 @@ class TstExtras : public QObject
     QSet<QString> packages;            // installed on this PC
     QStringList brought;               // asked for with a plugin
     bool bringOk = true;
+    QSet<QString> ours;                // brought by RoninHub, as its helper wrote down
+    QStringList takenOut;
+    bool takeOk = true;
     QStringList order;
 
 
@@ -57,6 +60,9 @@ class TstExtras : public QObject
                                      for (const QString &one : p)
                                          packages.insert(one);
                                  done(bringOk);
+                             }, [this] { return ours; }, [this](const QStringList &p, std::function<void(const QStringList &)> done) {
+                                 takenOut << p;
+                                 done(takeOk ? p : QStringList{});
                              }});
     }
 
@@ -69,7 +75,9 @@ private slots:
         packages = {"wl-mirror"};
         brought.clear();
         order.clear();
-        bringOk = true;
+        bringOk = takeOk = true;
+        ours.clear();
+        takenOut.clear();
         cmd = new FakeCommands;
         cmd->outputs["dpkg-query -W -f=${Version} dms"] = "2.2.1+roninos1";
         cmd->outputs["dms ipc call plugins status barClock"] = "loaded\n";
@@ -176,6 +184,43 @@ private slots:
         QCOMPARE(brought, QStringList({"wl-mirror", "wl-mirror"}));
         QVERIFY(order.isEmpty());
         QVERIFY(cmd->calls.contains("dms plugins install barClock"));
+    }
+    // Owner, 23 Dec: what came with a plugin goes with it, never what the person had before it.
+    void what_came_with_a_plugin_goes_with_it()
+    {
+        const auto here = [this](const char *id, const char *more = "") {
+            put(dms("plugins/") + id + "/plugin.json", QByteArray("{\"id\":\"") + id + "\",\"name\":\"One\",\"type\":\"widget\"" + more + "}");
+        };
+        const auto takes = [this] { extras->refresh(); extras->retry(); return one(extras->plugins(), "barClock").value("takes").toStringList(); };
+        QSignalSpy done(extras, &Extras::done);
+        here("barClock");
+        // there before it: RoninHub's helper wrote nothing down
+        QCOMPARE(takes(), QStringList());
+        extras->removePlugin("barClock");
+        QVERIFY(takenOut.isEmpty());
+        QCOMPARE(done.takeLast().at(0).toString(), QStringLiteral("Bar Clock was removed"));
+        // brought by RoninHub, but another plugin here uses it, however it says so
+        ours = {"wl-mirror", "jq"};
+        for (const char *says : {",\"dependencies\":[\"wl-mirror (optional)\"]", ",\"requires\":[\"slurp or wl-mirror\"]"}) {
+            here("mine", says);
+            QCOMPARE(takes(), QStringList());
+        }
+        // nobody else does: it goes, and only it
+        here("mine");
+        QCOMPARE(takes(), QStringList("wl-mirror"));
+        extras->removePlugin("barClock");
+        QCOMPARE(takenOut, QStringList("wl-mirror"));
+        QCOMPARE(done.takeLast().at(0).toString(), QStringLiteral("Bar Clock was removed. Removed with it: wl-mirror"));
+        QCOMPARE(extras->working(), QString());
+        // no password given: the plugin went, the program stays, and it isn't said to be gone
+        takeOk = false;
+        extras->removePlugin("barClock");
+        QCOMPARE(done.takeLast().at(0).toString(), QStringLiteral("Bar Clock was removed"));
+        // the plugin couldn't go: neither does what it uses
+        takenOut.clear();
+        cmd->exitCode = 1;
+        extras->removePlugin("barClock");
+        QVERIFY(takenOut.isEmpty());
     }
     void needs_as_authors_write_them()
     {

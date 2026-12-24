@@ -163,6 +163,11 @@ public:
     // Programs a plugin needs, one after another behind what RoninHub is doing.
     void installPrograms(const QStringList &packages, std::function<void(bool ok)> done);
     QSet<QString> installedPackages() const;
+    // The ones RoninHub installed for plugins that can go: never what was there before, an app of the menu or,
+    // with more people on this PC, anything.
+    QSet<QString> removablePrograms(const QString &passwdFile = QStringLiteral("/etc/passwd"),
+                                    const QString &dpkgInfoDir = QStringLiteral("/var/lib/dpkg/info")) const;
+    void removePrograms(const QStringList &packages, std::function<void(const QStringList &gone)> done, const QStringList &gone = {});
     // An installed Flatpak app's add-ons: readAddons() looks them up in the background, then revision changes.
     Q_INVOKABLE void readAddons(const QString &appId);
     Q_INVOKABLE QVariantList addons(const QString &appId) const;

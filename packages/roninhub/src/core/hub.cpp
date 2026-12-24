@@ -746,6 +746,35 @@ void Hub::installPrograms(const QStringList &packages, std::function<void(bool o
              }, {}, {}, {}, {}});
 }
 
+QSet<QString> Hub::removablePrograms(const QString &passwdFile, const QString &dpkgInfoDir) const
+{
+    const QHash<QString, QStringList> added = m_debs->addedPrograms();
+    if (added.isEmpty() || sharedPc(passwdFile))
+        return {};
+    QSet<QString> out;
+    const QSet<QString> here = installedPackages();
+    for (const ExtraPackage &p : m_extras)
+        if (p.app.isEmpty() && added.contains(p.package) && here.contains(p.package) && !inAppsMenu(p.package, dpkgInfoDir))
+            out.insert(p.package);
+    return out;
+}
+
+void Hub::removePrograms(const QStringList &packages, std::function<void(const QStringList &gone)> done, const QStringList &gone)
+{
+    if (packages.isEmpty()) {
+        refreshInstalled();
+        done(gone);
+        return;
+    }
+    const QString package = packages.first();
+    enqueue({package, [this, package] { return m_debs->remove(package, package); },
+             [this, package, gone, rest = packages.mid(1), done = std::move(done)](bool ok) {
+                 // no password given: that is the answer for the rest too
+                 const bool stop = !ok && m_doneRefusal == QLatin1String("NotAllowed");
+                 removePrograms(stop ? QStringList{} : rest, done, ok ? gone + QStringList{package} : gone);
+             }, {}, {}, {}, {}});
+}
+
 QSet<QString> Hub::installedPackages() const
 {
     const auto all = m_debs->installed();

@@ -855,8 +855,21 @@ private slots:
         QCOMPARE(run("InstallDeb", "gamescope"), QStringLiteral("done"));
         extrasReady("Remv gamescope [3]\\nRemv their-game [1]", {}, dpkgHas({"gamescope", "their-game"}));
         QCOMPARE(run("RemoveDeb", "gamescope"), QStringLiteral("WouldRemove"));
-        // a plugin's program isn't taken out this way
+        // a plugin's program: only one RoninHub brought, never the person's own, nor one something else needs
+        extrasReady("Remv wtype [1]", {}, dpkgHas({"wtype"}));
         QCOMPARE(run("RemoveDeb", "wtype"), QStringLiteral("NotAnApp"));
+        QVERIFY2(!aptLog().contains("remove"), qPrintable(aptLog()));
+        extrasReady("Inst wtype (1 Debian:13 [amd64])");
+        QCOMPARE(run("InstallDeb", "wtype"), QStringLiteral("done"));
+        QCOMPARE(text(state.path() + "/added/wtype"), QStringLiteral("wtype\n"));
+        extrasReady("Remv wtype [1]\\nRemv their-tool [1]", {}, dpkgHas({"wtype", "their-tool"}));
+        QCOMPARE(run("RemoveDeb", "wtype"), QStringLiteral("WouldRemove"));
+        extrasReady("Remv wtype [1]", {}, dpkgHas({"wtype"}));
+        polkit.asked.clear();
+        QCOMPARE(run("RemoveDeb", "wtype"), QStringLiteral("done"));
+        QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.remove-extra 1"});
+        QVERIFY2(aptLog().contains("-y remove -- wtype\n"), qPrintable(aptLog()));
+        QVERIFY(!QFile::exists(state.path() + "/added/wtype"));
         // no list of Debian or RoninOS: nothing to install from
         extrasReady("Inst gamescope (3 Debian:13 [amd64])");
         QFile::remove(state.path() + "/extra-lists/ours.example_InRelease");

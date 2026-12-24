@@ -410,6 +410,14 @@ Item {
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 13
                 }
                 Text {
+                    objectName: "pluginTakes"
+                    textFormat: Text.PlainText
+                    visible: details.plugin.installed === true && (details.plugin.takes || []).length > 0
+                    width: parent.width; wrapMode: Text.WordWrap
+                    text: "Came with it, and goes when you remove it: " + (details.plugin.takes || []).join(", ")
+                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+                }
+                Text {
                     textFormat: Text.PlainText
                     visible: details.plugin.unmaintained === true
                     width: parent.width; wrapMode: Text.WordWrap

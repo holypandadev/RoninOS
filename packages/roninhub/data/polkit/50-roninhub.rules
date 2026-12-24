@@ -7,7 +7,8 @@
 //   programs of its own running as root (nosuid, nodev). What mounts at start asks
 //   (org.roninos.hub.disks).
 // Every other RoninHub action asks for the admin password, and so does any action added later until
-// it is named here: an app from the catalogue (once, kept a few minutes), and every time a
+// it is named here: an app from the catalogue and the programs a removed plugin came with (once, kept a
+// few minutes), and every time a
 // downloaded .deb, removing a RoninOS app, the graphics driver and how you log in (see
 // org.roninos.hub.policy). Everyone else gets polkit's defaults.
 // Flatpak apps install, update and uninstall without a password on purpose, as in GNOME Software

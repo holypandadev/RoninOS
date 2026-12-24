@@ -147,7 +147,7 @@ void writeLines(const QString &path, const QStringList &lines)
 }
 void writeRecord(const QString &package, const QStringList &sources) { writeLines(filesDir() + QLatin1Char('/') + package, sources); }
 
-// What came with an add-on installed from an app's page (gamescope): the packages that weren't there before.
+// What came with an add-on installed from an app's page (gamescope) or for a plugin: the packages that weren't there before.
 QString addedDir() { return stateDir() + QStringLiteral("/added"); }
 QStringList addedWith(const QString &package)
 {
@@ -766,7 +766,7 @@ QString HubService::installExtra(const ExtraPackage &extra)
                 added << p;
         return startJob(trusted + aptInstallArgs(extra.package) + extra.also, AptMode::Install,
                         QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(shown), [extra, added] {
-                            if (!extra.app.isEmpty() && !added.isEmpty())
+                            if (!added.isEmpty())
                                 writeLines(addedDir() + QLatin1Char('/') + extra.package, addedWith(extra.package) + added);
                         });
     });
@@ -774,7 +774,9 @@ QString HubService::installExtra(const ExtraPackage &extra)
 
 QString HubService::removeExtra(const ExtraPackage &extra)
 {
-    return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
+    // a plugin's programs go one after the other: one password for them, kept a few minutes
+    return authorize(extra.app.isEmpty() ? QStringLiteral("org.roninos.hub.remove-extra") : QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
+        const QString shown = extra.name.isEmpty() ? extra.package : extra.name;
         if (Busy())
             return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
         QStringList mine;
@@ -783,7 +785,7 @@ QString HubService::removeExtra(const ExtraPackage &extra)
             if (now.contains(p) && (p == extra.package || extra.also.contains(p)))
                 mine << p;
         if (mine.isEmpty())
-            return reject(QStringLiteral("NotAnApp"), QStringLiteral("RoninHub didn't install %1, so it stays.").arg(extra.name)), QString();
+            return reject(QStringLiteral("NotAnApp"), QStringLiteral("RoninHub didn't install %1, so it stays.").arg(shown)), QString();
         const QStringList remove = QStringList{QStringLiteral("remove"), QStringLiteral("--")} + mine;
         const QString sim = AptRunner::simulate(remove);
         const RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
@@ -795,8 +797,8 @@ QString HubService::removeExtra(const ExtraPackage &extra)
             others.removeAll(p.section(QLatin1Char(':'), 0, 0));
         }
         if (!others.isEmpty())
-            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Removing %1 would also remove %2, so RoninHub won't.").arg(extra.name, nameList(others))), QString();
-        return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove, QStringLiteral("Couldn't remove %1. Try again later.").arg(extra.name),
+            return reject(QStringLiteral("WouldRemove"), QStringLiteral("Removing %1 would also remove %2, so RoninHub won't.").arg(shown, nameList(others))), QString();
+        return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove, QStringLiteral("Couldn't remove %1. Try again later.").arg(shown),
                         [extra] { QFile::remove(addedDir() + QLatin1Char('/') + extra.package); });
     });
 }
@@ -1273,7 +1275,7 @@ QString HubService::RemoveDeb(const QString &name)
     loadCatalog();
     const bool fromFile = QFileInfo::exists(filesDir() + QLatin1Char('/') + name);
     if (!m_catalog.debAppPackages().contains(name) && !fromFile)
-        if (const std::optional<ExtraPackage> extra = extraPackageFor(name); extra && !extra->app.isEmpty())
+        if (const std::optional<ExtraPackage> extra = extraPackageFor(name))
             return removeExtra(*extra);
     // a store app, a .deb installed from a file, or an app RoninOS preinstalls (the helper's own list)
     if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name) && !vendorAppFor(name))
