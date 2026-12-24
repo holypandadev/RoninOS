@@ -191,6 +191,46 @@ ask_check() {   # <roninos-install-check to use>
   grep -q 'cat "$LOG" > "$T/var/log/roninos-install.log"' "$B/roninos-install"
 }
 
+# The kernel can stop halfway when it moves the image's data (no room for the index): what is left mounts,
+# passes "btrfs check" and is 500 MB bigger (24 Dec). shrink itself needs a real btrfs: the ISO's build runs it.
+@test "an image the kernel stopped halfway is written again, and a loose one is shrunk again" {
+  part=$(sed -n '/^make_image() {/,/^}/p' "$BATS_TEST_DIRNAME/../live/installed-system.sh")
+  [ -n "$part" ]
+  # try <what each shrink does: "x" stops halfway, a number is the MiB it leaves empty>...
+  try() {
+    rm -f "$M/calls" "$M/base.img" "$M/other.img"
+    bash -c 'set -Eeuo pipefail; W=$1; part=$2; shift 2; does=("$@"); n=0; other=; empty=
+      write_image() { echo write >> "$W/calls"; truncate -s 24G "$W/base.img"; }
+      shrink() {
+        local d=${does[n]:-x}; n=$((n + 1)); echo "shrink $2" >> "$W/calls"
+        other=/dev/loop99; : > "$W/other.img"
+        if [ "$d" = x ]; then return 1; fi
+        empty=$d; other=; rm "$W/other.img"
+      }
+      declared() { echo $((3600 << 20)); }
+      losetup() { echo "losetup $*" >> "$W/calls"; }
+      drop() { :; }; btrfs() { :; }; loop_mount() { :; }; same() { :; }; umount() { :; }; where_it_is() { :; }
+      eval "$part"; make_image; [ -z "$other" ]; [ ! -e "$W/other.img" ]' _ "$M" "$part" "$@"
+  }
+  run try 211
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$M/calls")" = "write shrink 32 " ]
+  [ "$(stat -c %s "$M/base.img")" = $((3600 << 20)) ]
+  run try x 330   # with more to spare, more is empty
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$M/calls")" = "write shrink 32 losetup -d /dev/loop99 write shrink 160 " ]
+  run try 600 211
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$M/calls")" = "write shrink 32 shrink 32 " ]
+  # stopped in the second turn: the first one's image is gone with it
+  run try 600 x 211
+  echo "$output"; [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$M/calls")" = "write shrink 32 shrink 32 losetup -d /dev/loop99 write shrink 160 " ]
+  run try x x x
+  echo "$output"; [ "$status" -ne 0 ]
+  grep -q "the image does not shrink" <<<"$output"
+}
+
 @test "a ready-made driver is used only when it is whole and on the stick's list" {
   f="$B/roninos-install"
   part=$(sed -n '/^ready=1$/,/^fi$/p' "$f")
