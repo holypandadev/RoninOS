@@ -1103,6 +1103,41 @@ EOL
   ! grep -q '^resize \|^dispatch ' <<<"$f" || false
 }
 
+@test "a window as tall as the free area opens with its title bar below the top bar" {
+  setup_home
+  # an app that remembers its maximized size (Spotify, VM 25 Dec): it fits, so Hyprland only centred it, 15 px
+  # too high for the bar above it, and its buttons were under the panel. Free area here: 1920x1010
+  screen="{ x = 0, y = 0, width = 1920, height = 1080, scale = 1, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  one() { HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = '${3:-spotify}', floating = ${4:-true}, monitor = $screen, at = { x = $1 }, size = { x = $2 } }" hyprdump; }
+  # as big as the free area: 90% of it, centred, as one restored from maximized
+  f=$(one '0, y = 55' '1920, y = 1010'); echo "$f"
+  grep -qx 'resize 1728 909' <<<"$f"
+  grep -qx 'move to 96 120' <<<"$f"
+  # only tall: it keeps its size and goes down
+  f=$(one '460, y = 60' '1000, y = 1000'); echo "$f"
+  ! grep -q '^resize ' <<<"$f" || false
+  grep -qx 'move to 460 70' <<<"$f"
+  # its bar shows already: nothing moves
+  f=$(one '460, y = 70' '1000, y = 980')
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+  # one that opens maximized (1) or full screen (2) already has its place
+  f=$(one '0, y = 70' '1920, y = 1010' spotify 'true, fullscreen = 1')
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+  f=$(one '0, y = 0' '1920, y = 1080' mpv 'true, fullscreen = 2')
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+  # a scaled screen: its free area has decimals (1706.67 x 890), a window has none
+  scaled="{ x = 0, y = 0, width = 2560, height = 1440, scale = 1.5, reserved = { top = 40, bottom = 0, left = 0, right = 0 } }"
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'spotify', floating = true, monitor = $scaled, at = { x = 0, y = 55 }, size = { x = 1706, y = 890 } }" hyprdump); echo "$f"
+  grep -qx 'resize 1535 801' <<<"$f"
+  # a small one placed by its app (a menu of Steam's) stays by the mouse, a game and a tiled one too
+  f=$(one '900, y = 42' '300, y = 400' steam)
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+  f=$(one '0, y = 55' '1000, y = 1000' steam_app_10)
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+  f=$(one '0, y = 55' '1000, y = 1000' spotify false)
+  ! grep -q '^resize \|^dispatch ' <<<"$f" || false
+}
+
 @test "the screen behind the desktop is black, not Hyprland's grey" {
   setup_home
   out=$(hyprdump); echo "$out"

@@ -93,9 +93,11 @@ hl.on("window.open", function(w)
         hl.dispatch(hl.dsp.window.fullscreen({ action = "set", window = w }))
         return
     end
+    -- one that opens maximized or full screen has its place already
+    if (w.fullscreen or 0) ~= 0 then return end
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)
-    local free_w = m.width / scale - (r.left or 0) - (r.right or 0)
-    local free_h = m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR
+    local free_w = math.floor(m.width / scale - (r.left or 0) - (r.right or 0))
+    local free_h = math.floor(m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR)
     -- Hyprland tells every app it is maximized (so GTK draws no borders of its own). Firefox believes
     -- it, saves "maximized" and takes the size it is given, which for a floating window is its
     -- smallest (owner 19 Dec: Firefox opened at 296 pixels). A main window of it (not a dialog) that
@@ -114,7 +116,15 @@ hl.on("window.open", function(w)
         }))
         return
     end
-    if w.size.x <= free_w and w.size.y <= free_h then return end
+    -- One that fits is centred by Hyprland, which does not count the title bar above it: a tall one put its
+    -- buttons under the top bar. An app that remembers its maximized size asks for the whole free area
+    -- (Spotify, VM 25 Dec): it opens at 90% of it, as one restored from maximized does below.
+    if w.size.x <= free_w and w.size.y <= free_h and not (w.size.x >= free_w and w.size.y >= free_h) then
+        if w.size.y > free_h - TITLE_BAR and w.at and w.at.y < top + TITLE_BAR then
+            hl.dispatch(hl.dsp.window.move({ x = w.at.x, y = top + TITLE_BAR, window = w }))
+        end
+        return
+    end
     local width = math.floor(math.min(w.size.x, free_w * 0.9))
     local height = math.floor(math.min(w.size.y, free_h * 0.9))
     hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
@@ -158,8 +168,8 @@ hl.on("window.fullscreen", function(w)
     local m, r = w.monitor, w.monitor.reserved or {}
     local scale = m.scale or 1
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)
-    local free_w = m.width / scale - (r.left or 0) - (r.right or 0)
-    local free_h = m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR
+    local free_w = math.floor(m.width / scale - (r.left or 0) - (r.right or 0))
+    local free_h = math.floor(m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR)
     local width, height = w.size.x, w.size.y
     if width >= free_w and height >= free_h then
         width, height = math.floor(free_w * 0.9), math.floor(free_h * 0.9)
