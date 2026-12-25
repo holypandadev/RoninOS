@@ -150,8 +150,10 @@ PY
   # what ships (packages, the live system, the mirror lists) and the documents that describe the
   # product now; the dated implementation plans are history, and one line says Helium is gone
   # only files git tracks: a local build leaves live/chroot and old file lists behind
+  # the two lists of browsers a person may have installed name it among all the others
   run bash -c "git grep -niE 'helium|net\.imput' -- packages live mirror versions.toml docs \
-    ':!packages/*/tests/*' ':!*/changelog' ':!docs/*-plan.md' ':!docs/*/*-plan.md' | grep -v 'is no longer shipped'"
+    ':!packages/*/tests/*' ':!*/changelog' ':!docs/*-plan.md' ':!docs/*/*-plan.md' | grep -v 'is no longer shipped' \
+    | grep -vE '^packages/roninos-session/files/(leave|home/.config/hypr/roninos/windows.lua):[0-9]+:.*[|]librewolf[|].*[|]helium[|]net|^packages/roninos-session/files/home/.config/hypr/roninos/windows.lua:[0-9]+: *[.][.] \"[|]opera[|].*[|]helium[|]net'"
   echo "$output"
   [ -z "$output" ]
 }
