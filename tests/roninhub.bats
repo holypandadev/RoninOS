@@ -136,6 +136,23 @@ flatpak_setup() {
   [[ "$output" != *org.roninos.TestPlatform* ]]
 }
 
+# Flatpak takes the add-ons away with the app and then looks for them again: that is no failure, and what
+# follows the removal (the runtimes, the app's own files) still happens.
+@test "an app with an add-on is removed with it, and its runtime too" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
+  export ADDON=1
+  flatpak_setup
+  roninhub --cli install org.roninos.TestApp
+  flatpak --user install -y --noninteractive test org.roninos.TestApp.Plugin.extra >/dev/null
+  flatpak --user list --columns=application | grep -qx org.roninos.TestApp.Plugin.extra
+  run roninhub --cli remove org.roninos.TestApp
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run flatpak --user list --columns=application
+  echo "$output"
+  [[ "$output" != *org.roninos.Test* ]]
+}
+
 # An app installed from a file or another source isn't in the catalogue; it still removes.
 @test "a Flatpak app the catalogue doesn't know removes from the command line" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
