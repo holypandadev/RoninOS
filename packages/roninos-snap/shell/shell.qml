@@ -38,11 +38,17 @@ ShellRoot {
     // layouts opened from a maximize button or Super+Z: {monitor, address, x, y}
     property var menu: null
 
+    // a monitor's place and size in layout coordinates. From its screen, which follows a new scale or position at
+    // once: what Hyprland said of it when the session started stays as it was (VM, 25 Dec)
+    function box(m) {
+        const s = Quickshell.screens.find(s => s.name === m.name), o = m.lastIpcObject;
+        return s ? {x: s.x, y: s.y, w: s.width, h: s.height} : {x: o.x, y: o.y, w: o.width / o.scale, h: o.height / o.scale};
+    }
+
     function monitorAt(x, y) {
         for (const m of Hyprland.monitors.values) {
-            const o = m.lastIpcObject;
-            const w = o.width / o.scale, h = o.height / o.scale;
-            if (x >= o.x && x < o.x + w && y >= o.y && y < o.y + h)
+            const b = box(m);
+            if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h)
                 return m;
         }
         return Hyprland.focusedMonitor;
@@ -50,11 +56,8 @@ ShellRoot {
 
     // the part of a monitor windows may use, in layout coordinates
     function workArea(m) {
-        const o = m.lastIpcObject, r = o.reserved || [0, 0, 0, 0]; // left, top, right, bottom
-        return {
-            x: o.x + r[0], y: o.y + r[1],
-            w: o.width / o.scale - r[0] - r[2], h: o.height / o.scale - r[1] - r[3]
-        };
+        const b = box(m), r = m.lastIpcObject.reserved || [0, 0, 0, 0]; // left, top, right, bottom
+        return {x: b.x + r[0], y: b.y + r[1], w: b.w - r[0] - r[2], h: b.h - r[1] - r[3]};
     }
 
     // a layout cell's frame (window plus title bar), in layout coordinates
@@ -76,19 +79,32 @@ ShellRoot {
         return cellRect(z.monitor, z.layout, z.cell);
     }
 
+    // the workspace a monitor shows, as Hyprland's dispatchers name it
+    function workspaceFor(m) {
+        const ws = m.activeWorkspace;
+        return !ws ? "" : ws.id > 0 ? `${ws.id}` : `name:${ws.name}`;
+    }
+
     // move and resize a window so its frame fills r
     function place(address, r, ext) {
         const e = ext || [0, 0, 0, 0];
         const x = r.x + e[3], y = r.y + e[0];
         const w = Math.max(r.w - e[1] - e[3], 100), h = Math.max(r.h - e[0] - e[2], 80);
         const sel = `window = "address:${address}"`;
+        const m = monitorAt(r.x + r.w / 2, r.y + r.h / 2), a = workArea(m), ws = workspaceFor(m);
+        const win = `(hl.get_window("address:${address}") or {})`, nothing = "hl.dsp.no_op()";
+        // Hyprland neither moves nor resizes a maximized window: it is restored first
+        Hyprland.dispatch(`${win}.fullscreen == 1 and hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", ${sel} }) or ${nothing}`);
+        // dropped at the edge between two screens, its middle may be on the other one and Hyprland gives it that
+        // screen's workspace: moving it back by coordinates alone would leave it there (VM, 25 Dec). One on this
+        // screen stays in its workspace, the special one too. Hyprland is asked: what is known here may be late
+        if (ws) Hyprland.dispatch(`((${win}.workspace or {}).monitor or {}).id ~= ${m.id} and hl.dsp.window.move({ workspace = "${ws}", follow = false, ${sel} }) or ${nothing}`);
         Hyprland.dispatch(`hl.dsp.window.resize({ x = ${w}, y = ${h}, ${sel} })`);
         Hyprland.dispatch(`hl.dsp.window.move({ x = ${x}, y = ${y}, ${sel} })`);
         Hyprland.dispatch(`hl.dsp.window.alter_zorder({ mode = "top", ${sel} })`);
         lastPlaced = address;
         // an app with a minimum size bigger than the cell grows around its centre: once it has
         // answered, put its top-left corner back on the cell's (as Windows does)
-        const m = monitorAt(r.x + r.w / 2, r.y + r.h / 2), a = workArea(m);
         pendingFix[address] = {x: x, y: y, right: a.x + a.w - e[1], bottom: a.y + a.h - e[2], left: a.x + e[3], top: a.y + e[0]};
         fixTimer.restart();
     }
@@ -127,9 +143,8 @@ ShellRoot {
 
     // which zone is the pointer in while dragging
     function zoneAt(x, y) {
-        const m = monitorAt(x, y), o = m.lastIpcObject;
-        const w = o.width / o.scale, h = o.height / o.scale;
-        const lx = x - o.x, ly = y - o.y;
+        const m = monitorAt(x, y), b = box(m), w = b.w, h = b.h;
+        const lx = x - b.x, ly = y - b.y;
 
         // over the open layouts flyout: the cell under the pointer
         if (flyoutMonitor === m.name) {
@@ -159,7 +174,7 @@ ShellRoot {
     readonly property int flyoutTop: 48
     readonly property int flyoutWidth: layouts.length * thumbW + (layouts.length - 1) * thumbGap + 2 * flyoutPad
     readonly property int flyoutBottom: flyoutTop + thumbH + 2 * flyoutPad
-    function flyoutLeft(m) { const o = m.lastIpcObject; return Math.round((o.width / o.scale - flyoutWidth) / 2); }
+    function flyoutLeft(m) { return Math.round((box(m).w - flyoutWidth) / 2); }
 
     // the layout cell at monitor point (lx, ly) of a flyout whose top-left is (fx, fy)
     function thumbHit(fx, fy, lx, ly) {
@@ -215,6 +230,21 @@ ShellRoot {
         }
     }
 
+    // Hyprland is asked where the active window is: what is known here is from before it was maximized or moved,
+    // and the layouts opened where the window had been (VM, 25 Dec)
+    Process {
+        id: activeProc
+        command: ["hyprctl", "activewindow", "-j"]
+        stdout: StdioCollector { onStreamFinished: root.menuFor(text) }
+    }
+    function menuFor(answer) {
+        let o = {};
+        try { o = JSON.parse(answer); } catch (e) { return; }
+        const m = Hyprland.monitors.values.find(m => m.id === o.monitor);
+        if (!o.address || !m) return;
+        menu = {monitor: m, address: o.address, x: o.at[0] + o.size[0] / 2, y: o.at[1] + 40, hover: false};
+    }
+
     // the picker closed: the last window placed gets the keyboard (the picker held it until now)
     property string lastPlaced: ""
     // after the overlay lets the keyboard go: Hyprland refuses focus while a layer holds it
@@ -228,8 +258,10 @@ ShellRoot {
         repeat: true
         onTriggered: {
             const t = Hyprland.activeToplevel;
+            // asked for twice before looking: a window that changed screen lost the keyboard, and Quickshell
+            // still has it as the active one
             if (root.picker !== null || root.menu !== null || !root.lastPlaced
-                || (t && "0x" + t.address === root.lastPlaced) || ++tries > 8) {
+                || (tries > 1 && t && "0x" + t.address === root.lastPlaced) || ++tries > 8) {
                 stop();
                 root.lastPlaced = "";
                 return;
@@ -239,12 +271,34 @@ ShellRoot {
     }
     onPickerChanged: focusLastPlaced()
 
+    // The layouts a resting pointer opened answer only inside their own box: the rest of the screen, the button
+    // under the pointer first, works as if they were not there (VM, 25 Dec: the click on maximize only closed
+    // them), and they leave the keyboard to the window. They close a moment after the pointer leaves the button
+    // or the box, and with anything that changes the window or puts another one in front.
+    function takesKeyboard(p, m) { return p !== null || (m !== null && !m.hover); }
+    property bool pointerInMenu: false
+    onMenuChanged: if (menu === null) pointerInMenu = false
+    onPointerInMenuChanged: if (!pointerInMenu) hoverTimer.restart()
+    Timer {
+        id: hoverTimer
+        interval: 300   // enough to go from the button to the box
+        onTriggered: if (root.menu !== null && root.menu.hover && !root.pointerInMenu) root.menu = null
+    }
+    // the box goes under the button, or over it when it does not fit: never on it
+    function menuTop(y, height, screenHeight) { return Math.max(8, y + 18 + height + 8 <= screenHeight ? y + 18 : y - 18 - height); }
+    function endsHover(name, data) {
+        if (menu === null || !menu.hover) return false;
+        if (name === "activewindowv2") return data !== "" && data !== menu.active;   // also sent when its title changes
+        return ["fullscreen", "closewindow", "movewindow", "workspace", "activespecial"].includes(name);
+    }
+
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             if (event.name === "roninossnap") root.handle(event.data);
             // as on Windows: another window opening ends the picker and the menu
             else if (event.name === "openwindow") { root.picker = null; root.menu = null; }
+            else if (root.endsHover(event.name, event.data)) root.menu = null;
         }
     }
 
@@ -274,13 +328,15 @@ ShellRoot {
             if (a[0] === "start") {
                 root.picker = null;
                 root.menu = null;
+                Hyprland.refreshMonitors();   // the space the panel keeps: another look may have changed it
                 root.dragAddress = a[1];
                 root.dragExtents = [+a[2], +a[3], +a[4], +a[5]];
                 root.zone = null;
             } else if (a[0] === "move") {
                 if (root.dragAddress) root.zone = root.zoneAt(+a[1], +a[2]);
             } else if (a[0] === "end") {
-                const z = root.zone;
+                // where it was dropped: the last move may not have been told (VM, 25 Dec: dropped in the corner, not snapped)
+                const z = root.dragAddress ? root.zoneAt(+a[2], +a[3]) : null;
                 root.zone = null;
                 root.flyoutMonitor = null;
                 if (z && z.maximize) { root.place(a[1], root.zoneRect(z), root.dragExtents); root.focusLastPlaced(); }
@@ -290,8 +346,13 @@ ShellRoot {
                 if (root.snapOff()) return;
                 // the pointer rests on a window's maximize button: a[1] address, a[2..3] button centre
                 const m = root.monitorAt(+a[2], +a[3]);
+                Hyprland.refreshMonitors();
                 root.refreshExtents();
-                root.menu = {monitor: m, address: a[1], x: +a[2], y: +a[3], ext: [+a[4], 0, 0, 0], hover: true};
+                root.menu = {monitor: m, address: a[1], x: +a[2], y: +a[3], ext: [+a[4], 0, 0, 0], hover: true,
+                             active: Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""};
+                hoverTimer.stop();
+            } else if (a[0] === "hoverend") {
+                hoverTimer.restart();
             }
     }
 
@@ -300,13 +361,10 @@ ShellRoot {
         target: "snap"
         function layouts(): void {
             if (root.snapOff()) return;
-            const t = Hyprland.activeToplevel;
-            if (!t) return;
             Hyprland.refreshToplevels();
+            Hyprland.refreshMonitors();
             root.refreshExtents();
-            const o = t.lastIpcObject, m = Hyprland.focusedMonitor;
-            const at = o.at || [m.lastIpcObject.x, m.lastIpcObject.y], size = o.size || [0, 0];
-            root.menu = {monitor: m, address: "0x" + t.address, x: at[0] + size[0] / 2, y: at[1] + 40, ext: root.extentsOf(t), hover: false};
+            activeProc.running = true;
         }
         function close(): void { root.picker = null; root.menu = null; }
         // the plugin's events by hand, for tests: qs -p /usr/share/roninos/snap ipc call snap feed "move,10,300"

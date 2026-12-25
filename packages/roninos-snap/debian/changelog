@@ -1,3 +1,25 @@
+roninos-snap (0.2.4) trixie; urgency=medium
+
+  * The layouts that open when the pointer rests on maximize take clicks only
+    inside their own box, and no keyboard: they covered the whole screen, and
+    the click on the button only closed them. They close shortly after the
+    pointer leaves, and a click before they open keeps them closed.
+  * They stay closed when a notice or a menu covers the button.
+  * They open over the button when they do not fit under it: they covered it.
+  * A window snapped at the edge between two screens belongs to the screen it
+    is on. It could stay in a workspace of the other one.
+  * A window goes where it is dropped. A fast drag to an edge or a corner
+    could end just before it and leave the window there.
+  * Super+Z opens them on the window as it is now, not where it was before.
+  * A maximized window can be placed: it is restored first. It did nothing.
+  * A window keeps the keyboard when it changes screen.
+  * It follows a screen's new scale, place and panel at once. It used the
+    sizes from when the session started.
+  * Built against Hyprland 0.57.2+ds-1~roninos13+4: it depends on that exact
+    build.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 04:00:00 -0400
+
 roninos-snap (0.2.3) trixie; urgency=medium
 
   * Built against Hyprland 0.57.2+ds-1~roninos13+4: it depends on that exact
