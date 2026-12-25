@@ -462,7 +462,7 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /etc/apt/sources.list.d/theirs.list /etc/apt/sources.list.d/fake.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib breaker solo-tool maker-app >/dev/null 2>&1 || true
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib chain-extra breaker solo-tool maker-app >/dev/null 2>&1 || true
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
   rm -f /etc/apt/apt.conf.d/99loose /usr/share/roninhub/keys/maker.pgp
   cp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
@@ -1411,6 +1411,70 @@ chain_deb() {
   [ ! -e /var/lib/roninhub/staged-command ]
 }
 
+# As on Debian (owner 25 Dec): what a new version starts to recommend comes with it, in the list, in the download
+# and at the restart alike. What the old one recommended and isn't there was left out: it doesn't come now. And where
+# apt would take a program away for it, the updates go in without it: they were refused, all of them.
+@test "an update that starts recommending something brings it, and one that would remove a program for it goes in alone" {
+  rm -f /etc/apt/apt.conf.d/docker-clean /etc/apt/apt.conf.d/00recommends
+  helper_setup
+  mkdir -p "$WORK/stub" "$WORK/power"
+  printf '#!/bin/sh\necho "systemctl $*" >> %s/stub.log\n' "$WORK" > "$WORK/stub/systemctl"; chmod 755 "$WORK/stub/systemctl"
+  restart_installs() {
+    ln -sfn /var/lib/roninhub "$WORK/system-update"
+    PATH=$WORK/stub:$PATH RONINHUB_SYSTEM_UPDATE=$WORK/system-update RONINHUB_POWER_DIR=$WORK/power /usr/libexec/roninhub-offline-update
+    [ "$(cat /var/lib/roninhub/offline-result)" = ok ]
+  }
+  chain_deb "$WORK/debs" chain-app 1.0 "" "Recommends: chain-extra"; chain_deb "$WORK/debs" chain-extra 1.0
+  chain_deb "$WORK/debs" chain-lib 1.0; chain_deb "$WORK/debs" solo-tool 1.0; chain_deb "$WORK/debs" breaker 1.0 "" "Conflicts: solo-tool"
+  APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-1 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-get install -y -qq --no-install-recommends chain-app solo-tool >/dev/null
+  # the whole batch, then the update chosen by name: the same must happen with both
+  n=1
+  for how in "0" "1 chain-app"; do
+    rm "$WORK"/debs/chain-app_*.deb
+    chain_deb "$WORK/debs" chain-app 1.$n "" "Recommends: chain-extra, chain-lib, no-such-package"
+    APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-1$n >/dev/null
+    j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+    hub ListUpgrades > "$WORK/listed"; cat "$WORK/listed"
+    grep -q "\"chain-app\" \"[0-9.]*\" \"1.$n\"" "$WORK/listed"
+    grep -qP '"chain-lib" "" "1.0" [1-9][0-9]*' "$WORK/listed"
+    ! grep -q chain-extra "$WORK/listed" || false
+    j=$(hub DownloadUpgrades as $how | jobid); [[ $(wait_job "$j") == "true "* ]]
+    [ "$(sort /var/lib/roninhub/staged)" = "$(printf 'chain-app 1.%s\nchain-lib 1.0' $n)" ]
+    # what the restart needs free counts both
+    [ "$(cat /var/lib/roninhub/staged-size)" = "$(cat "$WORK"/debs/chain-app_1.${n}_all.deb "$WORK"/debs/chain-lib_1.0_all.deb | wc -c)" ]
+    restart_installs
+    dpkg -s chain-app | grep -qx "Version: 1.$n"
+    dpkg -s chain-lib | grep -q '^Status: install ok installed$'
+    apt-mark showauto chain-lib | grep -qx chain-lib
+    not_installed chain-extra
+    # as it was before this version, for the next round: with what the first one recommended, and nothing downloaded
+    rm "$WORK"/debs/chain-app_*.deb; chain_deb "$WORK/debs" chain-app 1.$n "" "Recommends: chain-extra"; dpkg -i "$WORK"/debs/chain-app_*.deb >/dev/null; dpkg --purge chain-lib >/dev/null; apt-get clean
+    n=$((n+1))
+  done
+  # breaker can't live with solo-tool: apt itself would take solo-tool away
+  for how in "0" "1 chain-app"; do
+    rm "$WORK"/debs/chain-app_*.deb
+    chain_deb "$WORK/debs" chain-app 1.$n "" "Recommends: breaker"
+    APT_PUBLISH="local:$SITE" tools/publish-apt.sh "$WORK/debs" batch-20261214-1$n >/dev/null
+    j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+    apt-get -s -o Dir::Etc::SourceParts=/etc/apt/sources.list.d full-upgrade | grep -q '^Remv solo-tool'
+    hub ListUpgrades > "$WORK/listed"; cat "$WORK/listed"
+    grep -q "\"chain-app\" \"[0-9.]*\" \"1.$n\"" "$WORK/listed"
+    ! grep -qE 'breaker|solo-tool' "$WORK/listed" || false
+    j=$(hub DownloadUpgrades as $how | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+    [ "$(cat /var/lib/roninhub/staged)" = "chain-app 1.$n" ]
+    restart_installs
+    dpkg -s chain-app | grep -qx "Version: 1.$n"
+    dpkg -s solo-tool | grep -q '^Status: install ok installed$'
+    not_installed breaker
+    # nothing recommended is remembered as a new wish: the same package without it, for the next round
+    rm "$WORK"/debs/chain-app_*.deb; chain_deb "$WORK/debs" chain-app 1.$n; dpkg -i "$WORK"/debs/chain-app_*.deb >/dev/null
+    n=$((n+1))
+  done
+}
+
 # breaker 1.1 conflicts with solo-tool: choosing it alone is refused, naming what it would remove,
 # and nothing is staged; the whole batch is refused the same way; the other updates still go alone.
 @test "a chosen update that would remove a program is refused by name, and the rest still go" {
@@ -1558,7 +1622,7 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
 # Owner, 23 Dec: Steam from Discover installs Valve's own .deb with one click.
 @test "a maker's own .deb installs from its signed source, updates from it, and leaves nothing behind when removed" {
   helper_setup; vendor_repo
-  # RoninOS's apt takes no recommended packages; without them, Steam opened a terminal asking for its libraries
+  # whatever apt's own setting says; without them, Steam opened a terminal asking for its libraries
   echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/00recommends
   vendor_deb 1.0 'Recommends: app-dummy, maker-libs, no-such-package\nProvides: maker-devices\nConflicts: maker-devices\nReplaces: maker-devices\n'
   # it takes the place of a package already there, as Valve's Steam does with steam-devices

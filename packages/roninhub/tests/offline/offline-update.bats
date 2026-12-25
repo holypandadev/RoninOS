@@ -171,7 +171,7 @@ records() { mkdir -p "$T/dpkg/updates"; printf 'Package: a\nStatus: %s\nVersion:
     run "$R"
     [ "$status" -eq 0 ]
     grep -qx 'dpkg --configure -a' "$LOG" || { echo "nothing done for: $st"; false; }
-    grep -qx 'apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove -f install' "$LOG"
+    grep -qx 'apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove --no-install-recommends -f install' "$LOG"
   done
 }
 

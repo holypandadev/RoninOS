@@ -765,7 +765,7 @@ private slots:
         QVERIFY2(!ok->isError(), qPrintable(ok->error().message()));
         QCOMPARE(polkit.asked.size(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
-        QVERIFY2(aptLog().contains("-y install --no-remove -- wtype\n"), qPrintable(aptLog()));
+        QVERIFY2(aptLog().contains("-y install --no-remove --install-recommends -- wtype\n"), qPrintable(aptLog()));
         // on the list, but something would go for it
         extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])\\nRemv firefox [140]");
         const auto removes = askFor("InstallDeb", "wtype");
@@ -779,6 +779,49 @@ private slots:
         QCOMPARE(askFor("InstallDeb", "gamescope")->error().message(), QStringLiteral("gamescope is already installed."));
         QVERIFY(polkit.asked.isEmpty());
         QVERIFY2(aptLog().isEmpty(), qPrintable(aptLog()));
+        extrasDone();
+    }
+
+    // As on Debian, an app comes with what it recommends (owner 25 Dec); but that never stops it: neither when
+    // it can't live with what is there, nor when it can't be downloaded.
+    void what_an_app_recommends_never_stops_it()
+    {
+        const auto apt = [this](const QByteArray &cases) {
+            extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])");
+            QFile script(state.path() + "/apt-get");
+            QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            script.write("#!/bin/sh\necho \"$*\" >> " + QFile::encodeName(state.path() + "/apt.log") + "\ncase \"$*\" in\n" + cases + "esac\nexit 0\n");
+            script.close();
+            QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            qputenv("RONINHUB_APT_GET", QFile::encodeName(script.fileName()));
+        };
+        const auto install = [this](QString *message) {
+            QSignalSpy finished(service, &HubService::Finished);
+            const auto w = askFor("InstallDeb", "wtype");
+            if (w->isError())
+                return *message = w->error().name(), false;
+            QTest::qWaitFor([&] { return finished.size() == 1; }, 10000);
+            return finished.size() == 1 && (*message = finished.first().at(2).toString(), finished.first().at(1).toBool());
+        };
+        QString message;
+        const QString with = "-y install --no-remove --install-recommends -- wtype\n", alone = "-y install --no-remove --no-install-recommends -- wtype\n";
+        // with it something would go, or apt can't work it out: the app alone, and the person knows
+        for (const char *problem : {"echo 'Remv firefox [140]'", "exit 100"}) {
+            apt("-s*--install-recommends*) " + QByteArray(problem) + ";;\n");
+            QVERIFY2(install(&message), qPrintable(message));
+            QVERIFY2(message.contains("wtype is installed, without some extra software it recommends"), qPrintable(message));
+            QVERIFY2(aptLog().contains(alone) && !aptLog().contains(with), qPrintable(aptLog()));
+        }
+        // it can't be downloaded: the app alone after it, in the same job, and the person knows
+        apt("-s*) ;;\n*--install-recommends*) echo 'E: Failed to fetch http://x/extra.deb  404  Not Found'; exit 100;;\n");
+        QVERIFY2(install(&message), qPrintable(message));
+        QVERIFY2(aptLog().contains(with) && aptLog().indexOf(alone) > aptLog().indexOf(with), qPrintable(aptLog()));
+        QVERIFY2(message.contains("wtype is installed, but some extra software it recommends"), qPrintable(message));
+        // the app itself can't: it fails, having tried both
+        apt("-s*) ;;\n*) echo 'E: Failed to fetch http://x/wtype.deb  404  Not Found'; exit 100;;\n");
+        QVERIFY(!install(&message));
+        QVERIFY2(message.contains("Couldn't install wtype"), qPrintable(message));
+        QCOMPARE(aptLog().count(" install --no-remove "), 2);
         extrasDone();
     }
 
@@ -834,7 +877,7 @@ private slots:
             return finished.size() == 1 && finished.first().at(1).toBool() ? QStringLiteral("done") : QStringLiteral("failed");
         };
         QCOMPARE(run("InstallDeb", "vkbasalt"), QStringLiteral("done"));
-        QVERIFY2(aptLog().contains("-y install --no-remove -- vkbasalt vkbasalt:i386\n"), qPrintable(aptLog()));
+        QVERIFY2(aptLog().contains("-y install --no-remove --install-recommends -- vkbasalt vkbasalt:i386\n"), qPrintable(aptLog()));
         for (const QString &line : aptLog().split('\n', Qt::SkipEmptyParts))
             QVERIFY2(line.contains("Dir::State::lists=" + trusted + "/"), qPrintable(line));
         QCOMPARE(QDir(trusted).entryList(QDir::Files), QStringList({"ours.example_InRelease", "ours.example_Packages"}));
@@ -962,7 +1005,7 @@ private slots:
         QCOMPARE(plan.value().at(0).name, QStringLiteral("libfoo1"));
         QCOMPARE(plan.value().at(0).to, QStringLiteral("2.0"));
         const QString log = text(state.path() + "/apt.log");
-        QVERIFY2(log.contains(QRegularExpression("^-s -q .*--no-remove install --only-upgrade foo$", QRegularExpression::MultilineOption)), qPrintable(log));
+        QVERIFY2(log.contains(QRegularExpression("^-s -q .*install --only-upgrade foo$", QRegularExpression::MultilineOption)), qPrintable(log));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }
@@ -1011,7 +1054,7 @@ private slots:
         QCOMPARE(plan.value().size(), 1);
         QCOMPARE(plan.value().at(0).name, QStringLiteral("libfoo1:i386"));
         const QString log = text(state.path() + "/apt.log");
-        QVERIFY2(log.contains(QRegularExpression("--no-remove install --only-upgrade libfoo1:i386$", QRegularExpression::MultilineOption)), qPrintable(log));
+        QVERIFY2(log.contains(QRegularExpression("install --only-upgrade libfoo1:i386$", QRegularExpression::MultilineOption)), qPrintable(log));
         qunsetenv("RONINHUB_APT_GET");
         qunsetenv("RONINHUB_APT_LISTS");
     }
@@ -1087,7 +1130,7 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
-    // With --no-remove apt only says it can't; asked again without it, apt shows what the choice would
+    // With --no-remove apt only says it can't; asked without it, apt shows what the choice would
     // remove. That is said by name, never "choose all" (the whole batch would remove it too).
     void plan_names_what_a_choice_would_remove()
     {

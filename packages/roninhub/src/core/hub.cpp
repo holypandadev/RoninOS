@@ -1344,7 +1344,12 @@ void Hub::applyUpdates(const UpdateLists &lists)
                    : QString();
     // a list that could not be read is not an empty one: what was known stays
     if (lists.systemError.isEmpty())
-        m_upgrades = lists.system;
+    {
+        m_upgrades.clear();
+        m_newWithThem.clear();
+        for (const auto &u : lists.system)
+            (u.from.isEmpty() ? m_newWithThem : m_upgrades) << u;
+    }
     m_systemUpgrades = int(m_upgrades.size());
     m_systemStaged = m_debs->staged();
     m_appImageUpdates = lists.appImages;
@@ -1614,7 +1619,22 @@ qint64 Hub::updateSize() const
     qint64 total = 0;
     for (const auto &r : m_updates->rows())
         total += r.size;
+    if (updateRowsIn(QStringLiteral("system")) > 0)
+        for (const auto &u : m_newWithThem)
+            total += u.size;
     return total;
+}
+
+// The packages new to the system that come with its updates, in a sentence; none, no sentence.
+QString Hub::updatesBring() const
+{
+    if (m_newWithThem.isEmpty())
+        return QString();
+    QStringList names;
+    for (const auto &u : m_newWithThem.mid(0, 3))
+        names << u.name;
+    const qsizetype more = m_newWithThem.size() - names.size();
+    return QStringLiteral("These also bring what they need or recommend: %1%2.").arg(names.join(QStringLiteral(", ")), more > 0 ? QStringLiteral(" and %1 more").arg(more) : QString());
 }
 
 // Apps one by one (each row shows its own progress), the sweep when every app was chosen, AppImages,

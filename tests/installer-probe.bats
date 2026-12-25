@@ -371,6 +371,8 @@ EOS
     [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c 'SourceList=/tmp/roninos-nvidia.list .* install ' "$CALLS")" ]
     # dpkg doesn't wait for the disk after each file; the install does it once, at its end
     [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c -- '--force-unsafe-io .* install ' "$CALLS")" ]
+    # apt in the new system takes recommended packages; the stick's copy was made without them
+    [ "$(grep -c ' install ' "$CALLS")" -eq "$(grep -c -- '--no-install-recommends .* install ' "$CALLS")" ]
     grep -qx 'sync' "$(dirname "$s")/roninos-install"
     ! grep -q '^dkms' "$CALLS" || false
     [ ! -e "$T/tmp/roninos-nvidia.list" ]

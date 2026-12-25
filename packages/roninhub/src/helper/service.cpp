@@ -214,7 +214,28 @@ void addSizes(QList<UpgradeInfo> &list, const QStringList &aptArgs)
 // (--only-upgrade) and never a removal.
 QStringList chosenCommand(const QStringList &packages)
 {
-    return QStringList{QStringLiteral("--no-remove")} + batchOptions() + QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
+    return QStringList{QStringLiteral("install"), QStringLiteral("--only-upgrade")} + packages;
+}
+
+// How an update goes in: apt's options, and what apt says it would do.
+struct UpdatePlan {
+    QStringList options;
+    QString simulation;
+    int rc = 0;
+    bool good() const { return rc == 0 && simulatedRemovals(simulation).isEmpty(); }
+};
+// As on Debian, a new version brings what it starts to recommend; but apt takes a program away to make room for it, and
+// that would hold every update back. Then the update goes in without anything it only recommends. The options are kept
+// with the download (staged-options): the list, its size, the download and the restart do the same.
+UpdatePlan planFor(const QStringList &command)
+{
+    UpdatePlan p{batchOptions(), {}, 0};
+    p.simulation = AptRunner::simulate(p.options + command, &p.rc);
+    if (p.good())
+        return p;
+    UpdatePlan alone{p.options + QStringList{QStringLiteral("-o"), QStringLiteral("APT::Install-Recommends=false")}, {}, 0};
+    alone.simulation = AptRunner::simulate(alone.options + command, &alone.rc);
+    return alone.good() ? alone : p;
 }
 
 // What `package` stands for (its Provides) that the other packages going with it depend on.
@@ -388,7 +409,7 @@ DebFile prepareDeb(int fd, quint64 n)
     run(QStringLiteral("/usr/bin/dpkg-deb"), {QStringLiteral("--contents"), copy}, &rc, -1);  // only whether its files read
     if (rc != 0)  // a download cut short: its header still reads, its files don't
         return refused(QStringLiteral("InvalidFile"), QStringLiteral("This file is damaged or incomplete. Download it again."));
-    // With what its maker recommends, which RoninOS's apt leaves out: without it Steam opened a terminal
+    // With what its maker recommends, whatever apt's setting says: without it Steam opened a terminal
     // asking to install libraries (owner, 23 Dec: every app installs by itself). Where that can't be, or
     // would take something away, the app alone.
     FileInstall plan = planInstall(copy, fields, true);
@@ -741,6 +762,15 @@ std::optional<ExtraPackage> HubService::extraPackageFor(const QString &name) con
     return std::nullopt;
 }
 
+static QString leftOut(const QString &package);
+// Whether `names` go in with all they recommend, as on Debian, and nothing goes for it.
+static bool takesRecommended(const QStringList &options, const QStringList &names)
+{
+    int rc = 0;
+    const QString sim = AptRunner::simulate(options + QStringList{QStringLiteral("install"), QStringLiteral("--install-recommends"), QStringLiteral("--")} + names, &rc);
+    return rc == 0 && simulatedRemovals(sim).isEmpty();
+}
+
 QString HubService::installExtra(const ExtraPackage &extra)
 {
     return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
@@ -755,7 +785,10 @@ QString HubService::installExtra(const ExtraPackage &extra)
         const QStringList trusted{QStringLiteral("-o"), QStringLiteral("Dir::State::lists=") + lists + QLatin1Char('/'),
                                   QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="), QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")};
         int rc = 0;
-        const QStringList removed = simulatedRemovals(AptRunner::simulate(trusted + QStringList{QStringLiteral("install"), QStringLiteral("--"), extra.package} + extra.also, &rc));
+        const QStringList names = QStringList{extra.package} + extra.also;
+        const bool recommended = takesRecommended(trusted, names);
+        const QStringList removed = simulatedRemovals(AptRunner::simulate(trusted + QStringList{QStringLiteral("install"),
+            recommended ? QStringLiteral("--install-recommends") : QStringLiteral("--no-install-recommends"), QStringLiteral("--")} + names, &rc));
         if (!removed.isEmpty())
             return reject(QStringLiteral("WouldRemove"), QStringLiteral("Installing %1 would remove %2, so RoninHub won't.").arg(shown, nameList(removed))), QString();
         if (rc != 0)
@@ -763,14 +796,15 @@ QString HubService::installExtra(const ExtraPackage &extra)
         // what the person had stays theirs: Remove takes only what came now
         QStringList added;
         const QSet<QString> before = installedByArch(statusFile());
-        for (const QString &p : QStringList{extra.package} + extra.also)
+        for (const QString &p : names)
             if (!before.contains(p))
                 added << p;
-        return startJob(trusted + aptInstallArgs(extra.package) + extra.also, AptMode::Install,
-                        QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(shown), [extra, added] {
-                            if (!added.isEmpty())
-                                writeLines(addedDir() + QLatin1Char('/') + extra.package, addedWith(extra.package) + added);
-                        });
+        const QString id = beginJob();
+        installNamed(id, trusted, names, recommended, shown, [extra, added] {
+            if (!added.isEmpty())
+                writeLines(addedDir() + QLatin1Char('/') + extra.package, addedWith(extra.package) + added);
+        }, recommended ? QString() : leftOut(shown));
+        return id;
     });
 }
 
@@ -848,8 +882,11 @@ QString HubService::InstallDeb(const QString &name)
         return reject(QStringLiteral("OtherSource"), QStringLiteral("Another app source (%1) offers %2 in the same version as RoninOS, so RoninHub "
                                                                     "can't be sure where it would come from. Remove that source to install it here.")
                                                          .arg(candidate.otherSource, appName(name))), QString();
-    return startJob(aptInstallArgs(name + QLatin1Char('=') + candidate.version), AptMode::Install,
-                    QStringLiteral("Couldn't install %1. Check your internet connection and try again.").arg(appName(name)));
+    const QStringList names{name + QLatin1Char('=') + candidate.version};
+    const bool recommended = takesRecommended({}, names);
+    const QString id = beginJob();
+    installNamed(id, {}, names, recommended, appName(name), {}, recommended ? QString() : leftOut(appName(name)));
+    return id;
     });
 }
 
@@ -939,6 +976,26 @@ static QString leftOut(const QString &package)
                           "what you already have.").arg(package);
 }
 
+// Installs packages of the system's sources and ends the job. What they only recommend, when it can't be
+// downloaded, doesn't stop them: once more without it, in the same job.
+void HubService::installNamed(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
+                              const std::function<void()> &after, const QString &note)
+{
+    runJob(id, options + aptInstallArgs(names, recommended), AptMode::Install, [=, this](bool ok, const QString &output) {
+        if (!ok && recommended && !m_stop && downloadFailed(output)) {
+            // apt's process is still finishing: go on from the event loop
+            QTimer::singleShot(0, this, [=, this] { installNamed(id, options, names, false, shown, after, onlyPartly(shown)); });
+            return;
+        }
+        if (!ok)
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+        if (ok && after)
+            after();
+        const QString why = downloadGoneFromServer(output) ? kPackagesChanged : QStringLiteral("Check your internet connection and try again.");
+        finishJob(id, ok, !ok ? QStringLiteral("Couldn't install %1. ").arg(shown) + why : note);
+    });
+}
+
 // Installs a checked .deb, which fills the job's progress from where it is, and ends the job.
 void HubService::installPrepared(const QString &id, const DebFile &file, const QString &failure, bool partly)
 {
@@ -1024,7 +1081,9 @@ void HubService::completeFromItsSources(const QString &id, const QString &packag
                     installed << (f.at(2).contains(QLatin1String(":all=")) ? f.at(1) : f.at(2));
             QStringList more = rc == 0 ? simulatedVersions(sim, package) : QStringList{};
             more.removeIf([&installed](const QString &p) { return installed.contains(p); });
-            const QStringList install = QStringList{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--mark-auto"), QStringLiteral("--")} + more;
+            // all of it is in `more` already
+            const QStringList install = QStringList{QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--no-install-recommends"),
+                                                    QStringLiteral("--mark-auto"), QStringLiteral("--")} + more;
             if (more.isEmpty())
                 return done(rc != 0 ? leftOut(package) : partly ? onlyPartly(package) : QString());
             AptRunner::simulate(install, &rc);
@@ -1443,26 +1502,21 @@ QList<UpgradeInfo> HubService::PlanUpgrades(const QStringList &packages)
     return {};
 }
 
-bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out)
+bool HubService::plan(const QStringList &packages, QList<UpgradeInfo> *out, QStringList *options)
 {
     if (packages.isEmpty())
         return reject(QStringLiteral("InvalidName"), QStringLiteral("No update was chosen.")), false;
     if (const QString problem = chosenUpdatesProblem(packages); !problem.isEmpty())
         return reject(QStringLiteral("InvalidName"), problem), false;
-    int rc = 0;
-    const QString sim = AptRunner::simulate(chosenCommand(packages), &rc);
-    if (rc == 0 && !simulatedRemovals(sim).isEmpty())
-        return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(simulatedRemovals(sim))), false;
-    if (rc != 0) {
-        // --no-remove only makes apt say it can't; asked without it, apt shows what would go.
-        QStringList command = chosenCommand(packages);
-        command.removeAll(QStringLiteral("--no-remove"));
-        const QStringList removed = simulatedRemovals(AptRunner::simulate(command));
-        if (!removed.isEmpty())
-            return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), false;
+    // asked without --no-remove, apt shows what would go; what is done has it
+    const UpdatePlan found = planFor(chosenCommand(packages));
+    if (const QStringList removed = simulatedRemovals(found.simulation); !removed.isEmpty())
+        return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), false;
+    if (found.rc != 0)
         return reject(QStringLiteral("CantSplit"), QStringLiteral("These system updates can't be installed without the others. Choose all system updates, or none.")), false;
-    }
-    *out = installsIn(sim);
+    *out = installsIn(found.simulation);
+    if (options)
+        *options = found.options;
     return true;
 }
 
@@ -1474,18 +1528,16 @@ QList<UpgradeInfo> HubService::upgrades(bool *ok)
     const QString stamp = upgradesStamp(listsDir(), statusFile());
     if (stamp == m_upgradesStamp)
         return m_upgrades;
-    int simExit = 0;
-    const QString sim = AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}, &simExit);
-    if (simExit != 0) {   // apt could not answer: keep nothing, so the next question asks again
+    const QStringList command{QStringLiteral("full-upgrade")};
+    const UpdatePlan found = planFor(command);
+    if (found.rc != 0) {   // apt could not answer: keep nothing, so the next question asks again
         m_upgradesStamp.clear();
         *ok = false;
         return {};
     }
-    QList<UpgradeInfo> out;
-    for (const auto &u : installsIn(sim))
-        if (!u.from.isEmpty())   // the rows are upgrades; new packages come with them
-            out << u;
-    addSizes(out, batchOptions() + QStringList{QStringLiteral("full-upgrade")});
+    // the packages new to the system that come with the upgrades too, with no version in `from`
+    QList<UpgradeInfo> out = installsIn(found.simulation);
+    addSizes(out, found.options + command);
     m_upgradesStamp = stamp;
     m_upgrades = out;
     return out;
@@ -1504,24 +1556,23 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     // so does a source that makes the whole upgrade fail; each is said plainly in Updates.
     QHash<QString, QString> skipped = readSkipped();
     const QHash<QString, QStringList> records = fileRecords();
-    int rc = 0;
-    QString sim = AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}, &rc);
+    const QStringList everything{QStringLiteral("full-upgrade")};
+    UpdatePlan whole = planFor(everything);
     bool changed = false;
-    for (const QString &pkg : keptBack(sim))
+    for (const QString &pkg : keptBack(whole.simulation))
         for (const QString &file : records.value(pkg))
             if (!skipped.contains(file)) {
                 skipped.insert(file, conflictReason);
                 changed = true;
             }
-    if (rc != 0) {
+    if (whole.rc != 0) {
         for (const QString &file : sourceFiles()) {
             if (skipped.contains(file) || !isExternalSourceFile(QFileInfo(file).fileName()))
                 continue;
             QHash<QString, QString> trial = skipped;
             trial.insert(file, conflictReason);
             writeSkipped(trial);
-            AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}, &rc);
-            if (rc == 0) {
+            if (planFor(everything).rc == 0) {
                 skipped = trial;
                 changed = true;
                 break;
@@ -1529,33 +1580,33 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
         }
     }
     writeSkipped(skipped);
-    if (changed)
+    if (changed) {
         m_upgradesStamp.clear();
+        whole = planFor(everything);
+    }
     // The restart installs upgrades only: a batch that would remove a program is never staged.
     // (A choice of updates is checked the same way by plan() below.)
     if (packages.isEmpty()) {
-        const QStringList removed = simulatedRemovals(AptRunner::simulate(batchOptions() + QStringList{QStringLiteral("full-upgrade")}));
+        const QStringList removed = simulatedRemovals(whole.simulation);
         if (!removed.isEmpty())
             return reject(QStringLiteral("WouldRemove"), wouldRemoveMessage(removed)), QString();
     }
     // The whole batch, or only the chosen updates and what apt says they need.
     QList<UpgradeInfo> batch;
-    QStringList command;
+    QStringList command, options;
     if (packages.isEmpty()) {
         bool checked = false;
         batch = upgrades(&checked);
         if (!checked)
             return reject(QStringLiteral("CheckFailed"), QStringLiteral("Updates couldn't be checked right now. Try again in a moment.")), QString();
-        command = {QStringLiteral("--no-remove")};
-        command += batchOptions();
-        command << QStringLiteral("full-upgrade");
+        options = whole.options;
+        command = everything;
     } else {
-        if (!plan(packages, &batch))
+        if (!plan(packages, &batch, &options))
             return QString();
         command = chosenCommand(packages);
-        addSizes(batch, command);
+        addSizes(batch, options + command);
     }
-    const QStringList options = batchOptions();
     const QString mode = packages.isEmpty() ? QStringLiteral("full-upgrade") : QStringLiteral("install");
     // the sources the batch is planned with, copied now (the files the links name), and moved in
     // place once the download is done: a copy that fails (a full disk) would leave the restart
@@ -1573,7 +1624,7 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
             return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready. Make some space on the disk, then try again.")), QString();
         }
     }
-    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d")} + command, AptMode::DownloadOnly,
+    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + command, AptMode::DownloadOnly,
                     QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options, mode, parts, newSources] {
         // What roninhub-offline-update installs at the restart: the batch, its download size, the
         // apt options, and the package lists as they are now, so a refresh can't change the batch.

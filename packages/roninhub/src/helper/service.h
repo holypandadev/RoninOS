@@ -94,7 +94,7 @@ signals:
 private:
     QList<UpgradeInfo> upgrades(bool *ok);
     // false: rejected (the error is sent) because a name is not a package or apt can't do it alone.
-    bool plan(const QStringList &packages, QList<UpgradeInfo> *out);
+    bool plan(const QStringList &packages, QList<UpgradeInfo> *out, QStringList *options = nullptr);
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now);
     bool reject(const QString &error, const QString &message);
@@ -105,6 +105,8 @@ private:
     QString m_driverJobPackage;   // the driver package the running driver job installs
     std::optional<ExtraPackage> extraPackageFor(const QString &name) const;
     QString installExtra(const ExtraPackage &extra);
+    void installNamed(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
+                      const std::function<void()> &after = {}, const QString &note = {});
     QString removeExtra(const ExtraPackage &extra);
     QString m_extraPackagesFile = QLatin1String(kExtraPackagesFile);
     QString startJob(const QStringList &args, AptMode mode, const QString &failure, std::function<void()> after = {},

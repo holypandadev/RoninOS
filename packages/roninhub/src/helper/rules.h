@@ -70,8 +70,9 @@ bool nvidiaModulesBuilt(const QString &modulesDir, const QString &runningKernel 
 // module build failed), not because something couldn't be downloaded.
 bool nvidiaBuildFailed(const QString &aptOutput);
 
-// apt-get arguments for installing a RoninOS app; never removes anything to make room.
-QStringList aptInstallArgs(const QString &name);
+// apt-get arguments for installing apps from the system's sources, with what they recommend or without,
+// whatever apt's own setting says; never removes anything to make room.
+QStringList aptInstallArgs(const QStringList &names, bool recommended);
 
 // Job ids: unique across helper restarts (the helper exits when idle).
 QString helperInstance();
