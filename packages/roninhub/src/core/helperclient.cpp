@@ -25,7 +25,6 @@ namespace {
 const QString service = QStringLiteral("org.roninos.Hub1");
 const QString path = QStringLiteral("/org/roninos/Hub1");
 const QString iface = QStringLiteral("org.roninos.Hub1");
-constexpr qint64 kLongestWait = 10 * 60 * 1000;   // then it says that RoninHub is busy
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 } // namespace
 
@@ -64,7 +63,7 @@ Job *HelperClient::call(const QString &method, const QVariantList &args, IfBusy 
         job->finish(false, QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
         return job;
     }
-    ask(job, method, args, ifBusy == IfBusy::Wait ? QDateTime::currentMSecsSinceEpoch() + kLongestWait : 0);
+    ask(job, method, args, ifBusy == IfBusy::Wait ? QDateTime::currentMSecsSinceEpoch() + m_longestWait : 0);
     return job;
 }
 
