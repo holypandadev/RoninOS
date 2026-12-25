@@ -44,11 +44,14 @@ public:
 private slots:
     void onProgress(const QString &job, int percent, const QString &phase);
     void onFinished(const QString &job, bool ok, const QString &message);
+    void onCancellable(const QString &job, bool can);
 
 private:
     Job *call(const QString &method, const QVariantList &args);
     void helperGone();
+    void setCancellable(Job *job, const QString &id, bool can);
     QDBusConnection m_bus;
     QHash<QString, Job *> m_jobs;
     QHash<QString, QPair<bool, QString>> m_early;  // Finished seen before the call's reply
+    QSet<QString> m_earlyCancellable;              // and Cancellable
 };

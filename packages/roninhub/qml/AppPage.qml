@@ -124,7 +124,7 @@ Flickable {
                         width: 140
                         onClicked: Hub.install(root.appId, root.kind)
                     }
-                    // with the platform it runs on, when this PC hasn't got it yet
+                    // with the platform it runs on, when this PC hasn't got it yet; about: its languages and codecs aren't counted
                     Text {
                         objectName: "downloadSize"
                         textFormat: Text.PlainText
@@ -132,7 +132,7 @@ Flickable {
                         anchors.right: parent.right
                         width: 140
                         horizontalAlignment: Text.AlignHCenter
-                        text: Theme.size(root.details.download || 0) + " download"
+                        text: "About " + Theme.size(root.details.download || 0) + " download"
                         color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
                     }
                     Row {

@@ -133,12 +133,15 @@ struct FakeFirmware : IFirmware {
     QList<FirmwareUpdate> list;
     bool readable = true, restart = false;
     std::atomic<int> reads{0}, refreshes{0};
+    std::atomic<bool> slow{false};   // reading it takes until this is false again
     QStringList calls;
     QList<Job *> jobs;
     QList<FirmwareUpdate> updates(bool refresh, bool *ok) override
     {
         ++reads;
         refreshes += refresh;
+        while (slow)
+            QThread::msleep(5);
         *ok = readable;
         return readable ? list : QList<FirmwareUpdate>{};
     }

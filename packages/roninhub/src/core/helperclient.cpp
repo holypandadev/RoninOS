@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QPointer>
 #include <QProcess>
 
 #include <QDBusReply>
@@ -33,6 +34,7 @@ HelperClient::HelperClient(const QDBusConnection &bus, QObject *parent) : QObjec
     registerUpgradeInfo();
     m_bus.connect(service, path, iface, QStringLiteral("Progress"), this, SLOT(onProgress(QString, int, QString)));
     m_bus.connect(service, path, iface, QStringLiteral("Finished"), this, SLOT(onFinished(QString, bool, QString)));
+    m_bus.connect(service, path, iface, QStringLiteral("Cancellable"), this, SLOT(onCancellable(QString, bool)));
     // A helper that crashes or restarts mid-job never sends Finished; fail its jobs instead of waiting forever.
     auto *watcher = new QDBusServiceWatcher(service, m_bus, QDBusServiceWatcher::WatchForUnregistration, this);
     connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, &HelperClient::helperGone);
@@ -42,6 +44,7 @@ void HelperClient::helperGone()
 {
     const auto jobs = std::exchange(m_jobs, {});
     m_early.clear();
+    m_earlyCancellable.clear();
     for (Job *j : jobs)
         j->finish(false, QStringLiteral("RoninHub's helper stopped. Try again."));
 }
@@ -79,6 +82,8 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
             return;
         }
         m_jobs.insert(reply.value(), job);
+        if (m_earlyCancellable.remove(reply.value()))
+            setCancellable(job, reply.value(), true);
     });
     return job;
 }
@@ -261,8 +266,39 @@ void HelperClient::onProgress(const QString &job, int percent, const QString &ph
 
 void HelperClient::onFinished(const QString &job, bool ok, const QString &message)
 {
+    m_earlyCancellable.remove(job);
     if (Job *j = m_jobs.take(job))
         j->finish(ok, message);
     else
         m_early.insert(job, {ok, message});
+}
+
+// The helper says when a job can be cancelled (while it only downloads) and when it no longer can.
+void HelperClient::onCancellable(const QString &job, bool can)
+{
+    if (Job *j = m_jobs.value(job))
+        setCancellable(j, job, can);
+    else if (can)
+        m_earlyCancellable.insert(job);
+    else
+        m_earlyCancellable.remove(job);
+}
+
+void HelperClient::setCancellable(Job *job, const QString &id, bool can)
+{
+    if (!can) {
+        job->setCancelHandler({});
+        return;
+    }
+    job->setCancelHandler([this, id, job = QPointer<Job>(job)] {
+        QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("Cancel"));
+        msg << id;
+        auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(msg), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [job](QDBusPendingCallWatcher *w) {
+            const QDBusPendingReply<bool> reply = *w;
+            w->deleteLater();
+            if (job && (reply.isError() || !reply.value()))
+                job->refuseCancel();
+        });
+    }, true);
 }

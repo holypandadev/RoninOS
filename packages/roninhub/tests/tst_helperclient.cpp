@@ -12,7 +12,18 @@ class FakeHelper : public QObject
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.roninos.Hub1")
 public slots:
-    Q_SCRIPTABLE QString InstallDeb(const QString &) { return QStringLiteral("job-7"); }
+    Q_SCRIPTABLE QString InstallDeb(const QString &)
+    {
+        if (cancellable)
+            emit Cancellable(QStringLiteral("job-7"), true);   // before the answer, as the helper does
+        return QStringLiteral("job-7");
+    }
+    Q_SCRIPTABLE bool Cancel(const QString &job) { asked << job; return stops; }
+signals:
+    Q_SCRIPTABLE void Cancellable(const QString &job, bool can);
+public:
+    bool cancellable = false, stops = true;
+    QStringList asked;
 };
 
 // Runs on a private session bus (dbus-run-session), never the system bus.
@@ -40,6 +51,33 @@ private slots:
         QCOMPARE(done.at(0).at(0).toBool(), false);
         QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("RoninHub's helper stopped. Try again."));
         QDBusConnection::disconnectFromBus("fake-helper");
+    }
+    void a_job_is_cancelled_while_the_helper_says_so()
+    {
+        QDBusConnection service = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-helper-2");
+        FakeHelper fake;
+        fake.cancellable = true;
+        QVERIFY(service.registerObject("/org/roninos/Hub1", &fake, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals));
+        QVERIFY(service.registerService("org.roninos.Hub1"));
+        {
+            HelperClient client(QDBusConnection::sessionBus());
+            Job *job = client.install("helium", "Helium");
+            QSignalSpy refused(job, &Job::cancelRefused);
+            QVERIFY(!job->canCancel());
+            QTRY_VERIFY(job->canCancel());
+            QVERIFY(!job->stopsAtOnce());   // the helper ends it, in its own time
+            job->cancel();
+            QTRY_COMPARE(fake.asked, QStringList{"job-7"});
+            QTest::qWait(200);
+            QCOMPARE(refused.size(), 0);
+            fake.stops = false;   // dpkg has begun
+            job->cancel();
+            QTRY_COMPARE(refused.size(), 1);
+            emit fake.Cancellable("job-7", false);
+            QTRY_VERIFY(!job->canCancel());
+        }
+        QVERIFY(service.unregisterService("org.roninos.Hub1"));
+        QDBusConnection::disconnectFromBus("fake-helper-2");
     }
     void a_bus_that_cannot_be_reached_fails_the_job_at_once()
     {

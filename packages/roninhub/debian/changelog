@@ -12,7 +12,7 @@ roninhub (0.1.35) trixie; urgency=medium
     is installed, the update goes in without it.
   * An app's page says who publishes it, what it can do on the PC and how much
     there is to download, before installing it. Its licence reads as words.
-  * An install can be cancelled.
+  * An install can be cancelled; a .deb, while it downloads.
   * Removing an app can also delete its settings and files. They go to the
     trash, and only when chosen.
   * Updates say what is new in each app, and what a new version can do that
@@ -24,7 +24,7 @@ roninhub (0.1.35) trixie; urgency=medium
   * An app with an add-on (VLC and its plugins) is removed without a false
     "Couldn't remove", and what it leaves is cleared as with any other.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 17:36:03 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 18:04:27 -0400
 
 roninhub (0.1.34) trixie; urgency=medium
 

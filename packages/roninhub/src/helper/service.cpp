@@ -722,8 +722,31 @@ QString HubService::beginJob()
     m_current = id;
     m_progressFrom = 0;
     m_progressTo = 100;
+    m_canCancel = m_cancelled = false;
     m_idle.stop();
     return id;
+}
+
+void HubService::setCancellable(const QString &id, bool can)
+{
+    if (m_canCancel == can)
+        return;
+    m_canCancel = can;
+    emit Cancellable(id, can);
+    toOwner(m_jobs.value(id), QStringLiteral("Cancellable"), {id, can});
+}
+
+// Only what `apt-get --download-only`, `download` or an `update` apart is doing: cutting those off leaves dpkg and
+// apt as they were. Once an install runs it is refused: dpkg cut off halfway leaves packages half installed.
+bool HubService::Cancel(const QString &job)
+{
+    touch();
+    const HelperJob j = m_jobs.value(job);
+    if (!m_canCancel || job != m_current || !calledFromDBus() || message().service() != j.owner || connection().name() != j.bus)
+        return false;
+    m_cancelled = true;   // between two of its runs too: the next one doesn't start
+    m_apt.cancel();
+    return true;
 }
 
 void HubService::runJob(const QString &id, const QStringList &args, AptMode mode, std::function<void(bool, const QString &)> done, const QString &dir)
@@ -743,6 +766,7 @@ void HubService::finishJob(const QString &id, bool ok, const QString &message)
     j.message = message;
     m_current.clear();
     m_currentDownloadOnly = false;
+    m_canCancel = m_cancelled = false;
     sendFinished(id);
     touch();
 }
@@ -915,12 +939,13 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
             return;
         }
     }
+    setCancellable(id, true);
     m_progressFrom = haveLists ? 5 : 0;
     m_progressTo = haveLists ? 50 : 5;
     const QStringList args{QStringLiteral("-c"), dir + QStringLiteral("/apt.conf")};
     runJob(id, args + (haveLists ? QStringList{QStringLiteral("download"), app.package} : QStringList{QStringLiteral("update")}),
            AptMode::DownloadOnly, [this, id, app, haveLists](bool ok, const QString &output) {
-        if (!ok) {
+        if (!ok && !m_cancelled) {
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
             QDir(vendorDir()).removeRecursively();
             finishJob(id, false, vendorFailure(output, app));
@@ -928,10 +953,11 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
         }
         // apt's process is still finishing: go on from the event loop
         QTimer::singleShot(0, this, [this, id, app, haveLists] {
-            if (m_stop) {   // nothing has been installed yet
+            if (m_stop || m_cancelled) {   // nothing has been installed yet
                 QDir(vendorDir()).removeRecursively();
-                finishJob(id, false, QStringLiteral("The PC is shutting down."));
+                finishJob(id, false, m_cancelled ? QString() : QStringLiteral("The PC is shutting down."));
             } else if (haveLists) {
+                setCancellable(id, false);
                 installVendorApp(id, app);
             } else {
                 fetchVendorApp(id, app, true);
@@ -978,9 +1004,35 @@ static QString leftOut(const QString &package)
 }
 
 // Installs packages of the system's sources and ends the job. What they only recommend, when it can't be
-// downloaded, doesn't stop them: once more without it, in the same job.
+// downloaded, doesn't stop them: once more without it, in the same job. Everything is downloaded first, in a run of
+// its own that never starts dpkg, so until then the person can cancel.
 void HubService::installNamed(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
                               const std::function<void()> &after, const QString &note)
+{
+    setCancellable(id, true);
+    m_progressFrom = 0;
+    m_progressTo = 50;
+    runJob(id, options + QStringList{QStringLiteral("--download-only")} + aptInstallArgs(names, recommended), AptMode::DownloadOnly, [=, this](bool ok, const QString &output) {
+        // apt's process is still finishing: go on from the event loop
+        QTimer::singleShot(0, this, [=, this] {
+            if (m_cancelled || m_stop)
+                return finishJob(id, false, m_cancelled ? QString() : QStringLiteral("The PC is shutting down."));
+            if (!ok && recommended && downloadFailed(output))
+                return installNamed(id, options, names, false, shown, after, onlyPartly(shown));
+            if (!ok) {
+                qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+                const QString why = downloadGoneFromServer(output) ? kPackagesChanged : QStringLiteral("Check your internet connection and try again.");
+                return finishJob(id, false, QStringLiteral("Couldn't install %1. ").arg(shown) + why);
+            }
+            setCancellable(id, false);
+            m_progressTo = 100;
+            installDownloaded(id, options, names, recommended, shown, after, note);
+        });
+    });
+}
+
+void HubService::installDownloaded(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
+                                   const std::function<void()> &after, const QString &note)
 {
     runJob(id, options + aptInstallArgs(names, recommended), AptMode::Install, [=, this](bool ok, const QString &output) {
         if (!ok && recommended && !m_stop && downloadFailed(output)) {

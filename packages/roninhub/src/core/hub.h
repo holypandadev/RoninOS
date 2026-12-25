@@ -300,9 +300,13 @@ private:
         QList<SkippedSource> skipped;
         QString systemError;  // the system list could not be read
         QList<EndOfLife> endOfLife;
-        QList<FirmwareUpdate> firmware;
-        bool firmwareAsked = false, firmwareRead = false;
     };
+    struct FirmwareRead {
+        QList<FirmwareUpdate> updates;
+        bool ok = false;
+    };
+    void readFirmware(bool refresh);
+    void updatesRead();
     void applyUpdates(const UpdateLists &lists);
     void rebuildUpdateRows();
     // What one press of Update runs: the chosen apps, and the system packages to stage.
@@ -319,6 +323,8 @@ private:
     QList<InstalledFlatpak> m_appUpdates;
     QList<FirmwareUpdate> m_firmwareUpdates;
     bool m_firmwareKnown = false;
+    bool m_firmwareReading = false, m_firmwareAgain = false, m_firmwareRefresh = false, m_listReading = false;   // until their end is dealt with
+    QFutureWatcher<FirmwareRead> *m_firmwareWatcher = nullptr;
     QList<EndOfLife> m_endOfLife;
     QVariantMap endOfLifeOf(const QString &id) const;
     QSet<QString> m_unchecked;      // row keys left out; a new check chooses everything again

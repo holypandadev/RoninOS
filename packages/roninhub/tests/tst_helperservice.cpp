@@ -825,6 +825,77 @@ private slots:
         extrasDone();
     }
 
+private:
+    bool cancelFrom(const QDBusConnection &bus, const QString &job)
+    {
+        QDBusMessage call = callHelper("Cancel");
+        call << job;
+        QDBusPendingReply<bool> reply = bus.asyncCall(call, 5000);
+        QDBusPendingCallWatcher w(reply);
+        QTest::qWaitFor([&] { return w.isFinished(); }, 5000);
+        return !reply.isError() && reply.value();
+    }
+    void aptScript(const QByteArray &cases)
+    {
+        QFile script(state.path() + "/apt-get");
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\necho \"$*\" >> " + QFile::encodeName(state.path() + "/apt.log") + "\ncase \"$*\" in\n" + cases + "esac\nexit 0\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("RONINHUB_APT_GET", QFile::encodeName(script.fileName()));
+    }
+private slots:
+    // Review 25 Dec: a .deb can be cancelled while it downloads, by whoever asked for it; never once dpkg may be at work.
+    void a_deb_is_cancelled_only_while_it_downloads()
+    {
+        const QDBusConnection mine = QDBusConnection::sessionBus(), other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "someone-else");
+        const auto forget = qScopeGuard([this] { QDBusConnection::disconnectFromBus("someone-else"); extrasDone(); });
+        const auto installs = [this] { return aptLog().count(" -y install ") - aptLog().count(" --download-only -y install "); };
+        QString job;
+        const auto start = [&](const QByteArray &cases) {
+            extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])");
+            aptScript("-s*) ;;\n" + cases);
+            const auto w = askFor("InstallDeb", "wtype");
+            job = w->isError() ? QString() : QDBusPendingReply<QString>(*w).value();
+            return !job.isEmpty();
+        };
+        {
+            QSignalSpy finished(service, &HubService::Finished), can(service, &HubService::Cancellable);
+            QVERIFY(start("*--download-only*) exec sleep 30;;\n"));
+            QCOMPARE(can.size(), 1);
+            QTRY_VERIFY(aptLog().contains(" --download-only -y install --no-remove --install-recommends -- wtype\n"));
+            QVERIFY(!cancelFrom(other, job));
+            QVERIFY(!cancelFrom(mine, job + "0"));
+            QVERIFY(finished.isEmpty());
+            QVERIFY(cancelFrom(mine, job));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+            QCOMPARE(finished.first().at(1).toBool(), false);
+            QCOMPARE(finished.first().at(2).toString(), QString());   // no failure to tell of
+            QVERIFY(!cancelFrom(mine, job));
+            QCOMPARE(installs(), 0);
+        }
+        {   // asked for as the download ends well: it isn't installed either
+            QSignalSpy finished(service, &HubService::Finished);
+            QVERIFY(start("*--download-only*) trap '' TERM; sleep 1;;\n"));
+            QTRY_VERIFY(aptLog().contains("--download-only"));
+            QTest::qWait(300);
+            QVERIFY(cancelFrom(mine, job));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+            QCOMPARE(finished.first().at(1).toBool(), false);
+            QCOMPARE(installs(), 0);
+        }
+        {   // it is being installed: refused, and it ends as it would have
+            QSignalSpy finished(service, &HubService::Finished), can(service, &HubService::Cancellable);
+            QVERIFY(start("*--download-only*) ;;\n*) sleep 1; echo went on >> " + QFile::encodeName(state.path() + "/apt.log") + ";;\n"));
+            QTRY_COMPARE(installs(), 1);
+            QCOMPARE(can.last().at(1).toBool(), false);
+            QVERIFY(!cancelFrom(mine, job));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+            QCOMPARE(finished.first().at(1).toBool(), true);
+            QVERIFY2(aptLog().contains("went on"), qPrintable(aptLog()));
+        }
+    }
+
     // The list is read on every request, and one that isn't right has nobody on it.
     void a_list_that_isnt_right_refuses_everything()
     {
@@ -1657,6 +1728,30 @@ private slots:
         QVERIFY(!QFile::exists(state.path() + "/vendor"));
         QVERIFY(QDir(state.path() + "/spool").isEmpty());
         QFile::remove(state.path() + "/files/steam-launcher");
+    }
+    void a_makers_own_deb_is_cancelled_while_it_is_fetched()
+    {
+        QFile::remove(state.path() + "/apt.log");
+        aptScript("*' download '*) exec sleep 30;;\n");
+        QFile empty(state.path() + "/status-v");
+        QVERIFY(empty.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        empty.close();
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(empty.fileName()));
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] {
+            for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_DPKG_STATUS", "RONINHUB_VENDOR_APPS"})
+                qunsetenv(v);
+        });
+        QSignalSpy finished(service, &HubService::Finished);
+        const auto w = askFor("InstallDeb", "steam-launcher");
+        QVERIFY2(!w->isError(), qPrintable(w->error().message()));
+        QTRY_VERIFY(aptLog().contains(" download steam-launcher"));
+        QVERIFY(cancelFrom(QDBusConnection::sessionBus(), QDBusPendingReply<QString>(*w).value()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QCOMPARE(finished.first().at(1).toBool(), false);
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QVERIFY(!QFile::exists(state.path() + "/vendor"));
+        QVERIFY(!aptLog().contains("-y"));
     }
     void a_makers_deb_that_isnt_right_is_never_installed()
     {
