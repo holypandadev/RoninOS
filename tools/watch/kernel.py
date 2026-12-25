@@ -2,16 +2,18 @@
 """The daily check's look at the RoninOS kernel (.github/workflows/watch.yml), by the rules the owner
 approved on 21 Dec: a newer release is built, tested with its drivers and published with nobody's hand.
 
-    tools/watch/kernel.py            writes the kernel to move to, if any, to out/kernel-next
-    tools/watch/kernel.py move       moves kernel/ to it, for a candidate with the kernel alone
+    tools/watch/kernel.py            writes the parts to try, if any, to out/kernel-next: kernel-series, kernel
+    WATCH_ONLY=<part> tools/watch/kernel.py move       moves kernel/ to it, for a candidate with the kernel alone
 
   - A release of kernel.org's counts once it is WAIT_DAYS old. CachyOS's changes go on it: those of its tag
     for that release, once its newest one is WAIT_DAYS old too (another revision, -2, -3, starts the wait
     again); when it has none, those of the newest tag of the series, which RoninOS goes on carrying
     (kernel/changes.py). A tag that comes later is a new revision of the same release. Never an older release.
   - Changes that do not fit a release leave it out, and an issue shows what clashes.
-  - The next series counts from its third release on (7.4.3): Nvidia's drivers and the first fixes need
-    that long. Its config is Debian's of that series; until Debian has one, the series RoninOS has goes on.
+  - The next series counts from its first stable release on (7.4.1; owner, 25 Dec), with CachyOS's tag for it.
+    Its config is Debian's of that series; until Debian has one, the series RoninOS has goes on. It is a
+    candidate of its own (the part kernel-series), before the one of RoninOS's series (kernel): while the new
+    series fails a test, the fixes of the one RoninOS has come in all the same.
   - Moving it checks kernel.org's and CachyOS's signatures against kernel/keys/ and pins every file by
     sha256 (tools/kernel/build.sh checks both again). The Debian image it is built in moves with it.
 A kernel that does not build, whose drivers do not build with it, or that fails a test is not published:
@@ -26,6 +28,7 @@ WAIT_DAYS = 3
 LATE_DAYS = 14           # a release of the series that still has not come in by then is said on the kernel's issue
 ORG = "https://cdn.kernel.org/pub/linux/kernel"
 get = upstream.get
+PARTS = ("kernel-series", "kernel")                      # as tools/watch/next-part.sh tries them
 TAG = re.compile(r"cachyos-([0-9]+)\.([0-9]+)\.([0-9]+)-([0-9]+)")
 SUITES = ("trixie-backports", "sid", "experimental")    # where Debian's config of a new series is looked for
 
@@ -76,13 +79,16 @@ def due(have, tag, tags, now, org=None):
     return [(".".join(map(str, v)), name) for v, name in sorted(out, reverse=True)]
 
 
-def choose(have, tag, tags, now, org=None, clash=lambda version, tag: None):
-    """((version, tag) to move to or None, [what a person has to know]). A new series waits for Debian's config
+def choose(have, tag, tags, now, org=None, clash=lambda version, tag: None, part=None):
+    """((version, tag) to move to or None, [what a person has to know]). part: kernel-series for a newer series
+    alone, kernel for RoninOS's alone. A new series waits for Debian's config
     of it, and a release CachyOS's changes do not fit is left out: the next newest is taken instead."""
     why, no_config = [], []
     here = numbers(have)[:2]
     for version, name in due(have, tag, tags, now, org):
         new = numbers(version)[:2]
+        if part and (new > here) != (part == "kernel-series"):
+            continue
         if new > here:
             if new in no_config:
                 continue
@@ -326,23 +332,30 @@ def main():
     os.makedirs("out", exist_ok=True)
     have, tag = k["linux"]["version"], k["cachyos"]["tag"]
     now, org = datetime.datetime.now(datetime.timezone.utc), org_releases(have)
-    to, why = choose(have, tag, cachyos_tags(), now, org, clashes)
+    tags, found, why = cachyos_tags(), {}, []
+    moving = sys.argv[1:] == ["move"]
+    for part in [os.environ["WATCH_ONLY"]] if moving else PARTS:
+        to, more = choose(have, tag, tags, now, org, clashes, part)
+        why += more
+        if to:
+            found[part] = to
     first = min(org, key=numbers, default=None)         # the first release RoninOS lacks
     if first and not why and now - org[first] > datetime.timedelta(days=LATE_DAYS):
         why = [f"kernel: Linux {first} came out more than {LATE_DAYS} days ago and has not come in; the issue \"Update held back\" may say why (pinned: {have})"]
     if why:                                             # upstream.py's kernel_report() says it, on its issue
         with open("out/kernel-waits", "w") as f:
             f.writelines(line + "\n" for line in why)
-    if to and sys.argv[1:] == ["move"]:
+    if found and moving:
+        ((part, to),) = found.items()
         lines = move(*to)
         with open("out/watch.md", "a") as f:
             f.writelines(f"- {line}\n" for line in lines)
         with open("out/watch-parts", "a") as f:
-            f.write("kernel\n")
-    elif to:
+            f.write(part + "\n")
+    elif found:
         with open("out/kernel-next", "w") as f:
-            f.write(" ".join(to) + "\n")
-    print("kernel:", f"{have} ({tag}) → {to[0]} ({to[1]})" if to else "nothing to move to yet")
+            f.write(" ".join(found) + "\n")
+    print("kernel:", "; ".join(f"{have} ({tag}) → {to[0]} ({to[1]}), {part}" for part, to in found.items()) or "nothing to move to yet")
 
 
 if __name__ == "__main__":

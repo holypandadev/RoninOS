@@ -451,7 +451,7 @@ def move_base_image(path="tools/base-image", current=None):
     return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
 
 
-NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
+NEW_SERIES_FROM = 1      # 7.4 comes in at 7.4.1, kernel.org's first stable release of it (owner, 25 Dec)
 
 
 def kernel_report(toml="kernel/kernel.toml"):

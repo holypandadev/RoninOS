@@ -34,10 +34,11 @@ PY
   [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "[('cachyos-7.3.10-2','2026-12-22')]")" = "7.3.10 cachyos-7.3.10-2" ]
 }
 
-@test "a new series comes in at its third release, never earlier, and never a release candidate or an older series" {
-  t="[('cachyos-7.4.0-1','2026-12-21'),('cachyos-7.4.2-1','2027-01-10'),('cachyos-7.5-rc1-1','2027-01-01'),('cachyos-6.18.80-1','2027-01-01')]"
+@test "a new series comes in at its first stable release (owner 25 Dec), never a release candidate or an older series" {
+  t="[('cachyos-7.4.0-1','2026-12-21'),('cachyos-7.4.0-3','2026-12-24'),('cachyos-7.5-rc1-1','2027-01-01'),('cachyos-6.18.80-1','2027-01-01')]"
   [ -z "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "$t")" ]
   [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = "7.4.3 cachyos-7.4.3-1" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "[('cachyos-7.4.0-3','2026-12-24'),('cachyos-7.4.1-1','2027-01-15')]")" = "7.4.1 cachyos-7.4.1-1" ]
   # 7.4.3 not settled yet: the series RoninOS has goes on
   [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-16 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = "7.3.12 cachyos-7.3.12-1" ]
 }
@@ -79,14 +80,15 @@ PY
 
 # choose <today> <tags> <series Debian has> [<kernel.org's releases>] [<those the changes do not fit>]:
 # "<release> <tag>", then what a person has to know
+# PART: the part being tried (tools/watch/next-part.sh)
 choose() {
   python3 -I - "$1" "$2" "$3" "${4:-[]}" "${5:-}" <<'PY'
-import sys, datetime; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
+import sys, os, datetime; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
 day = lambda s: datetime.datetime.fromisoformat(s + 'T12:00:00+00:00')
 now, tags, has, org, bad = sys.argv[1:]
 kernel.debian_config = lambda series: ('u', 'n', 's') if series in has.split() else None
 to, why = kernel.choose('7.3.10', 'cachyos-7.3.10-1', [(t, day(d)) for t, d in eval(tags)], day(now), {v: day(d) for v, d in eval(org)},
-                        lambda version, tag: '--- net/x.c\n@@ -1 +1 @@\n-a\n+b' if version in bad.split() else None)
+                        lambda version, tag: '--- net/x.c\n@@ -1 +1 @@\n-a\n+b' if version in bad.split() else None, os.environ.get('PART'))
 print(' '.join(to) if to else '-'); print('\n'.join(why) or '-')
 PY
 }
@@ -110,6 +112,36 @@ PY
   [ "$output" = $'7.3.14 cachyos-7.3.14-1\n-' ]
 }
 
+@test "a new series that fails a test does not stop the fixes of the one RoninOS has: each is tried on its own" {
+  t="[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.1-1','2027-01-10')]"
+  [ "$(PART=kernel-series choose 2027-01-20 "$t" 7.4)" = $'7.4.1 cachyos-7.4.1-1\n-' ]
+  [ "$(PART=kernel choose 2027-01-20 "$t" 7.4)" = $'7.3.12 cachyos-7.3.12-1\n-' ]
+  # one of them alone
+  [ "$(PART=kernel-series choose 2027-01-20 "[('cachyos-7.3.12-1','2027-01-10')]" 7.4)" = $'-\n-' ]
+  [ "$(PART=kernel choose 2027-01-20 "[('cachyos-7.4.1-1','2027-01-10')]" 7.4)" = $'-\n-' ]
+  # what main() leaves for the next step, and what each part's own run moves
+  tree 7.3.11; sed -i 's/^WAIT_DAYS = .*/WAIT_DAYS = -9999/' "$W/tools/watch/kernel.py"; mkdir -p "$W/out"
+  go() { (cd "$W" && python3 -I - "$W/web" $1 <<'PY'
+import sys, os; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
+web = sys.argv.pop(1)
+kernel.get = lambda url, accept=None: open(os.path.join(web, os.path.basename(url)), 'rb').read()
+kernel.debian_config = lambda series: ('u', 'n', 's')
+kernel.org_releases = lambda have: {}
+now = kernel.datetime.datetime.now(kernel.datetime.timezone.utc)
+kernel.cachyos_tags = lambda: [('cachyos-7.3.11-1', now), ('cachyos-7.4.1-1', now)]
+kernel.move = lambda version, tag: [f'{version} {tag}']
+kernel.main()
+PY
+  ); }
+  go
+  [ "$(cat "$W/out/kernel-next")" = "kernel-series kernel" ]
+  for x in kernel-series/7.4.1 kernel/7.3.11; do
+    rm -f "$W"/out/*; WATCH_ONLY=${x%/*} go move
+    [ "$(cat "$W/out/watch.md")" = "- ${x#*/} cachyos-${x#*/}-1" ]
+    [ "$(cat "$W/out/watch-parts")" = "${x%/*}" ]
+  done
+}
+
 @test "a release the changes do not fit stays out, its clash is said, and the newest one they do fit comes in" {
   o="[('7.3.11','2026-12-23'),('7.3.12','2026-12-25')]"
   run choose 2026-12-30 "[]" "" "$o" 7.3.12; echo "$output"; [ "$status" -eq 0 ]
@@ -129,7 +161,7 @@ PY
   # kernel.py leaves it before upstream.py makes the report, and its move takes the same choice
   w=.github/workflows/watch.yml
   [ "$(grep -n 'tools/watch/kernel.py ||' $w | cut -d: -f1)" -lt "$(grep -n 'tools/watch/upstream.py versions.toml' $w | cut -d: -f1)" ]
-  [ "$(grep -c 'to, why = choose(have, tag, ' tools/watch/kernel.py)" = 1 ]
+  [ "$(grep -c '= choose(have, tag, ' tools/watch/kernel.py)" = 1 ]
   root=$PWD; mkdir -p "$W/out"; echo 'kernel: cachyos-7.4.3-1 is ready' > "$W/out/kernel-waits"; cd "$W"
   report() { python3 -I - "$root" "$1" <<'PY'
 import sys, json; sys.path.insert(0, sys.argv[1] + '/tools/watch'); import upstream as u
@@ -314,7 +346,7 @@ PY
 next() {
   mkdir -p "$W/bin"; printf '#!/bin/sh\n[ %s = fails ] && exit 1\necho %s\n' "$5" "$5" > "$W/bin/gh"; chmod +x "$W/bin/gh"
   printf '%s\n' $3 > "$W/parts"
-  PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=cachyos-7.3.11-1 tools/watch/next-part.sh "$1" "$2" "$W/parts" "$4"
+  PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=${KERNELS:-kernel} tools/watch/next-part.sh "$1" "$2" "$W/parts" "$4"
 }
 
 @test "a newer kernel is tried last and alone, whatever happened to the day's other updates, once a day" {
@@ -328,6 +360,9 @@ next() {
   [ -z "$(next '' '' 'zed uv' success 1)" ]
   [ -z "$(next '' '' 'zed uv' success fails)" ]
   [ "$(next '' '' 'zed uv' failure 1)" = "zed uv" ]
+  # a new series first, then RoninOS's own, whatever became of the first
+  [ "$(KERNELS="kernel-series kernel" next '' '' 'zed' failure 0)" = "kernel-series kernel" ]
+  [ "$(next kernel-series kernel kernel-series failure 0)" = "kernel " ]
 }
 
 @test "a kernel run that was cancelled was no try: GitHub drops a waiting run when another check comes" {
@@ -340,7 +375,7 @@ jq -r "$q" "$RUNS"
 SH
   chmod +x "$W/bin/gh"; export RUNS=$W/runs.json; printf 'zed\n' > "$W/parts"
   run_of() { printf '{"displayTitle":"%s","conclusion":"%s","createdAt":"%s"}' "$1" "$2" "$(date -u -d "$3" +%Y-%m-%dT%H:%M:%SZ)"; }
-  try() { PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=cachyos-7.3.11-1 tools/watch/next-part.sh '' '' "$W/parts" success; }
+  try() { PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r KERNEL=${KERNELS:-kernel} tools/watch/next-part.sh '' '' "$W/parts" success; }
   K="Daily update check (kernel)"
   echo "[$(run_of "$K" cancelled '-2 hours'), $(run_of "$K" failure '-30 hours'), $(run_of 'Daily update check (zed)' failure '-1 hour')]" > "$RUNS"
   [ "$(try)" = "kernel " ]
@@ -349,6 +384,8 @@ SH
     echo "[$(run_of "$K" cancelled '-1 hour'), $(run_of "$K" "$c" '-2 hours')]" > "$RUNS"
     [ -z "$(try)" ] || { echo "tried again after: $c"; false; }
   done
+  # one part's run says nothing of the other
+  [ "$(KERNELS="kernel-series kernel" try)" = "kernel-series " ]
 }
 
 @test "the daily check builds the candidate's kernel with the Kernel workflow, on main, where its CI and ISO look for it" {
@@ -356,6 +393,7 @@ SH
 import re
 w = open('.github/workflows/watch.yml').read()
 assert 'tools/watch/kernel.py move' in w
+assert 'if [ "$WATCH_ONLY" = kernel ] || [ "$WATCH_ONLY" = kernel-series ]; then' in w
 assert 'KERNEL: ${{ needs.detect.outputs.kernel }}' in w
 # next-part.sh tells the kernel's runs by this title
 assert "run-name: Daily update check${{ inputs.only && format(' ({0})', inputs.only) || '' }}" in w
@@ -366,7 +404,7 @@ assert re.search(r'actions: read ', job('detect')) and 'actions: write' not in j
 k = job('kernel')
 assert re.search(r'permissions:\n      actions: write\n    \S', k), k
 assert 'checkout' not in k
-assert "if: needs.detect.outputs.branch != '' && inputs.only == 'kernel'" in k
+assert "if: needs.detect.outputs.branch != '' && startsWith(inputs.only, 'kernel')" in k
 assert 'gh workflow run kernel.yml -R "$GITHUB_REPOSITORY" --ref main -f ref="$BRANCH"' in k
 y = open('.github/workflows/kernel.yml').read()
 # every checkout is the candidate's; run by hand on main it is no push, so it is built twice and compared
