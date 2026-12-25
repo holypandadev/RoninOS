@@ -296,6 +296,28 @@ private slots:
         QTRY_VERIFY(shown(find("removeData")));
         QVERIFY(!find("removeData")->property("checked").toBool());   // asked each time
     }
+    // Review 25 Dec: Esc did nothing in RoninHub's dialogs.
+    void esc_closes_every_dialog_and_nothing_behind_it()
+    {
+        open(false);
+        showApp("org.kde.krita");
+        QStringList seen;
+        for (QObject *popup : window->findChildren<QObject *>()) {
+            if (!popup->inherits("QQuickPopup") || !popup->property("modal").toBool())
+                continue;
+            const QString name = popup->objectName().isEmpty() ? popup->property("contentItem").value<QQuickItem *>()->objectName() : popup->objectName();
+            QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+            QVERIFY2(QTest::qWaitFor([&] { return popup->property("opened").toBool(); }, 3000), qPrintable(name));
+            QTest::keyClick(window, Qt::Key_Escape);
+            QVERIFY2(QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, 3000), qPrintable(name));
+            QCOMPARE(window->property("page").toString(), QStringLiteral("app"));   // Esc is the dialog's, not the page's
+            seen << name;
+        }
+        for (const char *dialog : {"removeAsk", "restartAsk", "firmwareAsk", "dependencyAsk", "selectionProblemAsk", "unmountAsk", "startupPicker", "pluginDetails"})
+            QVERIFY2(seen.contains(QLatin1String(dialog)), dialog);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(window->property("page").toString() != QLatin1String("app"));
+    }
     void abandoned_apps_are_said_in_library_and_on_their_page()
     {
         open(false);

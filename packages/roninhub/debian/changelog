@@ -21,6 +21,7 @@ roninhub (0.1.35) trixie; urgency=medium
     continues as.
   * Updates also offers new firmware for the PC's own parts, one at a time and
     with a warning first.
+  * Esc closes RoninHub's dialogs.
   * An app with an add-on (VLC and its plugins) is removed without a false
     "Couldn't remove", and what it leaves is cleared as with any other.
 

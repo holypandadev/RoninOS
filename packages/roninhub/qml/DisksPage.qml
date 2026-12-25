@@ -182,6 +182,7 @@ Flickable {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
+        focus: true   // Esc closes it
         width: 400
         padding: 22
         background: DialogFrame {}
