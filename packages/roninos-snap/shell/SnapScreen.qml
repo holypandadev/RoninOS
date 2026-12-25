@@ -13,10 +13,11 @@ PanelWindow {
 
     readonly property var monitor: Hyprland.monitorFor(screen)
     function mine(m) { return m && monitor && m.name === monitor.name; }
-    readonly property var mon: monitor ? monitor.lastIpcObject : ({x: 0, y: 0})
+    readonly property var mon: ({x: screen ? screen.x : 0, y: screen ? screen.y : 0})
     readonly property bool showPicker: snap.picker !== null && mine(snap.picker.monitor)
     readonly property bool showMenu: snap.menu !== null && mine(snap.menu.monitor)
     readonly property bool interactive: showPicker || showMenu
+    readonly property bool hoverMenu: !showPicker && showMenu && snap.menu.hover
 
     readonly property color panel: "#1c1c1f"
     readonly property color line: "#3a3a40"
@@ -27,10 +28,11 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "roninos-snap"
-    WlrLayershell.keyboardFocus: interactive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: interactive && snap.takesKeyboard(snap.picker, snap.menu) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     color: "transparent"
     visible: true
-    mask: Region { item: win.interactive ? catcher : nothing }
+    // the layouts of a resting pointer take only what falls on them
+    mask: Region { item: !win.interactive ? nothing : win.hoverMenu ? menuBox : catcher }
 
     Item { id: nothing; width: 0; height: 0 }
 
@@ -41,13 +43,6 @@ PanelWindow {
         hoverEnabled: true
         enabled: win.interactive
         onClicked: { snap.picker = null; snap.menu = null; }
-        onPositionChanged: mouse => {
-            // a menu opened by hovering a maximize button closes once the pointer moves away
-            if (!win.showMenu || !snap.menu.hover) return;
-            const r = menuBox;
-            if (mouse.x < r.x - 48 || mouse.x > r.x + r.width + 48 || mouse.y < r.y - 64 || mouse.y > r.y + r.height + 48)
-                snap.menu = null;
-        }
     }
 
     Item {
@@ -140,12 +135,14 @@ PanelWindow {
         id: menuBox
         visible: win.showMenu
         clickable: true
+        HoverHandler { onHoveredChanged: snap.pointerInMenu = hovered }
         x: win.showMenu ? Math.max(8, Math.min(win.width - width - 8, snap.menu.x - win.mon.x - width / 2)) : 0
-        y: win.showMenu ? Math.max(8, Math.min(win.height - height - 8, snap.menu.y - win.mon.y + 18)) : 0
+        y: win.showMenu ? snap.menuTop(snap.menu.y - win.mon.y, height, win.height) : 0
         onChosen: (layout, cell) => {
             const m = snap.menu;
             snap.menu = null;
-            snap.snap(m.address, m.ext, m.monitor, layout, cell);
+            // Super+Z: the title bar's size had not arrived yet when the layouts opened
+            snap.snap(m.address, m.ext || snap.extentsOf({address: m.address.slice(2)}), m.monitor, layout, cell);
         }
     }
 
