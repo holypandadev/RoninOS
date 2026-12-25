@@ -2092,11 +2092,11 @@ void Hub::runNext()
     auto *watchdog = new QTimer(this);
     watchdog->setSingleShot(true);
     watchdog->setInterval(m_stallMs);
-    connect(job, &Job::progress, this, [this, key = p.key, watchdog, ended](int percent, const QString &phase) {
+    connect(job, &Job::progress, this, [this, key = p.key, job, watchdog, ended](int percent, const QString &phase) {
         if (*ended)
             return;
         watchdog->start();
-        setJob(key, QStringLiteral("running"), percent, phase);
+        setJob(key, job->isWaiting() ? QStringLiteral("waiting") : QStringLiteral("running"), percent, phase);
     });
     auto end = [this, p, job, watchdog, ended](bool ok, const QString &why, bool stalled) {
         if (*ended)
@@ -2144,10 +2144,12 @@ void Hub::runNext()
         m_cancelled = false;   // it goes on, and says so if it fails
         bump();
     });
-    connect(watchdog, &QTimer::timeout, this, [this, key = p.key, job, end] {
+    connect(watchdog, &QTimer::timeout, this, [this, key = p.key, job, watchdog, end] {
         // System jobs run in the helper as root and can't be stopped from here: apt goes on, so
         // RoninHub waits for it rather than say it stopped it and start the next job beside it.
         // Nor is a download of its, which only a person cancels: it may have begun to install by then.
+        if (job->isWaiting())   // it hasn't begun
+            return watchdog->start();
         if (!job->stopsAtOnce()) {
             setJob(key, QStringLiteral("running"), job->percent(), QStringLiteral("Taking longer than usual"));
             return;
