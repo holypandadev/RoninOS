@@ -101,20 +101,27 @@ Flickable {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    ProgressPill {
-                        objectName: "progress"
-                        visible: info.status === "running" || info.status === "waiting"
-                        percent: info.percent || 0
-                        text: info.cancelling ? "Cancelling..." : info.status === "waiting" ? "Waiting..." : (info.installedKind ? "Removing" : "Installing") + " · " + (info.percent || 0) + "%"
-                    }
-                    PillButton {
-                        objectName: "cancelButton"
+                    // as wide with Cancel as without it: nothing moves when it can no longer be cancelled
+                    Row {
                         anchors.right: parent.right
-                        visible: info.cancellable === true
-                        small: true
-                        text: "Cancel"
-                        Accessible.name: "Cancel installing " + (info.name || "")
-                        onClicked: Hub.cancel(root.appId)
+                        spacing: 8
+                        visible: info.status === "running" || info.status === "waiting"
+                        ProgressPill {
+                            objectName: "progress"
+                            width: cancelButton.visible ? 220 - parent.spacing - cancelButton.width : 220
+                            percent: info.percent || 0
+                            text: info.cancelling ? "Cancelling..." : info.status === "waiting" ? "Waiting..." : (info.installedKind ? "Removing" : "Installing") + " · " + (info.percent || 0) + "%"
+                        }
+                        PillButton {
+                            id: cancelButton
+                            objectName: "cancelButton"
+                            height: 40   // the bar's
+                            visible: info.cancellable === true
+                            small: true
+                            text: "Cancel"
+                            Accessible.name: "Cancel installing " + (info.name || "")
+                            onClicked: Hub.cancel(root.appId)
+                        }
                     }
                     PillButton {
                         objectName: "installButton"
