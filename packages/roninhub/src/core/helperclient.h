@@ -32,6 +32,7 @@ public:
     QHash<QString, QStringList> installedFromFiles() const override;
     QHash<QString, QStringList> addedPrograms() const override;
     QSet<QString> installedByArch() const override;
+    void setLongestWait(int ms) { m_longestWait = ms; }  // for tests
     QHash<QString, QStringList> records(const QString &kind) const;
     QList<SkippedSource> skippedSources() const override;
     qint64 listsFetchedAt() const override;
@@ -56,6 +57,7 @@ private:
     void helperGone();
     void setCancellable(Job *job, const QString &id, bool can);
     QDBusConnection m_bus;
+    int m_longestWait = 10 * 60 * 1000;   // for a busy helper; then it says that RoninHub is busy
     QHash<QString, Job *> m_jobs;
     QHash<QString, QPair<bool, QString>> m_early;  // Finished seen before the call's reply
     QSet<QString> m_earlyCancellable;              // and Cancellable
