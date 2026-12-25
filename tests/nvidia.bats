@@ -274,26 +274,33 @@ mapping_code() {
 # RoninHub's steps when the card changes branch (helper rules.cpp driverSteps): first the new branch is
 # downloaded, with nothing removed (for 620 planned without the 580 pin); then a run purges the other
 # branch's meta packages, pin and the packages the new branch lacks (its kernel modules), then the install
-# runs, each with --no-remove.
+# runs, each with --no-remove. They take nothing that is only recommended, and in a system whose apt does
+# (owner 25 Dec) no update then brings it, or another branch's packages, after them.
+no_update_adds_nvidia() {
+  apt-config dump APT::Install-Recommends | grep -qE '"(1|true)"'
+  apt-get -s full-upgrade > "$BATS_TEST_TMPDIR/next"; grep -E '^(Inst|Remv) ' "$BATS_TEST_TMPDIR/next" | cut -c1-120
+  ! grep -qE '^(Inst|Remv) .*nvidia' "$BATS_TEST_TMPDIR/next" || false
+}
 @test "a PC on the 580 driver moves to 620 (a newer card): RoninHub's steps" {
   repo   # the 580 test ran in this container just before: 580 is installed, with its pin
   dpkg-query -W -f='${Status}' roninos-nvidia-legacy-pin | grep -q 'install ok installed'
   apt-get clean
   p=$(mktemp -d); find /etc/apt/preferences.d -maxdepth 1 -type f ! -name roninos-nvidia-legacy.pref -exec cp {} "$p"/ \;
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y -d -o Dir::Etc::PreferencesParts="$p" install -- roninos-nvidia
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends -d -o Dir::Etc::PreferencesParts="$p" install -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   # downloaded, nothing changed yet: 580 and its pin are still in
   dpkg-query -W -f='${Status}\n' roninos-nvidia-legacy roninos-nvidia-legacy-pin | grep -c 'install ok installed' | grep -qx 2
   ls /var/cache/apt/archives/nvidia-driver_620*.deb
   # from here on nothing more comes from the network (--no-download: only what was downloaded)
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-download purge -- roninos-nvidia-legacy roninos-nvidia-legacy-pin nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove -- roninos-nvidia
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-download install --no-remove -- roninos-nvidia
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   patched_620
   built_for_kernel 'Dual MIT/GPL'
   run prebuilt roninos-nvidia; echo "$output"; [ "$status" -eq 0 ]
+  no_update_adds_nvidia
 }
 
 # From here on CI runs the tests in a machine of their own (tag "second-half", .github/workflows/ci.yml):
@@ -304,20 +311,21 @@ mapping_code() {
   dpkg-query -W -f='${Status}' roninos-nvidia 2>/dev/null | grep -q 'install ok installed' ||
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends roninos-nvidia >/dev/null
   apt-get clean
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove -- roninos-nvidia-legacy-pin
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install --no-remove -- roninos-nvidia-legacy-pin
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y -d install --allow-downgrades -- roninos-nvidia-legacy
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends -d install --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   dpkg-query -W -f='${Status}' roninos-nvidia | grep -q 'install ok installed'   # 620 still in
   ls /var/cache/apt/archives/nvidia-driver_580*.deb
   # with the pin in, removing 620 takes the X driver down to 580, from the download just made
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-download purge --allow-downgrades -- roninos-nvidia nvidia-kernel-open-dkms nvidia-powerd libnvidia-tileiras
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-download install --no-remove --allow-downgrades -- roninos-nvidia-legacy
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-download install --no-remove --allow-downgrades -- roninos-nvidia-legacy
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   run all_at packages/roninos-nvidia-legacy/mirror.list; echo "$output"; [ "$status" -eq 0 ]
   built_for_kernel NVIDIA
   run prebuilt roninos-nvidia-legacy; echo "$output"; [ "$status" -eq 0 ]
+  no_update_adds_nvidia
 }
 
 # review 20 Dec: "It's installed but didn't start. Install it again": RoninHub's last step puts the
@@ -328,7 +336,7 @@ mapping_code() {
   repo   # 580 is in, from the test before
   k=$(dpkg-query -W -f='${Depends}' linux-headers-roninos | grep -o 'linux-headers-[^ ,]*' | sed 's/^linux-headers-//' | head -n1)
   rm -f /lib/modules/$k/updates/dkms/nvidia*.ko*
-  run env DEBIAN_FRONTEND=noninteractive apt-get -y install --no-remove --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms
+  run env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install --no-remove --allow-downgrades --reinstall -- roninos-nvidia-legacy nvidia-kernel-dkms
   [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; false; }
   built_for_kernel NVIDIA
 }

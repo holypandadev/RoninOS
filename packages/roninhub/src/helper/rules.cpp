@@ -88,9 +88,10 @@ std::optional<AptProgress> parseAptStatus(const QString &line, AptMode mode)
     return std::nullopt;
 }
 
-QStringList aptInstallArgs(const QString &name)
+QStringList aptInstallArgs(const QStringList &names, bool recommended)
 {
-    return {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), name};
+    return QStringList{QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"),
+                       recommended ? QStringLiteral("--install-recommends") : QStringLiteral("--no-install-recommends"), QStringLiteral("--")} + names;
 }
 
 QString helperInstance()
@@ -143,19 +144,22 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
     // branch replaces them. Before that removal, the new branch is downloaded: a download that fails
     // (no internet) has removed nothing, and the installs after it need no network.
     // purge, not remove: the 580 pin is a configuration file, which remove leaves in place
-    const QStringList remove{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--")};
+    // Without what they recommend, whatever the system's apt does: this plan is the one tried on real
+    // drivers, and one more package could mix the two branches (owner 25 Dec).
+    const QString y = QStringLiteral("-y"), alone = QStringLiteral("--no-install-recommends");
+    const QStringList remove{y, alone, QStringLiteral("purge"), QStringLiteral("--")};
     if (driver == QLatin1String("nvidia"))
         // 580's closed kernel modules conflict with 620's open ones: they go in the same run. The
         // download plans as apt will once the pin is gone, so without it.
         // the kernel module's package goes in again even when it is in (review 20 Dec): "Install it
         // again" for a driver that didn't start then rebuilds its module, where a plain install of the
         // installed meta package changed nothing
-        return {{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("-o"), QStringLiteral("Dir::Etc::PreferencesParts=") + prefsWithout580,
+        return {{y, alone, QStringLiteral("-d"), QStringLiteral("-o"), QStringLiteral("Dir::Etc::PreferencesParts=") + prefsWithout580,
                  QStringLiteral("install"), QStringLiteral("--reinstall"), QStringLiteral("--"), QStringLiteral("roninos-nvidia"),
                  QStringLiteral("nvidia-kernel-open-dkms")},
                 remove + QStringList{QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("roninos-nvidia-legacy-pin"),
                                      QStringLiteral("nvidia-kernel-dkms")},
-                {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--reinstall"),
+                {y, alone, QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--reinstall"),
                  QStringLiteral("--"), QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms")}};
     // apt picks the older branch only once the pin package is installed: pin first; from 620 that
     // is a downgrade.
@@ -163,13 +167,13 @@ QList<QStringList> driverSteps(const QString &driver, const QString &prefsWithou
         // likewise 620's open kernel modules, its power daemon and its tile compiler (nvidia-driver-cuda's),
         // which 580 lacks. With the pin in, removing them makes apt take the 620 packages that stay (the
         // X driver) down to 580, from the download just made.
-        return {aptInstallArgs(QStringLiteral("roninos-nvidia-legacy-pin")),
-                {QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("install"), QStringLiteral("--allow-downgrades"),
+        return {{y, alone, QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy-pin")},
+                {y, alone, QStringLiteral("-d"), QStringLiteral("install"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--reinstall"), QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("nvidia-kernel-dkms")},
-                QStringList{QStringLiteral("-y"), QStringLiteral("purge"), QStringLiteral("--allow-downgrades"), QStringLiteral("--"),
+                QStringList{y, alone, QStringLiteral("purge"), QStringLiteral("--allow-downgrades"), QStringLiteral("--"),
                             QStringLiteral("roninos-nvidia"), QStringLiteral("nvidia-kernel-open-dkms"), QStringLiteral("nvidia-powerd"),
                             QStringLiteral("libnvidia-tileiras")},
-                {QStringLiteral("-y"), QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
+                {y, alone, QStringLiteral("install"), QStringLiteral("--no-remove"), QStringLiteral("--allow-downgrades"),
                  QStringLiteral("--reinstall"), QStringLiteral("--"), QStringLiteral("roninos-nvidia-legacy"), QStringLiteral("nvidia-kernel-dkms")}};
     return {};
 }

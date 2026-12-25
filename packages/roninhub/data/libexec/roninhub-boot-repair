@@ -45,6 +45,7 @@ dpkg-query -W -f='${db:Status-Eflag} ${Package} ${Version} ${Architecture} ${Ess
     echo "roninhub-boot-repair: $pkg can't be finished; removing it"
     dpkg --force-remove-reinstreq --remove "$pkg"
   done
-# --no-remove: fixing must never take software away; what it can't finish waits for the next run
-apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove -f install
+# --no-remove: fixing must never take software away; what it can't finish waits for the next run. And nothing
+# that is only recommended: it isn't here, and with --no-download it would stop the rest
+apt-get -o Dpkg::Options::=--force-confold -y --no-download --no-remove --no-install-recommends -f install
 exit 0

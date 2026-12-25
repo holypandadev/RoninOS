@@ -56,7 +56,8 @@ restore() {
 trap restore EXIT
 trap 'exit 143' TERM INT HUP
 rm -f "$resolv"; cat "${RONINOS_LIVE_RESOLV:-/etc/resolv.conf}" > "$resolv" 2>/dev/null || true
-apt=(apt-get -y -q --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+# nothing that is only recommended, whatever the new system's apt does: the stick's copy is made without it
+apt=(apt-get -y -q --no-remove --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
      -o Dpkg::Options::=--force-unsafe-io   # roninos-install writes it all to the disk once, at its end (sync)
      -o Acquire::Retries=2 -o Acquire::http::Timeout=20)
 # From the USB stick: its packages alone (live/config/hooks/normal/0510-installer-nvidia.hook.chroot).
