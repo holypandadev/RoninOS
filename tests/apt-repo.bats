@@ -230,6 +230,7 @@ EOF
   # the kernel's sources (kernel/kernel.toml)
   K=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz C=https://github.com/CachyOS/linux/releases/download/c-1/c-1.tar.gz
   printf '[linux]\nurl = "%s"\nsha256 = "%s"\n\n[cachyos]\nurl = "%s"\nsha256 = "%s"\n' "$K" "$(sum "$K")" "$C" "$(sum "$C")" > "$d/kernel.toml"
+  printf '\n[base]\nurl = "%s"\nsha256 = "%s"\n' "$K" "$(sum "$K")" >> "$d/kernel.toml"
 }
 
 publish_fixture() { VERSIONS_FILE="$d/versions.toml" KERNEL_FILE="$d/kernel.toml" SOURCES_PUBLISH="local:$d/site" SOURCES_FETCH="$d/fetch" tools/publish-sources.sh; }
@@ -245,10 +246,16 @@ publish_fixture() { VERSIONS_FILE="$d/versions.toml" KERNEL_FILE="$d/kernel.toml
   grep -qx "$P/q_1.0.orig.tar.gz" "$d/site/q_1.0.orig.tar.gz"
   cmp "$d/web/q_1.0-1.dsc" "$d/site/q_1.0-1.dsc"
   ! grep -q '/p_' "$d/fetched" || false                # a sid rebuild without source = "dsc" is not published
+  [ "$(grep -c linux-7.3.10 "$d/fetched")" = 1 ]
   n=$(wc -l < "$d/fetched")
   run publish_fixture
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$d/fetched")" = "$n" ]              # already there: nothing fetched again
+  # CachyOS's changes were made on another release: its source is needed to build the kernel again
+  B=${K/7.3.10/7.3.9}; sed -i "/^\[base\]/,\$ { s|^url = .*|url = \"$B\"|; s|^sha256 = .*|sha256 = \"$(sum "$B")\"| }" "$d/kernel.toml"
+  run publish_fixture
+  echo "$output"; [ "$status" -eq 0 ]
+  grep -qx "$B" "$d/site/linux-7.3.9.tar.xz"
 }
 
 @test "publish-sources.sh publishes no source that is not its pinned sha256 (audit 18 Dec)" {

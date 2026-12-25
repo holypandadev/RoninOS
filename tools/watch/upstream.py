@@ -451,14 +451,14 @@ def move_base_image(path="tools/base-image", current=None):
     return f"Debian base image ({name}): {old[:19]} → {new[:19]}"
 
 
-LATE_DAYS = 14           # CachyOS has a release of the series every week or so: silent for longer, it may not come back
 NEW_SERIES_FROM = 3      # 7.4 is offered at 7.4.3: Nvidia's drivers and the first fixes need that long
 
 
 def kernel_report(toml="kernel/kernel.toml"):
     """What the daily check cannot do for the kernel by itself (tools/watch/kernel.py moves it): lines for
-    out/kernel-report.md. A release CachyOS lacks may be a security fix that is not coming through it; a
-    series without more fixes, with no newer one that may come in yet, leaves RoninOS without them."""
+    out/kernel-report.md. What kernel.py left in out/kernel-waits (changes that do not fit a release, one that
+    is late, a series Debian has no config of); a series without more fixes, with no newer one that may come in
+    yet, leaves RoninOS without them."""
     import tomllib
     k = tomllib.load(open(toml, "rb"))
     have = k["linux"]["version"]
@@ -467,26 +467,17 @@ def kernel_report(toml="kernel/kernel.toml"):
     def of(version):
         return ".".join(version.split(".")[:2])
     releases = json.loads(get("https://api.github.com/repos/CachyOS/linux/releases?per_page=100", "application/vnd.github+json"))
-    dates = [(m.group(1), datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))) for r in releases
-             if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", r["tag_name"]))]
-    cachy = [v for v, _ in dates]
+    cachy = [m.group(1) for r in releases if (m := re.fullmatch(r"cachyos-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-[0-9]+", r["tag_name"]))]
     if not cachy:
         raise ValueError("no CachyOS release it can read")
     org = [r for r in json.loads(get("https://www.kernel.org/releases.json"))["releases"] if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", r["version"])]
     if not org:
         raise ValueError("no kernel.org release it can read")
-    lines = []
-    # counted from CachyOS's last release, not kernel.org's: each new one there would start the wait again
-    silent = max((d for v, d in dates if of(v) == series), default=None)
-    late = silent is None or datetime.datetime.now(datetime.timezone.utc) - silent > datetime.timedelta(days=LATE_DAYS)
-    reached = max([v for v in cachy if of(v) == series] + [have], key=vkey)
     in_series = [r for r in org if of(r["version"]) == series]
-    for r in in_series:
-        if newer(r["version"], reached) and late:
-            lines.append(f"kernel: kernel.org has {r['version']}, and no patches for the {series} series have come out for more than {LATE_DAYS} days; it comes in by itself once they do (pinned: {have})")
-    # a new series that is ready but cannot come in yet (tools/watch/kernel.py)
-    waits = open("out/kernel-waits").read().splitlines() if os.path.exists("out/kernel-waits") else []
-    lines += waits
+    # a release its changes do not fit, a new series that cannot come in yet (tools/watch/kernel.py)
+    # each starts with "kernel: "; the changes that clash go on several lines
+    waits = re.split(r"\n(?=kernel: )", open("out/kernel-waits").read().rstrip("\n")) if os.path.exists("out/kernel-waits") else []
+    lines = list(waits)
     later = [v for v in cachy if newer(of(v), series) and int((v.split(".") + ["0"])[2]) >= NEW_SERIES_FROM]
     if (not in_series or all(r.get("iseol") for r in in_series)) and (waits or not later):
         lines.append(f"kernel: the {series} series gets no more fixes from kernel.org (pinned: {have})")

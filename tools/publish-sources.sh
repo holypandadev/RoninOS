@@ -61,8 +61,12 @@ for kind, entries in data.items():
 # the RoninOS kernel (GPL-2): kernel.org's release and CachyOS's tag it is built from; RoninOS's own
 # changes (kernel/, tools/kernel/build.sh) are in this repository
 k = tomllib.load(open(sys.argv[2], "rb"))
-for part in ("linux", "cachyos"):
+seen = set()
+for part in ("linux", "cachyos", "base"):       # base: the release CachyOS's changes are taken from, often linux's own
     url = k[part]["url"]
+    if url in seen:
+        continue
+    seen.add(url)
     print(f"kernel.{part}", "file", url.rsplit("/", 1)[1], url, k[part]["sha256"], sep="\t")
 PY
 ) || die "cannot read versions.toml"

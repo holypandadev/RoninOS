@@ -1,61 +1,100 @@
 #!/usr/bin/env bats
 # The daily check moves the RoninOS kernel by itself (tools/watch/kernel.py), by the rules the owner approved
-# on 21 Dec: which release and when, from faked kernel.org, CachyOS and Debian answers.
+# on 21 Dec: which release, with which changes and when, from faked kernel.org, CachyOS and Debian answers.
 
 setup() { W=$(mktemp -d); }
 teardown() { rm -rf "$W"; }
 
-# due <pinned version> <pinned tag> <today> <python list of (tag, day)>: the tag to move to, or nothing
+# due <pinned version> <pinned tag> <today> <python list of (tag, day)> [<list of (kernel.org's release, day)>]:
+# "<release> <tag>" to move to, or nothing
 due() {
-  python3 -I - "$1" "$2" "$3" "$4" <<'PY'
-import sys, datetime; sys.path.insert(0, 'tools/watch'); import kernel
+  python3 -I - "$1" "$2" "$3" "$4" "${5:-[]}" <<'PY'
+import sys, datetime; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
 day = lambda s: datetime.datetime.fromisoformat(s + 'T12:00:00+00:00')
-have, tag, now, tags = sys.argv[1:]
-print(kernel.due(have, tag, [(t, day(d)) for t, d in eval(tags)], day(now)) or '')
+have, tag, now, tags, org = sys.argv[1:]
+out = kernel.due(have, tag, [(t, day(d)) for t, d in eval(tags)], day(now), {v: day(d) for v, d in eval(org)})
+print(' '.join(out[0]) if out else '')
 PY
 }
 
 @test "a new release of the kernel's series is taken once CachyOS's tag for it is 3 days old" {
   t="[('cachyos-7.3.10-1','2026-12-20'),('cachyos-7.3.11-1','2026-12-25')]"
   [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-27 "$t")" ]
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = cachyos-7.3.11-1 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = "7.3.11 cachyos-7.3.11-1" ]
 }
 
 @test "a second revision of the same release starts the 3 days again, from it" {
   t="[('cachyos-7.3.11-1','2026-12-25'),('cachyos-7.3.11-2','2026-12-27')]"
   [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" ]
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-30 "$t")" = cachyos-7.3.11-2 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-30 "$t")" = "7.3.11 cachyos-7.3.11-2" ]
   # the release before it, settled, does not wait for the newest one
   t="[('cachyos-7.3.11-1','2026-12-20'),('cachyos-7.3.12-1','2026-12-27')]"
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = cachyos-7.3.11-1 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t")" = "7.3.11 cachyos-7.3.11-1" ]
   # a second revision of the release RoninOS has counts too
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "[('cachyos-7.3.10-2','2026-12-22')]")" = cachyos-7.3.10-2 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "[('cachyos-7.3.10-2','2026-12-22')]")" = "7.3.10 cachyos-7.3.10-2" ]
 }
 
 @test "a new series comes in at its third release, never earlier, and never a release candidate or an older series" {
   t="[('cachyos-7.4.0-1','2026-12-21'),('cachyos-7.4.2-1','2027-01-10'),('cachyos-7.5-rc1-1','2027-01-01'),('cachyos-6.18.80-1','2027-01-01')]"
   [ -z "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "$t")" ]
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = cachyos-7.4.3-1 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-20 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = "7.4.3 cachyos-7.4.3-1" ]
   # 7.4.3 not settled yet: the series RoninOS has goes on
-  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-16 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = cachyos-7.3.12-1 ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2027-01-16 "[('cachyos-7.3.12-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-15')]")" = "7.3.12 cachyos-7.3.12-1" ]
 }
 
-# choose <today> <tags> <series Debian has>: the tag, then what a person has to know
+@test "kernel.org goes on with a series CachyOS left: each release 3 days old comes in, with the changes RoninOS has (owner 25 Dec)" {
+  # 7.3.11 came out on 23 Dec, with CachyOS already on 7.4
+  t="[('cachyos-7.3.10-1','2026-12-20'),('cachyos-7.4.0-3','2026-12-24')]" o="[('7.3.11','2026-12-23')]"
+  [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-25 "$t" "$o")" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-26 "$t" "$o")" = "7.3.11 cachyos-7.3.10-1" ]
+  # releases one after the other do not start the wait again: the newest one 3 days old
+  o="[('7.3.11','2026-12-23'),('7.3.12','2026-12-25'),('7.3.13','2026-12-27')]"
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t" "$o")" = "7.3.12 cachyos-7.3.10-1" ]
+  # nothing newer: nothing to do, day after day
+  [ -z "$(due 7.3.12 cachyos-7.3.10-1 2026-12-28 "$t" "[]")" ]
+  # the newest changes of the series, once they are 3 days old
+  t="[('cachyos-7.3.10-1','2026-12-20'),('cachyos-7.3.11-1','2026-12-24')]"
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "$t" "$o")" = "7.3.12 cachyos-7.3.11-1" ]
+}
+
+@test "a release CachyOS has a tag for waits for it, and one that comes later is a new build of the same release" {
+  o="[('7.3.11','2026-12-23')]"
+  # the release is 3 days old, its tag is not
+  [ -z "$(due 7.3.10 cachyos-7.3.10-1 2026-12-26 "[('cachyos-7.3.11-1','2026-12-25')]" "$o")" ]
+  [ "$(due 7.3.10 cachyos-7.3.10-1 2026-12-28 "[('cachyos-7.3.11-1','2026-12-25')]" "$o")" = "7.3.11 cachyos-7.3.11-1" ]
+  # RoninOS has 7.3.11 already, with the changes made for 7.3.10
+  [ -z "$(due 7.3.11 cachyos-7.3.10-1 2026-12-29 "[('cachyos-7.3.11-1','2026-12-28')]")" ]
+  [ "$(due 7.3.11 cachyos-7.3.10-1 2026-12-31 "[('cachyos-7.3.11-1','2026-12-28')]")" = "7.3.11 cachyos-7.3.11-1" ]
+}
+
+@test "the kernel never goes back: newer changes for an older release go on the release RoninOS has" {
+  [ "$(due 7.3.11 cachyos-7.3.10-1 2026-12-31 "[('cachyos-7.3.10-2','2026-12-26')]")" = "7.3.11 cachyos-7.3.10-2" ]
+  # nor its changes: a listing without the newest tag
+  [ -z "$(due 7.3.11 cachyos-7.3.11-2 2026-12-31 "[('cachyos-7.3.11-1','2026-12-26'),('cachyos-7.3.10-5','2026-12-26')]")" ]
+  tree 7.3.11
+  sed -i 's/^version = "7.3.10"/version = "7.3.12"/' "$W/kernel/kernel.toml"; git -C "$W" -c user.name=t -c user.email=t@t commit -qam newer
+  run move 7.3.11; echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"older than RoninOS's"* ]]
+  [ -z "$(git -C "$W" status --porcelain -- kernel tools packages)" ]
+}
+
+# choose <today> <tags> <series Debian has> [<kernel.org's releases>] [<those the changes do not fit>]:
+# "<release> <tag>", then what a person has to know
 choose() {
-  python3 -I - "$1" "$2" "$3" <<'PY'
-import sys, datetime; sys.path.insert(0, 'tools/watch'); import kernel
+  python3 -I - "$1" "$2" "$3" "${4:-[]}" "${5:-}" <<'PY'
+import sys, datetime; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
 day = lambda s: datetime.datetime.fromisoformat(s + 'T12:00:00+00:00')
-now, tags, has = sys.argv[1:]
+now, tags, has, org, bad = sys.argv[1:]
 kernel.debian_config = lambda series: ('u', 'n', 's') if series in has.split() else None
-tag, why = kernel.choose('7.3.10', 'cachyos-7.3.10-1', [(t, day(d)) for t, d in eval(tags)], day(now))
-print(tag or '-'); print(why or '-')
+to, why = kernel.choose('7.3.10', 'cachyos-7.3.10-1', [(t, day(d)) for t, d in eval(tags)], day(now), {v: day(d) for v, d in eval(org)},
+                        lambda version, tag: '--- net/x.c\n@@ -1 +1 @@\n-a\n+b' if version in bad.split() else None)
+print(' '.join(to) if to else '-'); print('\n'.join(why) or '-')
 PY
 }
 
 @test "a new series Debian has no config of yet does not stop the one RoninOS has, and is said (review 23 Dec)" {
   t="[('cachyos-7.3.14-1','2027-01-10'),('cachyos-7.4.3-1','2027-01-10')]"
   run choose 2027-01-20 "$t" ""; echo "$output"; [ "$status" -eq 0 ]
-  [ "${lines[0]}" = cachyos-7.3.14-1 ]
+  [ "${lines[0]}" = "7.3.14 cachyos-7.3.14-1" ]
   [[ ${lines[1]} == "kernel: 7.4.3-1 is ready"*"Debian"*"7.4"*"7.3 series goes on"* ]]
   # nothing newer in its own series: nothing to move to, still said
   run choose 2027-01-20 "[('cachyos-7.4.3-1','2027-01-10')]" ""
@@ -63,19 +102,34 @@ PY
   [[ ${lines[1]} == *"Debian"* ]]
   # two series ahead, the first of them ready: that one
   run choose 2027-03-20 "[('cachyos-7.3.14-1','2027-01-10'),('cachyos-7.4.9-1','2027-03-10'),('cachyos-7.5.3-1','2027-03-10')]" 7.4
-  [ "${lines[0]}" = cachyos-7.4.9-1 ]
+  [ "${lines[0]}" = "7.4.9 cachyos-7.4.9-1" ]
   # Debian has it: it comes in, nothing to say; and Debian is not asked for a release of the same series
   run choose 2027-01-20 "$t" 7.4
-  [ "$output" = $'cachyos-7.4.3-1\n-' ]
+  [ "$output" = $'7.4.3 cachyos-7.4.3-1\n-' ]
   run choose 2027-01-20 "[('cachyos-7.3.14-1','2027-01-10')]" ""
-  [ "$output" = $'cachyos-7.3.14-1\n-' ]
+  [ "$output" = $'7.3.14 cachyos-7.3.14-1\n-' ]
+}
+
+@test "a release the changes do not fit stays out, its clash is said, and the newest one they do fit comes in" {
+  o="[('7.3.11','2026-12-23'),('7.3.12','2026-12-25')]"
+  run choose 2026-12-30 "[]" "" "$o" 7.3.12; echo "$output"; [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "7.3.11 cachyos-7.3.10-1" ]
+  [[ $output == *"Linux 7.3.12 does not come in"*"kernel/resolved/"*'```diff'*"net/x.c"*"+b"*'```'* ]]
+  run choose 2026-12-30 "[]" "" "$o" "7.3.11 7.3.12"
+  [ "${lines[0]}" = - ]
+  [[ $output == *"Linux 7.3.12 does not"*"Linux 7.3.11 does not"* ]]
+  # the notice is public: it does not name where the changes come from
+  ! grep -qi cachyos <<<"$(tail -n +2 <<<"$output")" || false
+  # a tag of the release's own is not compared: it was made on it
+  run choose 2026-12-30 "[('cachyos-7.3.12-1','2026-12-26')]" "" "$o" 7.3.12
+  [ "$output" = $'7.3.12 cachyos-7.3.12-1\n-' ]
 }
 
 @test "what keeps a new series out is said on the kernel's issue, with whether the one RoninOS has still gets fixes" {
   # kernel.py leaves it before upstream.py makes the report, and its move takes the same choice
   w=.github/workflows/watch.yml
   [ "$(grep -n 'tools/watch/kernel.py ||' $w | cut -d: -f1)" -lt "$(grep -n 'tools/watch/upstream.py versions.toml' $w | cut -d: -f1)" ]
-  grep -q '= choose(k\["linux"\]' tools/watch/kernel.py
+  [ "$(grep -c 'to, why = choose(have, tag, ' tools/watch/kernel.py)" = 1 ]
   root=$PWD; mkdir -p "$W/out"; echo 'kernel: cachyos-7.4.3-1 is ready' > "$W/out/kernel-waits"; cd "$W"
   report() { python3 -I - "$root" "$1" <<'PY'
 import sys, json; sys.path.insert(0, sys.argv[1] + '/tools/watch'); import upstream as u
@@ -89,10 +143,32 @@ PY
   }
   [ "$(report goes-on)" = 'kernel: cachyos-7.4.3-1 is ready' ]
   [ "$(report ended)" = $'kernel: cachyos-7.4.3-1 is ready\nkernel: the 7.3 series gets no more fixes from kernel.org (pinned: 7.3.14)' ]
+  # a clash takes several lines: one entry of the list all the same
+  printf 'kernel: Linux 7.3.15 does not come in\n\n```diff\n+b\n```\nkernel: and this\n' > out/kernel-waits
+  [ "$(report goes-on | grep -c .)" = 5 ]
+  python3 -I - "$root" <<'PY'
+import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1] + '/tools/watch'); import upstream as u, json
+u.get = lambda url, accept=None: json.dumps({'releases': [{'version': '7.3.14'}]} if 'kernel.org' in url else [{'tag_name': 'cachyos-7.3.14-1'}]).encode()
+assert len(u.kernel_report('k')) == 2, u.kernel_report('k')
+PY
   rm out/kernel-waits
   [ -z "$(report ended)" ]
 }
 
+# kernel.org's files of a release, signed with the test's key: <version> <day> <what net/x.c has>
+release_of() {
+  rm -rf "$W/linux-$1"; mkdir -p "$W/linux-$1/net"; echo hi > "$W/linux-$1/Makefile"; printf '%s\n' $3 > "$W/linux-$1/net/x.c"
+  find "$W/linux-$1" -exec touch -d "$2 10:00:00 UTC" {} +
+  tar -C "$W" -cf "$W/web/linux-$1.tar" "linux-$1"; rm -f "$W/web/linux-$1.tar.sign" "$W/web/linux-$1.tar.xz"
+  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/linux-$1.tar.sign" "$W/web/linux-$1.tar"
+  xz "$W/web/linux-$1.tar"
+}
+# CachyOS's: <tag> <what net/x.c has>
+tag_of() {
+  rm -rf "$W/$1"; mkdir -p "$W/$1/net"; echo hi > "$W/$1/Makefile"; printf '%s\n' $2 > "$W/$1/net/x.c"
+  tar -C "$W" -czf "$W/web/$1.tar.gz" "$1"; rm -f "$W/web/$1.tar.gz.asc"
+  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/$1.tar.gz.asc" "$W/web/$1.tar.gz"
+}
 # A tree with the kernel's files, a signing key of the test's own, and the downloads of <version> faked
 tree() { # <version>
   git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch versions.toml | xargs -0 cp --parents -t "$W"
@@ -101,12 +177,7 @@ tree() { # <version>
   gpg -q --homedir "$W/gpg" --batch --passphrase '' --quick-gen-key 'test <t@t>' ed25519 sign never 2>/dev/null
   rm "$W"/kernel/keys/*.asc
   for r in kernel cachyos; do gpg --homedir "$W/gpg" --armor --export > "$W/kernel/keys/$r-TEST.asc"; done
-  mkdir "$W/linux-$1"; echo hi > "$W/linux-$1/Makefile"
-  touch -d '2026-12-24 10:00:00 UTC' "$W/linux-$1/Makefile" "$W/linux-$1"
-  tar -C "$W" -cf "$W/web/linux-$1.tar" "linux-$1"
-  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/linux-$1.tar.sign" "$W/web/linux-$1.tar"
-  xz "$W/web/linux-$1.tar"; echo cachy > "$W/web/cachyos-$1-1.tar.gz"
-  gpg -q --homedir "$W/gpg" --batch --armor --detach-sign -o "$W/web/cachyos-$1-1.tar.gz.asc" "$W/web/cachyos-$1-1.tar.gz"
+  release_of "$1" 2026-12-24 "a b c d e f g h"; tag_of "cachyos-$1-1" "a b c d e f g h ours"
   printf 'config of 7.4\n' > "$W/web/linux-base-7.4.3-amd64_7.4.3-1_amd64.deb"
   # the published repository, with the kernel people have
   mkdir -p "$W/repo" "$W/h/DEBIAN"; printf 'Package: linux-headers-7.3.9.1-roninos\nVersion: 1\nArchitecture: amd64\nMaintainer: t <t@t>\nDescription: t\n' > "$W/h/DEBIAN/control"
@@ -117,15 +188,15 @@ tree() { # <version>
   gpg --homedir "$W/gpg" --export > "$W/repo.pgp"; export REPO_URL="file://$W/repo" REPO_KEYRING="$W/repo.pgp"
   git -C "$W" init -q; git -C "$W" add kernel tools packages versions.toml; git -C "$W" -c user.name=t -c user.email=t@t commit -qm base
 }
-move() { # <version>
-  (cd "$W" && python3 -I - "$1" "$W/web" <<'PY'
+move() { # <version> [<tag>]
+  (cd "$W" && python3 -I - "$1" "$W/web" "${2:-cachyos-$1-1}" <<'PY'
 import sys, os; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
-version, web = sys.argv[1:]
+version, web, tag = sys.argv[1:]
 kernel.get = lambda url, accept=None: open(os.path.join(web, os.path.basename(url)), 'rb').read()
 deb = 'linux-base-7.4.3-amd64_7.4.3-1_amd64.deb'
 kernel.debian_config = lambda series: ('http://d/' + deb, '7.4.3-amd64', kernel.sha(kernel.get(deb)))
 kernel.upstream.registry_digest = lambda *a: 'sha256:' + 'e' * 64
-kernel.move(f'cachyos-{version}-1')
+kernel.move(version, tag)
 PY
   )
 }
@@ -154,6 +225,61 @@ toml() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/kernel/kerne
   git -C "$W" -c user.name=t -c user.email=t@t commit -qam moved
   git -C "$W" ls-files --error-unmatch kernel/signatures/linux-7.3.11.tar.sign kernel/signatures/cachyos-7.3.11-1.tar.gz.asc
   [ "$("$W/tools/kernel/key.sh")" != "$k0" ]
+}
+
+@test "moving to a release CachyOS has no tag for: its changes stay pinned with the release they were made on" {
+  tree 7.3.11; release_of 7.3.10 2026-12-19 "a b c d e f g h"; tag_of cachyos-7.3.10-1 "a b c d e f g h ours"
+  release_of 7.3.11 2026-12-20 "a b c d e f g h"
+  run move 7.3.11 cachyos-7.3.10-1; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(toml linux version)/$(toml base version)/$(toml cachyos tag)/$(toml package revision)" = 7.3.11/7.3.10/cachyos-7.3.10-1/1 ]
+  [ "$(toml base sha256)" = "$(sha256sum < "$W/web/linux-7.3.10.tar.xz" | cut -c1-64)" ]
+  [ "$(toml base url)" = https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz ]
+  # the three signatures the build checks
+  [ "$(ls "$W/kernel/signatures" | tr '\n' ' ')" = "cachyos-7.3.10-1.tar.gz.asc linux-7.3.10.tar.sign linux-7.3.11.tar.sign " ]
+  git -C "$W" -c user.name=t -c user.email=t@t commit -qam moved
+  git -C "$W" ls-files --error-unmatch kernel/signatures/linux-7.3.10.tar.sign kernel/signatures/linux-7.3.11.tar.sign
+  # CachyOS's own tag for it comes later: the same release, built again
+  run move 7.3.11; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(toml linux version)/$(toml base version)/$(toml cachyos tag)/$(toml package revision)" = 7.3.11/7.3.11/cachyos-7.3.11-1/2 ]
+  [ "$(ls "$W/kernel/signatures" | tr '\n' ' ')" = "cachyos-7.3.11-1.tar.gz.asc linux-7.3.11.tar.sign " ]
+}
+
+@test "a release less than 3 days old by its own signed date is not taken, whatever the list said" {
+  tree 7.3.11; release_of 7.3.10 2026-12-19 "a b"; tag_of cachyos-7.3.10-1 "a b ours"
+  release_of 7.3.11 "$(date -u -d '-1 day' +%F)" "a b"
+  run move 7.3.11 cachyos-7.3.10-1; echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"not 3 days old"* ]]
+  [ -z "$(git -C "$W" status --porcelain -- kernel tools packages)" ]
+}
+
+@test "whether the changes fit is asked before anything is built, on the real files of the three archives" {
+  tree 7.3.11; release_of 7.3.10 2026-12-19 "a b c d e f g h"; tag_of cachyos-7.3.10-1 "a b c d ours e f g h"
+  ask() { (cd "$W" && mkdir -p out && python3 -I - "$W/web" <<'PY'
+import sys, os; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
+kernel.get = lambda url, accept=None: open(os.path.join(sys.argv[1], os.path.basename(url)), 'rb').read()
+print(kernel.clashes('7.3.11', 'cachyos-7.3.10-1'))
+PY
+  ); }
+  [ "$(ask)" = None ]
+  release_of 7.3.11 2026-12-23 "a b c d theirs e f g h"
+  run ask; echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *"net/x.c"*"+ours"* ]]
+  [ -z "$(ls "$W/out")" ]
+}
+
+@test "kernel.org's releases of the series come from its list of files, with the date inside each archive" {
+  tree 7.3.11; printf 'x\n%064d  linux-7.3.10.tar.xz\n%064d  linux-7.3.11.tar.xz\n%064d  linux-7.4.1.tar.xz\n%064d  patch-7.3.12.xz\n' 1 2 3 4 > "$W/web/sha256sums.asc"
+  list() { python3 -I - "$W/web" "$1" <<'PY'
+import sys, os, lzma; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'); import kernel
+at = lambda url: open(os.path.join(sys.argv[1], os.path.basename(url)), 'rb').read()
+kernel.get = lambda url, accept=None: at(url)
+kernel.began = lambda url: lzma.decompress(at(url))[:4096]
+print(*(f'{v} {d}' for v, d in kernel.org_releases(sys.argv[2]).items()))
+PY
+  }
+  [ "$(list 7.3.10)" = "7.3.11 2026-12-24 10:00:00+00:00" ]
+  [ -z "$(list 7.3.11)" ]
+  # a list that does not even have RoninOS's is not one to go by
+  run list 7.3.9; [ "$status" -ne 0 ]
 }
 
 @test "a published repository that does not answer stops no new kernel: the drivers keep the kernel before they had" {
