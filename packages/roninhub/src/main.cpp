@@ -148,6 +148,9 @@ int main(int argc, char *argv[])
 
     if (!shot) {
         sayOfflineResult(hub, false);
+        // what a cancelled install left: only the one window clears it, as only it knows what is being installed.
+        // The timer's check is another process and would clear it under an install (review 25 Dec)
+        hub->setSweepFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/sweep"));
         hub->start();  // loads the update lists in the background
         watchInstalledApps(hub);
         auto *bus = new WindowBus(window);

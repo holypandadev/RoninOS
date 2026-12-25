@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QUrl>
 #include <QtEndian>
+#include <algorithm>
 
 FileKind detectKind(const QString &path)
 {
@@ -209,6 +210,40 @@ QString folderWords(const QString &fs)
     return fs;  // an absolute path or something new: say it as it is
 }
 
+// Whether a bus policy lets the app talk to `name`, by that name or a wildcard ("org.freedesktop.*").
+bool reaches(const QStringList &names, const QString &name)
+{
+    return std::any_of(names.cbegin(), names.cend(), [&name](const QString &n) {
+        return n == name || (n.endsWith(QLatin1String(".*")) && (name + QLatin1Char('.')).startsWith(n.chopped(1)));
+    });
+}
+
+// The names a bus policy lets the app talk to or own; "see" and "none" give it nothing.
+QStringList busNames(const QByteArray &metadata, const QString &group)
+{
+    QStringList out;
+    const auto policy = keyfileGroup(metadata, group);
+    for (auto it = policy.cbegin(); it != policy.cend(); ++it)
+        if (it.value() == QLatin1String("talk") || it.value() == QLatin1String("own"))
+            out << it.key();
+    return out;
+}
+
+// What a list of the [Context] group gives: "!x" is taken away, "if:x:condition" is x at times.
+QStringList given(const QString &value)
+{
+    QStringList out;
+    for (const QString &v : listValue(value))
+        if (!v.startsWith(QLatin1Char('!')))
+            out << (v.startsWith(QLatin1String("if:")) ? v.section(QLatin1Char(':'), 1, 1) : v);
+    return out;
+}
+
+bool anyBut(const QStringList &all, const QStringList &known)
+{
+    return std::any_of(all.cbegin(), all.cend(), [&known](const QString &v) { return !known.contains(v); });
+}
+
 } // namespace
 
 QStringList plainPermissions(const QByteArray &metadata)
@@ -219,9 +254,10 @@ QStringList plainPermissions(const QByteArray &metadata)
             out << s;
     };
     const auto ctx = keyfileGroup(metadata, QStringLiteral("Context"));
-    const QStringList shared = listValue(ctx.value(QStringLiteral("shared")));
-    const QStringList sockets = listValue(ctx.value(QStringLiteral("sockets")));
-    const QStringList devices = listValue(ctx.value(QStringLiteral("devices")));
+    const QStringList shared = given(ctx.value(QStringLiteral("shared")));
+    const QStringList sockets = given(ctx.value(QStringLiteral("sockets")));
+    const QStringList devices = given(ctx.value(QStringLiteral("devices")));
+    const QStringList features = given(ctx.value(QStringLiteral("features")));
     if (shared.contains(QLatin1String("network")))
         add(QStringLiteral("Use the internet"));
     if (sockets.contains(QLatin1String("x11")))
@@ -232,6 +268,8 @@ QStringList plainPermissions(const QByteArray &metadata)
         add(QStringLiteral("Print"));
     if (sockets.contains(QLatin1String("ssh-auth")))
         add(QStringLiteral("Use your SSH keys"));
+    if (sockets.contains(QLatin1String("gpg-agent")))
+        add(QStringLiteral("Use your GPG keys"));
     if (sockets.contains(QLatin1String("pcsc")))
         add(QStringLiteral("Use smart cards"));
     if (sockets.contains(QLatin1String("session-bus")))
@@ -247,7 +285,11 @@ QStringList plainPermissions(const QByteArray &metadata)
             add(QStringLiteral("Use game controllers and other input devices"));
         if (devices.contains(QLatin1String("kvm")))
             add(QStringLiteral("Run virtual machines"));
+        if (devices.contains(QLatin1String("usb")))
+            add(QStringLiteral("Use USB devices"));
     }
+    if (!given(keyfileGroup(metadata, QStringLiteral("USB Devices")).value(QStringLiteral("enumerable-devices"))).isEmpty())
+        add(QStringLiteral("Ask to use some USB devices"));
     for (QString fs : listValue(ctx.value(QStringLiteral("filesystems")))) {
         if (fs.startsWith(QLatin1Char('!')))
             continue;  // a folder taken away, not given
@@ -260,9 +302,45 @@ QStringList plainPermissions(const QByteArray &metadata)
         }
         add((readOnly ? QStringLiteral("Read ") : QStringLiteral("Read and change ")) + folderWords(fs));
     }
-    const auto session = keyfileGroup(metadata, QStringLiteral("Session Bus Policy"));
-    if (session.value(QStringLiteral("org.freedesktop.Flatpak")) == QLatin1String("talk"))
-        add(QStringLiteral("Run programs outside its sandbox"));
+    // What matters most by its name, and the rest in general: what isn't named is never passed over, or an app that
+    // has only that would read as having nothing (review 25 Dec).
+    using Words = QList<QPair<QString, QString>>;
+    static const QString outside = QStringLiteral("Run programs outside its sandbox"), passwords = QStringLiteral("Use the passwords saved on this PC");
+    static const Words onSession{{QStringLiteral("org.freedesktop.Flatpak"), outside},
+                                 {QStringLiteral("org.freedesktop.systemd1"), outside},   // it starts whatever it is told to
+                                 {QStringLiteral("org.freedesktop.secrets"), passwords},
+                                 {QStringLiteral("org.gnome.keyring"), passwords},
+                                 {QStringLiteral("org.kde.kwalletd5"), passwords},
+                                 {QStringLiteral("org.kde.kwalletd6"), passwords},
+                                 {QStringLiteral("org.freedesktop.impl.portal.PermissionStore"), QStringLiteral("Change what other apps are allowed to do")},
+                                 {QStringLiteral("ca.desrt.dconf"), QStringLiteral("Change the desktop's settings")}};
+    static const Words onSystem{{QStringLiteral("org.freedesktop.UDisks2"), QStringLiteral("Manage the PC's disks")},
+                                {QStringLiteral("org.freedesktop.NetworkManager"), QStringLiteral("See and change the network connections")},
+                                {QStringLiteral("org.bluez"), QStringLiteral("Use Bluetooth")}};
+    const auto say = [&add](QStringList names, const Words &words, const QString &rest) {
+        for (const auto &[name, what] : words)
+            if (reaches(names, name))
+                add(what);
+        for (const auto &[name, what] : words)
+            names.removeAll(name);
+        if (!names.isEmpty())   // a wildcard is here too: it reaches more than what is named
+            add(rest);
+    };
+    say(busNames(metadata, QStringLiteral("Session Bus Policy")), onSession, QStringLiteral("Talk to other apps and the desktop"));
+    say(busNames(metadata, QStringLiteral("System Bus Policy")), onSystem, QStringLiteral("Talk to other system services"));
+    if (features.contains(QLatin1String("bluetooth")))
+        add(QStringLiteral("Use Bluetooth"));
+    // its own windows (wayland; X11 only where there is no Wayland) and what every X11 app shares give it nothing more
+    QStringList ordinaryShared{QStringLiteral("network")};
+    if (sockets.contains(QLatin1String("x11")) || sockets.contains(QLatin1String("fallback-x11")))
+        ordinaryShared << QStringLiteral("ipc");
+    static const QStringList saidSockets{QStringLiteral("x11"), QStringLiteral("fallback-x11"), QStringLiteral("wayland"), QStringLiteral("pulseaudio"),
+                                         QStringLiteral("cups"), QStringLiteral("ssh-auth"), QStringLiteral("gpg-agent"), QStringLiteral("pcsc"),
+                                         QStringLiteral("session-bus"), QStringLiteral("system-bus")};
+    static const QStringList saidDevices{QStringLiteral("all"), QStringLiteral("dri"), QStringLiteral("input"), QStringLiteral("kvm"), QStringLiteral("usb")};
+    static const QStringList saidFeatures{QStringLiteral("bluetooth"), QStringLiteral("multiarch"), QStringLiteral("per-app-dev-shm")};
+    if (anyBut(shared, ordinaryShared) || anyBut(sockets, saidSockets) || anyBut(devices, saidDevices) || anyBut(features, saidFeatures))
+        add(QStringLiteral("Use other parts of this PC"));
     return out;
 }
 

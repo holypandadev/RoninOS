@@ -241,6 +241,7 @@ private slots:
         QVERIFY(texts.contains("GPL 3.0 or later"));
         QVERIFY(texts.contains("What's new in 5.1"));
         QVERIFY(find("downloadSize")->property("text").toString().endsWith(" download"));
+        QVERIFY(find("downloadSize")->property("text").toString().startsWith("About "));   // its languages and codecs aren't counted
         QVERIFY(shown(find("downloadSize")));
         QVERIFY(!shown(find("permissionsNote")));
         for (const QString &t : texts)

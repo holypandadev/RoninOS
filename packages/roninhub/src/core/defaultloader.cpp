@@ -103,6 +103,5 @@ Hub *makeHub(QObject *parent)
     hub->setRestartState(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/restart"), bootId);
     hub->setDriverFailedFile(QStringLiteral("/var/lib/roninhub/driver-failed"));   // the helper's, for every user
     hub->setStatusFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/updates.json"));
-    hub->setSweepFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/sweep"));
     return hub;
 }

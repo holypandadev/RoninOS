@@ -194,7 +194,7 @@ Hub::Hub(IFlatpak *flatpak, IDebs *debs, Loader loader, QObject *parent)
 void Hub::settle(int ms)
 {
     const auto pending = [this] {
-        return (m_updatesWatcher && m_updatesWatcher->isRunning()) || (m_fileWatcher && m_fileWatcher->isRunning())
+        return m_firmwareReading || (m_updatesWatcher && m_updatesWatcher->isRunning()) || (m_fileWatcher && m_fileWatcher->isRunning())
             || (m_planWatcher && m_planWatcher->isRunning());
     };
     // Runs the event loop until nothing is pending, or for at most `limit` ms.
@@ -239,6 +239,8 @@ Hub::~Hub()
         m_files->cancelChecks();
     if (m_updatesWatcher)
         m_updatesWatcher->waitForFinished();
+    if (m_firmwareWatcher)
+        m_firmwareWatcher->waitForFinished();
     if (m_fileWatcher)
         m_fileWatcher->waitForFinished();
     delete m_files;
@@ -1424,13 +1426,14 @@ void Hub::refreshUpdateList()
         m_firstListPending = true;
         emit updatesChanged();
     }
-    if (m_updatesWatcher && m_updatesWatcher->isRunning()) {
+    if (m_listReading) {
         m_refreshAgain = true;
         return;
     }
     if (!m_updatesWatcher) {
         m_updatesWatcher = new QFutureWatcher<UpdateLists>(this);
         connect(m_updatesWatcher, &QFutureWatcher<UpdateLists>::finished, this, [this] {
+            m_listReading = false;
             m_listKnown = true;
             m_firstListPending = false;  // before applyUpdates says the list changed
             applyUpdates(m_updatesWatcher->result());
@@ -1446,16 +1449,14 @@ void Hub::refreshUpdateList()
             m_listChecked = m_runIsCheck || unreadable;
             if (m_runIsCheck && !m_listFailed)
                 m_checkedAt = m_runFetchedAt > 0 ? m_runFetchedAt : QDateTime::currentSecsSinceEpoch();
-            writeStatus();
-            if (std::exchange(m_refreshAgain, false)) {
+            // with the firmware still to come, the bar would lose it for a moment; another list read before that
+            // is no check, so this one's word is written now
+            if (!m_firmwareReading || m_refreshAgain)
+                writeStatus();
+            if (std::exchange(m_refreshAgain, false))
                 refreshUpdateList();
-            } else {
-                emit updatesRefreshed();
-                if (std::exchange(m_backgroundCheck, false)) {
-                    announceMoreUpdates();
-                    emit checked();
-                }
-            }
+            else
+                updatesRead();
         });
     }
     m_runIsCheck = std::exchange(m_checkPending, false);
@@ -1464,22 +1465,65 @@ void Hub::refreshUpdateList()
     IDebs *debs = m_debs;
     IFiles *files = m_files;
     // fwupd looks at the hardware, which takes seconds: at a check and the first time, not after every install
-    IFirmware *firmware = m_runIsCheck || !m_firmwareKnown ? m_firmware : nullptr;
-    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files, firmware, refresh = m_runIsCheck] {
+    if (m_firmware && (m_runIsCheck || !m_firmwareKnown))
+        readFirmware(m_runIsCheck);
+    m_listReading = true;
+    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files] {
         UpdateLists lists;
-        lists.firmwareAsked = firmware != nullptr;
-        QFuture<QList<FirmwareUpdate>> hardware;   // beside the rest: it holds nothing up
-        if (firmware)
-            hardware = QtConcurrent::run([firmware, refresh, read = &lists.firmwareRead] { return firmware->updates(refresh, read); });
         lists.system = debs->upgrades(&lists.systemError);
         lists.apps = fp->updates();
         lists.appImages = files ? files->appImageUpdates() : QStringList{};
         lists.skipped = debs->skippedSources();
         lists.endOfLife = fp->endOfLife();
-        if (firmware)
-            lists.firmware = hardware.result();
         return lists;
     }));
+}
+
+// Beside the lists, which don't wait for it: it can take 40 seconds (review 25 Dec). Its rows come when it is read.
+void Hub::readFirmware(bool refresh)
+{
+    m_firmwareKnown = true;
+    if (m_firmwareReading) {
+        m_firmwareAgain = true;
+        m_firmwareRefresh = m_firmwareRefresh || refresh;
+        return;
+    }
+    if (!m_firmwareWatcher) {
+        m_firmwareWatcher = new QFutureWatcher<FirmwareRead>(this);
+        connect(m_firmwareWatcher, &QFutureWatcher<FirmwareRead>::finished, this, [this] {
+            m_firmwareReading = false;
+            if (std::exchange(m_firmwareAgain, false)) {   // what it read may be old by now
+                readFirmware(std::exchange(m_firmwareRefresh, false));
+                return;
+            }
+            const FirmwareRead read = m_firmwareWatcher->result();
+            if (read.ok) {
+                m_firmwareUpdates = read.updates;
+                rebuildUpdateRows();
+            }
+            if (!m_listReading)
+                writeStatus();   // while the lists are being read, their end writes it
+            updatesRead();
+        });
+    }
+    m_firmwareReading = true;
+    m_firmwareWatcher->setFuture(QtConcurrent::run([firmware = m_firmware, refresh] {
+        FirmwareRead read;
+        read.updates = firmware->updates(refresh, &read.ok);
+        return read;
+    }));
+}
+
+// Once both the lists and the firmware are in.
+void Hub::updatesRead()
+{
+    if (m_listReading || m_firmwareReading)
+        return;
+    emit updatesRefreshed();
+    if (std::exchange(m_backgroundCheck, false)) {
+        announceMoreUpdates();
+        emit checked();
+    }
 }
 
 void Hub::applyUpdates(const UpdateLists &lists)
@@ -1500,9 +1544,6 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_systemStaged = m_debs->staged();
     m_appImageUpdates = lists.appImages;
     m_appUpdates = lists.apps;
-    m_firmwareKnown = m_firmwareKnown || lists.firmwareAsked;
-    if (lists.firmwareRead)
-        m_firmwareUpdates = lists.firmware;
     if (m_endOfLife != lists.endOfLife) {
         m_endOfLife = lists.endOfLife;
         emit installedChanged();   // abandoned()
@@ -1798,6 +1839,7 @@ void Hub::installFirmware(const QString &device)
         if (!ok)
             return;
         m_firmwareUpdates.removeIf([&u](const FirmwareUpdate &f) { return f.device == u.device; });
+        m_firmwareAgain = m_firmwareAgain || m_firmwareReading;   // what is being read may still have it
         rebuildUpdateRows();
         writeStatus();
         if (m_firmware->restartNeeded())
@@ -2092,10 +2134,21 @@ void Hub::runNext()
         return;
     }
     connect(job, &Job::finished, this, [end](bool ok, const QString &message) { end(ok, message, false); });
+    connect(job, &Job::canCancelChanged, this, [this, ended] {
+        if (!*ended)
+            bump();
+    });
+    connect(job, &Job::cancelRefused, this, [this, ended] {
+        if (*ended)
+            return;
+        m_cancelled = false;   // it goes on, and says so if it fails
+        bump();
+    });
     connect(watchdog, &QTimer::timeout, this, [this, key = p.key, job, end] {
         // System jobs run in the helper as root and can't be stopped from here: apt goes on, so
         // RoninHub waits for it rather than say it stopped it and start the next job beside it.
-        if (!job->canCancel()) {
+        // Nor is a download of its, which only a person cancels: it may have begun to install by then.
+        if (!job->stopsAtOnce()) {
             setJob(key, QStringLiteral("running"), job->percent(), QStringLiteral("Taking longer than usual"));
             return;
         }

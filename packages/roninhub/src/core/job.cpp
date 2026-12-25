@@ -28,6 +28,13 @@ void Job::finish(bool ok, const QString &message, const QString &refusal)
     }, Qt::QueuedConnection);
 }
 
+void Job::setCancelHandler(std::function<void()> handler, bool onlyByHand)
+{
+    m_cancel = std::move(handler);
+    m_onlyByHand = onlyByHand;
+    emit canCancelChanged();
+}
+
 void Job::cancel()
 {
     if (m_cancel)
