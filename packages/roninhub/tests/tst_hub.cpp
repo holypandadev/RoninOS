@@ -657,6 +657,46 @@ private slots:
         QTest::qWait(150);
         QCOMPARE(sweeps(), 0);
     }
+    // A .deb: the helper says while it can be stopped, and may answer that it no longer can (review 25 Dec).
+    void a_deb_is_cancelled_while_the_helper_says_so()
+    {
+        hub->load();
+        const auto can = [this] { return hub->app("org.blender.Blender").value("cancellable").toBool(); };
+        hub->install("org.blender.Blender", "deb");
+        QVERIFY(!can());
+        QSignalSpy shown(hub, &Hub::revisionChanged);
+        int asked = 0;
+        debs->jobs.last()->setCancelHandler([&] { ++asked; }, true);
+        QVERIFY(can());
+        QVERIFY(!shown.isEmpty());   // the page hears of it
+        hub->cancel("org.blender.Blender");
+        QCOMPARE(asked, 1);
+        QVERIFY(hub->app("org.blender.Blender").value("cancelling").toBool());
+        finish(debs->jobs.last(), false);
+        QCOMPARE(hub->message(), QString());
+        QVERIFY(!hub->busy());
+        // too late: it goes on, and if it fails it says so
+        hub->install("org.blender.Blender", "deb");
+        debs->jobs.last()->setCancelHandler([&] { ++asked; }, true);
+        hub->cancel("org.blender.Blender");
+        debs->jobs.last()->setCancelHandler({});
+        debs->jobs.last()->refuseCancel();
+        QVERIFY(!hub->app("org.blender.Blender").value("cancelling").toBool());
+        QVERIFY(!can());
+        QVERIFY(hub->busy());
+        finish(debs->jobs.last(), false, "Couldn't install Blender. Try again later.");
+        QCOMPARE(hub->message(), QStringLiteral("Couldn't install Blender. Try again later."));
+        // nothing new for a while: only a person stops it, and the next one waits for it
+        hub->setStallTimeout(200);
+        hub->install("org.blender.Blender", "deb");
+        debs->jobs.last()->setCancelHandler([&] { ++asked; }, true);
+        hub->install("org.kde.krita", "flatpak");
+        QTest::qWait(500);
+        QCOMPARE(asked, 2);
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
+        finish(debs->jobs.last());
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
@@ -843,6 +883,54 @@ private slots:
         finish(fw->jobs.last());
         QCOMPARE(hub->updateRowsIn("firmware"), 0);
         QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish updating System Firmware"));
+    }
+    // Reading the firmware takes up to 40 seconds: the rest doesn't wait for it (review 25 Dec).
+    void the_updates_are_listed_while_the_firmware_is_still_being_read()
+    {
+        auto *fw = new FakeFirmware;
+        const auto go = qScopeGuard([fw] { fw->slow = false; });
+        hub->setFirmware(fw);
+        const QString status = stateDir.path() + "/state-firmware/updates.json";
+        hub->setStatusFile(status);
+        FirmwareUpdate dock;
+        dock.device = "dock";
+        dock.name = "Dock";
+        dock.to = "2";
+        fw->list = {dock};
+        fw->slow = true;
+        fp->updateList = {blenderUpdate()};
+        hub->load();
+        QSignalSpy both(hub, &Hub::updatesRefreshed);
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updateRowsIn("apps"), 1);
+        QCOMPARE(hub->updatesState(), QString());
+        QCOMPARE(hub->updateRowsIn("firmware"), 0);
+        QCOMPARE(both.size(), 0);
+        QVERIFY(!QFileInfo::exists(status));   // the bar doesn't lose the firmware for a moment
+        // nor does an install that ends meanwhile
+        fp->updateList.clear();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateRowsIn("apps"), 0);
+        fw->slow = false;
+        QTRY_COMPARE(hub->updateRowsIn("firmware"), 1);
+        QTRY_COMPARE(both.size(), 1);
+        QCOMPARE(fw->reads.load(), 1);
+        QCOMPARE(readStatus(status).value("count").toInt(), 1);
+        // one that went in while it was being read again isn't offered once more
+        fw->slow = true;
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(fw->reads.load(), 2);
+        hub->installFirmware("dock");
+        finish(fw->jobs.last());
+        QCOMPARE(hub->updateRowsIn("firmware"), 0);
+        QSignalSpy rows(hub, &Hub::updatesChanged);
+        fw->list.clear();
+        fw->slow = false;
+        QTRY_COMPARE(fw->reads.load(), 3);
+        QTRY_COMPARE(both.size(), 2);
+        QCOMPARE(hub->updateRowsIn("firmware"), 0);
     }
     void firmware_that_cannot_be_read_keeps_what_was_known()
     {

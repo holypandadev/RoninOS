@@ -3,6 +3,7 @@
 #include <QtTest>
 
 #include "localfile.h"
+#include "storetext.h"
 #include "localfiles.h"
 #include "boundedrun.h"
 
@@ -304,6 +305,68 @@ private slots:
             "E: Unable to correct problems, you have held broken packages.\n");
         QCOMPARE(missingFromSimulation(sim), (QStringList{"libfoo1 (>= 2)", "libbar"}));
         QVERIFY(simulatedInstalls(sim, "steam-launcher").isEmpty());
+    }
+
+    // Review 25 Dec: an app with only one of these read "Nothing beyond its own sandbox", and an update that began to
+    // ask for one said nothing.
+    void no_permission_is_passed_over_data()
+    {
+        QTest::addColumn<QByteArray>("asks");
+        QTest::addColumn<QString>("says");
+        const auto session = [](const char *line) { return QByteArray("[Session Bus Policy]\n") + line + "\n"; };
+        const auto system = [](const char *line) { return QByteArray("[System Bus Policy]\n") + line + "\n"; };
+        const auto context = [](const char *line) { return QByteArray("[Context]\n") + line + "\n"; };
+        const QString passwords = "Use the passwords saved on this PC", outside = "Run programs outside its sandbox",
+                      desktop = "Talk to other apps and the desktop", services = "Talk to other system services", rest = "Use other parts of this PC";
+        QTest::newRow("passwords") << session("org.freedesktop.secrets=talk") << passwords;
+        QTest::newRow("passwords, own") << session("org.freedesktop.secrets=own") << passwords;
+        QTest::newRow("kwallet") << session("org.kde.kwalletd6=talk") << passwords;
+        QTest::newRow("outside, own") << session("org.freedesktop.Flatpak=own") << outside;
+        QTest::newRow("systemd") << session("org.freedesktop.systemd1=talk") << outside;
+        QTest::newRow("other apps' permissions") << session("org.freedesktop.impl.portal.PermissionStore=talk") << "Change what other apps are allowed to do";
+        QTest::newRow("dconf") << session("ca.desrt.dconf=talk") << "Change the desktop's settings";
+        QTest::newRow("another name") << session("org.freedesktop.Notifications=talk") << desktop;
+        QTest::newRow("a name of its own") << session("org.mpris.MediaPlayer2.example=own") << desktop;
+        QTest::newRow("disks") << system("org.freedesktop.UDisks2=talk") << "Manage the PC's disks";
+        QTest::newRow("network connections") << system("org.freedesktop.NetworkManager=talk") << "See and change the network connections";
+        QTest::newRow("bluetooth") << system("org.bluez=talk") << "Use Bluetooth";
+        QTest::newRow("bluetooth itself") << context("features=bluetooth;") << "Use Bluetooth";
+        QTest::newRow("another service") << system("org.freedesktop.UPower=talk") << services;
+        QTest::newRow("a service of its own") << system("org.example.Service=own") << services;
+        QTest::newRow("gpg") << context("sockets=wayland;gpg-agent;") << "Use your GPG keys";
+        QTest::newRow("usb") << context("devices=usb;") << "Use USB devices";
+        QTest::newRow("usb at times") << context("devices=if:usb:!has-usb-portal;") << "Use USB devices";
+        QTest::newRow("usb, asking") << QByteArray("[USB Devices]\nenumerable-devices=vnd:1050;\n") << "Ask to use some USB devices";
+        QTest::newRow("shared memory") << context("devices=shm;") << rest;
+        QTest::newRow("ipc alone") << context("shared=ipc;\nsockets=wayland;") << rest;
+        QTest::newRow("debugging") << context("features=devel;") << rest;
+        QTest::newRow("one not known yet") << context("sockets=wayland;something-new;") << rest;
+    }
+    void no_permission_is_passed_over()
+    {
+        QFETCH(QByteArray, asks);
+        QFETCH(QString, says);
+        QCOMPARE(plainPermissions(asks), QStringList{says});
+        // an update that begins to ask for it, of an app that can already read every file
+        const QByteArray before = "[Context]\nshared=network;ipc;\nsockets=x11;\nfilesystems=host;\n";
+        const QStringList had = plainPermissions(before);
+        const QByteArray after = asks.startsWith("[Context]\n") ? QByteArray(asks).insert(10, "filesystems=host;\n") : before + "\n" + asks;
+        QCOMPARE(newPermissions(had, plainPermissions(after)), QStringList{says});
+        QCOMPARE(newPermissions(plainPermissions(after), plainPermissions(after)), QStringList{});
+    }
+    void a_wildcard_reaches_what_it_covers()
+    {
+        const QStringList all = plainPermissions("[Session Bus Policy]\norg.freedesktop.*=talk\n");
+        QVERIFY(all.contains("Use the passwords saved on this PC"));
+        QVERIFY(all.contains("Run programs outside its sandbox"));
+        QVERIFY(all.contains("Talk to other apps and the desktop"));
+        QVERIFY(!plainPermissions("[Session Bus Policy]\norg.freedesktop.secretsx.*=talk\n").contains("Use the passwords saved on this PC"));
+    }
+    void nothing_is_said_only_when_there_is_nothing()
+    {
+        for (const char *none : {"[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\n", "[Context]\nsockets=!x11;!gpg-agent;\ndevices=!all;\nshared=!network;\n",
+                                 "[Session Bus Policy]\norg.freedesktop.secrets=none\norg.example.Other=see\n", "[Context]\nfeatures=multiarch;\npersistent=.app;\n"})
+            QVERIFY2(plainPermissions(none).isEmpty(), qPrintable(plainPermissions(none).join(" | ")));
     }
 
     void permissions_in_plain_words()

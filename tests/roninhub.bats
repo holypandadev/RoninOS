@@ -153,6 +153,31 @@ flatpak_setup() {
   [[ "$output" != *org.roninos.Test* ]]
 }
 
+# Review 25 Dec: the timer's check is a process of its own. It read what a cancelled install left to clear and could
+# clear it under an app the window was installing. The check lives past the 20 seconds the clearing waits here, with
+# a fwupd that takes its time.
+@test "the timer's check never clears what a cancelled install left; the window does" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
+  flatpak_setup
+  roninhub --cli install org.roninos.TestApp
+  flatpak --user uninstall -y --noninteractive org.roninos.TestApp >/dev/null
+  runtimes() { flatpak --user list --runtime --columns=application | grep -c '^org.roninos.Test' || true; }
+  [ "$(runtimes)" -gt 0 ]
+  export XDG_STATE_HOME=$(mktemp -d)
+  mkdir -p "$XDG_STATE_HOME/roninhub" "$R/bin"; echo 1000 > "$XDG_STATE_HOME/roninhub/sweep"
+  printf '#!/bin/sh\nsleep 15\necho "{\\"Devices\\":[]}"\n' > "$R/bin/fwupdmgr"; chmod 755 "$R/bin/fwupdmgr"
+  start=$SECONDS
+  PATH=$R/bin:$PATH RONINHUB_CHECK_LINGER=0 timeout 120 roninhub --cli check || true
+  echo "the check took $((SECONDS - start)) s"; [ $((SECONDS - start)) -ge 25 ]
+  [ "$(runtimes)" -gt 0 ]
+  [ "$(cat "$XDG_STATE_HOME/roninhub/sweep")" = 1000 ]
+  # the window, opened again, does clear it
+  QT_QPA_PLATFORM=offscreen timeout 60 dbus-run-session -- roninhub >/dev/null 2>&1 3>&- &
+  for _ in $(seq 50); do [ "$(runtimes)" -gt 0 ] || break; sleep 1; done
+  [ "$(runtimes)" -eq 0 ]
+  kill_matching '^roninhub'
+}
+
 # An app installed from a file or another source isn't in the catalogue; it still removes.
 @test "a Flatpak app the catalogue doesn't know removes from the command line" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" >/dev/null
@@ -701,6 +726,33 @@ jobid() { sed -E 's/^s "(.*)"$/\1/'; }
   ! dpkg -s app-dummy 2>/dev/null | grep -q 'install ok installed' || false
   [ ! -d /var/lib/roninhub/icons/64x64 ] || [ -z "$(ls -A /var/lib/roninhub/icons/64x64)" ]
   rm -f /etc/apt/sources.list.d/fake.list
+}
+
+# Review 25 Dec: cancelling a .deb with real apt: cut off while it downloads it leaves dpkg and apt as they were, and
+# once it installs it is refused.
+@test "a .deb is cancelled while it downloads, never while it installs, and apt stays as it was" {
+  helper_setup
+  apt-get install -y -qq python3-dbus python3-gi >/dev/null
+  kill "$(cat "$WORK/http.pid")"; touch "$WORK/slow"; me=$PWD
+  (cd "$SITE" && exec python3 "$me/tests/fixtures/slow-debs.py" 8766 "$WORK/slow" >/dev/null 2>&1 3>&-) & echo $! > "$WORK/http.pid"
+  sleep 1
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  rm -f /var/cache/apt/archives/app-dummy_* /var/cache/apt/archives/partial/app-dummy_*
+  before=$(cat /var/lib/dpkg/status /var/lib/apt/extended_states 2>/dev/null | sha256sum)
+  python3 tests/fixtures/cancel-deb.py download app-dummy
+  [ "$(cat /var/lib/dpkg/status /var/lib/apt/extended_states 2>/dev/null | sha256sum)" = "$before" ]
+  [ -z "$(dpkg --audit)" ]
+  not_installed app-dummy
+  hub Busy | grep -qx 'b false'
+  # nothing holds apt's locks and nothing is left half done
+  apt-get check -qq
+  apt-get install -y -qq --reinstall -o DPkg::Lock::Timeout=0 tzdata >/dev/null
+  # again, now to the end: what had come is used, and asking to stop as dpkg works changes nothing
+  rm "$WORK/slow"
+  echo 'DPkg::Pre-Invoke { "sleep 3"; };' > /etc/apt/apt.conf.d/99loose
+  python3 tests/fixtures/cancel-deb.py install app-dummy
+  dpkg -s app-dummy | grep -q '^Status: install ok installed'
+  [ -z "$(dpkg --audit)" ]
 }
 
 # review of lab/roninhub-audit8: InstallDeb installed a RoninOS app by name, so a third party's

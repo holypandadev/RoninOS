@@ -83,6 +83,8 @@ public slots:
     QString UnmountDisk(const QString &uuid);
     QString SetDiskAtStart(const QString &uuid, bool on);
     QString SetAppsDisk(const QString &uuid);  // where new apps install; empty: the main disk
+    // Stops the caller's own install while it only downloads; false once it has begun to install, or for any other job.
+    bool Cancel(const QString &job);
     bool JobStatus(const QString &job, bool &ok, QString &message);
     // Whether apt runs for some program right now; anyone may ask, with no password.
     bool Busy();
@@ -90,6 +92,7 @@ public slots:
 signals:
     void Progress(const QString &job, int percent, const QString &phase);
     void Finished(const QString &job, bool ok, const QString &message);
+    void Cancellable(const QString &job, bool can);   // whether Cancel would stop it
 
 private:
     QList<UpgradeInfo> upgrades(bool *ok);
@@ -117,6 +120,11 @@ private:
     QString beginJob();
     void runJob(const QString &id, const QStringList &args, AptMode mode, std::function<void(bool, const QString &)> done, const QString &dir = {});
     void finishJob(const QString &id, bool ok, const QString &message);
+    void setCancellable(const QString &id, bool can);
+    bool m_canCancel = false;   // the current job only downloads: nothing has changed yet
+    bool m_cancelled = false;   // and its owner said to stop
+    void installDownloaded(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
+                           const std::function<void()> &after, const QString &note);
     void fetchVendorApp(const QString &id, const VendorApp &app, bool haveLists);
     void installVendorApp(const QString &id, const VendorApp &app);
     void installPrepared(const QString &id, const struct DebFile &file, const QString &failure, bool partly = false);

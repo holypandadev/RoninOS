@@ -25,11 +25,17 @@ public:
 
     void cancel();
     bool canCancel() const { return bool(m_cancel); }
-    void setCancelHandler(std::function<void()> handler) { m_cancel = std::move(handler); }
+    // onlyByHand: someone else runs it and ends it in its own time, or not at all (refuseCancel): for a person
+    // who asks, never for the queue to stop it and go on at once
+    void setCancelHandler(std::function<void()> handler, bool onlyByHand = false);
+    bool stopsAtOnce() const { return canCancel() && !m_onlyByHand; }
+    void refuseCancel() { emit cancelRefused(); }   // it had gone too far to be stopped: it goes on
 
 signals:
     void progress(int percent, const QString &phase);
     void finished(bool ok, const QString &message);
+    void canCancelChanged();
+    void cancelRefused();
 
 private:
     int m_percent = 0;
@@ -39,4 +45,5 @@ private:
     QString m_message;
     QString m_refusal;
     std::function<void()> m_cancel;
+    bool m_onlyByHand = false;
 };

@@ -83,7 +83,7 @@ QStringList newPermissions(const QStringList &before, const QStringList &after)
 {
     static const QString allDevices = QStringLiteral("Use all devices, such as cameras and game controllers");
     static const QStringList someDevices{QStringLiteral("Use the graphics card"), QStringLiteral("Use game controllers and other input devices"),
-                                         QStringLiteral("Run virtual machines")};
+                                         QStringLiteral("Run virtual machines"), QStringLiteral("Use USB devices")};
     QStringList out;
     for (const QString &p : after) {
         if (before.contains(p) || (someDevices.contains(p) && before.contains(allDevices)))

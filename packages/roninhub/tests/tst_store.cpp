@@ -69,6 +69,7 @@ private slots:
         QCOMPARE(newPermissions({"Read all your files"}, {"Read and change your Music folder"}), QStringList{"Read and change your Music folder"});
         QCOMPARE(newPermissions({"Read and change all your files"}, {"Read all files on this computer"}), QStringList{"Read all files on this computer"});
         QCOMPARE(newPermissions({"Use all devices, such as cameras and game controllers"}, {"Use the graphics card"}), QStringList{});
+        QCOMPARE(newPermissions({"Use all devices, such as cameras and game controllers"}, {"Use USB devices"}), QStringList{});
     }
 
     void firmware_is_the_newest_that_can_go_in()
