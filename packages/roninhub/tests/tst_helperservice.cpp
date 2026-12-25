@@ -1151,6 +1151,26 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // One update has to take old-tool away and another only recommends what would take solo-tool: only old-tool is named.
+    void plan_names_only_what_has_to_go()
+    {
+        polkit.allowNow = {"org.roninos.hub.list-updates"};
+        const QString apt = fakeApt("x");
+        QFile script(apt);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\n"
+                     "printf 'Inst needs-it [1.0] (1.1 Debian:13 [all])\\nRemv old-tool [1.0]\\n'\n"
+                     "case \"$*\" in *APT::Install-Recommends=false*) ;; *) printf 'Remv solo-tool [1.0]\\n';; esac\n");
+        script.close();
+        QDBusPendingCallWatcher w(QDBusConnection::sessionBus().asyncCall(callWith("PlanUpgrades", {"needs-it"}), 20000));
+        QTRY_VERIFY_WITH_TIMEOUT(w.isFinished(), 20000);
+        QCOMPARE(w.error().name(), QStringLiteral("org.roninos.Hub1.Error.WouldRemove"));
+        QVERIFY2(w.error().message().contains("would remove old-tool"), qPrintable(w.error().message()));
+        QVERIFY2(!w.error().message().contains("solo-tool"), qPrintable(w.error().message()));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // Downloading a choice stages exactly what apt said it needs, and how the restart installs it.
     void download_of_a_choice_stages_only_what_it_needs()
     {

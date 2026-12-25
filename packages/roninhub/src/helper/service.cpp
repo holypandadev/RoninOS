@@ -235,7 +235,8 @@ UpdatePlan planFor(const QStringList &command)
         return p;
     UpdatePlan alone{p.options + QStringList{QStringLiteral("-o"), QStringLiteral("APT::Install-Recommends=false")}, {}, 0};
     alone.simulation = AptRunner::simulate(alone.options + command, &alone.rc);
-    return alone.good() ? alone : p;
+    // and where something has to go all the same, only that is named
+    return alone.rc == 0 ? alone : p;
 }
 
 // What `package` stands for (its Provides) that the other packages going with it depend on.
