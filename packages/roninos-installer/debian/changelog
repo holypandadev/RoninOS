@@ -6,6 +6,8 @@ roninos-installer (0.1.25) trixie; urgency=medium
     screen black for about ten seconds: the check of the stick stops reading
     while the installer opens again, and while the desktop opens after "Try
     RoninOS first".
+  * Nvidia's driver goes in exactly as it was tried, without packages it only
+    recommends, now that the new system's apt takes those for apps.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 11:44:40 -0400
 

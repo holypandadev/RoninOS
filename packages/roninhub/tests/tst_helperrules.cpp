@@ -201,16 +201,18 @@ private slots:
         using Steps = QList<QStringList>;
         // the kernel module's package is put in again even when it is in (review 20 Dec): "Install it
         // again" for a driver that didn't start rebuilds its module, it does not change nothing
+        // without what they recommend, which the system's apt now takes: this plan is the one tried on real
+        // drivers, and one more package could mix the two branches (owner 25 Dec)
         QCOMPARE(driverSteps("nvidia", "/s/prefs"), (Steps{
-            {"-y", "-d", "-o", "Dir::Etc::PreferencesParts=/s/prefs", "install", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"},
-            {"-y", "purge", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin", "nvidia-kernel-dkms"},
-            {"-y", "install", "--no-remove", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"}}));
+            {"-y", "--no-install-recommends", "-d", "-o", "Dir::Etc::PreferencesParts=/s/prefs", "install", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"},
+            {"-y", "--no-install-recommends", "purge", "--", "roninos-nvidia-legacy", "roninos-nvidia-legacy-pin", "nvidia-kernel-dkms"},
+            {"-y", "--no-install-recommends", "install", "--no-remove", "--reinstall", "--", "roninos-nvidia", "nvidia-kernel-open-dkms"}}));
         QCOMPARE(driverSteps("nvidia-legacy", "/s/prefs"), (Steps{
-            {"-y", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
-            {"-y", "-d", "install", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"},
+            {"-y", "--no-install-recommends", "install", "--no-remove", "--", "roninos-nvidia-legacy-pin"},
+            {"-y", "--no-install-recommends", "-d", "install", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"},
             // with the pin in, removing 620 makes apt take its 580 packages back down (CI 2026-12-15)
-            {"-y", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd", "libnvidia-tileiras"},
-            {"-y", "install", "--no-remove", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"}}));
+            {"-y", "--no-install-recommends", "purge", "--allow-downgrades", "--", "roninos-nvidia", "nvidia-kernel-open-dkms", "nvidia-powerd", "libnvidia-tileiras"},
+            {"-y", "--no-install-recommends", "install", "--no-remove", "--allow-downgrades", "--reinstall", "--", "roninos-nvidia-legacy", "nvidia-kernel-dkms"}}));
         QCOMPARE(driverSteps("roninos-nvidia", "/s/prefs"), Steps());
         QCOMPARE(driverSteps("", "/s/prefs"), Steps());
     }
@@ -393,7 +395,8 @@ private slots:
     void install_never_removes_packages()
     {
         // A catalogue package that conflicts with a system package must fail, not take it away.
-        QCOMPARE(aptInstallArgs("helium"), (QStringList{"-y", "install", "--no-remove", "--", "helium"}));
+        QCOMPARE(aptInstallArgs({"helium"}, true), (QStringList{"-y", "install", "--no-remove", "--install-recommends", "--", "helium"}));
+        QCOMPARE(aptInstallArgs({"a", "b:i386"}, false), (QStringList{"-y", "install", "--no-remove", "--no-install-recommends", "--", "a", "b:i386"}));
     }
     void job_ids_are_unique_across_helper_restarts()
     {

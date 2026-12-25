@@ -225,6 +225,15 @@ Item {
                     }
                 }
             }
+            Text {
+                objectName: "updatesBring"
+                visible: text !== "" && Hub.updateCount > 0
+                width: groups.width
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: Hub.updatesBring
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
             Row {
                 visible: Hub.updateCount > 0
                 spacing: 8

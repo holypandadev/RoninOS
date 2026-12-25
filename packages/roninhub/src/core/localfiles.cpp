@@ -111,8 +111,10 @@ FileInfo inspectDeb(const QString &path, int timeoutMs)
             scripts.insert(QLatin1String(name), script);
     }
     info.addsSource = addsAptSource(paths, scripts);
-    // What apt would pull in with it; a simulation, run as the user.
-    const QString sim = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--"), deb},
+    // What apt would pull in with it; a simulation, run as the user. First the app alone: what it only
+    // recommends never decides whether it can be installed.
+    const QString sim = run(QStringLiteral("apt-get"), {QStringLiteral("-s"), QStringLiteral("-q"), QStringLiteral("install"), QStringLiteral("--no-install-recommends"),
+                                                        QStringLiteral("--"), deb},
                             timeoutMs, kSimulationCap, &rc, true);
     QStringList lost;
     if (rc == 0)

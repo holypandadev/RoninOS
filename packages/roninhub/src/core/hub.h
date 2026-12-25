@@ -36,6 +36,7 @@ class Hub : public QObject
     Q_PROPERTY(AppListModel *updates READ updates CONSTANT)
     Q_PROPERTY(int updateCount READ updateCount NOTIFY updatesChanged)
     Q_PROPERTY(qint64 updateSize READ updateSize NOTIFY updatesChanged)
+    Q_PROPERTY(QString updatesBring READ updatesBring NOTIFY updatesChanged)
     Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY updatesChanged)
     Q_PROPERTY(bool systemStaged READ systemStaged NOTIFY updatesChanged)
     Q_PROPERTY(QString updatesState READ updatesState NOTIFY updatesChanged)
@@ -78,6 +79,7 @@ public:
     // Update rows in one group of the Updates page ("system", "apps", "drivers").
     Q_INVOKABLE int updateRowsIn(const QString &group) const;
     qint64 updateSize() const;
+    QString updatesBring() const;
     bool restartNeeded() const { return m_systemUpgrades > 0; }
     bool systemStaged() const { return m_systemStaged; }
     // "checking" also while the first list is read: nothing is known yet, so not "up to date"
@@ -368,6 +370,7 @@ private:
     QSet<QString> m_byArch;
     QList<ExtraPackage> m_extras = extraPackages();
     QList<UpgradeInfo> m_upgrades;
+    QList<UpgradeInfo> m_newWithThem;  // packages new to the system that come with those
     int m_systemUpgrades = 0;
     INotifier *m_notifier = nullptr;
     ICommands *m_commands = nullptr;

@@ -1688,6 +1688,13 @@ private slots:
         QCOMPARE(rows.value("steam-launcher").detail, QStringLiteral("From its own source · installs at restart"));
         QCOMPARE(rows.value("steam-launcher").size, qint64(20));
         QCOMPARE(hub->updateSize(), qint64(30));
+        QCOMPARE(hub->updatesBring(), QString());
+        // what is new to the system is no update to choose: it is named, and its size counted
+        debs->upgradeList << UpgradeInfo{"new-a", "", "1", 5} << UpgradeInfo{"new-b", "", "1", 5} << UpgradeInfo{"new-c", "", "1", 5} << UpgradeInfo{"new-d", "", "1", 5};
+        refreshUpdates();
+        QTRY_COMPARE(hub->updateSize(), qint64(50));
+        QCOMPARE(hub->updateCount(), 2);
+        QCOMPARE(hub->updatesBring(), QStringLiteral("These also bring what they need or recommend: new-a, new-b, new-c and 1 more."));
     }
 
     // Updates show in groups: "system" (the RoninOS batch and apps from their own apt sources, at restart)
