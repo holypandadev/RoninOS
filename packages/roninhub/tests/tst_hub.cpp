@@ -697,6 +697,20 @@ private slots:
         finish(debs->jobs.last());
         QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
     }
+    void an_install_the_helper_has_no_time_for_yet_is_shown_as_waiting()
+    {
+        hub->load();
+        hub->setStallTimeout(200);
+        hub->install("org.blender.Blender", "deb");
+        debs->jobs.last()->reportProgress(0, "Waiting for another task to finish");
+        QTRY_COMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("waiting"));
+        QTest::qWait(500);   // it hasn't begun, so it isn't slow either
+        QCOMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("waiting"));
+        debs->jobs.last()->reportProgress(0, {});
+        QTRY_COMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("running"));
+        finish(debs->jobs.last());
+        QVERIFY(!hub->busy());
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};

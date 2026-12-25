@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
+#include <QTimer>
 
 #include <QDBusReply>
 #include <QDBusServiceWatcher>
@@ -24,6 +25,7 @@ namespace {
 const QString service = QStringLiteral("org.roninos.Hub1");
 const QString path = QStringLiteral("/org/roninos/Hub1");
 const QString iface = QStringLiteral("org.roninos.Hub1");
+constexpr qint64 kLongestWait = 10 * 60 * 1000;   // then it says that RoninHub is busy
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 } // namespace
 
@@ -54,7 +56,7 @@ QHash<QString, QString> HelperClient::installed() const
     return installedDebs(qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")));
 }
 
-Job *HelperClient::call(const QString &method, const QVariantList &args)
+Job *HelperClient::call(const QString &method, const QVariantList &args, IfBusy ifBusy)
 {
     auto *job = new Job(this);
     // A call on a bus that isn't there would never end.
@@ -62,16 +64,26 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
         job->finish(false, QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
         return job;
     }
+    ask(job, method, args, ifBusy == IfBusy::Wait ? QDateTime::currentMSecsSinceEpoch() + kLongestWait : 0);
+    return job;
+}
+
+void HelperClient::ask(Job *job, const QString &method, const QVariantList &args, qint64 waitUntil)
+{
     QDBusMessage msg = QDBusMessage::createMethodCall(service, path, iface, method);
     msg.setArguments(args);
     // Installing can ask polkit; give the user time.
     auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(msg, 10 * 60 * 1000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, job](QDBusPendingCallWatcher *w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, job, method, args, waitUntil](QDBusPendingCallWatcher *w) {
         QDBusPendingReply<QString> reply = *w;
         w->deleteLater();
         if (reply.isError()) {
             const auto e = reply.error();
             const bool ours = e.name().startsWith(QLatin1String("org.roninos.Hub1.Error."));
+            if (e.name() == QLatin1String("org.roninos.Hub1.Error.Busy") && QDateTime::currentMSecsSinceEpoch() < waitUntil) {
+                waitForTurn(job, method, args, waitUntil, nullptr);
+                return;
+            }
             job->finish(false, ours ? e.message() : QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."),
                         ours ? e.name().mid(int(qstrlen("org.roninos.Hub1.Error."))) : QString());
             return;
@@ -85,18 +97,49 @@ Job *HelperClient::call(const QString &method, const QVariantList &args)
         if (m_earlyCancellable.remove(reply.value()))
             setCancellable(job, reply.value(), true);
     });
-    return job;
 }
 
-Job *HelperClient::install(const QString &package, const QString &) { return call(QStringLiteral("InstallDeb"), {package}); }
-Job *HelperClient::remove(const QString &package, const QString &) { return call(QStringLiteral("RemoveDeb"), {package}); }
+// One click is enough: the timer's check takes the helper for some seconds, and a click then was turned away
+// (seen in the VM, 25 Dec). Asks only whether the helper is free, which needs no password, until it is.
+void HelperClient::waitForTurn(Job *job, const QString &method, const QVariantList &args, qint64 waitUntil, std::shared_ptr<bool> stopped)
+{
+    if (!stopped) {
+        stopped = std::make_shared<bool>(false);
+        job->reportProgress(0, Job::waitingPhase());
+        job->setCancelHandler([job, stopped] {
+            *stopped = true;
+            job->finish(false);
+        }, true);
+    }
+    QTimer::singleShot(500, job, [=, this] {
+        if (*stopped)
+            return;
+        auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("Busy"))), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [=, this](QDBusPendingCallWatcher *w) {
+            const QDBusPendingReply<bool> busy = *w;
+            w->deleteLater();
+            if (*stopped)
+                return;
+            if (!busy.isError() && busy.value() && QDateTime::currentMSecsSinceEpoch() < waitUntil) {
+                waitForTurn(job, method, args, waitUntil, stopped);
+                return;
+            }
+            job->setCancelHandler({});
+            job->reportProgress(0, {});
+            ask(job, method, args, waitUntil);
+        });
+    });
+}
+
+Job *HelperClient::install(const QString &package, const QString &) { return call(QStringLiteral("InstallDeb"), {package}, IfBusy::Wait); }
+Job *HelperClient::remove(const QString &package, const QString &) { return call(QStringLiteral("RemoveDeb"), {package}, IfBusy::Wait); }
 Job *HelperClient::refresh() { return call(QStringLiteral("Refresh"), {}); }
 
 bool HelperClient::systemAvailable() const
 {
     return m_bus.isConnected();
 }
-Job *HelperClient::downloadUpgrades(const QStringList &packages) { return call(QStringLiteral("DownloadUpgrades"), {packages}); }
+Job *HelperClient::downloadUpgrades(const QStringList &packages) { return call(QStringLiteral("DownloadUpgrades"), {packages}, IfBusy::Wait); }
 
 QList<UpgradeInfo> HelperClient::planUpgrades(const QStringList &packages, QString *error)
 {
@@ -146,8 +189,8 @@ bool HelperClient::staged() const
     return QFileInfo(stateDir() + QStringLiteral("/staged")).size() > 0;
 }
 
-Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}); }
-Job *HelperClient::installDriver(const QString &flavour) { return call(QStringLiteral("InstallDriver"), {flavour}); }
+Job *HelperClient::installFile(const QString &path, const QString &) { return call(QStringLiteral("InstallFile"), {path}, IfBusy::Wait); }
+Job *HelperClient::installDriver(const QString &flavour) { return call(QStringLiteral("InstallDriver"), {flavour}, IfBusy::Wait); }
 bool HelperClient::systemBusy() const
 {
     // a helper that isn't running has nothing running: never start it only to ask
@@ -251,7 +294,7 @@ QList<AptSource> HelperClient::externalSources() const
     return out;
 }
 
-Job *HelperClient::removeSource(const QString &file) { return call(QStringLiteral("RemoveSource"), {file}); }
+Job *HelperClient::removeSource(const QString &file) { return call(QStringLiteral("RemoveSource"), {file}, IfBusy::Wait); }
 
 Job *HelperClient::mountDisk(const QString &uuid) { return call(QStringLiteral("MountDisk"), {uuid}); }
 Job *HelperClient::unmountDisk(const QString &uuid) { return call(QStringLiteral("UnmountDisk"), {uuid}); }
