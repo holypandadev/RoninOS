@@ -135,6 +135,34 @@ private slots:
         QVERIFY(service.unregisterService("org.roninos.Hub1"));
         QDBusConnection::disconnectFromBus("fake-helper-3");
     }
+    // a check that never ends, and a window closed meanwhile
+    void a_wait_for_the_helper_always_ends()
+    {
+        QDBusConnection service = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-helper-4");
+        FakeHelper fake;
+        fake.busy = true;
+        QVERIFY(service.registerObject("/org/roninos/Hub1", &fake, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals));
+        QVERIFY(service.registerService("org.roninos.Hub1"));
+        {
+            HelperClient client(QDBusConnection::sessionBus());
+            client.setLongestWait(1500);
+            Job *job = client.install("helium", "Helium");
+            QSignalSpy done(job, &Job::finished);
+            QTRY_VERIFY(job->canCancel());
+            QTRY_COMPARE(done.size(), 1);
+            QVERIFY(!job->ok());
+            QCOMPARE(job->message(), QStringLiteral("RoninHub is busy with another task."));
+            QCOMPARE(fake.installs, 2);
+            client.setLongestWait(60000);
+            Job *left = client.install("helium", "Helium");
+            QTRY_VERIFY(left->canCancel());
+        }
+        fake.busy = false;
+        QTest::qWait(1200);
+        QCOMPARE(fake.installs, 3);   // nothing is installed behind a closed window
+        QVERIFY(service.unregisterService("org.roninos.Hub1"));
+        QDBusConnection::disconnectFromBus("fake-helper-4");
+    }
     void a_bus_that_cannot_be_reached_fails_the_job_at_once()
     {
         QDBusConnection bus = QDBusConnection::connectToBus(QStringLiteral("unix:path=/nonexistent/bus"), "no-bus");

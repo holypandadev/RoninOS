@@ -706,9 +706,14 @@ private slots:
         QTRY_COMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("waiting"));
         QTest::qWait(500);   // it hasn't begun, so it isn't slow either
         QCOMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("waiting"));
+        hub->install("org.kde.krita", "flatpak");   // a second click, on another app: after the first
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
         debs->jobs.last()->reportProgress(0, {});
         QTRY_COMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("running"));
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
         finish(debs->jobs.last());
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));
+        finish(fp->jobs.last());
         QVERIFY(!hub->busy());
     }
     void an_update_is_not_cancelled_from_the_apps_page()
