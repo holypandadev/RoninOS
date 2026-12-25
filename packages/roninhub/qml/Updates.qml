@@ -333,6 +333,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
+        focus: true   // Esc closes it
         width: 420
         padding: 22
         background: DialogFrame {}
@@ -395,6 +396,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
+        focus: true   // Esc closes it
         width: 420
         padding: 22
         closePolicy: Popup.CloseOnEscape
@@ -445,6 +447,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
+        focus: true   // Esc closes it
         width: 420
         padding: 22
         closePolicy: Popup.CloseOnEscape

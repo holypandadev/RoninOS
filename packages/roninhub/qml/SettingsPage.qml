@@ -205,6 +205,7 @@ Flickable {
         width: Math.min(440, parent ? parent.width - 48 : 440)
         height: Math.min(520, parent ? parent.height - 96 : 520)
         modal: true
+        focus: true   // Esc closes it
         padding: 18
         onOpened: { filter.text = ""; filter.forceActiveFocus() }
         Overlay.modal: Rectangle { color: Theme.scrim }
