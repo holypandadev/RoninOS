@@ -65,12 +65,12 @@ url = "https://codeberg.org/fabiscafe/game-devices-udev/archive/1.1.tar.gz"
 sha256 = "56527bb4f6f33563c8879f0ba140a9baacf282bf6481b22737b04998dbe7f7af"
 
 [pkg.darkly]
-version = "0.6.1"
-url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.6.1.tar.gz"
-sha256 = "9680a92e53e78f08fbaf96653e5f7d55dbb3f0e017a97916ad0d9cb34d907e29"
+version = "0.6.2"
+url = "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.6.2.tar.gz"
+sha256 = "97b4f9f0c7b0745cb12091bee38b273023a9b0a6e9dd008077edd31a9b053f6c"
 # source code of this version, published next to the packages (tools/publish-sources.sh)
 source = ["https://github.com/Bali10050/Darkly/archive/refs/tags/v{v}.tar.gz"]
-source_sha256 = { "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.6.1.tar.gz" = "9680a92e53e78f08fbaf96653e5f7d55dbb3f0e017a97916ad0d9cb34d907e29" }
+source_sha256 = { "https://github.com/Bali10050/Darkly/archive/refs/tags/v0.6.2.tar.gz" = "97b4f9f0c7b0745cb12091bee38b273023a9b0a6e9dd008077edd31a9b053f6c" }
 
 [pkg.decibels]
 version = "48.0"
