@@ -22,10 +22,12 @@ roninhub (0.1.35) trixie; urgency=medium
   * Updates also offers new firmware for the PC's own parts, one at a time and
     with a warning first.
   * Esc closes RoninHub's dialogs.
+  * An install asked for while RoninHub checks for updates waits its turn
+    instead of saying that it is busy.
   * An app with an add-on (VLC and its plugins) is removed without a false
     "Couldn't remove", and what it leaves is cleared as with any other.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 18:04:27 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 19:32:23 -0400
 
 roninhub (0.1.34) trixie; urgency=medium
 

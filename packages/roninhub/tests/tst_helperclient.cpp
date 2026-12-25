@@ -1,5 +1,6 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDBusContext>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -7,22 +8,31 @@
 #include "helperclient.h"
 
 // A stand-in for the root helper: takes an install, never finishes it.
-class FakeHelper : public QObject
+class FakeHelper : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.roninos.Hub1")
 public slots:
     Q_SCRIPTABLE QString InstallDeb(const QString &)
     {
+        ++installs;
+        if (busy) {
+            sendErrorReply(QStringLiteral("org.roninos.Hub1.Error.Busy"), QStringLiteral("RoninHub is busy with another task."));
+            return {};
+        }
         if (cancellable)
             emit Cancellable(QStringLiteral("job-7"), true);   // before the answer, as the helper does
         return QStringLiteral("job-7");
     }
+    Q_SCRIPTABLE QString Refresh() { return InstallDeb({}); }
+    Q_SCRIPTABLE bool Busy() { ++looks; return busy; }
     Q_SCRIPTABLE bool Cancel(const QString &job) { asked << job; return stops; }
 signals:
     Q_SCRIPTABLE void Cancellable(const QString &job, bool can);
+    Q_SCRIPTABLE void Finished(const QString &job, bool ok, const QString &message);
 public:
-    bool cancellable = false, stops = true;
+    bool cancellable = false, stops = true, busy = false;
+    int installs = 0, looks = 0;
     QStringList asked;
 };
 
@@ -78,6 +88,52 @@ private slots:
         }
         QVERIFY(service.unregisterService("org.roninos.Hub1"));
         QDBusConnection::disconnectFromBus("fake-helper-2");
+    }
+    // The timer's check had the helper for some seconds: a click on Install then was turned away (VM, 25 Dec).
+    void an_install_waits_for_a_busy_helper_and_can_be_taken_back()
+    {
+        QDBusConnection service = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-helper-3");
+        FakeHelper fake;
+        fake.busy = true;
+        QVERIFY(service.registerObject("/org/roninos/Hub1", &fake, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals));
+        QVERIFY(service.registerService("org.roninos.Hub1"));
+        {
+            HelperClient client(QDBusConnection::sessionBus());
+            Job *job = client.install("helium", "Helium");
+            QSignalSpy done(job, &Job::finished);
+            QTRY_VERIFY(fake.looks >= 2);
+            QCOMPARE(done.size(), 0);
+            QCOMPARE(job->phase(), QStringLiteral("Waiting for another task to finish"));
+            QVERIFY(job->canCancel());
+            QCOMPARE(fake.installs, 1);   // asked for again only once it is free: it may ask for a password
+            fake.busy = false;
+            QTRY_COMPARE(fake.installs, 2);
+            QTRY_COMPARE(job->phase(), QString());
+            QVERIFY(!job->canCancel());
+            emit fake.Finished("job-7", true, QString());
+            QTRY_COMPARE(done.size(), 1);
+            QVERIFY(job->ok());
+
+            fake.busy = true;
+            Job *second = client.install("helium", "Helium");
+            QSignalSpy taken(second, &Job::finished);
+            QTRY_VERIFY(second->canCancel());
+            second->cancel();
+            QTRY_COMPARE(taken.size(), 1);
+            QVERIFY(!second->ok() && second->message().isEmpty());
+            fake.busy = false;
+            QTest::qWait(1200);
+            QCOMPARE(fake.installs, 3);   // never asked for again
+
+            // a check has nothing to wait for: the timer's comes back later
+            fake.busy = true;
+            Job *check = client.refresh();
+            QSignalSpy turned(check, &Job::finished);
+            QTRY_COMPARE(turned.size(), 1);
+            QCOMPARE(check->refusal(), QStringLiteral("Busy"));
+        }
+        QVERIFY(service.unregisterService("org.roninos.Hub1"));
+        QDBusConnection::disconnectFromBus("fake-helper-3");
     }
     void a_bus_that_cannot_be_reached_fails_the_job_at_once()
     {

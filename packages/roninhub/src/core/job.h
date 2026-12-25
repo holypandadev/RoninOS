@@ -19,6 +19,10 @@ public:
     // why the helper refused it, by its error's name ("Busy", "NotAllowed"); empty otherwise
     QString refusal() const { return m_refusal; }
 
+    // the phase of one that hasn't begun: its turn comes when something else on the PC ends
+    static QString waitingPhase() { return QStringLiteral("Waiting for another task to finish"); }
+    bool isWaiting() const { return m_phase == waitingPhase(); }
+
     // Thread-safe: queued onto the Job's thread.
     void reportProgress(int percent, const QString &phase);
     void finish(bool ok, const QString &message = {}, const QString &refusal = {});

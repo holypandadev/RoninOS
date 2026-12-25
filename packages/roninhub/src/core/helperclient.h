@@ -1,6 +1,7 @@
 #pragma once
 #include <QDBusConnection>
 #include <QObject>
+#include <memory>
 
 #include "backends.h"
 #include "disks.h"
@@ -47,7 +48,11 @@ private slots:
     void onCancellable(const QString &job, bool can);
 
 private:
-    Job *call(const QString &method, const QVariantList &args);
+    // Wait: with the helper busy (the timer's check, another person's install), waits and asks again
+    enum class IfBusy { Refuse, Wait };
+    Job *call(const QString &method, const QVariantList &args, IfBusy ifBusy = IfBusy::Refuse);
+    void ask(Job *job, const QString &method, const QVariantList &args, qint64 waitUntil);
+    void waitForTurn(Job *job, const QString &method, const QVariantList &args, qint64 waitUntil, std::shared_ptr<bool> stopped);
     void helperGone();
     void setCancellable(Job *job, const QString &id, bool can);
     QDBusConnection m_bus;
