@@ -144,6 +144,14 @@ void onOperationDone(FlatpakTransaction *, FlatpakTransactionOperation *, const 
     ++ctx->done;
 }
 
+// Taking an app away takes its add-ons too, and then Flatpak looks for them again: what is already gone is no
+// failure, and the rest goes on.
+gboolean onOperationError(FlatpakTransaction *, FlatpakTransactionOperation *op, const GError *error, FlatpakTransactionErrorDetails, gpointer)
+{
+    return flatpak_transaction_operation_get_operation_type(op) == FLATPAK_TRANSACTION_OPERATION_UNINSTALL
+        && g_error_matches(error, FLATPAK_ERROR, FLATPAK_ERROR_NOT_INSTALLED);
+}
+
 gboolean onReady(FlatpakTransaction *transaction, gpointer data)
 {
     auto *ctx = static_cast<TransactionContext *>(data);
@@ -187,6 +195,7 @@ Job *runTransaction(QObject *parent, const Where &where, AddOps addOps, std::fun
             g_signal_connect(tx, "new-operation", G_CALLBACK(onNewOperation), &ctx);
             g_signal_connect(tx, "operation-done", G_CALLBACK(onOperationDone), &ctx);
             g_signal_connect(tx, "ready", G_CALLBACK(onReady), &ctx);
+            g_signal_connect(tx, "operation-error", G_CALLBACK(onOperationError), &ctx);
             if (where.user) {
                 g_signal_connect(tx, "add-new-remote", G_CALLBACK(onAddNewRemote), &ctx);
                 g_autoptr(GError) ignored = nullptr;

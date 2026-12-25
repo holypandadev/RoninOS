@@ -4,6 +4,7 @@
 # (org.roninos.TestPlatform, busybox) and an app (org.roninos.TestApp) at the given version
 # (default 1.0), with AppStream data, the way flatpak's own test suite builds test refs.
 # Running it again with a new version adds a new commit of the app.
+# ADDON=1 gives the app an add-on (org.roninos.TestApp.Plugin.extra) that goes with it, as VLC's do.
 set -euo pipefail
 dir=$1 version=${2:-1.0}
 arch=$(flatpak --default-arch)
@@ -41,6 +42,15 @@ shared=network;
 sockets=wayland;pulseaudio;
 filesystems=xdg-download;
 META
+[ -z "${ADDON:-}" ] || cat >> "$app/metadata" <<META
+
+[Extension org.roninos.TestApp.Plugin]
+version=master
+directory=plugins
+subdirectories=true
+no-autodownload=true
+autodelete=true
+META
 cat > "$app/export/share/applications/org.roninos.TestApp.desktop" <<DESK
 [Desktop Entry]
 Type=Application
@@ -66,4 +76,16 @@ XML
 gzip -f "$app/files/share/app-info/xmls/org.roninos.TestApp.xml"
 flatpak build-export "$repo" "$app" master >/dev/null
 rm -rf "$app"
+if [ -n "${ADDON:-}" ]; then
+  add=$(mktemp -d); mkdir -p "$add/files" "$add/usr"; echo extra > "$add/files/extra"
+  cat > "$add/metadata" <<META
+[Runtime]
+name=org.roninos.TestApp.Plugin.extra
+
+[ExtensionOf]
+ref=app/org.roninos.TestApp/$arch/master
+META
+  flatpak build-export --runtime --files=files "$repo" "$add" master >/dev/null
+  rm -rf "$add"
+fi
 flatpak build-update-repo "$repo" >/dev/null
