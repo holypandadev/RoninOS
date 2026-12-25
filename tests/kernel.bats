@@ -17,7 +17,7 @@ clone() {
   # the build tools of the other packages, another package: the same kernel, never built again
   echo "# x" >> tools/build/Dockerfile; echo x >> packages/roninos-tuning/debian/changelog; git commit -qam other
   [ "$(tools/kernel/key.sh)" = "$k0" ]
-  for f in kernel/config.sh kernel/kernel.toml tools/kernel/build.sh tools/base-image; do
+  for f in kernel/config.sh kernel/kernel.toml kernel/changes.py kernel/resolved/*/instead.patch tools/kernel/build.sh tools/base-image; do
     git reset -q --hard HEAD; echo "# x" >> "$f"; git commit -qam "$f"
     [ "$(tools/kernel/key.sh)" != "$k0" ] || { echo "$f does not change the key"; false; }
     git reset -q --hard HEAD~1
@@ -267,7 +267,9 @@ pins() { python3 -I -c "import tomllib; [print(f['dest'], f['url'], f['sha256'])
   ! grep -nE '\b(curl|wget)\b' tools/kernel/build.sh || false
   ver=$(sed -n '/^\[linux\]/,/^\[cachyos\]/s/^version = "\(.*\)"/\1/p' kernel/kernel.toml)
   tag=$(sed -n 's/^tag = "\(.*\)"/\1/p' kernel/kernel.toml)
+  base=$(sed -n '/^\[base\]/,/^\[config\]/s/^version = "\(.*\)"/\1/p' kernel/kernel.toml)
   [ -s "kernel/signatures/linux-$ver.tar.sign" ]
+  [ -s "kernel/signatures/linux-$base.tar.sign" ]
   [ -s "kernel/signatures/$tag.tar.gz.asc" ]
 }
 
@@ -398,7 +400,69 @@ MK
 
 @test "the kernel's own patches apply after CachyOS's, and a full TPM log shows no warning at the start (owner 23 Dec)" {
   grep -q 'for f in "$k"/patches/\*.patch' tools/kernel/build.sh
-  [ "$(grep -n 'patches/\*.patch' tools/kernel/build.sh | cut -d: -f1)" -gt "$(grep -n 'cachy.patch) || die' tools/kernel/build.sh | tail -n 1 | cut -d: -f1)" ]
+  [ "$(grep -n 'patches/\*.patch' tools/kernel/build.sh | cut -d: -f1)" -gt "$(grep -n 'changes.py' tools/kernel/build.sh | tail -n 1 | cut -d: -f1)" ]
   grep -q '^-.*efi_warn("Failed to measure data' kernel/patches/efi-measure-quiet.patch
   grep -q '^+.*efi_debug("Failed to measure data' kernel/patches/efi-measure-quiet.patch
+}
+
+# kernel/changes.py on three small trees: a (the release CachyOS's tag was made on), b (CachyOS's), c (the one to
+# change); each file is its lines. changes <version> [<a folder of resolved clashes>]
+lines() { mkdir -p "$(dirname "$W/$1")"; printf '%s\n' $2 > "$W/$1"; }
+changes() {
+  mkdir -p "$W/t"; cp kernel/changes.py "$W/t/"; rm -rf "$W/t/resolved"; [ -z "${2:-}" ] || cp -r "$2" "$W/t/resolved"
+  (cd "$W" && python3 -I t/changes.py a b c "$1")
+}
+
+@test "CachyOS's changes go on a newer release wherever its lines moved, and leave no other file" {
+  lines a/x "1 2 3 4 5 6 7 8 9"; lines b/x "1 2 3 4 ours 5 6 7 8 9"; lines c/x "0 0 0 1 2 3 4 5 6 7 8 9"
+  lines b/new/y "a b"; lines a/gone "a b"; lines c/gone "a b"
+  run changes 7.3.11; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(paste -sd' ' "$W/c/x")" = "0 0 0 1 2 3 4 ours 5 6 7 8 9" ]
+  [ "$(cd "$W/c" && find . -type f | sort | paste -sd' ')" = "./new/y ./x" ]
+}
+
+@test "a change kernel.org took in since is left out and said; one that only looks like it is a clash" {
+  lines a/x "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18"; lines b/x "1 2 3 one 4 5 6 7 8 9 10 11 12 13 14 two 15 16 17 18"
+  lines c/x "1 2 3 one 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18"
+  run changes 7.3.11; echo "$output"; [ "$status" -eq 0 ]
+  [[ $output == *"x: kernel.org has a change already: @@"* ]]
+  [ "$(paste -sd' ' "$W/c/x")" = "1 2 3 one 4 5 6 7 8 9 10 11 12 13 14 two 15 16 17 18" ]
+  # kernel.org put something else there: nothing is changed, not even what fits
+  lines c/x "1 2 3 theirs 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18"; cp "$W/c/x" "$W/before"
+  run changes 7.3.11; echo "$output"; [ "$status" -eq 3 ]
+  [[ $output == *"do not fit Linux 7.3.11"*"--- x"*"+one"* ]]
+  [[ $output != *"+two"* ]]
+  cmp "$W/c/x" "$W/before"
+}
+
+@test "a clash a person resolved is resolved from that release on, in its series, only for that very change" {
+  lines a/x "1 2 3 4 5 6"; lines b/x "1 2 3 ours 4 5 6"
+  r="$W/res/7.3.11-x"; mkdir -p "$r"
+  (cd "$W" && diff -u a/x b/x > "$r/changes.patch" || [ $? -eq 1 ])
+  lines a/z "1 2 3 theirs 4 5 6"; lines b/z "1 2 3 theirs ours 4 5 6"
+  (cd "$W" && diff -u a/z b/z | sed 's|^\([-+]* [ab]\)/z|\1/x|' > "$r/instead.patch"); rm "$W/a/z" "$W/b/z"
+  try() { lines c/x "1 2 3 theirs 4 5 6"; run changes "$1" "$W/res"; }
+  for v in 7.3.11 7.3.12; do
+    try $v; echo "$output"; [ "$status" -eq 0 ]
+    [ "$(paste -sd' ' "$W/c/x")" = "1 2 3 theirs ours 4 5 6" ]
+    [[ $output == *"x: a change goes in as kernel/resolved/7.3.11-x has it"* ]]
+  done
+  for v in 7.3.10 7.4.11; do try $v; [ "$status" -eq 3 ] || { echo "resolved for $v"; false; }; done
+  # CachyOS changed its side since: a person has to look again
+  lines b/x "1 2 3 ours2 4 5 6"; try 7.3.12; [ "$status" -eq 3 ]
+  # nor when the place changed once more
+  lines b/x "1 2 3 ours 4 5 6"; lines c/x "1 2 3 theirs2 4 5 6"; run changes 7.3.12 "$W/res"; [ "$status" -eq 3 ]
+}
+
+@test "the kernel's build takes the changes through kernel/changes.py, from the pair they were made with" {
+  b=tools/kernel/build.sh
+  grep -q 'python3 -I "$k/changes.py" "linux-$base" cachy "linux-$ver" "$ver") || die' $b
+  # another release than the kernel's own: checked by its signature as well
+  grep -q 'gpgv --keyring "$w/kernel.gpg" "$k/signatures/linux-$base.tar.sign" - || die' $b
+  # each resolved clash is one change of one file, before and after
+  for d in kernel/resolved/*/; do
+    [[ $(basename "$d") =~ ^[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9-]+$ ]]
+    [ "$(grep -c '^@@ ' "$d/changes.patch")" = 1 ]
+    [ "$(grep -c '^@@ ' "$d/instead.patch")" = 1 ]
+  done
 }
