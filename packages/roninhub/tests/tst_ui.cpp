@@ -265,6 +265,12 @@ private slots:
         hub->install("org.blender.Blender", "flatpak");
         QVERIFY(click("installButton"));
         QTRY_VERIFY(shown(find("cancelButton")));
+        // on the bar's right, in its line (the owner, 25 Dec)
+        auto *bar = qobject_cast<QQuickItem *>(find("progress")), *cancel = qobject_cast<QQuickItem *>(find("cancelButton"));
+        QVERIFY(bar && cancel);
+        QTRY_COMPARE(cancel->mapToScene({0, 0}).x(), bar->mapToScene({bar->width() + 8, 0}).x());
+        QCOMPARE(cancel->mapToScene({0, 0}).y(), bar->mapToScene({0, 0}).y());
+        QCOMPARE(cancel->height(), bar->height());
         QVERIFY(click("cancelButton"));
         QTRY_VERIFY(shown(find("installButton")));
         QCOMPARE(fp->calls.size(), 2);
