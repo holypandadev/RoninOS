@@ -78,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WATCH_ONLY: ${{ inputs.only }}
         run: |
-          if [ "$WATCH_ONLY" = kernel ]; then
+          if [ "$WATCH_ONLY" = kernel ] || [ "$WATCH_ONLY" = kernel-series ]; then
             mkdir -p out; : > out/watch.md; : > out/watch-parts
             tools/watch/kernel.py move
             { echo '### New versions'; cat out/watch.md; } >> "$GITHUB_STEP_SUMMARY"; exit 0
@@ -186,7 +186,7 @@ jobs:
   # (tools/kernel/get.sh). A job of its own: detect builds every package and may not start workflows.
   kernel:
     needs: detect
-    if: needs.detect.outputs.branch != '' && inputs.only == 'kernel'
+    if: needs.detect.outputs.branch != '' && startsWith(inputs.only, 'kernel')
     runs-on: ubuntu-latest
     permissions:
       actions: write
