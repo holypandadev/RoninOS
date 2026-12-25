@@ -50,7 +50,7 @@ for e in data.get("mirrorset", {}).values():
             out(url, sha)
 # the RoninOS kernel's sources (kernel/kernel.toml)
 k = tomllib.load(open(f"{root}/kernel/kernel.toml", "rb"))
-for part in ("linux", "cachyos"):
+for part in ("linux", "cachyos", "base"):
     out(k[part]["url"], k[part]["sha256"])
 PY
 ) || die "cannot read versions.toml"
