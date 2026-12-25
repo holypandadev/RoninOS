@@ -12,6 +12,8 @@ roninos-session (0.1.23) trixie; urgency=medium
     once. In the login screen it still turns it off.
   * Zed asks what to do with unsaved text when it is closed. Opened again by
     itself after its first use, it had lost it.
+  * A window that opens as big as the whole free area keeps its title bar
+    below the top bar, so its buttons answer.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
 
