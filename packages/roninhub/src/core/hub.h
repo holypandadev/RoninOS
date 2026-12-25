@@ -2,6 +2,7 @@
 #include <QFutureWatcher>
 #include <QSet>
 #include <QObject>
+#include <QPointer>
 #include <QVariantMap>
 #include <functional>
 #include "version.h"
@@ -55,6 +56,8 @@ class Hub : public QObject
     Q_PROPERTY(int selectedUpdateCount READ selectedUpdateCount NOTIFY updatesChanged)
     Q_PROPERTY(QStringList dependencyPrompt READ dependencyPrompt NOTIFY updatesChanged)
     Q_PROPERTY(QString selectionProblem READ selectionProblem NOTIFY updatesChanged)
+    // Installed apps nobody maintains any more: {"id", "name", "text", "replacement", "replacementName"}.
+    Q_PROPERTY(QVariantList abandoned READ abandoned NOTIFY installedChanged)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY installedChanged)
     // The Drivers card: one map per graphics card (title, detail, state, recommended, status, percent).
     Q_PROPERTY(QVariantList drivers READ drivers NOTIFY revisionChanged)
@@ -96,6 +99,7 @@ public:
     const Catalog &catalog() const { return m_catalog; }
     void setFiles(IFiles *files);  // takes ownership
     void setMachine(IMachine *machine);  // takes ownership
+    void setFirmware(IFirmware *firmware);  // takes ownership
     // The restart notice: notifications, the command that restarts, /run/reboot-required and
     // where "a restart is needed" is kept for this boot (boot id: /proc/sys/kernel/random/boot_id).
     void setNotifier(INotifier *notifier);  // takes ownership
@@ -162,7 +166,19 @@ public:
     Q_INVOKABLE void showCategory(const QString &category);
     Q_INVOKABLE QVariantMap app(const QString &id) const;
     Q_INVOKABLE void install(const QString &id, const QString &kind);
-    Q_INVOKABLE void remove(const QString &id, const QString &kind);
+    // deleteData: what a Flatpak app keeps in the home folder goes to the trash too.
+    Q_INVOKABLE void remove(const QString &id, const QString &kind, bool deleteData = false);
+    // Stops an install, or takes it out of the queue. A .deb that is going in can't be stopped.
+    Q_INVOKABLE bool canCancel(const QString &id) const;
+    Q_INVOKABLE void cancel(const QString &id);
+    // What a store app's page says before installing it: readDetails() looks it up in the background,
+    // then revision changes. {"known", "download", "permissions"}
+    Q_INVOKABLE void readDetails(const QString &appId);
+    Q_INVOKABLE QVariantMap details(const QString &appId) const;
+    QVariantList abandoned() const;
+    // One firmware, never with the other updates: the page says first what it takes.
+    Q_INVOKABLE void installFirmware(const QString &device);
+    Q_INVOKABLE QVariantMap firmware(const QString &device) const;
     // Programs a plugin needs, one after another behind what RoninHub is doing.
     void installPrograms(const QStringList &packages, std::function<void(bool ok)> done);
     QSet<QString> installedPackages() const;
@@ -182,7 +198,7 @@ public:
     // What the remove question says: {"keeps": what stays, "open": the app is running}.
     Q_INVOKABLE QVariantMap removeInfo(const QString &id, const QString &kind) const;
     bool flatpakRunning(const QString &id) const;
-    void afterFlatpakRemoval(bool ok);
+    void afterFlatpakRemoval(bool ok, const QString &dataOf = {});
     Q_INVOKABLE bool open(const QString &id, const QString &kind);
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void updateAll();       // chooses every row first (the CLI)
@@ -205,6 +221,8 @@ public:
     bool busy() const { return !m_running.isEmpty() || !m_queue.isEmpty(); }
     // A running job that reports nothing for this long is stopped, so the queue goes on (tests shorten it).
     void setStallTimeout(int ms) { m_stallMs = ms; }
+    void setSweepFile(const QString &file);
+    void setSweepDelays(int first, int last) { m_sweepMs = first; m_sweepAgainMs = last; }
     Q_INVOKABLE QString jobStatus(const QString &id) const;
     Q_INVOKABLE int jobPercent(const QString &id) const;
     Q_INVOKABLE void clearMessage();
@@ -236,10 +254,14 @@ private:
         std::function<void(bool ok)> done;
         // the notification when it ends while the window is behind (empty: none), and the page it opens
         QString doneTitle, failTitle, page, app;
+        bool cancellable = false;   // the person may take it back
+        bool flatpak = false;       // taken back halfway, what came with it goes too
+        bool quiet = false;         // nobody asked for it: its failure isn't told
     };
     void announce(const QString &title, const QString &body, const QString &page, const QString &app = {});
     void openPage(const QString &page, const QString &app);
     bool hasFlatpakApps() const;
+    QPair<QString, QString> installedLook(const QString &id) const;
     void fetchCatalogue();
     void writeStatus();
     void announceMoreUpdates();
@@ -277,6 +299,9 @@ private:
         QStringList appImages;
         QList<SkippedSource> skipped;
         QString systemError;  // the system list could not be read
+        QList<EndOfLife> endOfLife;
+        QList<FirmwareUpdate> firmware;
+        bool firmwareAsked = false, firmwareRead = false;
     };
     void applyUpdates(const UpdateLists &lists);
     void rebuildUpdateRows();
@@ -292,6 +317,10 @@ private:
     void planThenRun(const Choice &choice);
     void runChoice(const Choice &choice);
     QList<InstalledFlatpak> m_appUpdates;
+    QList<FirmwareUpdate> m_firmwareUpdates;
+    bool m_firmwareKnown = false;
+    QList<EndOfLife> m_endOfLife;
+    QVariantMap endOfLifeOf(const QString &id) const;
     QSet<QString> m_unchecked;      // row keys left out; a new check chooses everything again
     QSet<QString> m_systemJobRows;  // row keys the running system download is for
     QSet<QString> m_runKeys;        // row keys in the update that runs now: not chosen again meanwhile
@@ -324,6 +353,7 @@ private:
     const InstalledFlatpak *onMissingDisk(const QString &id) const;
     IFiles *m_files = nullptr;
     IMachine *m_machine = nullptr;
+    IFirmware *m_firmware = nullptr;
     QList<Gpu> m_gpus;          // read once per load()
     void startDriver(int index, const QString &flavour);
     QString driverToInstall(const Gpu &g) const;
@@ -363,6 +393,11 @@ private:
     QString m_addonsWanted, m_addonsReading, m_addonsOf;   // the app asked for, being read, and read
     bool m_addonsAgain = false;                            // something was installed or removed meanwhile
     QList<FlatpakAddon> m_addons;
+    void updateDetails();
+    QFutureWatcher<StoreDetails> *m_detailsWatcher = nullptr;
+    QString m_detailsWanted, m_detailsReading, m_detailsOf;
+    bool m_detailsAgain = false;   // asked for while one was being read
+    StoreDetails m_details;
     QList<QFutureWatcher<QList<FlatpakAddon>> *> m_bringing;
     QStringList m_installedSeen;   // installedNow() at the last refresh
     QHash<QString, QString> m_installedDebs;  // store apps only
@@ -403,6 +438,18 @@ private:
     QString debPackage(const QString &id) const;   // a Library .deb row's package
     QList<Pending> m_queue;
     QString m_running;
+    QPointer<Job> m_runningJob;
+    bool m_runningCancellable = false;
+    bool m_runningFlatpak = false;
+    bool m_cancelled = false;   // the person stopped the one running
     int m_stallMs = 15 * 60 * 1000;
+    // from an install being cancelled to clearing what it left, and to the last time that is done
+    int m_sweepMs = 20 * 1000, m_sweepAgainMs = 10 * 60 * 1000;
+    qint64 m_sweepSince = 0;   // when it was cancelled; 0: nothing to clear
+    QString m_sweepFile;
+    QTimer *m_sweepTimer = nullptr;
+    void leaveSweep(qint64 since);
+    void waitToSweep(qint64 ms);
+    void sweepIfDue();
     QHash<QString, QPair<QString, int>> m_jobs;  // key -> (status, percent)
 };

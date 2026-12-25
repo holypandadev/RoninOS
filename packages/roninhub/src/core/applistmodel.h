@@ -25,6 +25,8 @@ public:
         GroupRole,   // Updates: "system" (at restart) or "apps" (right away)
         KeyRole,     // Updates: "<kind>:<id>", unique across formats
         SelectedRole,  // Updates: chosen to install
+        NewsRole,      // Updates: what is new in it (safe markup)
+        AsksRole,      // Updates: permissions it has and the installed version hasn't
         RemovableRole, // Library: false for a package that is part of RoninOS
     };
     struct Row {
@@ -41,6 +43,8 @@ public:
         QString jobKey;  // the job whose progress the row shows; empty: its appId
         bool selected = false;
         bool removable = true;
+        QString news;
+        QStringList asks;
         bool operator==(const Row &) const = default;
         // The same line of the list, whatever it says now.
         bool sameItem(const Row &o) const { return appId == o.appId && kind == o.kind && key == o.key; }

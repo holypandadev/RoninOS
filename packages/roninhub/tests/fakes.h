@@ -40,6 +40,10 @@ struct FakeFlatpak : IFlatpak {
         if (!value.isEmpty())
             variables << app + " " + name + "=" + value;
     }
+    QHash<QString, StoreDetails> detailsOf;   // by ref
+    StoreDetails details(const QString &ref, const QString &) const override { return detailsOf.value(ref); }
+    QList<EndOfLife> endOfLifeList;
+    QList<EndOfLife> endOfLife() const override { return endOfLifeList; }
     AppsTarget target;
     AppsTarget appsTarget() const override { return target; }
     Job *remove(const QString &ref, const QString &) override { return make("remove " + ref); }
@@ -123,6 +127,23 @@ struct FakeMachine : IMachine {
     QString nvidiaVersion() override { return nvidia; }
     QSet<QString> newThisBoot;   // packages installed since this boot
     bool installedThisBoot(const QString &package) override { return newThisBoot.contains(package); }
+};
+
+struct FakeFirmware : IFirmware {
+    QList<FirmwareUpdate> list;
+    bool readable = true, restart = false;
+    std::atomic<int> reads{0}, refreshes{0};
+    QStringList calls;
+    QList<Job *> jobs;
+    QList<FirmwareUpdate> updates(bool refresh, bool *ok) override
+    {
+        ++reads;
+        refreshes += refresh;
+        *ok = readable;
+        return readable ? list : QList<FirmwareUpdate>{};
+    }
+    Job *install(const FirmwareUpdate &u) override { calls << "install " + u.device; auto *j = new Job; jobs << j; return j; }
+    bool restartNeeded() const override { return restart; }
 };
 
 struct FakeFiles : IFiles {

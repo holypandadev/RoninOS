@@ -23,6 +23,8 @@ QVariant AppListModel::data(const QModelIndex &index, int role) const
     case GroupRole: return r.group;
     case KeyRole: return r.key;
     case SelectedRole: return r.selected;
+    case NewsRole: return r.news;
+    case AsksRole: return r.asks;
     case RemovableRole: return r.removable;
     }
     return {};
@@ -33,7 +35,8 @@ QHash<int, QByteArray> AppListModel::roleNames() const
     return {{AppIdRole, "appId"}, {NameRole, "name"}, {SummaryRole, "summary"}, {IconRole, "icon"}, {InstalledRole, "installed"},
             {KindsRole, "kinds"}, {KindRole, "kind"}, {VersionRole, "version"}, {DetailRole, "detail"}, {SizeRole, "size"},
             {StatusRole, "status"}, {PercentRole, "percent"}, {AddonRole, "addon"}, {GroupRole, "group"},
-            {KeyRole, "key"}, {SelectedRole, "selected"}, {RemovableRole, "removable"}};
+            {KeyRole, "key"}, {SelectedRole, "selected"}, {RemovableRole, "removable"},
+            {NewsRole, "news"}, {AsksRole, "asks"}};
 }
 
 void AppListModel::setRows(const QList<Row> &rows)

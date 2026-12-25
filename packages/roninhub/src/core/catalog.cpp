@@ -192,7 +192,7 @@ bool anyNearly(const QStringList &list, const QString &w)
     return std::any_of(list.cbegin(), list.cend(), [&](const QString &x) { return nearly(w, x); });
 }
 
-constexpr quint32 cacheMagic = 0x52484333;  // "RHC3": with the add-ons
+constexpr quint32 cacheMagic = 0x52484334;  // "RHC4": with who publishes each app and what is new in it
 constexpr qint32 cacheVersion = 1;
 
 } // namespace
@@ -215,12 +215,14 @@ QDataStream &operator>>(QDataStream &s, AppScreenshot &x) { return s >> x.large 
 QDataStream &operator<<(QDataStream &s, const AppEntry &e)
 {
     return s << e.id << e.name << e.summary << e.description << e.developer << e.license << e.iconPath << e.desktopId
-             << e.storeCategories << e.keywords << e.isAddon << e.packages << e.screenshots;
+             << e.storeCategories << e.keywords << e.isAddon << e.packages << e.screenshots
+             << e.verified << e.makerSite << e.news << e.newsVersion << e.newsDate;
 }
 QDataStream &operator>>(QDataStream &s, AppEntry &e)
 {
     return s >> e.id >> e.name >> e.summary >> e.description >> e.developer >> e.license >> e.iconPath >> e.desktopId
-             >> e.storeCategories >> e.keywords >> e.isAddon >> e.packages >> e.screenshots;
+             >> e.storeCategories >> e.keywords >> e.isAddon >> e.packages >> e.screenshots
+             >> e.verified >> e.makerSite >> e.news >> e.newsVersion >> e.newsDate;
 }
 
 QDataStream &operator<<(QDataStream &s, const AddonText &a) { return s << a.name << a.summary; }
@@ -390,6 +392,12 @@ bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDi
         e.isAddon = c.kind() == AppStream::Component::KindAddon;
         e.desktopId = c.launchable(AppStream::Launchable::KindDesktopId).entries().value(0);
         e.screenshots = screenshotsOf(c);
+        if (const auto r = c.releasesPlain().indexSafe(0)) {
+            e.news = safeDescription(r->description()).trimmed();
+            e.newsVersion = r->version();
+            if (r->timestamp().isValid())
+                e.newsDate = r->timestamp().toSecsSinceEpoch();
+        }
         m_index.insert(key, m_apps.size());
         m_apps.append(e);
         return m_apps.last();
@@ -417,6 +425,10 @@ bool Catalog::parse(const QStringList &flatpakDirs, const QStringList &roninosDi
             p.remote = (c.origin().isEmpty() || c.origin() == QLatin1String("flatpak")) ? dirRemote : c.origin();
             p.version = firstVersion(c);
             e.packages.append(p);
+            if (c.customValue(QStringLiteral("flathub::verification::verified")) == QLatin1String("true")) {
+                e.verified = true;
+                e.makerSite = c.customValue(QStringLiteral("flathub::verification::website"));
+            }
         }
         for (const auto &c : pool.componentsByKind(AppStream::Component::KindAddon).toList())
             if (!c.bundle(AppStream::Bundle::KindFlatpak).isEmpty() && !c.name().isEmpty())

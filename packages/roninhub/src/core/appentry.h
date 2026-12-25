@@ -31,6 +31,11 @@ struct AppEntry {
     QStringList storeCategories;
     QStringList keywords;
     bool isAddon = false;
+    bool verified = false;   // its maker confirmed the Flatpak is theirs
+    QString makerSite;       // ...by this website; empty: some other way
+    QString news;            // the newest version's changes: safe markup; empty: its maker says nothing
+    QString newsVersion;
+    qint64 newsDate = 0;     // seconds since the epoch; 0: unknown
     QList<AppPackage> packages;
     QList<AppScreenshot> screenshots;
 
