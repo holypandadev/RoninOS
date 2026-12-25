@@ -1,7 +1,9 @@
 #include "flatpakbackend.h"
 #include "appsdisks.h"
 #include "boundedrun.h"
+#include "desktopentries.h"
 #include "localfile.h"
+#include "storetext.h"
 #include <QCoreApplication>
 #include <QProcess>
 #include <cstdio>
@@ -111,6 +113,8 @@ InstalledFlatpak toInstalled(FlatpakInstalledRef *r)
     out.id = str(flatpak_ref_get_name(FLATPAK_REF(r)));
     out.remote = str(flatpak_installed_ref_get_origin(r));
     out.version = str(flatpak_installed_ref_get_appdata_version(r));
+    out.name = str(flatpak_installed_ref_get_appdata_name(r)).simplified();
+    out.icon = iconFile(out.id, {str(flatpak_installed_ref_get_deploy_dir(r)) + QStringLiteral("/export/share")});
     return out;
 }
 
@@ -337,6 +341,41 @@ QList<InstalledFlatpak> FlatpakBackend::installedApps() const
 }
 
 namespace {
+QByteArray bytesOf(GBytes *bytes)
+{
+    gsize size = 0;
+    const auto *data = bytes ? static_cast<const char *>(g_bytes_get_data(bytes, &size)) : nullptr;
+    return QByteArray(data, qsizetype(size));
+}
+
+QByteArray metadataOf(FlatpakInstalledRef *ref)
+{
+    g_autoptr(GBytes) bytes = ref ? flatpak_installed_ref_load_metadata(ref, nullptr, nullptr) : nullptr;
+    return bytesOf(bytes);
+}
+
+// The app or platform as its remote has it, from the list that remote left on this PC; mayAsk: from the
+// remote itself when there is no list yet.
+FlatpakRemoteRef *remoteRef(FlatpakInstallation *inst, const QString &remote, FlatpakRef *r, bool mayAsk)
+{
+    const auto fetch = [&](FlatpakQueryFlags flags) {
+        return flatpak_installation_fetch_remote_ref_sync_full(inst, remote.toUtf8().constData(), flatpak_ref_get_kind(r), flatpak_ref_get_name(r),
+                                                               flatpak_ref_get_arch(r), flatpak_ref_get_branch(r), flags, nullptr, nullptr);
+    };
+    FlatpakRemoteRef *found = fetch(FLATPAK_QUERY_FLAGS_ONLY_CACHED);
+    return found || !mayAsk ? found : fetch(FLATPAK_QUERY_FLAGS_NONE);
+}
+
+// What the newer version of an installed app can do and this one can't.
+QStringList asksFor(FlatpakInstallation *inst, FlatpakInstalledRef *r)
+{
+    g_autoptr(FlatpakRemoteRef) newer = remoteRef(inst, str(flatpak_installed_ref_get_origin(r)), FLATPAK_REF(r), false);
+    const QByteArray before = metadataOf(r), after = newer ? bytesOf(flatpak_remote_ref_get_metadata(newer)) : QByteArray();
+    return before.isEmpty() || after.isEmpty() ? QStringList{} : newPermissions(plainPermissions(before), plainPermissions(after));
+}
+} // namespace
+
+namespace {
 // Installed apps whose source (a remote with a URL) has a newer commit than the one installed.
 GPtrArray *userAppsWithNewCommits(FlatpakInstallation *inst)
 {
@@ -393,6 +432,7 @@ QList<InstalledFlatpak> FlatpakBackend::updates() const
             if (flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP) {
                 InstalledFlatpak f = toInstalled(r);
                 f.user = user;
+                f.asks = asksFor(inst.get(), r);
                 out << f;
             }
         }
@@ -406,13 +446,14 @@ QList<InstalledFlatpak> FlatpakBackend::updates() const
             qWarning("flatpak: cannot list the updates on %s", qPrintable(disk.name));
         for (const QString &line : QString::fromUtf8(lines).split(QLatin1Char('\n'))) {
             const QStringList w = line.split(QLatin1Char('\t'));
-            if (w.size() != 4 || w.at(0) != QLatin1String("U"))
+            if (w.size() < 4 || w.at(0) != QLatin1String("U"))
                 continue;
             InstalledFlatpak f;
             f.ref = w.at(1);
             f.id = f.ref.section(QLatin1Char('/'), 1, 1);
             f.remote = w.at(2);
             f.version = w.at(3);
+            f.asks = w.mid(4);
             f.disk = disk.id;
             f.diskName = disk.name;
             out << f;
@@ -595,16 +636,6 @@ Job *FlatpakBackend::remove(const QString &ref, const QString &name)
 }
 
 namespace {
-QByteArray metadataOf(FlatpakInstalledRef *ref)
-{
-    g_autoptr(GBytes) bytes = ref ? flatpak_installed_ref_load_metadata(ref, nullptr, nullptr) : nullptr;
-    gsize size = 0;
-    const auto *data = bytes ? static_cast<const char *>(g_bytes_get_data(bytes, &size)) : nullptr;
-    return QByteArray(data, qsizetype(size));
-}
-} // namespace
-
-namespace {
 // What `flatpak override --user --env` writes.
 QString overridesFile(const QString &userPath, const QString &appId)
 {
@@ -715,6 +746,73 @@ QList<FlatpakAddon> FlatpakBackend::addons(const InstalledFlatpak &app, bool gam
         }
     }
     return matchAddons(points, refs, app.ref.section(QLatin1Char('/'), 2, 2), games || runsOtherPrograms(own));
+}
+
+StoreDetails FlatpakBackend::details(const QString &ref, const QString &remote) const
+{
+    StoreDetails out;
+    g_autoptr(GError) error = nullptr;
+    auto inst = openInstallation(d->path, &error);
+    g_autoptr(FlatpakRef) app = flatpak_ref_parse(ref.toUtf8().constData(), nullptr);
+    if (!inst || !app)
+        return out;
+    g_autoptr(FlatpakRemoteRef) there = remoteRef(inst.get(), remote, app, true);
+    if (!there)
+        return out;
+    const QByteArray metadata = bytesOf(flatpak_remote_ref_get_metadata(there));
+    out.known = !metadata.isEmpty();
+    out.download = qint64(flatpak_remote_ref_get_download_size(there));
+    out.permissions = plainPermissions(metadata);
+    // the platform it runs on, when the disk it goes to hasn't got it: often more than the app itself
+    g_autoptr(GKeyFile) keys = g_key_file_new();
+    g_key_file_load_from_data(keys, metadata.constData(), gsize(metadata.size()), G_KEY_FILE_NONE, nullptr);
+    g_autofree char *name = g_key_file_get_string(keys, "Application", "runtime", nullptr);
+    g_autoptr(FlatpakRef) runtime = name ? flatpak_ref_parse((QByteArray("runtime/") + name).constData(), nullptr) : nullptr;
+    InstallationPtr target(nullptr, g_object_unref);
+    if (const AppsTarget to = appsTarget(); !to.disk.isEmpty())
+        for (const AppsDisk &disk : appsDisks())
+            if (disk.id == to.disk && disk.ready())
+                target = openDiskToRead(disk, nullptr);
+    g_autoptr(FlatpakInstalledRef) here =
+        runtime ? flatpak_installation_get_installed_ref(target ? target.get() : inst.get(), FLATPAK_REF_KIND_RUNTIME, flatpak_ref_get_name(runtime),
+                                                         flatpak_ref_get_arch(runtime), flatpak_ref_get_branch(runtime), nullptr, nullptr)
+                : nullptr;
+    if (runtime && !here) {
+        g_autoptr(FlatpakRemoteRef) platform = remoteRef(inst.get(), remote, runtime, false);
+        if (platform)
+            out.download += qint64(flatpak_remote_ref_get_download_size(platform));
+    }
+    return out;
+}
+
+QList<EndOfLife> FlatpakBackend::endOfLife() const
+{
+    QList<EndOfLife> out;
+    std::vector<InstallationPtr> places;
+    if (auto system = openInstallation(d->path, nullptr))
+        places.push_back(std::move(system));
+    for (const AppsDisk &disk : appsDisks())
+        if (disk.ready())
+            if (auto inst = openDiskToRead(disk, nullptr))
+                places.push_back(std::move(inst));
+    if (auto user = openUserInstallation(d->userPath, nullptr))
+        places.push_back(std::move(user));
+    for (const auto &inst : places) {
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(inst.get(), FLATPAK_REF_KIND_APP, nullptr, nullptr);
+        for (guint i = 0; refs && i < refs->len; ++i) {
+            auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
+            // its remote's word now, else what it said when this version was installed
+            g_autoptr(FlatpakRemoteRef) there = remoteRef(inst.get(), str(flatpak_installed_ref_get_origin(r)), FLATPAK_REF(r), false);
+            QString reason = str(there ? flatpak_remote_ref_get_eol(there) : nullptr), next = str(there ? flatpak_remote_ref_get_eol_rebase(there) : nullptr);
+            if (reason.isEmpty() && next.isEmpty()) {
+                reason = str(flatpak_installed_ref_get_eol(r));
+                next = str(flatpak_installed_ref_get_eol_rebase(r));
+            }
+            if (!reason.isEmpty() || !next.isEmpty())
+                out << EndOfLife{str(flatpak_ref_get_name(FLATPAK_REF(r))), reason, next.contains(QLatin1Char('/')) ? next.section(QLatin1Char('/'), 1, 1) : next};
+        }
+    }
+    return out;
 }
 
 // In the system's installation, then the user's own, then the other disks'.
@@ -1151,7 +1249,7 @@ int runFlatpakDiskWorker(const QStringList &args)
             if (flatpak_ref_get_kind(FLATPAK_REF(r)) != FLATPAK_REF_KIND_APP)
                 continue;
             const InstalledFlatpak f = toInstalled(r);
-            say(QStringList{QStringLiteral("U"), f.ref, f.remote, f.version}.join(QLatin1Char('\t')));
+            say((QStringList{QStringLiteral("U"), f.ref, f.remote, f.version} + asksFor(inst.get(), r).replaceInStrings(QStringLiteral("\t"), QStringLiteral(" "))).join(QLatin1Char('\t')));
         }
         if (!refs)
             qWarning("flatpak: %s", error ? error->message : "cannot list updates");

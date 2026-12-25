@@ -30,6 +30,8 @@
 #include "categories.h"
 #include "desktopentries.h"
 #include "vendorapps.h"
+#include "storetext.h"
+#include <QLocale>
 
 namespace {
 
@@ -228,6 +230,8 @@ Hub::~Hub()
         m_loadWatcher->waitForFinished();
     if (m_addonWatcher)
         m_addonWatcher->waitForFinished();
+    if (m_detailsWatcher)
+        m_detailsWatcher->waitForFinished();
     for (auto *w : std::as_const(m_bringing))
         w->waitForFinished();
     // The update lists may still be loading on a worker thread that uses the backends.
@@ -239,6 +243,7 @@ Hub::~Hub()
         m_fileWatcher->waitForFinished();
     delete m_files;
     delete m_machine;
+    delete m_firmware;
     delete m_notifier;
     delete m_commands;
     delete m_flatpak;
@@ -354,6 +359,8 @@ void Hub::useCatalog(Catalog catalog, bool ok)
     // Read while Flathub's part was being replaced: it is not there for a moment.
     const bool hadFlatpaks = hasFlatpakApps();
     std::swap(m_catalog, catalog);
+    if (m_detailsOf != m_detailsWanted)
+        updateDetails();   // an app page opened before the catalogue was in
     if (hadFlatpaks && !hasFlatpakApps()) {
         qWarning("catalogue: Flathub's apps are missing; keeping the ones shown");
         std::swap(m_catalog, catalog);
@@ -569,6 +576,84 @@ void Hub::updateAddons()
     const AppEntry *e = m_catalog.find(app->id);
     const bool games = e && e->storeCategories.contains(QStringLiteral("Games"));
     m_addonWatcher->setFuture(QtConcurrent::run([fp = m_flatpak, installed = *app, games] { return addonsInUse(fp, installed, games); }));
+}
+
+void Hub::readDetails(const QString &appId)
+{
+    if (appId == m_detailsWanted && (m_detailsOf != appId || m_details.known))
+        return;   // on its way, or read already
+    m_detailsWanted = appId;
+    updateDetails();
+}
+
+void Hub::updateDetails()
+{
+    if (m_detailsWatcher && m_detailsWatcher->isRunning()) {
+        m_detailsAgain = true;   // the one wanted now is read when this one ends
+        return;
+    }
+    const AppEntry *e = m_catalog.find(m_detailsWanted);
+    const AppPackage *p = e ? e->package(AppPackage::Flatpak) : nullptr;
+    if (!p)
+        return;
+    if (!m_detailsWatcher) {
+        m_detailsWatcher = new QFutureWatcher<StoreDetails>(this);
+        connect(m_detailsWatcher, &QFutureWatcher<StoreDetails>::finished, this, [this] {
+            if (std::exchange(m_detailsAgain, false) || m_detailsReading != m_detailsWanted) {
+                updateDetails();
+                return;
+            }
+            const StoreDetails read = m_detailsWatcher->result();
+            if (!read.known && m_detailsOf == m_detailsReading && m_details.known)
+                return;   // the connection went: what was read stays
+            m_detailsOf = m_detailsReading;
+            m_details = read;
+            bump();
+        });
+    }
+    m_detailsReading = m_detailsWanted;
+    m_detailsWatcher->setFuture(QtConcurrent::run([fp = m_flatpak, ref = p->ref, remote = p->remote] { return fp->details(ref, remote); }));
+}
+
+QVariantMap Hub::details(const QString &appId) const
+{
+    if (appId.isEmpty() || appId != m_detailsOf)
+        return {};
+    return {{QStringLiteral("known"), m_details.known}, {QStringLiteral("download"), m_details.download}, {QStringLiteral("permissions"), m_details.permissions}};
+}
+
+// In the store's words only when it says no more than that: a renamed app says what it is called now.
+QVariantMap Hub::endOfLifeOf(const QString &id) const
+{
+    const auto at = std::find_if(m_endOfLife.cbegin(), m_endOfLife.cend(), [&id](const EndOfLife &e) { return e.id == id; });
+    if (at == m_endOfLife.cend())
+        return {};
+    const AppEntry *next = at->replacement.isEmpty() || at->replacement == id ? nullptr : m_catalog.find(at->replacement);
+    QString text = QStringLiteral("It still works, but it gets no more updates.");
+    if (next)
+        text = next->name == installedLook(id).first ? QStringLiteral("A new %1 takes its place. Install it to keep getting updates.").arg(next->name)
+                                                     : QStringLiteral("It continues as %1. Install that one to keep getting updates.").arg(next->name);
+    else if (const QString why = at->reason.simplified(); !why.isEmpty() && why.size() < 300 && !why.contains(QLatin1String("flathub"), Qt::CaseInsensitive))
+        text += QStringLiteral(" The reason given: \u201c%1\u201d").arg(why);
+    return {{QStringLiteral("id"), id}, {QStringLiteral("text"), text}, {QStringLiteral("replacement"), next ? next->id : QString()},
+            {QStringLiteral("replacementName"), next ? next->name : QString()}};
+}
+
+QVariantList Hub::abandoned() const
+{
+    QVariantList out;
+    for (const auto &f : m_installedFlatpaks) {
+        QVariantMap m = endOfLifeOf(f.id);
+        if (m.isEmpty())
+            continue;
+        QString name = f.id;
+        for (const auto &r : m_library->rows())
+            if (r.appId == f.id && r.kind == QLatin1String("flatpak"))
+                name = r.name;
+        m.insert(QStringLiteral("name"), name);
+        out << m;
+    }
+    return out;
 }
 
 QString Hub::addonName(const QString &addonId) const { return m_catalog.addons().value(addonId).name; }
@@ -841,6 +926,22 @@ void Hub::rebuildDiscover()
     timingMark(QStringLiteral("discover: %1 apps in the model").arg(rows.size()));
 }
 
+// The name and icon of an installed Flatpak the catalogue hasn't got: its file's, or those it brought itself.
+QPair<QString, QString> Hub::installedLook(const QString &id) const
+{
+    QPair<QString, QString> look = fileApp(id);
+    for (const auto &f : m_installedFlatpaks)
+        if (f.id == id) {
+            if (look.first.isEmpty())
+                look.first = f.name;
+            if (look.second.isEmpty())
+                look.second = f.icon;
+        }
+    if (look.first.isEmpty())
+        look.first = id;
+    return look;
+}
+
 void Hub::rebuildLibrary()
 {
     QList<AppListModel::Row> rows;
@@ -848,9 +949,9 @@ void Hub::rebuildLibrary()
         const AppEntry *e = m_catalog.find(id);
         AppListModel::Row r = e ? rowFor(*e) : AppListModel::Row{};
         if (!e) {
-            const auto [name, icon] = fileApp(id);
+            const auto [name, icon] = installedLook(id);
             r.appId = id;
-            r.name = name.isEmpty() ? id : name;
+            r.name = name;
             r.icon = icon;
         }
         r.kind = kindName(kind);
@@ -988,6 +1089,11 @@ QVariantMap Hub::app(const QString &id) const
             {QStringLiteral("version"), vendor && p.installed ? m_installedDebs.value(p.ref) : p.version},
             {QStringLiteral("installed"), p.installed},
             {QStringLiteral("recommended"), vendor || (fp && !fromVendor)},
+            {QStringLiteral("verified"), fp ? e->verified : vendor},
+            {QStringLiteral("publisher"), fp ? (!e->verified ? QStringLiteral("Its maker hasn't confirmed this package. It may be made by the community.")
+                                                : e->makerSite.isEmpty() ? QStringLiteral("Published by its maker")
+                                                                         : QStringLiteral("Published by its maker, %1").arg(e->makerSite))
+                                          : vendor ? QStringLiteral("Published by its maker, %1").arg(p.vendor) : QStringLiteral("Packaged for RoninOS")},
         };
         if (p.installed && installedKind.isEmpty())
             installedKind = kindName(p.kind);
@@ -1003,7 +1109,13 @@ QVariantMap Hub::app(const QString &id) const
         {QStringLiteral("summary"), e->summary},
         {QStringLiteral("description"), e->description},
         {QStringLiteral("developer"), e->developer},
-        {QStringLiteral("license"), e->license},
+        {QStringLiteral("license"), readableLicence(e->license)},
+        {QStringLiteral("news"), e->news},
+        {QStringLiteral("newsVersion"), e->newsVersion},
+        {QStringLiteral("newsDate"), e->newsDate > 0 ? QLocale(QLocale::English).toString(QDateTime::fromSecsSinceEpoch(e->newsDate).date(), QStringLiteral("d MMMM yyyy")) : QString()},
+        {QStringLiteral("abandoned"), installedKind == QLatin1String("flatpak") ? endOfLifeOf(e->id) : QVariantMap{}},
+        {QStringLiteral("cancellable"), canCancel(e->id)},
+        {QStringLiteral("cancelling"), m_cancelled && m_running == e->id},
         {QStringLiteral("icon"), iconOf(*e)},
         {QStringLiteral("categories"), e->storeCategories},
         {QStringLiteral("isAddon"), e->isAddon},
@@ -1045,6 +1157,8 @@ void Hub::install(const QString &id, const QString &kind)
     job.failTitle = QStringLiteral("Couldn't install %1").arg(name);
     job.page = QStringLiteral("app");
     job.app = id;
+    job.cancellable = true;
+    job.flatpak = p.kind == AppPackage::Flatpak;
     enqueue(job);
 }
 
@@ -1060,8 +1174,25 @@ bool Hub::removable(const QString &id, const QString &kind) const
     return kind != QLatin1String("deb") || !m_protected.contains(debPackage(id));
 }
 
-void Hub::remove(const QString &id, const QString &kind)
+namespace {
+// What a Flatpak app keeps for the person: ~/.var/app/<id>.
+QString appDataFolder(const QString &id)
 {
+    static const QRegularExpression okId(QStringLiteral("\\A[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\z"));
+    return okId.match(id).hasMatch() ? QDir::homePath() + QStringLiteral("/.var/app/") + id : QString();
+}
+
+// Qt makes the trash itself, but not the folder it goes in, which a new home may not have yet.
+bool toTrash(const QString &path)
+{
+    QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    return QFile::moveToTrash(path);
+}
+} // namespace
+
+void Hub::remove(const QString &id, const QString &kind, bool deleteData)
+{
+    const QString dataOf = deleteData && kind == QLatin1String("flatpak") ? id : QString();
     // Part of RoninOS: never removed from here (the helper refuses it too)
     if (!removable(id, kind))
         return;
@@ -1089,7 +1220,7 @@ void Hub::remove(const QString &id, const QString &kind)
         for (const auto &f : m_installedFlatpaks)
             if (f.id == id) {
                 const QString ref = f.ref;
-                enqueue({id, [this, ref, id]() -> Job * { return m_flatpak->remove(ref, id); }, [this](bool ok) { afterFlatpakRemoval(ok); }});
+                enqueue({id, [this, ref, name = installedLook(id).first]() -> Job * { return m_flatpak->remove(ref, name); }, [this, dataOf](bool ok) { afterFlatpakRemoval(ok, dataOf); }});
                 return;
             }
     }
@@ -1100,18 +1231,23 @@ void Hub::remove(const QString &id, const QString &kind)
     enqueue({id, [this, p, name]() -> Job * {
                  return p.kind == AppPackage::Flatpak ? m_flatpak->remove(p.ref, name) : m_debs->remove(p.ref, name);
              },
-             [this, flatpak = p.kind == AppPackage::Flatpak](bool ok) {
+             [this, dataOf, flatpak = p.kind == AppPackage::Flatpak](bool ok) {
                  if (flatpak)
-                     afterFlatpakRemoval(ok);
+                     afterFlatpakRemoval(ok, dataOf);
                  else
                      refreshInstalled();
              }});
 }
 
 // Runtimes only the removed app used are gigabytes: they go too, as `flatpak uninstall --unused`.
-void Hub::afterFlatpakRemoval(bool ok)
+void Hub::afterFlatpakRemoval(bool ok, const QString &dataOf)
 {
     refreshInstalled();
+    // only once the app is gone, and never while another copy of it uses the same folder
+    if (const QString folder = appDataFolder(dataOf); ok && !dataOf.isEmpty() && QFileInfo::exists(folder)
+        && std::none_of(m_installedFlatpaks.cbegin(), m_installedFlatpaks.cend(), [&](const InstalledFlatpak &f) { return f.id == dataOf; })
+        && !toTrash(folder))
+        setMessage(QStringLiteral("The app is gone, but its settings and files couldn't be moved to the trash. They are in %1.").arg(folder));
     if (ok)
         enqueue({QStringLiteral("flatpak-unused"), [this] { return m_flatpak->removeUnused(); }, [this](bool) { refreshInstalled(); }});
 }
@@ -1135,6 +1271,7 @@ QVariantMap Hub::removeInfo(const QString &id, const QString &kind) const
     if (kind == QLatin1String("deb") && id == QLatin1String("firefox") && m_preinstalled.contains(id) && firefoxIsDefaultBrowser())
         warning = QStringLiteral("Firefox is your default web browser. Install another browser first, or links won't open.");
     return {{QStringLiteral("keeps"), keeps}, {QStringLiteral("warning"), warning},
+            {QStringLiteral("data"), kind == QLatin1String("flatpak") && QFileInfo::exists(appDataFolder(id))},
             {QStringLiteral("open"), kind == QLatin1String("flatpak") && flatpakRunning(id)}};
 }
 
@@ -1326,12 +1463,21 @@ void Hub::refreshUpdateList()
     IFlatpak *fp = m_flatpak;
     IDebs *debs = m_debs;
     IFiles *files = m_files;
-    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files] {
+    // fwupd looks at the hardware, which takes seconds: at a check and the first time, not after every install
+    IFirmware *firmware = m_runIsCheck || !m_firmwareKnown ? m_firmware : nullptr;
+    m_updatesWatcher->setFuture(QtConcurrent::run([fp, debs, files, firmware, refresh = m_runIsCheck] {
         UpdateLists lists;
+        lists.firmwareAsked = firmware != nullptr;
+        QFuture<QList<FirmwareUpdate>> hardware;   // beside the rest: it holds nothing up
+        if (firmware)
+            hardware = QtConcurrent::run([firmware, refresh, read = &lists.firmwareRead] { return firmware->updates(refresh, read); });
         lists.system = debs->upgrades(&lists.systemError);
         lists.apps = fp->updates();
         lists.appImages = files ? files->appImageUpdates() : QStringList{};
         lists.skipped = debs->skippedSources();
+        lists.endOfLife = fp->endOfLife();
+        if (firmware)
+            lists.firmware = hardware.result();
         return lists;
     }));
 }
@@ -1354,6 +1500,14 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_systemStaged = m_debs->staged();
     m_appImageUpdates = lists.appImages;
     m_appUpdates = lists.apps;
+    m_firmwareKnown = m_firmwareKnown || lists.firmwareAsked;
+    if (lists.firmwareRead)
+        m_firmwareUpdates = lists.firmware;
+    if (m_endOfLife != lists.endOfLife) {
+        m_endOfLife = lists.endOfLife;
+        emit installedChanged();   // abandoned()
+        bump();
+    }
     m_skipped.clear();
     for (const auto &s : lists.skipped)
         m_skipped << skippedSentence(sourceName(s.file), s);
@@ -1378,7 +1532,7 @@ void Hub::rebuildUpdateRows()
             r.status = m_jobs.value(r.appId).first;
             r.percent = m_jobs.value(r.appId).second;
         }
-        r.selected = r.status.isEmpty() && !m_unchecked.contains(r.key) && !m_runKeys.contains(r.key);
+        r.selected = r.group != QLatin1String("firmware") && r.status.isEmpty() && !m_unchecked.contains(r.key) && !m_runKeys.contains(r.key);
     };
     QList<AppListModel::Row> rows;
     for (const auto &u : m_upgrades) {
@@ -1421,12 +1575,29 @@ void Hub::rebuildUpdateRows()
         const AppEntry *e = m_catalog.find(u.id);
         AppListModel::Row r = e ? rowFor(*e) : AppListModel::Row{};
         if (!e) {
+            const auto [name, icon] = installedLook(u.id);
             r.appId = u.id;
-            r.name = u.id;
+            r.name = name;
+            r.icon = icon;
         }
         r.kind = QStringLiteral("flatpak");
         r.detail = QStringLiteral("App update · Flatpak");
         r.group = QStringLiteral("apps");
+        r.asks = u.asks;
+        if (e)
+            r.news = e->news;
+        finishRow(r);
+        rows << r;
+    }
+    for (const auto &u : std::as_const(m_firmwareUpdates)) {
+        AppListModel::Row r;
+        r.appId = u.device;
+        r.name = u.name;
+        r.kind = QStringLiteral("firmware");
+        r.group = QStringLiteral("firmware");
+        r.detail = u.from.isEmpty() ? u.to : u.from + QStringLiteral(" → ") + u.to;
+        r.size = u.size;
+        r.news = u.news;
         finishRow(r);
         rows << r;
     }
@@ -1442,7 +1613,7 @@ int Hub::selectedUpdateCount() const
 void Hub::setUpdateSelected(const QString &key, bool selected)
 {
     for (const auto &r : m_updates->rows())
-        if (r.key == key && r.status.isEmpty()) {   // a row being updated or staged stays as it is
+        if (r.key == key && r.status.isEmpty() && r.group != QLatin1String("firmware")) {   // a row being updated or staged stays as it is
             if (selected)
                 m_unchecked.remove(key);
             else
@@ -1457,7 +1628,7 @@ void Hub::selectAllUpdates()
 {
     m_unchecked.clear();
     for (const auto &r : m_updates->rows())
-        if (r.status.isEmpty())
+        if (r.status.isEmpty() && r.group != QLatin1String("firmware"))
             m_updates->setSelected(r.key, true);
     emit updatesChanged();
 }
@@ -1609,6 +1780,36 @@ void Hub::dismissSelectionProblem()
     emit updatesChanged();
 }
 
+QVariantMap Hub::firmware(const QString &device) const
+{
+    for (const auto &u : m_firmwareUpdates)
+        if (u.device == device)
+            return {{QStringLiteral("name"), u.name}, {QStringLiteral("from"), u.from}, {QStringLiteral("to"), u.to},
+                    {QStringLiteral("restart"), u.restart}, {QStringLiteral("encryption"), u.encryption}};
+    return {};
+}
+
+void Hub::installFirmware(const QString &device)
+{
+    const auto at = std::find_if(m_firmwareUpdates.cbegin(), m_firmwareUpdates.cend(), [&](const FirmwareUpdate &u) { return u.device == device; });
+    if (!m_firmware || at == m_firmwareUpdates.cend() || !jobStatus(device).isEmpty())
+        return;
+    Pending job{device, [this, u = *at] { return m_firmware->install(u); }, [this, u = *at](bool ok) {
+        if (!ok)
+            return;
+        m_firmwareUpdates.removeIf([&u](const FirmwareUpdate &f) { return f.device == u.device; });
+        rebuildUpdateRows();
+        writeStatus();
+        if (m_firmware->restartNeeded())
+            needRestart(QStringLiteral("Restart your PC to finish updating %1").arg(u.name));
+        else
+            announce(QStringLiteral("%1 is updated").arg(u.name), QString(), QStringLiteral("updates"));
+    }};
+    job.failTitle = QStringLiteral("Couldn't update %1").arg(at->name);
+    job.page = QStringLiteral("updates");
+    enqueue(job);
+}
+
 int Hub::updateRowsIn(const QString &group) const
 {
     return int(std::count_if(m_updates->rows().cbegin(), m_updates->rows().cend(), [&](const AppListModel::Row &r) { return r.group == group; }));
@@ -1739,6 +1940,92 @@ void Hub::enqueue(const Pending &p)
         runNext();
 }
 
+// Not an app's update: that one belongs to the Updates page's run.
+bool Hub::canCancel(const QString &id) const
+{
+    if (m_running == id)
+        return m_runningCancellable && !m_cancelled && m_runningJob && m_runningJob->canCancel();
+    return std::any_of(m_queue.cbegin(), m_queue.cend(), [&](const Pending &p) { return p.key == id && p.cancellable; });
+}
+
+void Hub::cancel(const QString &id)
+{
+    if (!canCancel(id))
+        return;
+    if (m_running == id) {
+        m_cancelled = true;
+        if (m_runningFlatpak)
+            leaveSweep(QDateTime::currentMSecsSinceEpoch());
+        bump();
+        m_runningJob->cancel();   // it ends by itself: runNext() goes on then
+        return;
+    }
+    const auto at = std::find_if(m_queue.cbegin(), m_queue.cend(), [&](const Pending &p) { return p.key == id && p.cancellable; });
+    const Pending p = *at;
+    m_queue.erase(at);
+    setJob(id, QString(), 0);
+    if (p.done)
+        p.done(false);
+    emit jobFinished(id, false, QString());
+    emit busyChanged();
+}
+
+// A cancelled install leaves the runtimes that were already in, gigabytes at times. Flatpak's own service still
+// finishes the piece it was putting in, and doesn't say when. So the sweep is written down, runs with no other job
+// going, and runs again later: only one that starts long after the cancelling is the last.
+void Hub::leaveSweep(qint64 since)
+{
+    m_sweepSince = since;
+    waitToSweep(m_sweepMs);
+    if (m_sweepFile.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(m_sweepFile).absolutePath());
+    QSaveFile f(m_sweepFile);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QByteArray::number(since) + '\n');
+        f.commit();
+    }
+}
+
+void Hub::setSweepFile(const QString &file)
+{
+    m_sweepFile = file;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    m_sweepSince = qBound(qint64(1), f.read(64).trimmed().toLongLong(), QDateTime::currentMSecsSinceEpoch());
+    waitToSweep(m_sweepMs);   // RoninHub was closed before the last one
+}
+
+void Hub::waitToSweep(qint64 ms)
+{
+    if (!m_sweepTimer) {
+        m_sweepTimer = new QTimer(this);
+        m_sweepTimer->setSingleShot(true);
+        connect(m_sweepTimer, &QTimer::timeout, this, &Hub::sweepIfDue);
+    }
+    m_sweepTimer->start(int(qMax(qint64(0), ms)));
+}
+
+void Hub::sweepIfDue()
+{
+    // while another job goes, its end calls this again
+    if (!m_sweepSince || !m_sweepTimer || m_sweepTimer->isActive() || !m_running.isEmpty() || !m_queue.isEmpty())
+        return;
+    const qint64 since = m_sweepSince, started = QDateTime::currentMSecsSinceEpoch();
+    waitToSweep(m_sweepAgainMs);
+    Pending job{QStringLiteral("flatpak-unused"), [this] { return m_flatpak->removeUnused(); }, [this, since, started](bool ok) {
+        refreshInstalled();
+        if (!ok || since != m_sweepSince || started - since < m_sweepAgainMs)
+            return;   // once more, later
+        m_sweepSince = 0;
+        m_sweepTimer->stop();
+        QFile::remove(m_sweepFile);
+    }};
+    job.quiet = true;
+    enqueue(job);
+}
+
 void Hub::runNext()
 {
     if (!m_running.isEmpty())
@@ -1752,6 +2039,11 @@ void Hub::runNext()
     m_running = p.key;
     setJob(p.key, QStringLiteral("running"), 0);
     Job *job = p.start();
+    m_runningJob = job;
+    m_runningCancellable = p.cancellable;
+    m_runningFlatpak = p.flatpak;
+    m_cancelled = false;
+    bump();   // whether it can be cancelled
     // A job that hangs (a stalled download) must not hold up every later one: with no progress for
     // m_stallMs it is cancelled and counted as failed, if it can be cancelled.
     auto ended = std::make_shared<bool>(false);
@@ -1764,10 +2056,14 @@ void Hub::runNext()
         watchdog->start();
         setJob(key, QStringLiteral("running"), percent, phase);
     });
-    auto end = [this, p, job, watchdog, ended](bool ok, const QString &message, bool stalled) {
+    auto end = [this, p, job, watchdog, ended](bool ok, const QString &why, bool stalled) {
         if (*ended)
             return;
         *ended = true;
+        // the person stopped it: no failure to tell them of
+        const bool cancelled = std::exchange(m_cancelled, false) && !ok;
+        const QString message = cancelled || p.quiet ? QString() : why;
+        m_runningJob.clear();
         watchdog->deleteLater();
         if (stalled && !job->isFinished())
             connect(job, &Job::finished, job, &QObject::deleteLater);  // its work may still report to it
@@ -1783,10 +2079,13 @@ void Hub::runNext()
             setMessage(message);
         if (p.done)
             p.done(ok);
-        if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty())
+        if (const QString title = ok ? p.doneTitle : p.failTitle; !title.isEmpty() && !cancelled)
             announce(title, message, p.page, p.app);
         emit jobFinished(p.key, ok, message);
         runNext();
+        sweepIfDue();
+        if (m_running.isEmpty())
+            updateDetails();   // what there is to download depends on the runtimes that are in
     };
     if (job->isFinished()) {
         end(job->ok(), job->message(), false);
@@ -1980,6 +2279,12 @@ void Hub::startDriver(int index, const QString &flavour)
         if (ok)
             needRestart(QStringLiteral("Restart your PC to finish installing the NVIDIA driver"));
     }});
+}
+
+void Hub::setFirmware(IFirmware *firmware)
+{
+    delete m_firmware;
+    m_firmware = firmware;
 }
 
 void Hub::setFiles(IFiles *files)

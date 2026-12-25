@@ -320,6 +320,10 @@ private slots:
         QVERIFY(p.contains("Run programs outside its sandbox"));
         QVERIFY(plainPermissions("[Application]\nname=org.example.Quiet\n").isEmpty());
         QCOMPARE(plainPermissions("[Context]\nfilesystems=home;\n"), QStringList{"Read and change all your files"});
+        // what store apps ask for most, never as flatpak's own names
+        QCOMPARE(plainPermissions("[Context]\nfilesystems=xdg-config/kdeglobals:ro;xdg-run/gvfs;xdg-config/MangoHud:ro;xdg-run/app/com.example.Chat;xdg-data/Steam;\n"),
+                 (QStringList{"Read the desktop's colours and fonts", "Read and change files on network drives and phones", "Read the folder ~/.config/MangoHud",
+                              "Read and change what other programs share in app/com.example.Chat", "Read and change the folder ~/.local/share/Steam"}));
     }
 
     void elf_end_finds_the_squashfs()

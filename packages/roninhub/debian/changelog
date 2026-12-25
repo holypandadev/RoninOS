@@ -10,8 +10,19 @@ roninhub (0.1.35) trixie; urgency=medium
   * Updates says which new packages come with them, and counts their size.
     Where what a new version starts to recommend doesn't get along with what
     is installed, the update goes in without it.
+  * An app's page says who publishes it, what it can do on the PC and how much
+    there is to download, before installing it. Its licence reads as words.
+  * An install can be cancelled.
+  * Removing an app can also delete its settings and files. They go to the
+    trash, and only when chosen.
+  * Updates say what is new in each app, and what a new version can do that
+    the installed one couldn't.
+  * An installed app that is no longer maintained says so, with the app it
+    continues as.
+  * Updates also offers new firmware for the PC's own parts, one at a time and
+    with a warning first.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 06:31:28 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 17:08:03 -0400
 
 roninhub (0.1.34) trixie; urgency=medium
 

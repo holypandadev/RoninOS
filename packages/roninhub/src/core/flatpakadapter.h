@@ -14,6 +14,8 @@ public:
     QString appVariable(const QString &appId, const QString &name) const override { return m_backend->appVariable(appId, name); }
     void setAppVariable(const QString &appId, const QString &name, const QString &value) override { m_backend->setAppVariable(appId, name, value); }
     QList<FlatpakAddon> addons(const InstalledFlatpak &app, bool games) const override { return m_backend->addons(app, games); }
+    StoreDetails details(const QString &ref, const QString &remote) const override { return m_backend->details(ref, remote); }
+    QList<EndOfLife> endOfLife() const override { return m_backend->endOfLife(); }
     AppsTarget appsTarget() const override { return m_backend->appsTarget(); }
     Job *remove(const QString &ref, const QString &name) override { return m_backend->remove(ref, name); }
     Job *updateAll() override { return m_backend->updateAll(); }

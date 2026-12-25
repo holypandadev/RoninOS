@@ -36,6 +36,8 @@ ApplicationWindow {
         removeAsk.keeps = info.keeps || ""
         removeAsk.warning = info.warning || ""
         removeAsk.isOpen = info.open === true
+        removeAsk.hasData = info.data === true
+        removeAsk.deleteData = false
         removeAsk.open()
     }
     // A short "done" note for settings that apply at once; `ok` false shows it as a problem.
@@ -206,6 +208,8 @@ ApplicationWindow {
         property string keeps: ""
         property string warning: ""   // what removing it changes (Firefox: the default browser)
         property bool isOpen: false
+        property bool hasData: false     // a Flatpak app with settings and files of its own
+        property bool deleteData: false  // never chosen for the person
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
@@ -238,8 +242,29 @@ ApplicationWindow {
             Text {
                 textFormat: Text.PlainText
                 width: parent.width; wrapMode: Text.WordWrap
-                text: removeAsk.keeps
+                text: removeAsk.deleteData ? "Its settings and files go to the trash. You can put them back from there until you empty it." : removeAsk.keeps
                 color: Theme.muted; font.family: Theme.font; font.pixelSize: 13
+            }
+            Item {
+                visible: removeAsk.hasData
+                width: parent.width; height: 34
+                CheckMark {
+                    id: dataCheck
+                    objectName: "removeData"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: removeAsk.deleteData
+                    Accessible.name: dataLabel.text
+                    onClicked: removeAsk.deleteData = !removeAsk.deleteData
+                }
+                Text {
+                    id: dataLabel
+                    x: 30
+                    textFormat: Text.PlainText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Also delete its settings and files"
+                    color: Theme.text; font.family: Theme.font; font.pixelSize: 14
+                }
+                MouseArea { x: 24; width: dataLabel.width + 6; height: parent.height; onClicked: removeAsk.deleteData = !removeAsk.deleteData }
             }
             Item { width: 1; height: 10 }
             Row {
@@ -251,7 +276,7 @@ ApplicationWindow {
                     small: true
                     kind: "primary"
                     text: "Remove"
-                    onClicked: { removeAsk.close(); Hub.remove(removeAsk.appId, removeAsk.kind) }
+                    onClicked: { removeAsk.close(); Hub.remove(removeAsk.appId, removeAsk.kind, removeAsk.deleteData) }
                 }
             }
         }
