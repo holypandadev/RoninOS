@@ -126,8 +126,10 @@ import sys, os; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools/watch'
 web = sys.argv.pop(1)
 kernel.get = lambda url, accept=None: open(os.path.join(web, os.path.basename(url)), 'rb').read()
 kernel.debian_config = lambda series: ('u', 'n', 's')
-kernel.org_releases = lambda have: {}
 now = kernel.datetime.datetime.now(kernel.datetime.timezone.utc)
+late = os.environ.get('LATE')
+kernel.org_releases = lambda have: {'7.3.12': now - kernel.datetime.timedelta(days=20)} if late else {}
+if late: kernel.clashes = lambda version, tag: 'x.c'
 kernel.cachyos_tags = lambda: [('cachyos-7.3.11-1', now), ('cachyos-7.4.1-1', now)]
 kernel.move = lambda version, tag: [f'{version} {tag}']
 kernel.main()
@@ -135,6 +137,11 @@ PY
   ); }
   go
   [ "$(cat "$W/out/kernel-next")" = "kernel-series kernel" ]
+  [ ! -e "$W/out/kernel-waits" ]
+  # a release that is late is said, whatever else a person has to know
+  LATE=1 go
+  [ "$(wc -l < "$W/out/kernel-waits")" -ge 2 ]
+  grep -q '^kernel: Linux 7.3.12 came out more than 14 days ago and has not come in' "$W/out/kernel-waits"
   for x in kernel-series/7.4.1 kernel/7.3.11; do
     rm -f "$W"/out/*; WATCH_ONLY=${x%/*} go move
     [ "$(cat "$W/out/watch.md")" = "- ${x#*/} cachyos-${x#*/}-1" ]

@@ -340,8 +340,8 @@ def main():
         if to:
             found[part] = to
     first = min(org, key=numbers, default=None)         # the first release RoninOS lacks
-    if first and not why and now - org[first] > datetime.timedelta(days=LATE_DAYS):
-        why = [f"kernel: Linux {first} came out more than {LATE_DAYS} days ago and has not come in; the issue \"Update held back\" may say why (pinned: {have})"]
+    if first and now - org[first] > datetime.timedelta(days=LATE_DAYS):
+        why += [f"kernel: Linux {first} came out more than {LATE_DAYS} days ago and has not come in; the issue \"Update held back\" may say why (pinned: {have})"]
     if why:                                             # upstream.py's kernel_report() says it, on its issue
         with open("out/kernel-waits", "w") as f:
             f.writelines(line + "\n" for line in why)
