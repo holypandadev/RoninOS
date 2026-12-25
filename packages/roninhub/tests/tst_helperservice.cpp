@@ -1751,7 +1751,7 @@ private slots:
         QCOMPARE(finished.first().at(1).toBool(), false);
         QCOMPARE(finished.first().at(2).toString(), QString());
         QVERIFY(!QFile::exists(state.path() + "/vendor"));
-        QVERIFY(!aptLog().contains("-y"));
+        QVERIFY(!aptLog().contains(" -y "));   // the folder of the test may be called "...-y..." too
     }
     void a_makers_deb_that_isnt_right_is_never_installed()
     {
