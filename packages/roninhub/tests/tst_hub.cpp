@@ -556,6 +556,315 @@ private slots:
         finish(fp->jobs.last());
         QTRY_COMPARE(fp->calls.last(), QStringLiteral("remove-unused"));  // its runtimes, if nothing else uses them
     }
+    void an_install_can_be_cancelled()
+    {
+        wireRestart();
+        hub->load();
+        hub->setWindowActive(false);
+        hub->install("org.blender.Blender", "flatpak");
+        hub->install("org.kde.krita", "flatpak");
+        QVERIFY(!hub->canCancel("org.blender.Blender"));   // this job can't be stopped
+        QVERIFY(hub->canCancel("org.kde.krita"));          // still in the queue
+        hub->cancel("org.blender.Blender");
+        QCOMPARE(hub->jobStatus("org.blender.Blender"), QStringLiteral("running"));
+        hub->cancel("org.kde.krita");
+        QCOMPARE(hub->jobStatus("org.kde.krita"), QString());
+        finish(fp->jobs.last());
+        QCOMPARE(fp->calls, QStringList{"install app/org.blender.Blender/x86_64/stable"});   // the other one never started
+
+        const int said = notifier->titles.size();
+        hub->install("org.kde.krita", "flatpak");
+        Job *job = fp->jobs.last();
+        bool stopped = false;
+        job->setCancelHandler([&] { stopped = true; });
+        QVERIFY(hub->app("org.kde.krita").value("cancellable").toBool());
+        hub->cancel("org.kde.krita");
+        QVERIFY(stopped);
+        QVERIFY(hub->app("org.kde.krita").value("cancelling").toBool());
+        QVERIFY(!hub->canCancel("org.kde.krita"));   // once
+        finish(job, false, "Couldn't install Krita. Try again later.");
+        QCOMPARE(hub->message(), QString());   // stopped by the person: no failure
+        QCOMPARE(notifier->titles.size(), said);
+        QVERIFY(!hub->busy());
+        // the next one that fails does say so
+        hub->install("org.kde.krita", "flatpak");
+        finish(fp->jobs.last(), false, "Couldn't install Krita. Try again later.");
+        QCOMPARE(hub->message(), QStringLiteral("Couldn't install Krita. Try again later."));
+        QVERIFY(fp->calls.last().startsWith("install "));   // a failed one keeps what it brought, for the next try
+    }
+    // A cancelled install leaves runtimes behind, and Flatpak's service may still be putting one in: they are cleared
+    // with nothing else going, again later, and after RoninHub was closed.
+    void what_a_cancelled_install_left_is_cleared_with_nothing_else_going()
+    {
+        const QString file = stateDir.path() + "/sweep";
+        const auto forget = qScopeGuard([&] { QFile::remove(file); });
+        const auto sweeps = [this] { return fp->calls.count("remove-unused"); };
+        const auto cancelKrita = [this] {
+            hub->install("org.kde.krita", "flatpak");
+            fp->jobs.last()->setCancelHandler([] {});
+            hub->cancel("org.kde.krita");
+        };
+        hub->setSweepDelays(100, 1500);
+        hub->setSweepFile(file);
+        hub->load();
+        cancelKrita();
+        QVERIFY(QFileInfo::exists(file));   // written before the job ends: RoninHub may be closed now
+        finish(fp->jobs.last(), false);
+        // the same app and another one, at once: nothing is cleared under them
+        hub->install("org.kde.krita", "flatpak");
+        hub->install("org.blender.Blender", "flatpak");
+        QTest::qWait(300);
+        QCOMPARE(sweeps(), 0);
+        finish(fp->jobs.last());
+        QTest::qWait(50);
+        QCOMPARE(fp->calls.last(), QStringLiteral("install app/org.blender.Blender/x86_64/stable"));
+        QCOMPARE(sweeps(), 0);
+        finish(fp->jobs.last());
+        QCOMPARE(sweeps(), 1);
+        // one asked for while it clears waits for its turn
+        hub->install("org.kde.krita", "flatpak");
+        QCOMPARE(fp->calls.last(), QStringLiteral("remove-unused"));
+        finish(fp->jobs.last(), false, "Couldn't free the space");
+        QCOMPARE(hub->message(), QString());   // nobody asked for it
+        QCOMPARE(fp->calls.last(), QStringLiteral("install app/org.kde.krita/x86_64/stable"));
+        finish(fp->jobs.last());
+        QVERIFY(QFileInfo::exists(file));   // the piece may have come in after that
+        // and once more, long after: that one is the last
+        QTRY_COMPARE_WITH_TIMEOUT(sweeps(), 2, 4000);
+        finish(fp->jobs.last());
+        QVERIFY(!QFileInfo::exists(file));
+        QTest::qWait(1700);
+        QCOMPARE(sweeps(), 2);
+
+        // closed before any: the next start clears it
+        cancelKrita();
+        make();
+        QVERIFY(QFileInfo::exists(file));
+        hub->setSweepDelays(50, 300);
+        hub->setSweepFile(file);
+        hub->load();
+        QCOMPARE(sweeps(), 0);
+        QTest::qWait(400);
+        QCOMPARE(sweeps(), 1);
+        finish(fp->jobs.last());
+        QTRY_VERIFY(sweeps() == 2 || !QFileInfo::exists(file));
+        // nothing was cancelled: nothing is cleared
+        QFile::remove(file);
+        make();
+        hub->setSweepDelays(20, 40);
+        hub->setSweepFile(file);
+        hub->load();
+        QTest::qWait(150);
+        QCOMPARE(sweeps(), 0);
+    }
+    void an_update_is_not_cancelled_from_the_apps_page()
+    {
+        fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        hub->updateAll();
+        fp->jobs.last()->setCancelHandler([] {});
+        QVERIFY(!hub->canCancel("org.kde.krita"));
+        QVERIFY(!hub->canCancel("system"));
+    }
+    void an_apps_data_goes_to_the_trash_only_when_asked()
+    {
+        QTemporaryDir home;
+        const QByteArray before = qgetenv("HOME"), dataBefore = qgetenv("XDG_DATA_HOME");
+        const auto back = qScopeGuard([&] { qputenv("HOME", before); dataBefore.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", dataBefore); });
+        qputenv("HOME", home.path().toUtf8());
+        qputenv("XDG_DATA_HOME", (home.path() + "/.local/share").toUtf8());
+        const QString id = "org.example.Gone", data = home.path() + "/.var/app/" + id;
+        QVERIFY(!hub->removeInfo(id, "flatpak").value("data").toBool());
+        QVERIFY(QDir().mkpath(data + "/config"));
+        QVERIFY(QDir().mkpath(home.path() + "/.var/app/org.example.Other"));
+        const InstalledFlatpak app{id, "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        const auto removeIt = [&](bool deleteData, bool ok, bool gone) {
+            fp->installedList = {app};
+            hub->load();
+            QVERIFY(hub->removeInfo(id, "flatpak").value("data").toBool());
+            hub->remove(id, "flatpak", deleteData);
+            if (gone)
+                fp->installedList.clear();
+            finish(fp->jobs.last(), ok);
+            if (ok)
+                finish(fp->jobs.last());   // the sweep
+        };
+        removeIt(false, true, true);
+        QVERIFY(QFileInfo::exists(data));    // not asked
+        removeIt(true, false, false);
+        QVERIFY(QFileInfo::exists(data));    // the app is still there
+        removeIt(true, true, false);
+        QVERIFY(QFileInfo::exists(data));    // another copy of it uses the folder
+        removeIt(true, true, true);
+        QVERIFY(!QFileInfo::exists(data));
+        QVERIFY(QFileInfo::exists(home.path() + "/.local/share/Trash/files/" + id + "/config"));
+        QVERIFY(QFileInfo::exists(home.path() + "/.var/app/org.example.Other"));
+        // no name reaches outside the apps' folder
+        QVERIFY(!hub->removeInfo("..", "flatpak").value("data").toBool());
+        QVERIFY(!hub->removeInfo("", "flatpak").value("data").toBool());
+    }
+    void an_apps_page_says_what_it_takes_and_what_it_can_do()
+    {
+        fp->detailsOf["app/org.kde.krita/x86_64/stable"] = {true, 300000000, {"Use the internet"}};
+        hub->readDetails("org.kde.krita");   // opened before the catalogue is in
+        hub->load();
+        QTRY_VERIFY(hub->details("org.kde.krita").value("known").toBool());
+        QCOMPARE(hub->details("org.kde.krita").value("download").toLongLong(), qint64(300000000));
+        QCOMPARE(hub->details("org.kde.krita").value("permissions").toStringList(), QStringList{"Use the internet"});
+        QVERIFY(hub->details("org.blender.Blender").isEmpty());
+        hub->readDetails("org.blender.Blender");
+        hub->readDetails("org.kde.krita");   // quickly from one to another: the last one stays
+        QTRY_VERIFY(hub->details("org.kde.krita").value("known").toBool());
+        // no internet: said, and asked again when the page opens again
+        hub->readDetails("org.blender.Blender");
+        QTRY_VERIFY(!hub->details("org.blender.Blender").isEmpty());
+        QVERIFY(!hub->details("org.blender.Blender").value("known").toBool());
+        fp->detailsOf["app/org.blender.Blender/x86_64/stable"] = {true, 1, {}};
+        hub->readDetails("org.blender.Blender");
+        QTRY_VERIFY(hub->details("org.blender.Blender").value("known").toBool());
+        // once something came in or went, there is more or less to download; with the connection gone, what was read stays
+        fp->detailsOf["app/org.blender.Blender/x86_64/stable"].download = 2;
+        hub->install("org.kde.krita", "flatpak");
+        finish(fp->jobs.last());
+        QTRY_COMPARE(hub->details("org.blender.Blender").value("download").toLongLong(), qint64(2));
+        fp->detailsOf.clear();
+        hub->install("org.kde.krita", "flatpak");
+        finish(fp->jobs.last());
+        QTest::qWait(100);
+        QVERIFY(hub->details("org.blender.Blender").value("known").toBool());
+    }
+    void an_app_says_who_publishes_it()
+    {
+        hub->load();
+        const QVariantMap blender = hub->app("org.blender.Blender"), krita = hub->app("org.kde.krita");
+        QVERIFY(pkg(blender, "flatpak").value("verified").toBool());
+        QCOMPARE(pkg(blender, "flatpak").value("publisher").toString(), QStringLiteral("Published by its maker, blender.org"));
+        QCOMPARE(pkg(blender, "deb").value("publisher").toString(), QStringLiteral("Packaged for RoninOS"));
+        QVERIFY(!pkg(krita, "flatpak").value("verified").toBool());
+        QVERIFY(pkg(krita, "flatpak").value("publisher").toString().contains("hasn't confirmed"));
+        QCOMPARE(blender.value("license").toString(), QStringLiteral("GPL 3.0 or later"));
+        QCOMPARE(blender.value("newsDate").toString(), QLocale(QLocale::English).toString(QDateTime::fromSecsSinceEpoch(1764000000).date(), "d MMMM yyyy"));
+    }
+    void an_abandoned_app_says_what_it_continues_as()
+    {
+        fp->installedList = {{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"},
+                             {"org.example.Dead", "app/org.example.Dead/x86_64/stable", "flathub", "1.0"},
+                             {"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"}};
+        fp->endOfLifeList = {{"org.example.Gone", "This app was renamed to org.blender.Blender", "org.blender.Blender"},
+                             {"org.example.Dead", "The project is archived", ""}, {"org.example.NotHere", "x", ""}};
+        hub->load();
+        QVERIFY(hub->abandoned().isEmpty());
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->abandoned().size(), 2);
+        const QVariantMap gone = hub->abandoned().at(0).toMap(), dead = hub->abandoned().at(1).toMap();
+        QCOMPARE(gone.value("replacement").toString(), QStringLiteral("org.blender.Blender"));
+        QCOMPARE(gone.value("text").toString(), QStringLiteral("It continues as Blender. Install that one to keep getting updates."));
+        QVERIFY(dead.value("replacement").toString().isEmpty());
+        QVERIFY(dead.value("text").toString().contains("The project is archived"));
+        QVERIFY(hub->app("org.kde.krita").value("abandoned").toMap().isEmpty());
+        fp->installedList.removeFirst();
+        hub->load();
+        QCOMPARE(hub->abandoned().size(), 1);   // removed: said no more
+    }
+    // The store takes an abandoned app out of its catalogue: its name and icon are the ones it brought.
+    void an_app_the_store_has_no_more_keeps_its_name()
+    {
+        InstalledFlatpak gone{"org.example.Gone", "app/org.example.Gone/x86_64/stable", "flathub", "1.0"};
+        gone.name = "Blender";
+        gone.icon = "/x/gone.png";
+        fp->installedList = {gone};
+        fp->updateList = {gone};
+        fp->endOfLifeList = {{"org.example.Gone", "Renamed", "org.blender.Blender"}};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        QCOMPARE(hub->updates()->rows().first().name, QStringLiteral("Blender"));
+        QCOMPARE(hub->updates()->rows().first().icon, QStringLiteral("/x/gone.png"));
+        QCOMPARE(hub->library()->rows().first().name, QStringLiteral("Blender"));
+        QCOMPARE(hub->library()->rows().first().icon, QStringLiteral("/x/gone.png"));
+        const QVariantMap said = hub->abandoned().first().toMap();
+        QCOMPARE(said.value("name").toString(), QStringLiteral("Blender"));
+        QCOMPARE(said.value("text").toString(), QStringLiteral("A new Blender takes its place. Install it to keep getting updates."));
+    }
+    void an_update_says_what_it_can_do_now_and_what_is_new()
+    {
+        InstalledFlatpak u = blenderUpdate();
+        u.asks = {"Use the internet"};
+        fp->updateList = {u};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        QCOMPARE(hub->updates()->rows().first().asks, QStringList{"Use the internet"});
+        QCOMPARE(hub->updates()->rows().first().news, QStringLiteral("<p>Faster sculpting.</p>"));
+    }
+    void firmware_never_goes_with_the_other_updates()
+    {
+        const auto forget = qScopeGuard([this] { QFile::remove(restartFile()); });   // the other tests start with no restart waiting
+        wireRestart();
+        auto *fw = new FakeFirmware;
+        hub->setFirmware(fw);
+        FirmwareUpdate bios;
+        bios.device = "bios";
+        bios.name = "System Firmware";
+        bios.from = "1.0";
+        bios.to = "1.1";
+        fw->list = {bios};
+        fp->updateList = {blenderUpdate()};
+        hub->load();
+        hub->checkUpdates();
+        finish(debs->jobs.last());
+        QTRY_COMPARE(hub->updateCount(), 2);
+        QCOMPARE(fw->refreshes.load(), 1);
+        QCOMPARE(hub->updateRowsIn("firmware"), 1);
+        QCOMPARE(hub->selectedUpdateCount(), 1);
+        hub->selectAllUpdates();
+        hub->setUpdateSelected("firmware:bios", true);
+        QCOMPARE(hub->selectedUpdateCount(), 1);
+        hub->updateAll();
+        finish(fp->jobs.last());
+        finish(fp->jobs.last());
+        QVERIFY(fw->calls.isEmpty());
+        QTRY_COMPARE(hub->updatesState(), QStringLiteral("done"));
+        QVERIFY(QTest::qWaitFor([&] { return hub->updateRowsIn("firmware") == 1; }));
+        QCOMPARE(fw->reads.load(), 1);   // the hardware isn't read again after every install
+
+        hub->installFirmware("bios");
+        hub->installFirmware("bios");   // a second click
+        hub->installFirmware("other");
+        QCOMPARE(fw->calls, QStringList{"install bios"});
+        QVERIFY(!hub->canCancel("bios"));
+        finish(fw->jobs.last(), false, "Connect your PC to power to update System Firmware.");
+        QCOMPARE(hub->updateRowsIn("firmware"), 1);   // still to do
+        QVERIFY(hub->restartReason().isEmpty());
+        fw->restart = true;
+        hub->installFirmware("bios");
+        finish(fw->jobs.last());
+        QCOMPARE(hub->updateRowsIn("firmware"), 0);
+        QCOMPARE(hub->restartReason(), QStringLiteral("Restart your PC to finish updating System Firmware"));
+    }
+    void firmware_that_cannot_be_read_keeps_what_was_known()
+    {
+        auto *fw = new FakeFirmware;
+        hub->setFirmware(fw);
+        FirmwareUpdate dock;
+        dock.device = "dock";
+        dock.name = "Dock";
+        dock.to = "2";
+        fw->list = {dock};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        QCOMPARE(fw->refreshes.load(), 0);
+        fw->readable = false;
+        hub->checkUpdates();
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        finish(debs->jobs.last());
+        QVERIFY(done.wait(5000));
+        QCOMPARE(fw->reads.load(), 2);
+        QCOMPARE(hub->updateCount(), 1);
+    }
     // Before removing: what stays, and whether the app is open (RoninHub closes it first).
     void removing_an_open_flatpak_says_so_and_closes_it_first()
     {

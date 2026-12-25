@@ -95,6 +95,7 @@ Hub *makeHub(QObject *parent)
     auto *hub = new Hub(flatpak, new HelperClient, defaultLoader(flatpak), parent);
     hub->setFiles(new LocalFiles);
     hub->setMachine(makeLocalMachine());
+    hub->setFirmware(new FwupdFirmware);
     hub->setNotifier(new DesktopNotifier);
     hub->setCommands(new ProcessCommands);
     QFile boot(QStringLiteral("/proc/sys/kernel/random/boot_id"));
@@ -102,5 +103,6 @@ Hub *makeHub(QObject *parent)
     hub->setRestartState(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/restart"), bootId);
     hub->setDriverFailedFile(QStringLiteral("/var/lib/roninhub/driver-failed"));   // the helper's, for every user
     hub->setStatusFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/updates.json"));
+    hub->setSweepFile(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/roninhub/sweep"));
     return hub;
 }

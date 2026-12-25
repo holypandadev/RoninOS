@@ -180,10 +180,28 @@ QString folderWords(const QString &fs)
         {QStringLiteral("host"), QStringLiteral("all files on this computer")},
         {QStringLiteral("host-os"), QStringLiteral("the system's programs")},
         {QStringLiteral("host-etc"), QStringLiteral("the system's settings")},
+        {QStringLiteral("xdg-config"), QStringLiteral("the settings of your apps")},
+        {QStringLiteral("xdg-data"), QStringLiteral("the data of your apps")},
+        {QStringLiteral("xdg-cache"), QStringLiteral("the temporary files of your apps")},
+        {QStringLiteral("xdg-config/kdeglobals"), QStringLiteral("the desktop's colours and fonts")},
+        {QStringLiteral("xdg-config/gtk-3.0"), QStringLiteral("the desktop's colours and fonts")},
+        {QStringLiteral("xdg-config/gtk-4.0"), QStringLiteral("the desktop's colours and fonts")},
+        {QStringLiteral("xdg-run/gvfs"), QStringLiteral("files on network drives and phones")},
+        {QStringLiteral("xdg-run/gvfsd"), QStringLiteral("files on network drives and phones")},
+        {QStringLiteral("xdg-run/pipewire-0"), QStringLiteral("the PC's sound and video streams")},
+    };
+    // where the rest of those are: said as the folder it is
+    static const QHash<QString, QString> places = {
+        {QStringLiteral("xdg-config"), QStringLiteral("the folder ~/.config/")},
+        {QStringLiteral("xdg-data"), QStringLiteral("the folder ~/.local/share/")},
+        {QStringLiteral("xdg-cache"), QStringLiteral("the folder ~/.cache/")},
+        {QStringLiteral("xdg-run"), QStringLiteral("what other programs share in ")},
     };
     const QString base = fs.section(QLatin1Char('/'), 0, 0);
     if (xdg.contains(fs))
         return xdg.value(fs);
+    if (places.contains(base) && fs != base)
+        return places.value(base) + fs.section(QLatin1Char('/'), 1);
     if (xdg.contains(base) && base.startsWith(QLatin1String("xdg-")))
         return xdg.value(base).chopped(QStringLiteral(" folder").size()) + QStringLiteral(" folder ") + fs.section(QLatin1Char('/'), 1);
     if (fs.startsWith(QLatin1String("~/")))

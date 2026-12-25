@@ -21,6 +21,8 @@ Flickable {
     }
     readonly property bool deb: installedChosen && kind === "deb"
     readonly property var addons: Hub.revision, deb ? Hub.programAddons(appId) : Hub.addons(appId)
+    readonly property var details: Hub.revision, Hub.details(appId)
+    readonly property var permissions: details.permissions || []
     property bool allAddons: false
     readonly property int addonsShown: allAddons ? addons.length : Math.min(addons.length, 8)
     // The others are on once installed; this one has a window size and more to choose, per game.
@@ -32,7 +34,7 @@ Flickable {
         return (addon.launch || launchOptions[addon.id] || "").replace("{width}", Math.round(Screen.width * Screen.devicePixelRatio))
                                                               .replace("{height}", Math.round(Screen.height * Screen.devicePixelRatio))
     }
-    onAppIdChanged: { contentY = 0; chosen = ""; allAddons = false; Hub.readAddons(appId) }
+    onAppIdChanged: { contentY = 0; chosen = ""; allAddons = false; Hub.readAddons(appId); Hub.readDetails(appId) }
     contentHeight: column.height + 8
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -74,6 +76,14 @@ Flickable {
                         }
                         Row {
                             spacing: 6
+                            Chip {
+                                objectName: "makerChip"
+                                visible: root.chosenPackage.verified === true
+                                text: "Verified maker"
+                                iconName: "check"
+                                textColor: Theme.ok
+                                fill: Theme.okTint
+                            }
                             Chip { visible: (info.license || "") !== ""; text: info.license || "" }
                             Chip { text: root.kind === "deb" ? ".deb" : "Flatpak" }
                             Chip {
@@ -95,7 +105,16 @@ Flickable {
                         objectName: "progress"
                         visible: info.status === "running" || info.status === "waiting"
                         percent: info.percent || 0
-                        text: info.status === "waiting" ? "Waiting..." : (info.installedKind ? "Removing" : "Installing") + " · " + (info.percent || 0) + "%"
+                        text: info.cancelling ? "Cancelling..." : info.status === "waiting" ? "Waiting..." : (info.installedKind ? "Removing" : "Installing") + " · " + (info.percent || 0) + "%"
+                    }
+                    PillButton {
+                        objectName: "cancelButton"
+                        anchors.right: parent.right
+                        visible: info.cancellable === true
+                        small: true
+                        text: "Cancel"
+                        Accessible.name: "Cancel installing " + (info.name || "")
+                        onClicked: Hub.cancel(root.appId)
                     }
                     PillButton {
                         objectName: "installButton"
@@ -104,6 +123,17 @@ Flickable {
                         text: "Install"
                         width: 140
                         onClicked: Hub.install(root.appId, root.kind)
+                    }
+                    // with the platform it runs on, when this PC hasn't got it yet
+                    Text {
+                        objectName: "downloadSize"
+                        textFormat: Text.PlainText
+                        visible: !info.status && !root.installedChosen && root.kind === "flatpak" && (root.details.download || 0) > 0
+                        anchors.right: parent.right
+                        width: 140
+                        horizontalAlignment: Text.AlignHCenter
+                        text: Theme.size(root.details.download || 0) + " download"
+                        color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
                     }
                     Row {
                         visible: !info.status && root.installedChosen
@@ -122,6 +152,39 @@ Flickable {
                         }
                     }
                 }
+            }
+        }
+        // Installed, and nobody maintains it any more.
+        Rectangle {
+            id: abandoned
+            readonly property var end: info.abandoned || {}
+            objectName: "abandoned"
+            visible: (end.text || "") !== ""
+            width: parent.width
+            height: Math.max(56, abandonedText.height + 28)
+            radius: Theme.innerRadius
+            color: Theme.warnTint
+            border.color: Theme.warnLine
+            Icon { x: 18; name: "info"; size: 18; color: Theme.warn; anchors.verticalCenter: parent.verticalCenter }
+            Column {
+                id: abandonedText
+                x: 48
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 48 - 18 - (replacementButton.visible ? replacementButton.width + 16 : 0)
+                spacing: 2
+                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: (info.name || "This app") + " is no longer maintained"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: abandoned.end.text || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 13 }
+            }
+            PillButton {
+                id: replacementButton
+                objectName: "replacementButton"
+                visible: (abandoned.end.replacement || "") !== ""
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                text: "See " + (abandoned.end.replacementName || "")
+                onClicked: window.openApp(abandoned.end.replacement)
             }
         }
         ScreenshotGallery {
@@ -212,6 +275,72 @@ Flickable {
                 }
             }
         }
+        // Who made this package and what it may do, before installing it and after.
+        Frame {
+            objectName: "safety"
+            width: parent.width
+            title: "Safety"
+            note: root.kind === "deb" ? "" : "What it can do on your PC"
+            padding: 16
+            Column {
+                width: parent.width
+                spacing: 10
+                Row {
+                    width: parent.width
+                    spacing: 10
+                    Icon { name: root.chosenPackage.verified || root.kind === "deb" ? "check" : "info"; size: 16; color: root.chosenPackage.verified || root.kind === "deb" ? Theme.ok : Theme.warn }
+                    Text { objectName: "publisher"; textFormat: Text.PlainText; width: parent.width - 26; wrapMode: Text.WordWrap; text: root.chosenPackage.publisher || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                }
+                Grid {
+                    id: permissionGrid
+                    objectName: "permissions"
+                    visible: root.kind !== "deb" && root.permissions.length > 0
+                    width: parent.width
+                    columns: width > 640 ? 2 : 1
+                    columnSpacing: 20
+                    rowSpacing: 10
+                    Repeater {
+                        model: root.permissions
+                        delegate: Row {
+                            required property string modelData
+                            width: (permissionGrid.width - (permissionGrid.columns - 1) * permissionGrid.columnSpacing) / permissionGrid.columns
+                            spacing: 10
+                            Item { width: 16; height: 16; Rectangle { anchors.centerIn: parent; width: 5; height: 5; radius: 2.5; color: Theme.meta } }
+                            Text { textFormat: Text.PlainText; width: parent.width - 26; wrapMode: Text.WordWrap; text: modelData; color: Theme.muted; font.family: Theme.font; font.pixelSize: 14 }
+                        }
+                    }
+                }
+                Text {
+                    objectName: "permissionsNote"
+                    textFormat: Text.PlainText
+                    visible: text !== ""
+                    leftPadding: 26
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: root.kind === "deb" ? "It installs into the system, so it isn't kept apart from the rest of your PC."
+                        : root.details.known === undefined ? "Checking what it can do..."
+                        : !root.details.known ? "Couldn't check what it can do. Check your internet connection."
+                        : root.permissions.length === 0 ? "Nothing beyond its own sandbox" : ""
+                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
+                }
+            }
+        }
+        Frame {
+            objectName: "whatsNew"
+            visible: root.kind === "flatpak" && (info.news || "") !== ""
+            width: parent.width
+            title: "What's new" + (info.newsVersion ? " in " + info.newsVersion : "")
+            note: info.newsDate || ""
+            Text {
+                width: parent.width
+                padding: 16
+                text: (info.news || "").replace(/<\/p>\s*$/, "")
+                textFormat: Text.StyledText   // styled on purpose: safeDescription, as below
+                wrapMode: Text.WordWrap
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
+                lineHeight: 1.35
+            }
+        }
         Frame {
             width: parent.width
             title: "About"
@@ -220,7 +349,7 @@ Flickable {
                 Text {
                     width: parent.width
                     padding: 16
-                    text: info.description || info.summary || ""
+                    text: (info.description || info.summary || "").replace(/<\/p>\s*$/, "")   // a last paragraph that is closed leaves an empty line
                     textFormat: Text.StyledText   // styled on purpose: safeDescription keeps only p, ul, ol, li, em, code
                     wrapMode: Text.WordWrap
                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 14

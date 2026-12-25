@@ -5,6 +5,7 @@
 #include <QString>
 
 #include "addons.h"
+#include "firmware.h"
 #include "flatpakbackend.h"
 #include "aptsources.h"
 #include "job.h"
@@ -23,6 +24,10 @@ struct IFlatpak {
     // The add-ons that work with an installed app, each in the version it needs. games: a game launcher,
     // which takes its runtime's too. Reads the remotes' lists, so it runs off the UI thread.
     virtual QList<FlatpakAddon> addons(const InstalledFlatpak &app, bool games) const { Q_UNUSED(app) Q_UNUSED(games) return {}; }
+    // What the app's page says before installing it, and the installed apps nobody maintains any more.
+    // Both read the remotes' lists, so they run off the UI thread.
+    virtual StoreDetails details(const QString &ref, const QString &remote) const { Q_UNUSED(ref) Q_UNUSED(remote) return {}; }
+    virtual QList<EndOfLife> endOfLife() const { return {}; }
     // One of an app's environment variables, in the person's own settings for it; an empty value takes it out.
     virtual QString appVariable(const QString &appId, const QString &name) const { Q_UNUSED(appId) Q_UNUSED(name) return {}; }
     virtual void setAppVariable(const QString &appId, const QString &name, const QString &value) { Q_UNUSED(appId) Q_UNUSED(name) Q_UNUSED(value) }

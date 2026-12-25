@@ -25,7 +25,8 @@ static QStringList dump(const Catalog &c)
     QStringList out;
     for (const auto &a : c.apps()) {
         QStringList f{a.id, a.name, a.summary, a.description, a.developer, a.license, a.iconPath, a.desktopId,
-                      a.storeCategories.join(','), a.keywords.join(','), a.isAddon ? "addon" : "app"};
+                      a.storeCategories.join(','), a.keywords.join(','), a.isAddon ? "addon" : "app",
+                      a.verified ? "verified" : "", a.makerSite, a.news, a.newsVersion, QString::number(a.newsDate)};
         for (const auto &p : a.packages)
             f << QString("%1 %2 %3 %4 %5").arg(int(p.kind)).arg(p.ref, p.remote, p.version).arg(p.downloadSize);
         for (const auto &s : a.screenshots)
@@ -53,6 +54,19 @@ private slots:
         const QString in = QStringLiteral("<p onclick=\"x\">Fast <em>and</em> small</p><img src=\"https://tracker.example/p.png\">"
                                           "<ul><li>one</li><li><a href=\"https://evil.example\">two</a></li></ul><script>bad()</script>");
         QCOMPARE(safeDescription(in), QStringLiteral("<p>Fast <em>and</em> small</p><ul><li>one</li><li>two</li></ul>bad()"));
+    }
+
+    void says_who_publishes_an_app_and_what_is_new()
+    {
+        const AppEntry *b = cat.find("org.blender.Blender");
+        QVERIFY(b->verified);
+        QCOMPARE(b->makerSite, QStringLiteral("blender.org"));
+        QCOMPARE(b->news, QStringLiteral("<p>Faster sculpting.</p>"));   // the newest version's, without its links
+        QCOMPARE(b->newsVersion, QStringLiteral("5.1"));
+        QCOMPARE(b->newsDate, qint64(1764000000));
+        const AppEntry *k = cat.find("org.kde.krita");
+        QVERIFY(!k->verified);
+        QVERIFY(k->news.isEmpty());
     }
 
     void merges_same_app_from_both_formats()

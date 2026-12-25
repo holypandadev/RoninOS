@@ -45,6 +45,48 @@ Item {
                 }
             }
         }
+        // Installed apps that get no more updates, and what each continues as.
+        Rectangle {
+            objectName: "abandonedApps"
+            visible: Hub.abandoned.length > 0
+            width: parent.width
+            height: abandonedRows.height + 20
+            radius: Theme.innerRadius
+            color: Theme.warnTint
+            border.color: Theme.warnLine
+            Column {
+                id: abandonedRows
+                x: 18; y: 10
+                width: parent.width - 30
+                Repeater {
+                    model: Hub.abandoned
+                    delegate: Item {
+                        id: gone
+                        required property var modelData
+                        width: abandonedRows.width
+                        height: Math.max(44, goneText.height + 12)
+                        Column {
+                            id: goneText
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - (see.visible ? see.width + 16 : 0)
+                            spacing: 2
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: gone.modelData.name + " is no longer maintained"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: gone.modelData.text; color: Theme.text; font.family: Theme.font; font.pixelSize: 13 }
+                        }
+                        PillButton {
+                            id: see
+                            objectName: "abandonedSee-" + gone.modelData.id
+                            visible: gone.modelData.replacement !== ""
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            small: true
+                            text: "See " + gone.modelData.replacementName
+                            onClicked: root.openApp(gone.modelData.replacement)
+                        }
+                    }
+                }
+            }
+        }
     }
     Entrance { page: root; column: top }
 

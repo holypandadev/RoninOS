@@ -228,6 +228,128 @@ private slots:
         home = nullptr;
     }
 
+    void app_page_says_who_made_it_what_it_can_do_and_what_is_new()
+    {
+        open(false);
+        fp->detailsOf["app/org.blender.Blender/x86_64/stable"] = {true, 300000000, {"Use the internet", "Read and change all your files"}};
+        showApp("org.blender.Blender");
+        QTRY_VERIFY(shown(find("permissions")));
+        const QStringList texts = visibleTexts();
+        QVERIFY(shown(find("makerChip")));
+        QVERIFY(texts.contains("Published by its maker, blender.org"));
+        QVERIFY(texts.contains("Read and change all your files"));
+        QVERIFY(texts.contains("GPL 3.0 or later"));
+        QVERIFY(texts.contains("What's new in 5.1"));
+        QVERIFY(find("downloadSize")->property("text").toString().endsWith(" download"));
+        QVERIFY(shown(find("downloadSize")));
+        QVERIFY(!shown(find("permissionsNote")));
+        for (const QString &t : texts)
+            QVERIFY2(!t.contains("flathub", Qt::CaseInsensitive), qPrintable(t));
+        // the one its maker hasn't confirmed, and that can't be asked about
+        showApp("org.kde.krita");
+        QTRY_VERIFY(visibleTexts().contains("Couldn't check what it can do. Check your internet connection."));
+        QVERIFY(!shown(find("makerChip")));
+        QVERIFY(!shown(find("downloadSize")));
+        QVERIFY(!shown(find("whatsNew")));
+    }
+    void an_install_is_cancelled_from_the_page()
+    {
+        open(false);
+        showApp("org.kde.krita");
+        QVERIFY(!shown(find("cancelButton")));
+        QVERIFY(click("installButton"));
+        QVERIFY(!shown(find("cancelButton")));   // a job that can't be stopped has none
+        fp->jobs.last()->finish(false);
+        QCoreApplication::processEvents();
+        hub->install("org.blender.Blender", "flatpak");
+        QVERIFY(click("installButton"));
+        QTRY_VERIFY(shown(find("cancelButton")));
+        QVERIFY(click("cancelButton"));
+        QTRY_VERIFY(shown(find("installButton")));
+        QCOMPARE(fp->calls.size(), 2);
+    }
+    void removing_offers_to_delete_the_apps_data_unchosen()
+    {
+        open(false);
+        const QByteArray before = qgetenv("HOME");
+        const auto back = qScopeGuard([&] { qputenv("HOME", before); });
+        qputenv("HOME", home->path().toUtf8());
+        fp->installedList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"}};
+        hub->load();
+        showApp("org.kde.krita");
+        QVERIFY(click("removeButton"));
+        QTRY_VERIFY(shown(find("removeConfirm")));
+        QVERIFY(!shown(find("removeData")));   // it kept nothing
+        QVERIFY(click("removeCancel"));
+        QVERIFY(QDir().mkpath(home->path() + "/.var/app/org.kde.krita"));
+        QTRY_VERIFY(!shown(find("removeConfirm")));
+        QVERIFY(click("removeButton"));
+        QTRY_VERIFY(shown(find("removeData")));
+        QVERIFY(!find("removeData")->property("checked").toBool());
+        QVERIFY(click("removeData"));
+        QVERIFY(find("removeData")->property("checked").toBool());
+        QVERIFY(visibleTexts().join('\n').contains("go to the trash"));
+        QVERIFY(click("removeCancel"));
+        QTRY_VERIFY(!shown(find("removeConfirm")));
+        QVERIFY(click("removeButton"));
+        QTRY_VERIFY(shown(find("removeData")));
+        QVERIFY(!find("removeData")->property("checked").toBool());   // asked each time
+    }
+    void abandoned_apps_are_said_in_library_and_on_their_page()
+    {
+        open(false);
+        fp->installedList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"}};
+        fp->endOfLifeList = {{"org.kde.krita", "Renamed", "org.blender.Blender"}};
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        QVERIFY(!shown(find("abandonedApps")));
+        hub->refreshUpdateList();
+        QTRY_VERIFY(shown(find("abandonedApps")));
+        QVERIFY(visibleTexts().contains("Krita is no longer maintained"));
+        showApp("org.kde.krita");
+        QVERIFY(shown(find("abandoned")));
+        QVERIFY(click("replacementButton"));
+        QCOMPARE(window->property("currentApp").toString(), QStringLiteral("org.blender.Blender"));
+        QTRY_VERIFY(!shown(find("abandoned")));
+    }
+    void updates_show_whats_new_and_ask_before_firmware()
+    {
+        open(false);
+        auto *fw = new FakeFirmware;
+        hub->setFirmware(fw);
+        FirmwareUpdate bios;
+        bios.device = "bios";
+        bios.name = "System Firmware";
+        bios.from = "1.0";
+        bios.to = "1.1";
+        bios.restart = bios.encryption = true;
+        fw->list = {bios};
+        InstalledFlatpak u{"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.2"};
+        u.asks = {"Use the internet"};
+        fp->updateList = {u};
+        QSignalSpy done(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QVERIFY(done.wait(5000));
+        window->setProperty("page", QStringLiteral("updates"));
+        QTRY_VERIFY(shown(find("updates-firmware")));
+        QCOMPARE(find("updateAsks-flatpak:org.blender.Blender")->property("text").toString(), QStringLiteral("This version can also: use the internet"));
+        QVERIFY(!shown(find("updateNews-flatpak:org.blender.Blender")));
+        QVERIFY(click("updateNewsButton-flatpak:org.blender.Blender"));
+        QTRY_VERIFY(shown(find("updateNews-flatpak:org.blender.Blender")));
+        QVERIFY(!shown(find("updateCheck-firmware:bios")));
+        QVERIFY(click("firmwareButton-bios"));
+        QTRY_VERIFY(shown(find("firmwareWarning")));
+        QVERIFY(shown(find("firmwareEncryption")));
+        QVERIFY(fw->calls.isEmpty());
+        QVERIFY(click("firmwareCancel"));
+        QTRY_VERIFY(!shown(find("firmwareWarning")));
+        QVERIFY(fw->calls.isEmpty());
+        QVERIFY(click("firmwareButton-bios"));
+        QTRY_VERIFY(shown(find("firmwareConfirm")));
+        QVERIFY(click("firmwareConfirm"));
+        QCOMPARE(fw->calls, QStringList{"install bios"});
+    }
+
     void discover_shows_an_empty_state_when_the_catalogue_is_empty()
     {
         open(true);

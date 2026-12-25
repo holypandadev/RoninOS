@@ -24,6 +24,24 @@ struct InstalledFlatpak {
     QString disk;       // the Flatpak installation on another disk that holds it; empty: the main disk
     QString diskName;
     bool available = true;  // false: that disk isn't connected
+    QStringList asks;       // updates(): permissions the newer version has and this one hasn't
+    QString name;           // what the app calls itself, and the icon it brought: for one the store has no more
+    QString icon;
+};
+
+// What a store app's own remote says of it, before it is installed.
+struct StoreDetails {
+    bool known = false;
+    qint64 download = 0;      // with the platform it runs on, when this PC hasn't got it
+    QStringList permissions;  // in plain words
+};
+
+// An installed app its maker or the store gave up on.
+struct EndOfLife {
+    QString id;
+    QString reason;       // their own words; may be empty
+    QString replacement;  // the app it continues as
+    bool operator==(const EndOfLife &) const = default;
 };
 
 // Where new apps from the store go.
@@ -58,6 +76,9 @@ public:
     QString appVariable(const QString &appId, const QString &name) const;
     void setAppVariable(const QString &appId, const QString &name, const QString &value);
     QList<FlatpakAddon> addons(const InstalledFlatpak &app, bool games) const;
+    // From the lists the remotes left on this PC, asking for them only when they aren't there.
+    StoreDetails details(const QString &ref, const QString &remote) const;
+    QList<EndOfLife> endOfLife() const;
     QList<InstalledFlatpak> updates() const;  // installed apps with a newer commit on their remote
 
     // name is used in messages ("Couldn't download Krita. ...").
