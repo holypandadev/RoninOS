@@ -365,6 +365,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
+        focus: true   // Esc closes it
         width: parent ? Math.min(520, parent.width - 48) : 520
         height: parent ? Math.min(implicitHeight, parent.height - 80) : implicitHeight
         padding: 22
