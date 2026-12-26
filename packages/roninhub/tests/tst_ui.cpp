@@ -293,12 +293,14 @@ private slots:
             Job *job = debs->jobs.last();
             job->reportProgress(0, Job::waitingPhase());
             job->setCancelHandler([job] { job->finish(false); }, true);
-            QTRY_VERIFY2(shown(find(button)), qPrintable(button));
+            // inside the window; asked for anew each time, as a list draws its rows again
+            const auto inside = [this, &button] {
+                QQuickItem *b = find(button);
+                const QRectF at = b ? b->mapRectToScene(b->boundingRect()) : QRectF();
+                return shown(b) && at.width() > 40 && at.left() >= 0 && at.right() <= window->width();
+            };
+            QTRY_VERIFY2(inside(), qPrintable(button));
             QCOMPARE(accessibleName(find(button)), name);
-            QCoreApplication::processEvents();
-            // inside the window, and over nothing else of its row
-            const QRectF at = find(button)->mapRectToScene(find(button)->boundingRect());
-            QVERIFY2(at.width() > 40 && at.left() >= 0 && at.right() <= window->width(), qPrintable(button));
             QVERIFY(click(button));
             QTRY_VERIFY2(!shown(find(button)), qPrintable(button));
             QTRY_VERIFY(!hub->busy());
@@ -312,10 +314,11 @@ private slots:
         check("libraryCancel_org.blender.Blender", "Cancel removing Blender");
         find("libraryPage")->setProperty("filter", "sources");
         QTRY_VERIFY(find("sourceCancel"));
+        const QString source = accessibleName(find("sourceCancel"));
+        QVERIFY2(source.startsWith("Cancel removing "), qPrintable(source));
         QVERIFY(click("sourceRemove"));
-        check("sourceCancel", accessibleName(find("sourceCancel")));
-        QVERIFY(accessibleName(find("sourceCancel")).startsWith("Cancel removing "));
-        QVERIFY(shown(find("sourceRemove")));
+        check("sourceCancel", source);
+        QTRY_VERIFY(shown(find("sourceRemove")));
         window->setProperty("page", QStringLiteral("drivers"));
         QTRY_VERIFY(find("driverCancel0"));
         QVERIFY(click("driverInstall0"));
@@ -325,8 +328,8 @@ private slots:
         window->setProperty("page", QStringLiteral("updates"));
         QTRY_VERIFY(find("updatesCancel"));
         QVERIFY(click("updateButton"));
-        if (!fp->jobs.isEmpty() && !fp->jobs.last()->isFinished())
-            fp->jobs.last()->finish(true, {});   // the runtimes go first
+        QTRY_VERIFY(!fp->jobs.isEmpty());
+        fp->jobs.last()->finish(true, {});   // the runtimes go first
         check("updatesCancel", "Cancel updating RoninOS");
         FileInfo steam;
         steam.kind = FileKind::Deb;
