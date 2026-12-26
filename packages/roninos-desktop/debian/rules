@@ -1,4 +1,6 @@
 #!/usr/bin/make -f
+W = debian/roninos-desktop/usr/share/wallpapers/RoninOS/contents
+
 %:
 	dh $@
 
@@ -8,5 +10,9 @@ override_dh_installsystemd:
 
 override_dh_link:
 	dh_link
+	# Plasma's wallpaper: the light one, and the dark one with a dark colour scheme
+	mkdir -p $(W)/images $(W)/images_dark
+	ln -s /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana-Light.png $(W)/images/3840x2160.png
+	ln -s /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png $(W)/images_dark/3840x2160.png
 	mkdir -p debian/roninos-desktop/usr/lib/systemd/user/graphical-session.target.wants
 	ln -sf ../roninos-broadcom-wifi-notice.service debian/roninos-desktop/usr/lib/systemd/user/graphical-session.target.wants/roninos-broadcom-wifi-notice.service

@@ -1,3 +1,22 @@
+roninos-desktop (0.7.22) trixie; urgency=medium
+
+  * The icons of KDE apps such as Dolphin and Kate can be seen on a dark
+    desktop, and are RoninOS's own.
+  * Pieces that were left out of the ISO: ssh, for git and for folders on
+    another PC in Files; the part of fwupd that updates a PC's UEFI firmware;
+    iPhones over USB; the cameras of some laptops; older 4G modems and PPPoE;
+    WiFi adapters with Atheros's AR9170; video inside more GTK apps.
+  * An encrypted disk set in Disks to open at startup is opened: it was not,
+    and the PC kept waiting for it in the background.
+  * KDE and GNOME, installed beside RoninOS's desktop, start with RoninOS's
+    wallpaper instead of Debian's.
+  * Debian's daily security fixes go in alone, without what a new version
+    only recommends, so that nothing recommended can hold a fix back.
+  * GNOME or KDE removed: RoninOS's login screen comes back. The PC started
+    without one.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 19:35:00 -0400
+
 roninos-desktop (0.7.21) trixie; urgency=medium
 
   * Files shows a picture of each video.

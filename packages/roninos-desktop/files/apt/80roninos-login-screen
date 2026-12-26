@@ -1,0 +1,3 @@
+// The PC always has a login screen: RoninOS's comes back when GNOME's or KDE's is removed.
+DPkg::Pre-Invoke { "[ ! -x /usr/lib/roninos/login-screen ] || /usr/lib/roninos/login-screen before || true"; };
+DPkg::Post-Invoke { "[ ! -x /usr/lib/roninos/login-screen ] || /usr/lib/roninos/login-screen after || true"; };

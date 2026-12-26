@@ -32,11 +32,13 @@ if [ "${RONINOS_SELFTEST:-0}" = 1 ]; then
 fi
 # A checkout made with a loose umask has files its group can write; in the image they would be too.
 chmod -R go-w config/includes.chroot
-# Left out of the live system's image: Nvidia's packages and the initramfs the stick starts from (it has
-# it in /live). The ready-made installed systems have what an installed one needs of them, made from the
-# image by config/hooks/normal/0600-installed-system.hook.binary, with these tools.
+# Left out of the live system's image: apt's setting that takes no recommended packages, which is for the
+# build alone (live-build writes it again after the chroot's hooks; an installed RoninOS takes them, as Debian
+# does: owner 25 Dec), Nvidia's packages and the initramfs the stick starts from (it has it in /live). The
+# ready-made installed systems have what an installed one needs of them, made from the image by
+# config/hooks/normal/0600-installed-system.hook.binary, with these tools.
 mkdir -p config/rootfs
-printf '%s\n' usr/share/roninos-installer/nvidia 'boot/initrd.img-*' > config/rootfs/excludes
+printf '%s\n' etc/apt/apt.conf.d/00recommends usr/share/roninos-installer/nvidia 'boot/initrd.img-*' > config/rootfs/excludes
 apt-get install -y -qq --no-install-recommends squashfs-tools attr rsync btrfs-progs >/dev/null
 lb build   # auto/build keeps the log in build.log
 mkdir -p ../out
