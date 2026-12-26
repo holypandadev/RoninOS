@@ -25,7 +25,27 @@ if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r "$kbfile" ]; then
     # Alt+Shift between English (US) and a keyboard that cannot type Latin letters (roninos-keyboard-xkb)
     [ -n "$o" ] && export XKB_DEFAULT_OPTIONS="$o"
 fi
-# Flathub apps (system-wide and this account's) in the app menu: greetd's session does not read
+# GNOME, installed beside, brings IBus and im-config, which turns it on for everybody: all typing went through
+# it and it put a notice at each login (26 Dec). Here only for who types with it: the languages im-config lists,
+# a choice made with it (~/.xinputrc), or an engine installed (Japanese's anthy...); IBus alone has these five.
+# Another input method, as Fcitx, came because somebody wanted it, and the variables somebody set are theirs.
+# The variables decide it all: im-config's launcher starts nothing without them. greetd has read
+# /etc/profile.d, where im-config sets them; GDM has not.
+im=${RONINOS_IM_CONFIG:-/etc/profile.d/im-config_wayland.sh}
+if [ -z "${IM_CONFIG_PHASE:-}" ] && [ -r "$im" ] && (. "$im") >/dev/null 2>&1; then
+    . "$im"   # tried apart first: a file missing in it would end this script, and the login
+fi
+if [ "${IM_CONFIG_PHASE:-}" = 1 ] && [ "${XMODIFIERS:-}" = @im=ibus ] && [ ! -r "$HOME/.xinputrc" ]; then
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in zh_*|ja_*|ko_*|vi_*) types=1 ;; *) types= ;; esac
+    for f in "${RONINOS_IBUS_ENGINES:-/usr/share/ibus/component}"/*.xml; do
+        case "${f##*/}" in '*.xml'|dconf.xml|gtkextension.xml|gtkpanel.xml|memconf.xml|simple.xml) ;; *) types=1 ;; esac
+    done
+    if [ -z "$types" ]; then
+        unset IM_CONFIG_PHASE XMODIFIERS GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE
+        systemctl --user unset-environment IM_CONFIG_PHASE XMODIFIERS GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE 2>/dev/null || true
+    fi
+fi
+# Flathub apps (system-wide and this account's) in the app menu: a session that GDM opens does not read
 # /etc/profile.d/flatpak.sh (owner 18 Dec: Steam, installed from RoninHub, missing from the menu).
 dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
 for d in /var/lib/flatpak/exports/share "$HOME/.local/share/flatpak/exports/share"; do

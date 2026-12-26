@@ -24,6 +24,7 @@ override_dh_auto_install:
 	install -Dm644 files/roninos-session-end.service $(D)/usr/lib/systemd/user/roninos-session-end.service
 	ln -s ../roninos-session-end.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-session-end.service
 	for u in dms roninos-snap; do install -Dm644 files/only-in-session.conf $(D)/usr/lib/systemd/user/$$u.service.d/05-roninos-session.conf; done
+	install -Dm644 files/not-in-roninos.conf $(D)/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/05-roninos-session.conf
 	install -Dm755 files/run-app $(D)/usr/lib/roninos/run-app
 	install -Dm644 files/dms-apps.conf $(D)/usr/lib/systemd/user/dms.service.d/10-roninos-apps.conf
 	install -Dm755 files/first-login $(D)/usr/libexec/roninos/first-login
