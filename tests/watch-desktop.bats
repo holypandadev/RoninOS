@@ -60,10 +60,12 @@ entry() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/versions.to
   [ "$(grep -c '^dms$' "$W/out/watch-parts")" -eq 1 ]
   ! grep -qxE 'dms-greeter|dux-qt-runtime' "$W/out/watch-parts" || false
   for p in dms dms-greeter; do
-    grep -q 'libdux-qt-runtime0 (>= 0.4.99)' "$W/packages/$p/debian/control"
+    # the shell needs RoninOS's patch in the runtime (its requests one at a time); the login screen, any
+    ours=; [ $p != dms ] || ours=+roninos1
+    grep -qF "libdux-qt-runtime0 (>= 0.4.99$ours)" "$W/packages/$p/debian/control"
     [ "$(dpkg-parsechangelog -l "$W/packages/$p/debian/changelog" -S Version)" = 2.2.9+roninos1 ]
   done
-  [ "$(dpkg-parsechangelog -l "$W/packages/dux-qt-runtime/debian/changelog" -S Version)" = 0.4.99 ]
+  [ "$(dpkg-parsechangelog -l "$W/packages/dux-qt-runtime/debian/changelog" -S Version)" = 0.4.99+roninos1 ]
   [ "$(entry files matugen version)" = 4.2.9 ]; grep -qx matugen "$W/out/watch-parts"
   # nothing left for a person to try
   [ ! -s "$W/out/upstream-report.md" ]

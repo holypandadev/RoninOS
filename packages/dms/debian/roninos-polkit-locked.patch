@@ -1,0 +1,80 @@
+--- a/DMSShell.qml
++++ b/DMSShell.qml
+@@ -521,10 +521,10 @@
+     }
+ 
+     Connections {
+-        target: PolkitService.agent
++        target: PolkitService
+         enabled: PolkitService.polkitAvailable
+ 
+-        function onAuthenticationRequestStarted() {
++        function onRequestStarted() {
+             if (PopoutService.systemUpdatePopout?.shouldBeVisible)
+                 return;
+             polkitAuthModalLoader.active = true;
+--- a/Modules/DBar/Popouts/SystemUpdatePopout.qml
++++ b/Modules/DBar/Popouts/SystemUpdatePopout.qml
+@@ -21,10 +21,10 @@
+     }
+ 
+     Connections {
+-        target: PolkitService.agent
++        target: PolkitService
+         enabled: PolkitService.polkitAvailable && systemUpdatePopout.shouldBeVisible
+ 
+-        function onAuthenticationRequestStarted() {
++        function onRequestStarted() {
+             polkitAuthSurfaceModal.open();
+         }
+     }
+--- a/Services/PolkitService.qml
++++ b/Services/PolkitService.qml
+@@ -17,6 +17,36 @@
+     property bool authFailed: false
+     property bool _switchingIdentity: false
+ 
++    // RoninOS: nothing is approved behind the lock screen. The finger that unlocks the PC could also answer a request
++    // nobody sees: the one waiting is cancelled as the session locks, and new ones are refused until it is unlocked.
++    // A shell that starts again on a locked session does not know it yet, so it also refuses until it is told.
++    signal requestStarted
++
++    property bool _lockStateWaitOver: false
++    readonly property bool lockStateKnown: SessionService.sessionId !== "" || _lockStateWaitOver
++    readonly property bool sessionLocked: IdleService.isShellLocked || SessionService.locked || !lockStateKnown
++
++    onSessionLockedChanged: rejectWhileLocked()
++
++    function rejectWhileLocked(): bool {
++        if (!sessionLocked)
++            return false;
++        const flow = agent?.flow;
++        if (flow && !flow.isCompleted && !flow.isCancelled) {
++            log.info("Session locked: request refused");
++            // the agent goes on to the next one in its queue, which comes back here
++            flow.cancelAuthenticationRequest();
++        }
++        return true;
++    }
++
++    // Without its session's state (no logind) the shell cannot tell: requests are asked for as always.
++    Timer {
++        interval: 10000
++        running: root.polkitAvailable && !root.lockStateKnown
++        onTriggered: root._lockStateWaitOver = true
++    }
++
+     function currentUserIdentity(flow) {
+         const identities = flow?.identities;
+         if (!identities || identities.length < 2)
+@@ -54,7 +84,10 @@
+ 
+         function onAuthenticationRequestStarted() {
+             root.authFailed = false;
++            if (root.rejectWhileLocked())
++                return;
+             root.selectCurrentUserIdentity();
++            root.requestStarted();
+         }
+     }
+ 

@@ -1,0 +1,49 @@
+Polkit agent: one request at a time.
+The active request has left the queue, so a second one also found the queue "with one", started, and took its
+place: the first one went on asking for a password or a finger with nobody holding it, could be approved
+later, and closed the wrong request when it ended. The next one now starts once the active one is over, and
+when it does the agent's flow is already its own. After a request nobody can answer, the next one waited forever.
+--- a/src/services/polkit/agentimpl.cpp
++++ b/src/services/polkit/agentimpl.cpp
+@@ -108,9 +108,7 @@
+ 
+ 	this->queuedRequests.emplace_back(request);
+ 
+-	if (this->queuedRequests.size() == 1) {
+-		this->activateAuthenticationRequest();
+-	}
++	this->activateAuthenticationRequest();
+ }
+ 
+ void PolkitAgentImpl::cancelAuthentication(AuthRequest* request) {
+@@ -132,7 +130,8 @@
+ }
+ 
+ void PolkitAgentImpl::activateAuthenticationRequest() {
+-	if (this->queuedRequests.empty()) return;
++	// The active request has already left the queue: it is the flow that says whether one is going on.
++	if (this->queuedRequests.empty() || this->bActiveFlow.value()) return;
+ 
+ 	AuthRequest* req = this->queuedRequests.front();
+ 	this->queuedRequests.pop_front();
+@@ -150,6 +149,8 @@
+ 		) << "no supported identities available for authentication request, cancelling.";
+ 		req->cancel("Error requesting authentication: no supported identities available.");
+ 		delete req;
++		// Nothing will finish for this one: go on to the next here.
++		this->activateAuthenticationRequest();
+ 		return;
+ 	}
+ 
+@@ -175,8 +176,10 @@
+ 	this->bActiveFlow.value()->deleteLater();
+ 	this->bActiveFlow = nullptr;
+ 
++	// Not from here: this runs inside the ended flow's property update, where whoever is told of the next request
++	// still reads the ended one as the agent's flow.
+ 	if (!this->queuedRequests.empty()) {
+-		this->activateAuthenticationRequest();
++		QMetaObject::invokeMethod(this, &PolkitAgentImpl::activateAuthenticationRequest, Qt::QueuedConnection);
+ 	}
+ }
+ } // namespace qs::service::polkit
