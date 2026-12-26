@@ -1084,14 +1084,11 @@ private slots:
         dock.to = "2";
         fw->list = {dock};
         hub->load();
-        hub->refreshUpdateList();
-        QTRY_COMPARE(hub->updateCount(), 1);
+        refreshUpdates();
+        QCOMPARE(hub->updateCount(), 1);
         QCOMPARE(fw->refreshes.load(), 0);
         fw->readable = false;
-        hub->checkUpdates();
-        QSignalSpy done(hub, &Hub::updatesRefreshed);
-        finish(debs->jobs.last());
-        QVERIFY(done.wait(5000));
+        checkNow();
         QCOMPARE(fw->reads.load(), 2);
         QCOMPARE(hub->updateCount(), 1);
     }
