@@ -137,6 +137,8 @@ public:
     QString opening() const { return m_opening; }
     // The timer's check: fetch the lists, write the status file, say "Updates available" when there are more.
     void checkInBackground();
+    // The timer's check, another process, found some while the Updates page is in view: it reads them too.
+    void updatesFoundElsewhere();
 
 private:
     void needRestart(const QString &reason);

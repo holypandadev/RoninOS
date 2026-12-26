@@ -16,18 +16,28 @@ public:
     QString page() const;
     void setPage(const QString &page);  // pages a launch may ask for; others are ignored
     bool listen();  // from here on, takes what other launches hand over
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 signals:
     void fileOpened(const QString &path);  // not on the bus
+    void updatesFound();                   // nor this: the Updates page, in view, may be behind
 
 public Q_SLOTS:
     void Show(const QString &page, const QString &activationToken);
     void OpenFile(const QString &path, const QString &activationToken);  // a full path; shows its page
+    // The timer's check found updates: true when the Updates page is in view, which shows them (no notice).
+    bool UpdatesFound();
+
+private Q_SLOTS:
+    void look();  // the Updates page may have come into view, or gone
 
 private:
     void bringForward(const QString &activationToken);
+    bool updatesInView() const;
 
     QWindow *m_window;
+    bool m_listening = false;
+    bool m_updatesInView = false;
 };
 
 // Puts the window in front, back from minimized or hidden, at the size it has.

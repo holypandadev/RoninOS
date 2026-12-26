@@ -1942,6 +1942,26 @@ private slots:
         QCOMPARE(notifier->titles, QStringList{"Updates available"});
     }
 
+    // With the Updates page in view the timer's check gives no notice: the page has to show what it found.
+    void what_the_timers_check_found_comes_to_the_open_page()
+    {
+        debs->upgradeList = {};
+        hub->load();
+        refreshUpdates();
+        QCOMPARE(hub->updates()->rows().size(), 0);
+        fp->updateList = {blenderUpdate()};
+        hub->updatesFoundElsewhere();
+        QTRY_COMPARE(hub->updates()->rows().size(), 1);
+        QCOMPARE(debs->calls.count("refresh"), 0);   // that check has just done it
+        // not under an update or an install: each ends with a look of its own
+        hub->install("org.kde.krita", "flatpak");
+        QVERIFY(hub->busy());
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        hub->updatesFoundElsewhere();
+        QTest::qWait(300);
+        QCOMPARE(read.size(), 0);
+    }
+
     void finished_work_is_announced_only_while_the_window_is_behind()
     {
         wireRestart();
