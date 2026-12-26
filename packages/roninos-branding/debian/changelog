@@ -1,3 +1,9 @@
+roninos-branding (0.6.18) trixie; urgency=medium
+
+  * Newer graphics and firmware from trixie-backports, built and tested by the daily check.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 12:34:49 +0000
+
 roninos-branding (0.6.17) trixie; urgency=medium
 
   * The terminal's system information is one list, with no empty line in the
