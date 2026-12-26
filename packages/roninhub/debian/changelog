@@ -30,6 +30,7 @@ roninhub (0.1.35) trixie; urgency=medium
   * "Updates available" doesn't show while the Updates page is in view, and
     one on screen goes when that page opens: it covered Update and Cancel. The
     page lists what the check found.
+  * Light and Dark keep a GTK theme chosen by hand.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
 

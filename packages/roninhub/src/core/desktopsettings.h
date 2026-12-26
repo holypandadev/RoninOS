@@ -58,6 +58,7 @@ private:
     QString sessionPath() const;
     QString flagPath(const QString &name) const;
     QString userLuaPath() const;
+    void setGtkMode();
     void writeUserLua(bool seeThrough, bool animations);
     void followSessionMode();   // light/dark as the shell saved it
     void followSettings();      // a look or a theme changed in the shell's own Settings

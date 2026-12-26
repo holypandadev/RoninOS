@@ -455,25 +455,51 @@ private slots:
         QCOMPARE(d.mode(), QStringLiteral("light"));
     }
 
-    // The owner's PC 2026-12-18: GTK apps stayed dark in light mode. After the switch RoninHub sets
-    // GTK's theme and colour scheme too, as a safety net.
-    void mode_sets_the_gtk_theme_too()
+    // The shell sets GTK's theme and colour scheme, and keeps a theme chosen by hand: RoninHub doesn't
+    // write over it (review 26 Dec).
+    void mode_leaves_gtk_to_the_shell()
     {
+        cmd.outputs.insert("gsettings get org.gnome.desktop.interface gtk-theme", "'adw-gtk3-dark'\n");
         DesktopSettings d(&cmd, looks(), home.path());
         cmd.calls.clear();
         d.setMode("light");
-        QCOMPARE(cmd.calls, (QStringList{"dms ipc call theme light",
-                                         "gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3",
-                                         "gsettings set org.gnome.desktop.interface color-scheme prefer-light"}));
+        QCOMPARE(cmd.calls, QStringList{"dms ipc call theme light"});
         cmd.calls.clear();
         d.setMode("dark");
-        QCOMPARE(cmd.calls, (QStringList{"dms ipc call theme dark",
-                                         "gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark",
-                                         "gsettings set org.gnome.desktop.interface color-scheme prefer-dark"}));
+        QCOMPARE(cmd.calls, QStringList{"dms ipc call theme dark"});
         // a mode that isn't one changes nothing
         cmd.calls.clear();
         d.setMode("blue");
         QVERIFY(cmd.calls.isEmpty());
+    }
+    // With no shell to do it, GTK apps follow all the same (the owner's PC stayed dark, 18 Dec).
+    void mode_without_the_shell_sets_gtk_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("theme");   // as gsettings says it
+        QTest::addColumn<QString>("scheme");
+        QTest::addColumn<QString>("newTheme");
+        QTest::newRow("light") << "light" << "'adw-gtk3-dark'\n" << "default" << "adw-gtk3";
+        QTest::newRow("dark") << "dark" << "'adw-gtk3'\n" << "prefer-dark" << "adw-gtk3-dark";
+        QTest::newRow("chosen by hand, light") << "light" << "'Breeze'\n" << "default" << QString();
+        QTest::newRow("chosen by hand, dark") << "dark" << "'Adwaita'\n" << "prefer-dark" << QString();
+        QTest::newRow("a name that begins the same") << "light" << "'adw-gtk3-mine'\n" << "default" << QString();
+        QTest::newRow("not known") << "light" << QString() << "default" << QString();
+    }
+    void mode_without_the_shell_sets_gtk()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, theme);
+        QFETCH(QString, scheme);
+        QFETCH(QString, newTheme);
+        cmd.exitCode = 1;
+        cmd.outputs.insert("gsettings get org.gnome.desktop.interface gtk-theme", theme);
+        DesktopSettings d(&cmd, looks(), home.path());
+        cmd.calls.clear();
+        d.setMode(mode);
+        QStringList set = cmd.calls.filter("gsettings set");
+        QVERIFY(set.removeOne("gsettings set org.gnome.desktop.interface color-scheme " + scheme));
+        QCOMPARE(set, newTheme.isEmpty() ? QStringList() : QStringList{"gsettings set org.gnome.desktop.interface gtk-theme " + newTheme});
     }
     // Switched in the shell's own panel: RoninHub follows at once (its window turns light or dark).
     void mode_follows_a_switch_made_in_the_shell()
