@@ -1,0 +1,87 @@
+#!/bin/sh
+# The shell's colours for KDE apps. KDE takes the colours of an app's text, buttons and links from the [Colors:*]
+# groups of kdeglobals; with only a scheme's name there it uses its light ones, and KCalc's keys had dark text on dark
+# buttons. The shell writes a KDE scheme with its own colours each time they change (light or dark, a theme, a
+# wallpaper): its colour groups are copied here, and the rest of the person's kdeglobals is left as it is. Groups that
+# are not the ones written here last are theirs, and so is what they chose in an app's own menu: nothing is written.
+# A scheme chosen in Plasma's settings is for Plasma: here the windows are the shell's colour whatever it says, and its
+# dark text could not be read on them. It is set aside, and "kde-colors plasma", which Plasma runs as it starts, puts
+# it back. So are the colours a global theme of Plasma's leaves there with no scheme's name: on a PC where Plasma has
+# started (it makes ~/.config/kdedefaults), those that are not the shell's are taken for Plasma's.
+# Apps that are open are told, the way KDE tells them, or they would mix the old colours with the new ones.
+set -eu
+from=${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes/DankMatugen.colors
+to=${XDG_CONFIG_HOME:-$HOME/.config}/kdeglobals
+mark=${XDG_STATE_HOME:-$HOME/.local/state}/roninos/kde-colors
+aside=$mark-plasma
+
+# groups yes|no <file>: its colour groups, or all but them
+groups() { awk -v want="$1" '/^\[/ { in_it = /^\[Color(s|Effects):/ ? "yes" : "no" } (in_it == "" ? "no" : in_it) == want' "$2"; }
+# one line per value, sorted: KDE writes the file back in another order
+sum() { awk '/^\[/ { g = $0; next } NF { print g $0 }' | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
+
+# chosen <group> <file>: the scheme named in it, unless it is the shell's
+chosen() { awk -F= -v want="[$1]" '/^\[/ { g = $0; next } g == want && $1 == "ColorScheme" && $2 !~ /^DankMatugen/ { print $2 }' "$2"; }
+# the person's file without its colours and without a scheme's name
+unnamed() { groups no "$to" | awk '/^\[/ { g = $0 } !(g == "[General]" && /^ColorScheme=/)'; }
+# its colours are the ones written here last, or there are none
+ours() { was=$(groups yes "$to"); [ -z "$was" ] || grep -qsx "$(printf '%s\n' "$was" | sum)" "$mark"; }
+# a link (the person's dotfiles) stays a link: the file it leads to is the one replaced, whole, in one step
+replace() { # <its new text>
+  file=$(readlink -m "$to"); mkdir -p "$(dirname "$file")"
+  tmp=$(mktemp "$file.XXXXXX"); trap 'rm -f "$tmp"' EXIT
+  if [ -e "$file" ]; then chmod --reference="$file" "$tmp"; else chmod 644 "$tmp"; fi
+  printf '%s\n' "$1" > "$tmp"
+  mv "$tmp" "$file"
+}
+
+if [ "${1:-}" = plasma ]; then
+  [ -s "$aside" ] || exit 0
+  # a scheme or colours put there after that are the ones that stay
+  if [ ! -e "$to" ] || { [ -z "$(chosen General "$to")" ] && ours; }; then
+    name=$(chosen General "$aside"); rest=''
+    [ ! -e "$to" ] || rest=$(unnamed)
+    if [ -n "$name" ]; then
+      printf '%s\n' "$rest" | grep -qx '\[General\]' || rest="$rest
+[General]"
+      rest=$(printf '%s\n' "$rest" | awk -v name="$name" '{ print } $0 == "[General]" && !done { print "ColorScheme=" name; done = 1 }')
+    fi
+    replace "$rest
+
+$(groups yes "$aside")"
+  fi
+  rm -f "$aside"
+  exit 0
+fi
+
+[ -s "$from" ] || exit 0
+new=$(groups yes "$from"); [ -n "$new" ] || exit 0
+have=$(printf '%s\n' "$new" | sum)
+now='' name=''
+if [ -e "$to" ]; then
+  # [UiSettings] is the choice made in an app's own menu, [General] Plasma's
+  [ -z "$(chosen UiSettings "$to")" ] || exit 0
+  now=$(groups yes "$to")
+  name=$(chosen General "$to")
+  sum=$(printf '%s\n' "$now" | sum)
+  theirs=''; [ -z "$now" ] || [ "$sum" = "$have" ] || ours || theirs=yes
+  if [ -n "$name" ] || { [ -n "$theirs" ] && [ -d "$(dirname "$to")/kdedefaults" ]; }; then
+    mkdir -p "$(dirname "$mark")"
+    { [ -z "$name" ] || printf '[General]\nColorScheme=%s\n\n' "$name"; printf '%s\n' "$now"; } > "$aside.new"; mv "$aside.new" "$aside"
+    now='' name=yes
+  elif [ -n "$theirs" ]; then
+    exit 0
+  elif [ -n "$now" ]; then
+    now=$sum
+  fi
+fi
+mkdir -p "$(dirname "$mark")"
+rest=''
+[ ! -e "$to" ] || { if [ -n "$name" ]; then rest=$(unnamed); else rest=$(groups no "$to"); fi; }
+# both sums are noted first: cut anywhere from here on, what the file has is still known as written here
+printf '%s\n' "$have" ${now:+"$now"} > "$mark.new"; mv "$mark.new" "$mark"
+replace "${rest:+$rest
+
+}$new"
+timeout 2 gdbus emit --session --object-path /kdeglobals --signal org.kde.kconfig.notify.ConfigChanged \
+  "{'Colors:Header': [b'BackgroundNormal'], 'Colors:Button': [b'BackgroundNormal']}" >/dev/null 2>&1 || true

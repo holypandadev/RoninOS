@@ -45,5 +45,7 @@ for s in 16 24 32 48 64 96 128 256; do
 done
 case ":$dirs:" in *":$steam:"*) ;; *) dirs="$dirs:$steam" ;; esac
 export XDG_DATA_DIRS="$dirs"
+# What the user's service manager has before Hyprland adds its own: hyprland-session takes the rest out at the end.
+[ -z "${XDG_RUNTIME_DIR:-}" ] || systemctl --user show-environment > "$XDG_RUNTIME_DIR/roninos-environment" 2>/dev/null || true
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"

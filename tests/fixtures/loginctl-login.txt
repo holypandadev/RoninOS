@@ -1,0 +1,5 @@
+SESSION UID USER    SEAT  LEADER CLASS         TTY  IDLE SINCE
+      1 987 greeter -     869    manager-early -    no   -
+     c1 987 greeter seat0 837    greeter       tty7 no   -
+
+2 sessions listed.

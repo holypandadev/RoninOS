@@ -1,0 +1,79 @@
+#!/usr/bin/perl
+# hyprland-session alive: is the RoninOS session's Hyprland there? The shell and what goes with it start only then:
+#   systemd starts them again when they end badly, which is what they do when Hyprland goes, and after logging into
+#   KDE or GNOME within a few seconds the panel came up there.
+# hyprland-session end: waits until Hyprland is gone, however it went, and nothing starts it again after a crash.
+#   Then it stops what belonged to the session and takes its variables out of the user's service manager, which
+#   outlives it by some seconds and hands them to the next desktop. roninos-session notes which ones it had before.
+use strict;
+use warnings;
+use IO::Socket::UNIX;
+
+my $run = $ENV{XDG_RUNTIME_DIR} or exit 1;
+my $own = $ENV{HYPRLAND_INSTANCE_SIGNATURE} // '';
+
+sub reach { my ($sig, $name) = @_; return IO::Socket::UNIX->new(Peer => "$run/hypr/$sig/$name") }
+
+my $what = shift // '';
+if ($what eq 'alive') {
+    # connecting is enough: one that is only busy is there. With no name for it, any that answers.
+    for my $sig ($own ne '' ? $own : map { m{([^/]+)$} } glob "$run/hypr/*") {
+        exit 0 if reach($sig, '.socket.sock');
+    }
+    exit 1;
+}
+die "usage: hyprland-session alive|end\n" if $what ne 'end';
+exit 0 if $own eq '';
+
+# start-hyprland, which starts Hyprland again after a crash
+sub watched {
+    for my $status (glob '/proc/[0-9]*/status') {
+        open my $file, '<', $status or next;
+        next if (<$file> // '') ne "Name:\tstart-hyprland\n";
+        return 1 if grep { /^Uid:\t$<\t/ } <$file>;
+    }
+    return 0;
+}
+
+# the Wayland display a Hyprland notes in its folder, under its process number
+sub display {
+    open my $file, '<', "$run/hypr/$_[0]/hyprland.lock" or return '';
+    my @lines = <$file>;
+    return ($lines[1] // '') =~ /^(\S+)\n/ ? $1 : '';
+}
+
+while (1) {
+    # Hyprland closes this to whoever reads too slowly (64 events behind) and lives on: it is gone when it no longer
+    # takes a connection on the other one.
+    if (my $events = reach($own, '.socket2.sock')) {
+        my $buffer;
+        1 while sysread($events, $buffer, 65536);
+    }
+    if (!reach($own, '.socket.sock')) {
+        # one that answers is still starting until it has written its display
+        my ($next) = grep { $_ ne $own && reach($_, '.socket.sock') && display($_) } map { m{([^/]+)$} } glob "$run/hypr/*";
+        last if !defined $next && !watched();
+        if (defined $next) {
+            # the same session with another Hyprland: the shell found none while it was not there
+            $own = $next;
+            system qw(systemctl --user set-environment), "HYPRLAND_INSTANCE_SIGNATURE=$own", 'WAYLAND_DISPLAY=' . display($own);
+            system qw(systemctl --user --no-block start dms.service roninos-snap.service roninos-power-key.service);
+            next;
+        }
+    }
+    select undef, undef, undef, 0.3;
+}
+
+sub names { return map { /^([A-Za-z_]\w*)=/ ? $1 : () } @_ }
+my @now = `systemctl --user show-environment`;
+# another session's Hyprland is already there, and has stopped what this one left
+exit 0 if grep { /^HYPRLAND_INSTANCE_SIGNATURE=(.*)$/ && $1 ne $own } @now;
+system qw(systemctl --user --no-block stop hyprland-session.target graphical-session.target dms.service roninos-snap.service roninos-power-key.service);
+
+my %before;
+if (open my $file, '<', "$run/roninos-environment") { $before{$_} = 1 for names(<$file>) }
+# not noted: only Hyprland's own
+my @gone = grep { %before ? !$before{$_} : /^HYPRLAND_/ } names(@now);
+# the keyring's and the bus's belong to services that go on
+@gone = grep { !/^(SSH_|GPG_|GNOME_KEYRING_|DBUS_)/ } @gone;
+system qw(systemctl --user unset-environment), @gone if @gone;

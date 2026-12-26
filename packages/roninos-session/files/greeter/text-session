@@ -6,8 +6,10 @@ The desktop could not start: no graphics driver is working on this PC
 (it was started with "safe graphics", or its graphics card needs a driver).
 
   Nvidia card:  connect to the internet (for WiFi: nmtui), then
-                  sudo apt install roninos-nvidia            (GTX 16, RTX and newer)
-                  sudo apt install roninos-nvidia-legacy     (GTX 10 and older)
+                GTX 16, RTX and newer:
+                  sudo apt install --no-install-recommends roninos-nvidia
+                GTX 10 and older:
+                  sudo apt install --no-install-recommends roninos-nvidia-legacy
                 and restart:  sudo reboot
   Otherwise:    restart and choose "RoninOS" (not "safe graphics") in the boot menu
                 (press Esc while the PC starts to see it).
