@@ -1,0 +1,30 @@
+Description: close the pointer motions that Hyprland makes up with a frame
+ When something changes under a pointer at rest, as on unlocking or when a menu closes, Hyprland sends the app
+ a motion without the wl_pointer.frame that ends its group. The next wheel step came in the same group, and
+ a GTK 4 app lost it. A touchpad scroll that is still open keeps its own frame.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -195,6 +195,10 @@
+ void CInputManager::simulateMouseMovement() {
+     m_lastCursorPosFloored = m_lastCursorPosFloored - Vector2D(1, 1); // hack: force the mouseMoveUnified to report without making this a refocus.
+     mouseMoveUnified(Time::millis(Time::steadyNow()));
++
++    // RoninOS: the app gets this motion as a group of its own, not together with the next wheel step
++    if (!m_pointerAxisFramePending)
++        g_pSeatManager->sendPointerFrame();
+ }
+ 
+ // RoninOS: with the pointer on the wallpaper, or on something else under the windows, it goes to the window that has the
+@@ -1881,6 +1885,10 @@
+ 
+ void CInputManager::refocus(std::optional<Vector2D> overridePos) {
+     mouseMoveUnified(0, true, false, overridePos);
++
++    // RoninOS: as in simulateMouseMovement
++    if (!m_pointerAxisFramePending)
++        g_pSeatManager->sendPointerFrame();
+ }
+ 
+ void CInputManager::refocusPointer() {

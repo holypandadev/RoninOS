@@ -1,0 +1,20 @@
+Description: each plugin is checked with its own ABI name
+ The name a plugin was built with is a static of an inline function, which g++
+ makes unique in the whole process: the second plugin loaded read the first
+ one's, and one built for another Hyprland was accepted.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/debian/rules
++++ b/debian/rules
+@@ -2,6 +2,10 @@
+ 
+ #export DH_VERBOSE = 1
+ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
++# RoninOS: each plugin reads its own ABI name, not that of the first one loaded; and, as before, stays in
++# memory once unloaded
++export DEB_CXXFLAGS_MAINT_APPEND = -fno-gnu-unique
++export DEB_LDFLAGS_MAINT_APPEND = -Wl,-z,nodelete
+ 
+ %:
+ 	dh $@

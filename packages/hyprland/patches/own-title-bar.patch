@@ -2,7 +2,7 @@ Description: know which windows draw their own title bar
  As KWin: what the app asks for through xdg-decoration or KDE's protocol, or _MOTIF_WM_HINTS on
  X11, and one that asks for nothing draws its own. Such an app is also told yes, where Hyprland
  always answered that it would draw the bar. RoninOS's hyprbars reads it (trait drawsOwnBar).
- Windows hold more than before, so the plugins' ABI has another name (_roninos1; raise it with any
+ Windows hold more than before, so the plugins' ABI has another name (_roninos2; raise it with any
  later change to a class they see): one built for the earlier Hyprland neither installs nor loads.
 Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
 Forwarded: no
@@ -80,7 +80,7 @@ Forwarded: no
      };
  
 -    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
-+    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_roninos1", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_roninos2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
                                                 stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
  
      return ver.c_str();
@@ -91,7 +91,7 @@ Forwarded: no
      };
  
 -    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
-+    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_roninos1", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_roninos2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
                                                 stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
  
      return ver.c_str();

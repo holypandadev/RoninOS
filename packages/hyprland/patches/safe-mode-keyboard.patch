@@ -1,0 +1,49 @@
+Description: a usable configuration after a crash
+ Hyprland comes back from a crash with this configuration, whose keyboard was
+ always the US one: a password with letters of another keyboard was refused at
+ the lock screen, and nobody could unlock the session.
+ Its shortcuts called three programs RoninOS does not have (terminal, files, menu).
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/example/hyprland.lua
++++ b/example/hyprland.lua
+@@ -28,9 +28,9 @@
+ ---------------------
+ 
+ -- Set programs that you use
+-local terminal    = "kitty"
+-local fileManager = "dolphin"
+-local menu        = "hyprlauncher"
++local terminal    = "xdg-terminal-exec"
++local fileManager = "nautilus"
++local menu        = "dms ipc call launcher open"
+ 
+ 
+ -------------------
+@@ -228,11 +228,12 @@
+ 
+ hl.config({
+     input = {
+-        kb_layout  = "us",
+-        kb_variant = "",
++        kb_layout  = os.getenv("XKB_DEFAULT_LAYOUT") or "us",
++        kb_variant = os.getenv("XKB_DEFAULT_VARIANT") or "",
+         kb_model   = "",
+-        kb_options = "",
++        kb_options = os.getenv("XKB_DEFAULT_OPTIONS") or "",
+         kb_rules   = "",
++        numlock_by_default = true,
+ 
+         follow_mouse = 1,
+ 
+@@ -244,6 +245,9 @@
+     },
+ })
+ 
++-- The keyboard chosen in Settings, if one was: it wins over the one chosen when installing
++pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") or "") .. "/.config") .. "/hypr/dms/input.lua")
++
+ hl.gesture({
+     fingers = 3,
+     direction = "horizontal",

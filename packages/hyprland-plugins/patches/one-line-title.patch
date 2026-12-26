@@ -1,0 +1,28 @@
+Description: a title with line breaks is drawn on one line
+ The bar drew every line of a window's title, below the bar and above it: an app
+ whose title had many painted them from top to bottom over the whole screen.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -1,6 +1,7 @@
+ #include "barDeco.hpp"
+ 
+ #include <hyprland/src/Compositor.hpp>
++#include <hyprutils/string/String.hpp>
+ #include <hyprland/src/desktop/state/FocusState.hpp>
+ #include <hyprland/src/desktop/state/WindowState.hpp>
+ #include <hyprland/src/desktop/state/LayerState.hpp>
+@@ -569,7 +570,10 @@
+ 
+     // render title
+     const int  SCALEDTEXTSIZE = std::round(g_pGlobalState->config.barTextSize->value() * pMonitor->m_scale);
+-    const auto TITLE          = m_forcedTitle.value_or(PWINDOW->metadata().title());
++    // RoninOS: a title is one line; cleaned before it is compared with the last one drawn
++    auto       TITLE          = m_forcedTitle.value_or(PWINDOW->metadata().title());
++    for (const char* brk : {"\r\n", "\n", "\r", "\v", "\f", "\u0085", "\u2028", "\u2029"})
++        Hyprutils::String::replaceInString(TITLE, brk, " ");
+     if (ENABLETITLE &&
+         (m_szLastTitle != TITLE || m_bWindowSizeChanged || !m_pTextTex || m_pTextTex->m_texID == 0 || m_bTitleColorChanged || m_iLastScaledTextSize != SCALEDTEXTSIZE)) {
+         m_szLastTitle = TITLE;

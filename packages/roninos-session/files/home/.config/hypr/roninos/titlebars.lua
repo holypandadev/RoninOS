@@ -56,6 +56,7 @@ hl.plugin.hyprbars.add_button({
 for _, class in ipairs({
     "^(org\\.quickshell|dms|dev\\.duxlabs\\.shell.*)$",  -- DMS windows (Settings, System Monitor) draw their own header
     "^(zenity)$",  -- zenity's dialogs (winetricks)
+    "^(roninos-dialog)$",  -- Hyprland's questions (app not responding): it lets nobody close them, so the X did nothing
     "^(org\\.roninos\\.Hub)$",  -- RoninHub draws its own, like Discord
     -- Steam draws its own header, which now moves it (RoninOS's Hyprland answers X11 move requests;
     -- it showed two bars, owner 19 Dec); games (steam_app_<id>, Proton through umu from Lutris or

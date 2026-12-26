@@ -1,0 +1,277 @@
+Description: RoninOS's own question windows
+ hyprland-dialog draws with the graphics card and dies without 3D (a virtual
+ machine, a card with no driver): an app that hangs got no notice, and neither did
+ safe mode after a crash. roninos-dialog takes the same options and gives the same
+ answer, and the processor draws it. It is in this package because Hyprland crashes
+ when the program it looked for at start is gone.
+ Safe mode no longer writes its technical message over every screen: that window
+ says it, with a button that brings the person's configuration back.
+ Its text says what happened and names no terminal RoninOS does not have, and it
+ is in Spanish too.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -692,6 +692,10 @@
+ install(FILES ${INSTALLABLE_ASSETS}
+         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/hypr)
+ 
++# the question windows (app not responding, permissions, safe mode)
++install(PROGRAMS ${CMAKE_SOURCE_DIR}/roninos/roninos-dialog
++        DESTINATION ${CMAKE_INSTALL_BINDIR})
++
+ # default lua config
+ install(FILES ${CMAKE_SOURCE_DIR}/example/hyprland.lua
+         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/hypr)
+--- a/debian/control
++++ b/debian/control
+@@ -67,7 +67,9 @@
+ Multi-Arch: allowed
+ Depends:
+  binutils,
++ gir1.2-gtk-4.0,
+  libgl1-mesa-dri,
++ python3-gi,
+  ${misc:Depends},
+  ${shlibs:Depends},
+ Provides:
+--- /dev/null
++++ b/roninos/roninos-dialog
+@@ -0,0 +1,133 @@
++#!/usr/bin/python3 -I
++# The question windows of Hyprland: an app that stopped answering, a permission, safe mode.
++# Same options and answer as hyprland-dialog, whose window needs a graphics card with 3D and
++# dies without one. This one is drawn by the processor: the same window on every computer.
++import html
++import os
++import re
++import sys
++
++USAGE = """roninos-dialog, the question windows of Hyprland
++--title      window title
++--apptitle   heading (the title when missing)
++--text       message
++--buttons    buttons, separated by semicolons; the one pressed is printed
++"""
++NAMES = {"--title": "title", "--apptitle": "apptitle", "--text": "text", "--buttons": "buttons"}
++CSS = """
++@define-color window_bg_color #1c1c1f;
++@define-color window_fg_color #f2f2f2;
++window { background: @window_bg_color; color: @window_fg_color; }
++.heading { font-size: 1.35em; font-weight: bold; }
++button { background: alpha(@window_fg_color, 0.10); color: @window_fg_color; border: none;
++         box-shadow: none; text-shadow: none; border-radius: 10px; padding: 9px 18px; }
++button:hover, button:active { background: alpha(@window_fg_color, 0.18); }
++button:focus-visible { outline: 2px solid alpha(@window_fg_color, 0.55); outline-offset: 1px; }
++"""
++
++
++WAIT = 700  # ms before the buttons answer
++
++
++def options(args):
++    # a window title may bring bytes that are not UTF-8: the notice comes out all the same
++    args = [os.fsencode(arg).decode("utf-8", "replace") for arg in args]
++    found = dict.fromkeys(NAMES.values(), "")
++    while args:
++        name = args.pop(0)
++        if name in ("--help", "-h"):
++            print(USAGE, end="")
++            sys.exit(0)
++        if name not in NAMES or not args:
++            sys.exit(f"roninos-dialog: invalid argument {name}")
++        found[NAMES[name]] = args.pop(0)
++    return found
++
++
++def fits(text):
++    """An app chooses its title: a very long one must not push the buttons off the screen.
++    The middle goes, since Hyprland's question is at the end."""
++    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", re.sub("<br/>|[\u2028\u2029]", "\n", text))
++    lines = text.split("\n")
++    if len(lines) > 12:
++        lines = [*lines[:6], "\u2026", *lines[-5:]]
++    text = "\n".join(lines)
++    return text if len(text) <= 900 else f"{text[:500]}\u2026{text[-350:]}"
++
++
++def markup(text):
++    """Hyprland writes <b>, <i> and <br/>, next to window titles it does not escape: only
++    those tags are read, and only in pairs. Everything else is shown as it is."""
++    text = html.escape(fits(text), quote=False)
++    for tag in "bi":
++        text = re.sub(rf"&lt;{tag}&gt;((?:(?!&lt;/?[bi]&gt;).)*)&lt;/{tag}&gt;", rf"<{tag}>\1</{tag}>", text, flags=re.S)
++    return text
++
++
++def open_window(ask, loop):
++    import gi
++    gi.require_version("Gtk", "4.0")
++    gi.require_version("Gdk", "4.0")
++    from gi.repository import Gdk, GLib, Gtk, Pango
++    if not Gtk.init_check():
++        raise RuntimeError("no display")
++    GLib.set_prgname("roninos-dialog")
++    style = Gtk.CssProvider()
++    style.load_from_string(CSS)
++    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
++
++    def label(content, **more):
++        return Gtk.Label(label=f'<span insert_hyphens="false">{content}</span>', use_markup=True, xalign=0, wrap=True,
++                         wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=58, **more)
++
++    def answer(_button, chosen):
++        sys.stdout.buffer.write(chosen.encode() + b"\n")
++        sys.stdout.flush()
++        loop.quit()
++
++    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=24, margin_bottom=20, margin_start=26, margin_end=26)
++    heading = " ".join((ask["apptitle"] or ask["title"]).split())
++    body.append(label(markup(heading), lines=2, ellipsize=Pango.EllipsizeMode.END, css_classes=["heading"]))
++    body.append(label(markup(ask["text"])))
++    names = [name for name in ask["buttons"].split(";") if name]
++    tall = sum(map(len, names)) > 60
++    row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if tall else Gtk.Orientation.HORIZONTAL, spacing=10, margin_top=8,
++                  halign=Gtk.Align.FILL if tall else Gtk.Align.END, sensitive=False)
++    for name in names:
++        button = Gtk.Button(label=name)
++        button.connect("clicked", answer, name)
++        row.append(button)
++    body.append(row)
++
++    # Not resizable: Hyprland floats it in the middle
++    window = Gtk.Window(title=ask["title"], child=body, resizable=False)
++    window.connect("close-request", lambda _window: loop.quit())
++
++    # The window opens by itself, maybe under the hands of somebody who is typing: that Enter or
++    # that click must not close an app or grant a permission. The buttons wait a moment, and none
++    # is ever chosen beforehand, not when coming back to the window either. Tab goes to them.
++    def ready():
++        row.set_sensitive(True)
++        window.set_focus(None)
++
++    window.connect("map", lambda _window: GLib.timeout_add(WAIT, ready) and None)
++    window.connect("notify::is-active", lambda *_: window.set_focus(None))
++    window.present()
++
++
++def main():
++    ask = options(sys.argv[1:])
++    # Nothing that can hang with the rest of the session: no 3D, no portal, no message bus
++    os.environ.update(GDK_BACKEND="wayland", GSK_RENDERER="cairo", GDK_DEBUG="no-portals", GSETTINGS_BACKEND="memory",
++                      DBUS_SESSION_BUS_ADDRESS="disabled:", GTK_A11Y="none", GTK_USE_PORTAL="0")
++    try:
++        from gi.repository import GLib
++        loop = GLib.MainLoop()
++        open_window(ask, loop)
++    except Exception as error:  # better the other window than none
++        print(f"roninos-dialog: {error}", file=sys.stderr)
++        os.execvp("hyprland-dialog", ["hyprland-dialog", *sys.argv[1:]])
++    loop.run()
++
++
++main()
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -908,7 +908,7 @@
+     }
+ 
+     if (!*PNOCHECKGUIUTILS) {
+-        if (!NFsUtils::executableExistsInPath("hyprland-dialog"))
++        if (!NFsUtils::executableExistsInPath("roninos-dialog"))
+             Notification::overlay()->addNotification(I18n::i18nEngine()->localize(I18n::TXT_KEY_NOTIF_NO_GUIUTILS), CHyprColor{}, 15000, ICON_WARNING);
+     }
+ 
+@@ -937,7 +937,12 @@
+     const auto OPT_OPEN = I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_BUTTON_OPEN_CRASH_REPORT_DIR);
+     const auto OPT_OK   = I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_BUTTON_UNDERSTOOD);
+ 
+-    auto       box = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_TITLE), I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_DESCRIPTION),
++    // the translations name a terminal RoninOS does not have
++    auto description = I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_DESCRIPTION);
++    for (const char* name : {"kitty", "Kitty"})
++        Hyprutils::String::replaceInString(description, name, "GNOME Terminal");
++
++    auto       box = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_SAFE_MODE_TITLE), description,
+                                              {
+                                                  OPT_LOAD,
+                                                  OPT_OPEN,
+--- a/src/config/lua/ConfigManager.cpp
++++ b/src/config/lua/ConfigManager.cpp
+@@ -770,10 +770,10 @@
+             errorStr.pop_back();
+ 
+         ErrorOverlay::overlay()->queueCreate(errorStr, ErrorOverlay::Colors::ERROR);
+-    } else if (*PAUTOGENERATED)
++    } else if (*PAUTOGENERATED && !g_pCompositor->m_safeMode) // in safe mode a window says it (openSafeModeBox)
+         ErrorOverlay::overlay()->queueCreate(
+-            std::format("Warning: You're using an autogenerated config! Edit the config file to get rid of this message. (config file: {} )\nSUPER+Q -> kitty (if it doesn't "
+-                        "launch, make sure it's installed or choose a different terminal in the config)\nSUPER+M -> exit Hyprland",
++            std::format("Warning: You're using an autogenerated config! Edit the config file to get rid of this message. (config file: {} )\nSUPER+Q -> terminal\n"
++                        "SUPER+M -> exit Hyprland",
+                         getMainConfigPath()),
+             ErrorOverlay::Colors::WARNING);
+     else
+--- a/src/helpers/AsyncDialogBox.cpp
++++ b/src/helpers/AsyncDialogBox.cpp
+@@ -13,7 +13,7 @@
+ 
+ //
+ SP<CAsyncDialogBox> CAsyncDialogBox::create(const std::string& title, const std::string& description, std::vector<std::string> buttons) {
+-    if (!NFsUtils::executableExistsInPath("hyprland-dialog")) {
++    if (!NFsUtils::executableExistsInPath("roninos-dialog")) {
+         LOG(Log::ERR, "CAsyncDialogBox: cannot create, no hyprland-dialog");
+         return nullptr;
+     }
+@@ -100,7 +100,7 @@
+     if (!buttonsString.empty())
+         buttonsString.pop_back();
+ 
+-    CProcess proc("hyprland-dialog", std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
++    CProcess proc("roninos-dialog", std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
+ 
+     int      outPipe[2];
+     if (pipe(outPipe)) {
+--- a/src/i18n/Engine.cpp
++++ b/src/i18n/Engine.cpp
+@@ -261,11 +261,9 @@
+ 
+     registerEntry("en_US", TXT_KEY_SAFE_MODE_TITLE, "Safe Mode");
+     registerEntry("en_US", TXT_KEY_SAFE_MODE_DESCRIPTION,
+-                  "Hyprland has been launched in safe mode, which means your last session crashed.\nSafe mode prevents your config from being loaded. You can "
+-                  "troubleshoot in this environment, or load your config with the button below.\nDefault keybinds apply: SUPER+Q for kitty, SUPER+R for a basic runner, "
+-                  "SUPER+M to exit.\nRestarting "
+-                  "Hyprland will launch in normal mode again.");
+-    registerEntry("en_US", TXT_KEY_SAFE_MODE_BUTTON_LOAD_CONFIG, "Load config");
++                  "The desktop crashed and started again. The apps that were open were closed.\nIt is using basic settings, in case yours are what made it fail. "
++                  "The first button brings yours back; logging out and in again does too.\nUntil then: SUPER+Q opens the terminal, SUPER+E your files and SUPER+R the menu.");
++    registerEntry("en_US", TXT_KEY_SAFE_MODE_BUTTON_LOAD_CONFIG, "Load my settings");
+     registerEntry("en_US", TXT_KEY_SAFE_MODE_BUTTON_OPEN_CRASH_REPORT_DIR, "Open crash report directory");
+     registerEntry("en_US", TXT_KEY_SAFE_MODE_BUTTON_UNDERSTOOD, "Ok, close this");
+ 
+@@ -469,6 +467,13 @@
+     registerEntry("es", TXT_KEY_NOTIF_MONITOR_AUTO_SCALE, "Se pasó una escala no válida al monitor {name}: {scale}; se usará la escala sugerida: {fixed_scale}");
+     registerEntry("es", TXT_KEY_NOTIF_FAILED_TO_LOAD_PLUGIN, "Error al cargar el plugin {name}: {error}");
+     registerEntry("es", TXT_KEY_NOTIF_CM_RELOAD_FAILED, "Error al recargar el shader CM; volviendo a rgba/rgbx.");
++    registerEntry("es", TXT_KEY_SAFE_MODE_TITLE, "Modo seguro");
++    registerEntry("es", TXT_KEY_SAFE_MODE_DESCRIPTION,
++                  "El escritorio falló y ha vuelto a arrancar. Las aplicaciones abiertas se cerraron.\nEstá usando unos ajustes básicos, por si los tuyos eran la causa. "
++                  "El primer botón recupera los tuyos; también al cerrar la sesión y volver a entrar.\nMientras tanto: SUPER+Q abre la terminal, SUPER+E tus archivos y SUPER+R el menú.");
++    registerEntry("es", TXT_KEY_SAFE_MODE_BUTTON_LOAD_CONFIG, "Cargar mis ajustes");
++    registerEntry("es", TXT_KEY_SAFE_MODE_BUTTON_OPEN_CRASH_REPORT_DIR, "Abrir los informes del fallo");
++    registerEntry("es", TXT_KEY_SAFE_MODE_BUTTON_UNDERSTOOD, "Entendido");
+     registerEntry("es", TXT_KEY_NOTIF_WIDE_COLOR_NOT_10B, "Monitor {name}: la gama de color amplia está habilitada, pero la pantalla no está en modo de 10 bits.");
+ 
+     // fa_IR (Persian)
+--- a/src/managers/ANRManager.cpp
++++ b/src/managers/ANRManager.cpp
+@@ -17,7 +17,7 @@
+ static constexpr auto TIMER_TIMEOUT = std::chrono::milliseconds(1500);
+ 
+ CANRManager::CANRManager() {
+-    if (!NFsUtils::executableExistsInPath("hyprland-dialog")) {
++    if (!NFsUtils::executableExistsInPath("roninos-dialog")) {
+         LOG(Log::ERR, "hyprland-dialog missing from PATH, cannot start ANRManager");
+         return;
+     }
