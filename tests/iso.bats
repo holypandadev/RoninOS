@@ -491,6 +491,16 @@ undecided() { # <dpkg status>
     fi
     st="$d/var/lib/dpkg/status"
     [ "$(grep -cE '^Package: (live-boot|live-config|roninos-installer|cage|foot)$' "$st")" -eq 0 ]
+    # the installer's own packages went with it, and nothing else of the live system did (26 Dec)
+    if [ "$f" = open ]; then
+      installed() { awk '/^Package: /{p=$2} /^Status: install ok installed$/{print p}' "$1" | sort -u; }
+      gone=$(comm -23 <(installed "$LIVE/var/lib/dpkg/status") <(installed "$st") | xargs)
+      want=$(printf '%s\n' cage foot fonts-jetbrains-mono gdisk libfcft4t64 libliftoff0 libraqm0 libutf8proc3 libwlroots-0.18 \
+        libxcb-ewmh2 live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools ncurses-term \
+        python3-linkify-it python3-markdown-it python3-mdurl python3-pil python3-platformdirs python3-pygments python3-rich \
+        python3-textual python3-textual-image python3-typing-extensions python3-uc-micro roninos-installer user-setup wlr-randr | sort | xargs)
+      [ "$gone" = "$want" ] || { diff <(tr ' ' '\n' <<< "$want") <(tr ' ' '\n' <<< "$gone"); false; }
+    fi
     grep -qx 'Package: grub-efi-amd64' "$st"
     undecided "$st"
     takes_recommended "$d"

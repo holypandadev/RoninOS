@@ -19,8 +19,14 @@ case $step in
     # Package changes do not remake the initramfs (25 s each time): it is made once, at the end.
     sed -i 's/^update_initramfs=.*/update_initramfs=no/' "$ic"
     present=$(for p in $LIVE_PACKAGES; do inroot dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' && echo "$p"; done || true)
+    nobodys() { inroot apt-get -s autoremove | sed -n 's/^Remv \([^ ]*\).*/\1/p' | LC_ALL=C sort; }
+    before=$(nobodys)
     # shellcheck disable=SC2086 # one argument per package
     [ -z "$present" ] || inroot dpkg --purge $present
+    # and what came only for them: nobody's now and not before. dpkg refuses one that is still needed.
+    after=$(LC_ALL=C comm -13 <(echo "$before") <(nobodys))
+    # shellcheck disable=SC2086 # one argument per package
+    [ -z "$after" ] || inroot dpkg --purge $after
     rm -rf "$T/etc/live" "$T/lib/live/config" 2>/dev/null || true
     : > "$T/etc/machine-id"; rm -f "$T/var/lib/dbus/machine-id"
     # The packages kept on the USB stick for the new system (GRUB's EFI package), installed offline.
