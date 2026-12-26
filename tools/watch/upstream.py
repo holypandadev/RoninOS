@@ -593,10 +593,12 @@ def move_desktop(text, part, data):
         if name == "dux-qt-runtime":
             for p in ("dms", "dms-greeter"):
                 f = f"packages/{p}/debian/control"
-                t = open(f).read()
-                if f"libdux-qt-runtime0 (>= {old})" not in t:
+                # one that needs RoninOS's patch in it asks for <old>+roninosN: it goes on asking for ours
+                t, n = re.subn(rf"libdux-qt-runtime0 \(>= {re.escape(old)}(\+roninos[0-9]+)?\)",
+                               lambda m: f"libdux-qt-runtime0 (>= {new}{ours if m[1] else ''})", open(f).read())
+                if n != 1:
                     raise ValueError(f"{f} does not ask for libdux-qt-runtime0 (>= {old})")
-                open(f, "w").write(t.replace(f"libdux-qt-runtime0 (>= {old})", f"libdux-qt-runtime0 (>= {new})"))
+                open(f, "w").write(t)
     return text, lines
 
 

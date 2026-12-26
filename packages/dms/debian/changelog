@@ -15,8 +15,11 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     clicks go to what is behind.
   * The System Monitor opened from the bar can be searched and moved through
     with the keyboard: only Esc worked.
+  * An administrator's request that is waiting when the session locks is
+    cancelled, and new ones are refused until it is unlocked: the finger that
+    unlocks the PC cannot answer them.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 10:23:38 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 11:50:42 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 
