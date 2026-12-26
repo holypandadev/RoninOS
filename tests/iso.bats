@@ -89,9 +89,38 @@ teardown() { rm -rf "${W:-}"; }
            usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf \
            usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules \
            etc/ssl/certs/ca-certificates.crt usr/libexec/xdg-desktop-portal usr/libexec/xdg-desktop-portal-gtk \
-           usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/zed; do
+           usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/roninos-dialog usr/bin/zed; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
   done
+}
+
+# The ISO is built without recommended packages: Dolphin's icons, ssh and iPhones were missing and nobody had chosen it
+# (25 Dec). In the daily check a new one only warns: Debian adding a manual must not hold everyone's updates.
+takes_recommended() { # <system>: by apt's own reading of all its settings, not by one file
+  printf 'Dir::Etc::parts "%s/etc/apt/apt.conf.d";\nDir::Etc::main "%s/etc/apt/apt.conf";\n' "$1" "$1" > "$W/apt.conf"
+  APT_CONFIG=$W/apt.conf apt-config dump APT::Install-Recommends > "$W/apt.now"; cat "$W/apt.now"
+  grep -qxE 'APT::Install-Recommends "(1|true|yes)";' "$W/apt.now"
+  [ -e "$1/etc/apt/apt.conf.d/81roninos-snapshots" ]   # it was that system's settings that were read
+}
+undecided() { # <dpkg status>
+  live/missing-recommends "$1" > "$W/missing"
+  [ "$(wc -l < "$W/missing")" -gt 20 ]
+  grep -v '^#' live/recommends-left-out.txt | cut -f1 | LC_ALL=C sort > "$W/known"
+  cut -f1 "$W/missing" | LC_ALL=C sort -u | LC_ALL=C comm -23 - "$W/known" > "$W/new"
+  [ -s "$W/new" ] || return 0
+  echo "neither in roninos-desktop's Depends nor in live/recommends-left-out.txt:"; awk -F '\t' 'NR == FNR { n[$1]; next } $1 in n' "$W/new" "$W/missing"
+  case "${EVENT:-}" in schedule | workflow_dispatch) ;; *) return 1;; esac   # it goes on by itself with the second
+  echo "::warning::recommended packages nobody decided on: $(tr '\n' ' ' < "$W/new")" >&3
+}
+@test "every recommended package the ISO leaves out was left out on purpose" {
+  undecided "$LIVE/var/lib/dpkg/status"
+}
+
+# Owner, 25 Dec: apps come whole, as on Debian. The build itself takes none (live/auto/config), and that setting
+# stayed in every installed system: KDE came without its settings.
+@test "apt takes recommended packages, live and installed" {
+  takes_recommended "$LIVE"
+  takes_recommended "$BASE"
 }
 
 @test "32-bit Windows programs run: dpkg knows i386 and Wine's 32-bit part is installed, at the 64-bit graphics versions" {
@@ -105,7 +134,8 @@ teardown() { rm -rf "${W:-}"; }
   # old 32-bit games under Wine draw through 32-bit OpenGL and Vulkan, at the 64-bit Mesa (2026-12-11:
   # --no-install-recommends had left them out), and play sound and video through 32-bit libraries
   for p in libgl1-mesa-dri mesa-vulkan-drivers libgl1 libvulkan1 libasound2-plugins libopenal1 libsdl2-2.0-0 \
-           gstreamer1.0-plugins-base gstreamer1.0-plugins-good; do
+           gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+           libegl1 libxcomposite1 libxinerama1 libcups2t64 librsvg2-common libgamemode0 libgamemodeauto0 pipewire-alsa; do
     [ -n "$(ver $p i386)" ] || { echo "no $p:i386"; false; }
   done
   [ "$(ver libgl1-mesa-dri i386)" = "$(ver libgl1-mesa-dri amd64)" ]
@@ -339,7 +369,7 @@ teardown() { rm -rf "${W:-}"; }
   cp "$LIST" "$W/list"
   grep -qx 'squashfs-root/usr/lib/x86_64-linux-gnu/hyprland/plugins/libroninos-snap.so' "$W/list"
   grep -qx 'squashfs-root/usr/share/roninos/snap/shell.qml' "$W/list"
-  grep -qx 'squashfs-root/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service' "$W/list"
+  grep -qx 'squashfs-root/usr/lib/systemd/user/hyprland-session.target.wants/roninos-snap.service' "$W/list"
   grep -qx 'squashfs-root/usr/share/roninos/session/home/.config/hypr/roninos/snap.lua' "$W/list"
 }
 
@@ -462,6 +492,8 @@ teardown() { rm -rf "${W:-}"; }
     st="$d/var/lib/dpkg/status"
     [ "$(grep -cE '^Package: (live-boot|live-config|roninos-installer|cage|foot)$' "$st")" -eq 0 ]
     grep -qx 'Package: grub-efi-amd64' "$st"
+    undecided "$st"
+    takes_recommended "$d"
     lsinitramfs "$W/initrd" > "$W/initrd.list"
     [ "$(grep -cx 'etc/modprobe.d/roninos-nvidia.conf' "$W/initrd.list")" -eq "$([ "$f" = open ] && echo 0 || echo 1)" ]
     ! grep -q 'scripts/live$' "$W/initrd.list" || false

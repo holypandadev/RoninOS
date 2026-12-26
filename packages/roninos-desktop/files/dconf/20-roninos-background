@@ -1,0 +1,10 @@
+# GNOME, installed beside RoninOS's desktop, starts with RoninOS's wallpaper instead of Debian's (owner 25 Dec).
+# What a person picks in GNOME's settings wins.
+[org/gnome/desktop/background]
+picture-uri='file:///usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana-Light.png'
+picture-uri-dark='file:///usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png'
+picture-options='zoom'
+
+[org/gnome/desktop/screensaver]
+picture-uri='file:///usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png'
+picture-options='zoom'

@@ -2,6 +2,8 @@ files/flathub.flatpakrepo usr/share/roninos/
 files/dconf/user etc/dconf/profile/
 files/dconf/10-roninos-terminal etc/dconf/db/local.d/
 files/dconf/20-roninos-dark etc/dconf/db/local.d/
+files/dconf/20-roninos-background etc/dconf/db/local.d/
+files/wallpaper/metadata.json usr/share/wallpapers/RoninOS/
 files/kdeglobals etc/xdg/
 files/dconf/10-roninos-windows etc/dconf/db/local.d/
 files/mimeapps.list etc/xdg/
@@ -18,5 +20,9 @@ files/libexec/lists-fetched usr/lib/roninos/
 files/roninos-broadcom-wifi-notice.service usr/lib/systemd/user/
 files/modprobe.d/roninos-v4l2loopback.conf usr/lib/modprobe.d/
 files/apt/52roninos-security-updates etc/apt/apt.conf.d/
+files/apt/security-updates.conf usr/share/roninos/
+files/apt-daily-upgrade.service.d/roninos-security-alone.conf usr/lib/systemd/system/apt-daily-upgrade.service.d/
 files/apt/20roninos-update-success-stamp etc/apt/apt.conf.d/
 files/firewall-setup usr/lib/roninos/
+files/libexec/login-screen usr/lib/roninos/
+files/apt/80roninos-login-screen etc/apt/apt.conf.d/

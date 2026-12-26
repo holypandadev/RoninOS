@@ -1,0 +1,34 @@
+#!/bin/sh
+# missing-recommends <dpkg status>: what installed packages recommend and is not installed, "package<TAB>who asks",
+# with ":i386" after the ones that are not 64-bit.
+# The ISO is built without recommended packages, and apt does not bring them later either: what asks for them is already
+# there. Each one left out is in live/recommends-left-out.txt with its reason (tests/iso.bats).
+exec awk '
+  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  function bare(s) { sub(/\(.*/, "", s); return trim(s) }
+  function shown(n, a) { return a == "amd64" ? n : n ":" a }
+  # as dpkg does: a package for all architectures counts as 64-bit, and a foreign one serves every architecture
+  function give(n) { have[n, arch] = 1; have[n, "any"] = 1; if (multi == "foreign") foreign[n] = 1 }
+  function flush(   i, n, a) {
+    if (ok && pkg != "") { if (arch == "" || arch == "all") arch = "amd64"
+      give(pkg); n = split(prov, a, ","); for (i = 1; i <= n; i++) give(bare(a[i]))
+      if (rec != "") { count++; asks[count] = rec; who[count] = pkg; whose[count] = arch } }
+    pkg = arch = multi = rec = prov = ""; ok = 0 }
+  function there(s, a,   q) {
+    s = bare(s); if (index(s, ":")) { q = s; sub(/.*:/, "", q); sub(/:.*/, "", s); return (s, q) in have }
+    return ((s, a) in have) || (s in foreign) }
+  /^$/ { flush() }
+  /^Package: / { pkg = $2 }
+  /^Architecture: / { arch = $2 }
+  /^Multi-Arch: / { multi = $2 }
+  /^Status: .* installed$/ { ok = 1 }
+  /^Provides: / { prov = substr($0, 11) }
+  /^Recommends: / { rec = substr($0, 13) }
+  END { flush()
+    for (k = 1; k <= count; k++) { n = split(asks[k], g, ",")
+      for (i = 1; i <= n; i++) { m = split(g[i], alt, "|"); found = 0
+        for (j = 1; j <= m; j++) if (there(alt[j], whose[k])) found = 1
+        if (found) continue
+        p = bare(alt[1]); a = whose[k]
+        if (index(p, ":")) { a = p; sub(/.*:/, "", a); sub(/:.*/, "", p); if (a == "any") a = "amd64" }
+        print shown(p, a) "\t" shown(who[k], whose[k]) } } }' "$1" | LC_ALL=C sort -u

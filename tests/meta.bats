@@ -64,6 +64,99 @@
   grep -qx 'files/kdeglobals etc/xdg/' $P/debian/install
   # without it Qt reads neither file, and the shell finds no icon theme (checkerboard icons)
   grep -qE '(^|[ ,])plasma-integration(,|$)' $P/debian/control
+  # KDE apps draw icons with it. Debian only recommends it and the ISO is built without recommended packages: with the
+  # library already there, installing an app did not bring it, and their icons were Breeze's dark ones on dark windows
+  grep -qE '(^|[ ,])libkf6iconthemes-bin(,|$)' $P/debian/control
+}
+
+# Owner, 25 Dec: another desktop installed beside RoninOS's starts with RoninOS's wallpaper, not Debian's. What a person
+# picks there is in their own settings, which win.
+@test "KDE and GNOME start with RoninOS's wallpaper, light and dark" {
+  P=packages/roninos-desktop; f=$P/files; b=/usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana
+  for g in background screensaver; do
+    awk -v g="[org/gnome/desktop/$g]" '/^\[/ { on = $0 == g } on' $f/dconf/20-roninos-background > "$BATS_TEST_TMPDIR/$g"
+    grep -qx "picture-uri='file://$b-Light.png'\|picture-uri='file://$b.png'" "$BATS_TEST_TMPDIR/$g"
+    grep -qx "picture-options='zoom'" "$BATS_TEST_TMPDIR/$g"
+  done
+  grep -qx "picture-uri='file://$b-Light.png'" "$BATS_TEST_TMPDIR/background"
+  grep -qx "picture-uri-dark='file://$b.png'" "$BATS_TEST_TMPDIR/background"
+  # built and installed: the wallpaper Plasma finds, where Debian's look for it points
+  [ -n "${DEBS:-}" ] || skip "DEBS not set"
+  d="$BATS_TEST_TMPDIR/d"; for p in roninos-desktop roninos-branding; do dpkg-deb -x "$DEBS"/${p}_*.deb "$d"; done
+  [ -s "$d/etc/dconf/db/local.d/20-roninos-background" ]
+  w=/usr/share/wallpapers/RoninOS
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["KPlugin"]["Id"] == "RoninOS"' "$d$w/metadata.json"
+  for i in images:$b-Light.png images_dark:$b.png; do
+    [ "$(readlink "$d$w/contents/${i%%:*}/3840x2160.png")" = "${i#*:}" ]
+    [ -s "$d${i#*:}" ]
+  done
+  # Debian's own choice (desktop-base, priority 50) comes before or after, or goes: RoninOS's is the one shown
+  u() { update-alternatives --altdir "$d/alt" --admindir "$d/adm" --log /dev/null "$@"; }
+  mkdir -p "$d/alt" "$d/adm" "$d/deb"
+  dpkg-deb --ctrl-tarfile "$DEBS"/roninos-desktop_*.deb | tar -xO ./postinst > "$d/postinst"
+  line=$(grep -F 'update-alternatives --install /usr/share/wallpapers/DebianTheme' "$d/postinst")
+  read -r _ _ link name path prio _ <<<"$line"
+  [ "$link $name $path" = "/usr/share/wallpapers/DebianTheme desktop-plasma5-wallpaper $w" ]
+  u --install "$d/DebianTheme" "$name" "$d$path" "$prio"
+  u --install "$d/DebianTheme" "$name" "$d/deb" 50
+  [ "$(readlink -f "$d/DebianTheme")" = "$(readlink -f "$d$w")" ]
+  dpkg-deb --ctrl-tarfile "$DEBS"/roninos-desktop_*.deb | tar -xO ./prerm | grep -qF "update-alternatives --remove desktop-plasma5-wallpaper $w"
+}
+
+@test "the pieces Debian only recommends and something in RoninOS does not work without come with it" {
+  # ssh: git and Files' sftp folders; fwupd's EFI part: UEFI updates; the rest: hardware nobody could use
+  for p in systemd-cryptsetup libkf6iconthemes-bin openssh-client fwupd-amd64-signed usbmuxd libcamera-ipa ppp firmware-carl9170 libgtk-4-media-gstreamer; do
+    grep -qE "(^|[ ,])$p(,|\$)" packages/roninos-desktop/debian/control || { echo "missing $p"; return 1; }
+    run grep -q "^$p	" live/recommends-left-out.txt
+    [ "$status" = 1 ]
+  done
+}
+
+@test "missing-recommends: installed, provided, alternatives and removed packages" {
+  s="$BATS_TEST_TMPDIR/status"
+  printf '%s\n' 'Package: a' 'Status: install ok installed' 'Recommends: b, c (>= 2) | d, e:any, f | g' '' \
+    'Package: b' 'Status: install ok installed' 'Provides: g (= 1), h' '' \
+    'Package: old' 'Status: deinstall ok config-files' 'Recommends: z' '' \
+    'Package: e' 'Status: deinstall ok config-files' > "$s"
+  [ "$(live/missing-recommends "$s" | tr '\t\n' ' ,')" = "c a,e a," ]
+}
+
+# 25 Dec: names without their architecture hid eight 32-bit pieces (Wine's, gamemode's) behind the 64-bit ones.
+@test "missing-recommends: 32 and 64 bits are different packages, by Debian's rules" {
+  s="$BATS_TEST_TMPDIR/status"
+  st() { printf '%s\n' "Package: $1" 'Status: install ok installed' "Architecture: $2" "${@:3}" ''; }
+  miss() { live/missing-recommends "$s" | tr '\t\n' ' ,'; }
+  # the 64-bit one does not serve a 32-bit program, nor the other way round
+  { st wine i386 'Recommends: egl'; st egl amd64 'Multi-Arch: same'; } > "$s"
+  [ "$(miss)" = "egl:i386 wine:i386," ]
+  { st wine amd64 'Recommends: egl'; st egl i386 'Multi-Arch: same'; } > "$s"
+  [ "$(miss)" = "egl wine," ]
+  # the same package twice, each with its own list
+  { st wine amd64 'Recommends: egl'; st wine i386 'Recommends: egl, cups'; st egl amd64; } > "$s"
+  [ "$(miss)" = "cups:i386 wine:i386,egl:i386 wine:i386," ]
+  # one asked for by name and architecture
+  { st game amd64 'Recommends: lib:i386'; st lib amd64; } > "$s"
+  [ "$(miss)" = "lib:i386 game," ]
+  { st game amd64 'Recommends: lib:i386'; st lib i386; } > "$s"
+  [ -z "$(miss)" ]
+  # Multi-Arch: foreign serves everyone, also through what it provides; :any takes either
+  { st wine i386 'Recommends: tool, virtual, py:any'; st tool amd64 'Multi-Arch: foreign' 'Provides: virtual'; st py amd64 'Multi-Arch: allowed'; } > "$s"
+  [ -z "$(miss)" ]
+  # one for all architectures counts as 64-bit, unless it is foreign
+  { st app amd64 'Recommends: data'; st data all; } > "$s"
+  [ -z "$(miss)" ]
+  { st app i386 'Recommends: data'; st data all; } > "$s"
+  [ "$(miss)" = "data:i386 app:i386," ]
+  { st app i386 'Recommends: data'; st data all 'Multi-Arch: foreign'; } > "$s"
+  [ -z "$(miss)" ]
+  { st data all 'Recommends: lib'; st lib i386; } > "$s"
+  [ "$(miss)" = "lib data," ]
+}
+
+@test "each package left out of the ISO has its reason, once" {
+  f=live/recommends-left-out.txt
+  [ "$(grep -v '^#' $f | grep -cvP '^[a-z0-9.+-]+(:i386)?\t\S.+$')" = 0 ]
+  [ -z "$(grep -v '^#' $f | cut -f1 | sort | uniq -d)" ]
 }
 
 # The rest needs every built package: DEBS=<dir>, run as root in the build container.
@@ -234,6 +327,12 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   [ -n "$output" ]
   ! grep -v 'label=Debian-Security' <<<"$output" || false
   apt-config dump | grep -q '^Unattended-Upgrade::Package-Blacklist:: "nvidia-'
+  # they come alone, whatever apt does for the person (owner 25 Dec: recommended packages, as on Debian)
+  u=/usr/lib/systemd/system/apt-daily-upgrade.service.d/roninos-security-alone.conf
+  e=$(sed -n 's/^Environment=//p' $u); [ "$e" = APT_CONFIG=/usr/share/roninos/security-updates.conf ]
+  [ "$(apt-config dump APT::Install-Recommends)" = 'APT::Install-Recommends "1";' ]
+  [ "$(env "$e" apt-config dump APT::Install-Recommends)" = 'APT::Install-Recommends "false";' ]
+  env "$e" apt-config dump | grep -q '^Unattended-Upgrade::Package-Blacklist:: "nvidia-'
   # what unattended-upgrades itself makes of it
   run unattended-upgrade --dry-run --debug
   echo "$output" | grep -E 'Allowed origins' 
@@ -352,4 +451,44 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
   grep -q '^Inst wireguard ' <<<"$output"
   others=$(grep -oE '^Inst linux-(image|headers)-[^ ]+' <<<"$output" | grep -v roninos || true)
   [ -z "$others" ] || { echo "$others"; false; }
+}
+
+@test "removing GNOME's or KDE's login screen brings RoninOS's back, and nobody's choice is touched" {
+  x=$BATS_TEST_TMPDIR/x; dpkg-deb -x "$DEBS"/roninos-desktop_*.deb "$x"; tool=$x/usr/lib/roninos/login-screen
+  units=usr/lib/systemd/system; link=etc/systemd/system/display-manager.service; chosen=etc/X11/default-display-manager
+  # apt runs it around its work, and never fails for it
+  for when in Pre:before Post:after; do
+    apt-config -c "$x/etc/apt/apt.conf.d/80roninos-login-screen" dump "DPkg::${when%:*}-Invoke" | grep -qF "/usr/lib/roninos/login-screen ${when#*:} || true"
+  done
+  # pc BEFORE AFTER: a PC whose link is BEFORE when apt starts and AFTER when it has finished
+  pc() {
+    r=$BATS_TEST_TMPDIR/r; rm -rf "$r"; mkdir -p "$r/$units" "$r/etc/systemd/system" "$r/etc/X11" "$r/run"
+    touch "$r/$units/sddm.service"; [ -n "${3:-}" ] || touch "$r/$units/greetd.service"; echo /usr/sbin/gdm3 > "$r/$chosen"
+    [ "$1" = none ] || ln -s "$1" "$r/$link"
+    RONINOS_ROOT=$r "$tool" before
+    rm -f "$r/$link"; [ "$2" = none ] || ln -s "$2" "$r/$link"
+    RONINOS_ROOT=$r "$tool" after
+    [ ! -e "$r/run/roninos-login-screen" ] || return 1
+    got="$(readlink "$r/$link" || echo none) $(cat "$r/$chosen")"
+  }
+  gdm=/lib/systemd/system/gdm3.service; sddm=/usr/lib/systemd/system/sddm.service; ours=/usr/lib/systemd/system/greetd.service
+  # left pointing at nothing, or deleted, whichever it was before
+  pc $gdm $gdm
+  [ "$got" = "$ours /usr/sbin/greetd" ]
+  pc $gdm none
+  [ "$got" = "$ours /usr/sbin/greetd" ]
+  pc $ours none
+  [ "$got" = "$ours /usr/sbin/greetd" ]
+  # the one in use, still installed: Debian deletes its link when another one is purged
+  pc $sddm none
+  [ "$got" = "$sddm /usr/sbin/gdm3" ]
+  # one that is there, one switched off on purpose, none before, and no greetd to go back to
+  pc $gdm $sddm
+  [ "$got" = "$sddm /usr/sbin/gdm3" ]
+  pc /dev/null /dev/null
+  [ "$got" = "/dev/null /usr/sbin/gdm3" ]
+  pc none none
+  [ "$got" = "none /usr/sbin/gdm3" ]
+  pc $gdm $gdm without-greetd
+  [ "$got" = "$gdm /usr/sbin/gdm3" ]
 }

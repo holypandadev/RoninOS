@@ -1,0 +1,40 @@
+#!/bin/sh
+# login-screen before|after: run by apt around its work (80roninos-login-screen).
+# GNOME and KDE bring a login screen of their own, which takes the place of RoninOS's. Removed, Debian leaves the link
+# that starts it pointing at nothing, or deletes it, even when it already was RoninOS's: the PC would start without a
+# login screen. Then the one there was comes back if it is still installed, and RoninOS's if not. A link that was not
+# there before, one to /dev/null and any other login screen that is there are somebody's choice. It shows at the next
+# start: the one just removed may still be in use.
+r=${RONINOS_ROOT:-}
+link=$r/etc/systemd/system/display-manager.service
+was=$r/run/roninos-login-screen
+greetd=/usr/lib/systemd/system/greetd.service
+
+case ${1:-} in
+  before)
+    rm -f "$was"
+    if [ -L "$link" ] && [ "$(readlink "$link")" != /dev/null ]; then readlink "$link" > "$was"; fi ;;
+  after)
+    [ -s "$was" ] || exit 0
+    before=$(cat "$was")
+    rm -f "$was"
+    if [ -L "$link" ]; then
+      to=$(readlink "$link")
+      case $to in
+        /dev/null) exit 0 ;;
+        /*) [ ! -e "$r$to" ] || exit 0 ;;
+        *) [ ! -e "$link" ] || exit 0 ;;
+      esac
+    elif [ -e "$link" ]; then
+      exit 0
+    fi
+    case $before in /*) [ -e "$r$before" ] || before=$greetd ;; *) before=$greetd ;; esac
+    [ -e "$r$before" ] || exit 0
+    ln -sfn "$before" "$link" || exit 1
+    if [ "${before##*/}" = greetd.service ]; then   # Debian's own answer to "which one"
+      mkdir -p "$r/etc/X11"
+      echo /usr/sbin/greetd > "$r/etc/X11/default-display-manager"
+    fi
+    [ ! -d "$r/run/systemd/system" ] || systemctl daemon-reload || true
+    echo "The login screen that starts with the PC: ${before##*/}" ;;
+esac
