@@ -21,6 +21,7 @@ struct ExtrasPackages {
     std::function<void(const QStringList &packages, std::function<void(bool ok)> done)> install;
     std::function<QSet<QString>()> removable;   // the ones that came with a plugin and can go with it
     std::function<void(const QStringList &packages, std::function<void(const QStringList &gone)> done)> remove;
+    std::function<bool()> cancelled = {};       // the one that just ended was taken back by the person
 };
 
 // Plugins & Themes: what Dux Shell's public registry has for this RoninOS, and what is installed.

@@ -119,7 +119,7 @@ Flickable {
                             visible: info.cancellable === true
                             small: true
                             text: "Cancel"
-                            Accessible.name: "Cancel installing " + (info.name || "")
+                            Accessible.name: (info.installedKind ? "Cancel removing " : "Cancel installing ") + (info.name || "")
                             onClicked: Hub.cancel(root.appId)
                         }
                     }
@@ -245,6 +245,13 @@ Flickable {
                             anchors.rightMargin: 16
                             anchors.verticalCenter: parent.verticalCenter
                             width: 96; height: 34
+                            StopWaiting {
+                                id: addonStop
+                                objectName: "addonCancel"
+                                anchors.fill: parent
+                                job: addonRow.addon.id || ""
+                                what: (addonRow.addon.installed ? "removing " : "installing ") + (addonRow.addon.name || "")
+                            }
                             PillButton {
                                 objectName: "addonButton"
                                 anchors.fill: parent
@@ -257,7 +264,7 @@ Flickable {
                             }
                             ProgressPill {
                                 anchors.fill: parent
-                                visible: (addonRow.addon.status || "") !== ""
+                                visible: (addonRow.addon.status || "") !== "" && !addonStop.visible
                                 percent: addonRow.addon.percent || 0
                                 fontSize: 13
                                 text: addonRow.addon.status === "waiting" ? "Waiting" : (addonRow.addon.percent || 0) + "%"

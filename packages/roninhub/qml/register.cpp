@@ -50,7 +50,8 @@ void registerHub(Hub *hub, DesktopSettings *desktop, PcSettings *pc, DiskList *d
         extras->setPackages({[hub] { return hub->installedPackages(); },
                              [hub](const QStringList &packages, std::function<void(bool)> done) { hub->installPrograms(packages, std::move(done)); },
                              [hub] { return hub->removablePrograms(); },
-                             [hub](const QStringList &packages, std::function<void(const QStringList &)> done) { hub->removePrograms(packages, std::move(done)); }});
+                             [hub](const QStringList &packages, std::function<void(const QStringList &)> done) { hub->removePrograms(packages, std::move(done)); },
+                             [hub] { return hub->lastWasCancelled(); }});
         QObject::connect(hub, &Hub::installedChanged, extras, &Extras::look);
         QObject::connect(extras, &QObject::destroyed, [commands] { delete commands; });
     }

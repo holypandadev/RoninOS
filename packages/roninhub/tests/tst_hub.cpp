@@ -716,6 +716,60 @@ private slots:
         finish(fp->jobs.last());
         QVERIFY(!hub->busy());
     }
+    // as HelperClient leaves a job while the helper is busy
+    static void makeWait(Job *job)
+    {
+        job->reportProgress(0, Job::waitingPhase());
+        job->setCancelHandler([job] { job->finish(false); }, true);
+    }
+    // review of 392115d: only an install could be taken back; the rest held the queue for up to ten minutes
+    void whatever_waits_for_the_helper_can_be_taken_back()
+    {
+        machine(rtx3080("nouveau"));
+        debs->installedList.insert("blender", "4.3");
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        const QList<std::pair<QString, std::function<void()>>> all{
+            {"org.blender.Blender", [this] { hub->remove("org.blender.Blender", "deb"); }},
+            {"driver:0", [this] { hub->installDriver(0); }},
+            {"system", [this] { hub->updateAll(); }},
+            {"source:/etc/apt/sources.list.d/a.list", [this] { hub->removeSource("/etc/apt/sources.list.d/a.list"); }}};
+        for (const auto &[key, start] : all) {
+            const auto before = debs->calls.size();
+            start();
+            QTRY_COMPARE(debs->calls.size(), before + 1);
+            QVERIFY2(!hub->canCancel(key), qPrintable(key));   // under way: as before
+            QCOMPARE(hub->waitingJob(), QString());
+            makeWait(debs->jobs.last());
+            QTRY_COMPARE(hub->waitingJob(), key);
+            hub->install("org.kde.krita", "flatpak");   // behind it
+            QCOMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("waiting"));
+            hub->cancel(key);
+            QTRY_COMPARE(hub->jobStatus("org.kde.krita"), QStringLiteral("running"));   // the queue goes on
+            QCOMPARE(hub->jobStatus(key), QString());
+            QCOMPARE(hub->waitingJob(), QString());
+            QCOMPARE(hub->message(), QString());   // no failure to tell of
+            QVERIFY(hub->lastWasCancelled());
+            QCOMPARE(debs->calls.size(), before + 1);
+            finish(fp->jobs.last());
+            QTRY_VERIFY(!hub->busy());
+        }
+        // nothing was tried
+        QCOMPARE(driverRow().value("failed").toBool(), false);
+        QCOMPARE(driverRow().value("state").toString(), QStringLiteral("install"));
+        QCOMPARE(hub->property("updatesState").toString(), QStringLiteral("done"));
+        QVERIFY(!hub->systemStaged());
+        // of several programs, the rest are not asked for either
+        QStringList gone{"-"};
+        hub->removePrograms({"jq", "socat"}, [&gone](const QStringList &g) { gone = g; });
+        makeWait(debs->jobs.last());
+        QTRY_COMPARE(hub->waitingProgram(), QStringLiteral("jq"));
+        hub->cancel("jq");
+        QTRY_COMPARE(gone, QStringList());
+        QVERIFY(!debs->calls.contains("remove socat"));
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
