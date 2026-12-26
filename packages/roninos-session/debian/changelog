@@ -25,6 +25,9 @@ roninos-session (0.1.23) trixie; urgency=medium
     a few seconds brought the panel up there.
   * With KDE installed beside RoninOS, no white square of its video bridge on
     the desktop; with GNOME, IBus runs only for who types with it.
+  * RoninOS, KDE and GNOME, installed side by side, keep each its own icons,
+    theme, font and buttons for apps. After one visit to KDE, RoninOS's were
+    KDE's, also the ones chosen by hand.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 23:20:00 -0400
 
