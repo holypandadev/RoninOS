@@ -770,6 +770,36 @@ private slots:
         QTRY_COMPARE(gone, QStringList());
         QVERIFY(!debs->calls.contains("remove socat"));
     }
+    // seen in the VM, 25 Dec: the page said "Updating..." until the helper was free and the list read again
+    void a_cancelled_update_shows_at_once()
+    {
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 1);
+        hub->updateAll();
+        finish(fp->jobs.last());   // the runtimes go first
+        QTRY_COMPARE(debs->calls, QStringList{"download"});
+        makeWait(debs->jobs.last());
+        QTRY_VERIFY(hub->canCancel("system"));
+        QCOMPARE(hub->selectedUpdateCount(), 0);
+        QSignalSpy changed(hub, &Hub::updatesChanged);
+        int told = -1, selected = -1;
+        QString state;
+        connect(hub, &Hub::jobFinished, this, [&](const QString &key) {   // before any list comes back
+            if (key != QLatin1String("system"))
+                return;
+            told = int(changed.size());
+            selected = hub->selectedUpdateCount();
+            state = hub->property("updatesState").toString();
+        });
+        hub->cancel("system");
+        QTRY_VERIFY(told >= 0);
+        disconnect(hub, &Hub::jobFinished, this, nullptr);
+        QVERIFY(told > 0);
+        QCOMPARE(selected, 1);   // to be chosen again
+        QCOMPARE(state, QStringLiteral("done"));
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
