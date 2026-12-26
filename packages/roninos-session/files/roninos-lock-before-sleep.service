@@ -1,0 +1,10 @@
+[Unit]
+Description=Cover the desktop with the lock screen before the PC sleeps
+DefaultDependencies=no
+# Nvidia's 580 driver leaves the desktop's screen (chvt) before it sleeps: the lock screen has to be there first
+Before=sleep.target nvidia-suspend.service nvidia-hibernate.service nvidia-suspend-then-hibernate.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/roninos/lock-before-sleep
+TimeoutStartSec=40

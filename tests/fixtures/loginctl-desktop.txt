@@ -1,0 +1,5 @@
+SESSION  UID USER   SEAT  LEADER CLASS   TTY  IDLE SINCE
+      2 1000 tester -     1613   manager -    no   -
+     c2 1000 tester seat0 1573   user    tty7 no   -
+
+2 sessions listed.

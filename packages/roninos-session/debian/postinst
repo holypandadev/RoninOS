@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# The running system learns of roninos-lock-before-sleep now, not at the next restart. Nothing is started: it would lock
+# the screen in the middle of an update.
+if [ "$1" = configure ] && [ -d "${DPKG_ROOT:-}/run/systemd/system" ]; then
+  systemctl daemon-reload || true
+fi
+#DEBHELPER#
+exit 0

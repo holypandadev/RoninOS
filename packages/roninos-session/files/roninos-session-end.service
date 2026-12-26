@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop the RoninOS session's shell when Hyprland is gone
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/roninos/hyprland-session end

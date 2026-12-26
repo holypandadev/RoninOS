@@ -14,8 +14,17 @@ roninos-session (0.1.23) trixie; urgency=medium
     itself after its first use, it had lost it.
   * A window that opens as big as the whole free area keeps its title bar
     below the top bar, so its buttons answer.
+  * The PC sleeps once the lock screen covers the desktop. Asleep in the first
+    second after logging in, it woke with the desktop open to anyone.
+  * KDE apps take the shell's colours, light or dark: the keys of Debian's
+    KCalc had dark text on dark buttons. A colour scheme chosen in Plasma,
+    installed beside it, is kept for Plasma.
+  * The shell starts only in the RoninOS session: in KDE or GNOME, installed
+    beside it, it would have put a second panel. When Hyprland goes, however
+    it goes, the shell and its variables go with it: logging into KDE within
+    a few seconds brought the panel up there.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 23:20:00 -0400
 
 roninos-session (0.1.22) trixie; urgency=medium
 
