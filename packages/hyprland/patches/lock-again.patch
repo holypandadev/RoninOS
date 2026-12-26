@@ -1,0 +1,50 @@
+Description: take a new lock screen when the one that locked is gone
+ With misc:allow_session_lock_restore off, a lock screen that crashed was refused
+ when it came back, and nobody could unlock the session. The desktop stays hidden
+ until the new one draws: a first lock leaves it in view until then.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/managers/SessionLockManager.cpp
++++ b/src/managers/SessionLockManager.cpp
+@@ -52,7 +52,11 @@
+ void CSessionLockManager::onNewSessionLock(SP<CSessionLock> pLock) {
+     static auto PALLOWRELOCK = CConfigValue<Config::INTEGER>("misc:allow_session_lock_restore");
+ 
+-    if (PROTO::sessionLock->isLocked() && !*PALLOWRELOCK && g_pCompositor->m_startLockedCommand.empty()) {
++    const bool  ALREADYLOCKED = PROTO::sessionLock->isLocked();
++
++    // Still locked with nobody holding the lock: its client died, or Hyprland itself did and came back locked. Without
++    // another lock screen nobody could unlock. One that is there is not replaced.
++    if (ALREADYLOCKED && m_sessionLock && !*PALLOWRELOCK && g_pCompositor->m_startLockedCommand.empty()) {
+         LOG(Log::DEBUG, "Cannot re-lock, misc:allow_session_lock_restore is disabled");
+         pLock->sendDenied();
+         return;
+@@ -66,6 +70,7 @@
+     m_sessionLock       = makeUnique<SSessionLock>();
+     m_sessionLock->lock = pLock;
+     m_sessionLock->lockTimer.reset();
++    m_sessionLock->tookOver = ALREADYLOCKED;
+ 
+     m_sessionLock->listeners.newSurface = pLock->m_events.newLockSurface.listen([this](const SP<CSessionLockSurface>& surface) {
+         const auto PMONITOR = surface->monitor();
+@@ -242,7 +247,8 @@
+ }
+ 
+ bool CSessionLockManager::shallConsiderLockMissing() {
+-    if (!m_sessionLock)
++    // A lock taking over a locked session has nothing to wait for: the desktop is not to be seen until it draws.
++    if (!m_sessionLock || m_sessionLock->tookOver)
+         return true;
+ 
+     static auto LOCKDEAD_SCREEN_DELAY = CConfigValue<Config::INTEGER>("misc:lockdead_screen_delay");
+--- a/src/managers/SessionLockManager.hpp
++++ b/src/managers/SessionLockManager.hpp
+@@ -48,6 +48,7 @@
+ 
+     bool                         hasSentLocked = false;
+     bool                         hasSentDenied = false;
++    bool                         tookOver      = false; // the session was already locked when this lock came
+     std::unordered_set<uint64_t> lockedMonitors;
+ };
+ 

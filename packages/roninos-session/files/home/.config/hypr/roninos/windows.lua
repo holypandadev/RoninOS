@@ -146,6 +146,7 @@ end
 hl.on("window.minimize", function(w, minimized)
     if not w then return end
     if minimized then
+        if w.class == "roninos-dialog" then return end  -- a question of Hyprland's is answered, not hidden
         hl.dispatch(hl.dsp.window.move({ window = w, workspace = HIDDEN, follow = false }))
     elseif w.workspace and w.workspace.name == HIDDEN then
         bring_back(w)

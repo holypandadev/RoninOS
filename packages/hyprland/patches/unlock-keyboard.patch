@@ -1,0 +1,59 @@
+Description: after unlocking, the keyboard goes back to the window that had it
+ Unlocking gave the keyboard to whatever was under the pointer. Over the wallpaper that is nobody: what was
+ typed next went nowhere until a click. Over another window, that one got it. A window that closed, or the
+ first one that opened, while the screen was locked left nobody with the keyboard either.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/managers/SessionLockManager.cpp
++++ b/src/managers/SessionLockManager.cpp
+@@ -10,6 +10,9 @@
+ #include "../managers/input/InputManager.hpp"
+ #include "../managers/eventLoop/EventLoopManager.hpp"
+ #include "../state/MonitorState.hpp"
++#include "../output/Monitor.hpp"
++#include "../workspace/HLWorkspace.hpp"
++#include "../desktop/view/window/Window.hpp"
+ #include <algorithm>
+ #include <ranges>
+ 
+@@ -49,6 +52,30 @@
+     m_listeners.newLock = PROTO::sessionLock->m_events.newLock.listen([this](const auto& lock) { this->onNewSessionLock(lock); });
+ }
+ 
++// The window that had the keyboard gets it back, wherever the pointer is. When it closed meanwhile, the one the
++// workspace would pick does. The pointer, which was on the lock screen, goes to whatever is under it.
++static void giveInputBack() {
++    const auto shown = [](const PHLWINDOW& w) { return w && w->mapped() && w->m_workspace && w->m_workspace->isVisibleNotCovered(); };
++
++    PHLWINDOW window = Desktop::focusState()->window();
++    if (!shown(window)) {
++        window.reset();
++        if (const auto MONITOR = Desktop::focusState()->monitor(); MONITOR) {
++            const auto WORKSPACE = MONITOR->m_activeSpecialWorkspace ? MONITOR->m_activeSpecialWorkspace : MONITOR->m_activeWorkspace;
++            if (WORKSPACE)
++                window = WORKSPACE->getFocusCandidate();
++        }
++    }
++
++    if (!shown(window) || !g_pInputManager->m_exclusiveKeyboardLSes.empty()) {
++        g_pInputManager->refocus();
++        return;
++    }
++
++    Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_FFM);
++    g_pInputManager->refocusPointer();
++}
++
+ void CSessionLockManager::onNewSessionLock(SP<CSessionLock> pLock) {
+     static auto PALLOWRELOCK = CConfigValue<Config::INTEGER>("misc:allow_session_lock_restore");
+ 
+@@ -81,7 +108,7 @@
+         m_events.unlock.emit();
+ 
+         m_sessionLock.reset();
+-        g_pInputManager->refocus();
++        giveInputBack();
+ 
+         for (auto const& m : State::monitorState()->monitors())
+             g_pHyprRenderer->damageMonitor(m);

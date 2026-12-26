@@ -1,0 +1,77 @@
+Description: a click goes to the window under the pointer also when the pointer has not moved
+ With input:follow_mouse 0, a window that opens under a pointer at rest takes the keyboard, but the pointer
+ stayed on the wallpaper until it moved. The first right click opened the desktop's menu over the app, and a
+ left click or the wheel did nothing.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -197,6 +197,30 @@
+     mouseMoveUnified(Time::millis(Time::steadyNow()));
+ }
+ 
++// RoninOS: with the pointer on the wallpaper, or on something else under the windows, it goes to the window that has the
++// keyboard when that one is there now. One that opened under a pointer at rest did not get its scrolling. Another
++// window gets nothing, as when the pointer comes from an app. True when it was on the wallpaper.
++static bool pointerLeavesWallpaper() {
++    const auto surfaceUnderIt = [] { return Desktop::View::CWLSurface::fromResource(g_pSeatManager->m_state.pointerFocus.lock()); };
++
++    const auto WAS = surfaceUnderIt();
++    const auto LS  = WAS ? Desktop::View::CLayerSurface::fromView(WAS->view()) : nullptr;
++    if (!LS || LS->m_layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP)
++        return false;
++
++    const auto UNDER = Desktop::viewState()->hitTest().windowAt(
++        g_pInputManager->getMouseCoordsInternal(),
++        Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING | Desktop::View::FOLLOW_MOUSE_CHECK);
++    if (!UNDER || UNDER != Desktop::focusState()->window())
++        return true;
++
++    // the pointer alone: a touch that gives the focus is still on its way, and the keyboard stays where it is
++    g_pInputManager->refocusPointer();
++    if (const auto NOW = surfaceUnderIt(); NOW && NOW->view() && NOW->view()->type() == Desktop::View::VIEW_TYPE_WINDOW)
++        g_pInputManager->m_lastFocusOnLS = false;
++    return true;
++}
++
+ void CInputManager::sendMotionEventsToFocused() {
+     if (!Desktop::focusState()->surface() || isConstrained())
+         return;
+@@ -205,6 +229,10 @@
+     if (POINTERSURF) {
+         const auto POINTERHLSURF = Desktop::View::CWLSurface::fromResource(POINTERSURF);
+ 
++        // RoninOS: not on the wallpaper, which is under every window
++        if (pointerLeavesWallpaper())
++            return;
++
+         // Keep pointer focus on desktop components such as bars or popups that are
+         // currently under the cursor. Keyboard focus changes should not steal it.
+         if (POINTERHLSURF && (!POINTERHLSURF->view() || POINTERHLSURF->view()->type() != Desktop::View::VIEW_TYPE_WINDOW))
+@@ -857,6 +885,15 @@
+     if (!PASS && !*PPASSMOUSE)
+         return;
+ 
++    // RoninOS: windows move, open and close under a pointer at rest. The click goes to what is there now, as if the
++    // pointer had just moved. With one button held, that one, the focus would stay where it was.
++    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && m_currentlyHeldButtons.size() == 1 && (g_pSeatManager->m_mouse.expired() || !isConstrained())) {
++        const auto COPY = m_currentlyHeldButtons;
++        m_currentlyHeldButtons.clear();
++        simulateMouseMovement();
++        m_currentlyHeldButtons = COPY;
++    }
++
+     const auto mouseCoords = g_pInputManager->getMouseCoordsInternal();
+     const auto w           = Desktop::viewState()->hitTest().windowAt(mouseCoords, Desktop::View::ALLOW_FLOATING | Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS);
+ 
+@@ -1005,6 +1042,9 @@
+     if (!passEvent)
+         return;
+ 
++    // RoninOS: a window that is opening grows from its centre, and it was not under the pointer yet when it took the focus
++    pointerLeavesWallpaper();
++
+     if (!m_lastFocusOnLS) {
+         const auto MOUSECOORDS = g_pInputManager->getMouseCoordsInternal();
+         const auto PWINDOW = Desktop::viewState()->hitTest().windowAt(MOUSECOORDS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);

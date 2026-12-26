@@ -1,0 +1,208 @@
+Description: give the keyboard back after another console, and never to an app behind the lock screen
+ Going to another console, sleeping with some Nvidia drivers or unplugging the only keyboard takes the
+ keyboard from the seat. Hyprland did it without telling the client that it lost the focus. Qt (6.8 to
+ 6.11) then takes the enter that comes back as nothing new and leaves its window asleep: no Qt app, and
+ not the lock screen, took a key until it was clicked.
+ The leave now goes first. The focus that changes while there is no keyboard is kept, and the keyboard
+ that comes back goes there: with the session locked, only to the lock screen.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/desktop/state/FocusState.cpp
++++ b/src/desktop/state/FocusState.cpp
+@@ -255,8 +255,7 @@
+         return;
+     }
+ 
+-    if (g_pSeatManager->m_keyboard)
+-        g_pSeatManager->setKeyboardFocus(pSurface);
++    g_pSeatManager->setKeyboardFocus(pSurface); // RoninOS: also with no keyboard now
+ 
+     if (pWindowOwner)
+         LOG(Log::DEBUG, "Set keyboard focus to surface {:x}, with {}", rc<uintptr_t>(pSurface.get()), pWindowOwner);
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -1559,8 +1559,12 @@
+ 
+         if (!found)
+             g_pSeatManager->setKeyboard(nullptr);
+-    } else
++    } else {
+         g_pSeatManager->setKeyboard(nullptr);
++        // RoninOS: nothing stays pressed on a keyboard that is gone (its releases never come)
++        m_pressed.clear();
++        m_lastMods = Input::HL_MODIFIER_NONE;
++    }
+ 
+     removeFromHIDs(pKeyboard);
+ }
+--- a/src/managers/SeatManager.cpp
++++ b/src/managers/SeatManager.cpp
+@@ -205,8 +205,86 @@
+     return false;
+ }
+ 
++// RoninOS: tells the client with the keyboard focus that it has it, with the keys and the modifiers held now
++static void enterKeyboardFocus(const auto& seats) {
++    const auto surf = g_pSeatManager->m_state.keyboardFocus.lock();
++    const auto KEEB = g_pSeatManager->m_keyboard.lock();
++    if (!surf)
++        return;
++
++    wl_array keys;
++    wl_array_init(&keys);
++    CScopeGuard x([&keys] { wl_array_release(&keys); });
++
++    const auto& PRESSED = g_pInputManager->getKeysFromAllKBs();
++    static_assert(std::is_same_v<std::decay_t<decltype(PRESSED)>::value_type, uint32_t>, "Element type different from keycode type uint32_t");
++
++    const auto PRESSEDARRSIZE = PRESSED.size() * sizeof(uint32_t);
++    if (PRESSEDARRSIZE > 0) {
++        const auto PKEYS = wl_array_add(&keys, PRESSEDARRSIZE);
++        if (PKEYS)
++            std::ranges::copy(PRESSED, sc<uint32_t*>(PKEYS));
++    }
++
++    auto client = surf->client();
++    for (auto const& r : seats | std::views::reverse) {
++        if (r->resource->client() != client)
++            continue;
++
++        g_pSeatManager->m_state.keyboardFocusResource = r->resource;
++        if (!KEEB) // no keyboard now: the enter is sent when there is one
++            continue;
++
++        for (auto const& k : r->resource->m_keyboards) {
++            if (!k)
++                continue;
++
++            k->sendEnter(surf, &keys);
++            uint32_t depressed = KEEB->m_modifiersState.depressed;
++            uint32_t latched   = KEEB->m_modifiersState.latched;
++            uint32_t locked    = KEEB->m_modifiersState.locked;
++            for (auto const& kb : g_pInputManager->m_keyboards) {
++                if (!kb->m_enabled || !kb->shareStates() || (kb->isVirtual() && g_pInputManager->shouldIgnoreVirtualKeyboard(kb)))
++                    continue;
++                depressed |= kb->m_modifiersState.depressed;
++                latched |= kb->m_modifiersState.latched;
++                locked |= kb->m_modifiersState.locked;
++            }
++            k->sendMods(depressed, latched, locked, KEEB->m_modifiersState.group);
++        }
++    }
++}
++
+ void CSeatManager::updateCapabilities(uint32_t capabilities) {
++    const bool HAD = PROTO::seat->m_currentCaps & HID_INPUT_CAPABILITY_KEYBOARD;
++    const bool HAS = capabilities & HID_INPUT_CAPABILITY_KEYBOARD;
++
++    // RoninOS: the last keyboard goes (another console, sleep, unplugged): its focus is taken from the
++    // client first, as Qt does not wake up a window it was never told had lost it
++    if (HAD && !HAS) {
++        for (auto const& k : PROTO::seat->m_keyboards) {
++            if (k)
++                k->sendLeave();
++        }
++    }
++
+     PROTO::seat->updateCapabilities(capabilities);
++
++    if (HAD || !HAS)
++        return;
++
++    updateActiveKeyboardData(); // the keymap sent before the capability was not passed on
++
++    // There is a keyboard again: it goes to whoever has the focus now. Never to an app behind the lock screen.
++    if (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked() && !g_pSessionLockManager->isSurfaceSessionLock(m_state.keyboardFocus.lock())) {
++        setKeyboardFocus(nullptr);
++        g_pInputManager->refocus();
++        return;
++    }
++
++    enterKeyboardFocus(m_seatResources);
++    if (m_state.keyboardFocus)
++        m_events.keyboardFocusChange.emit(); // offers the clipboard again: a client may drop it with the leave
+ }
+ 
+ void CSeatManager::setMouse(SP<IPointer> MAUZ) {
+@@ -241,11 +319,6 @@
+     if (m_state.keyboardFocus == surf)
+         return;
+ 
+-    if (!g_pInputManager->anyHidHasCap(HID_INPUT_CAPABILITY_KEYBOARD)) {
+-        LOG(Log::ERR, "BUG THIS: setKeyboardFocus without a valid keyboard capability");
+-        return;
+-    }
+-
+     m_listeners.keyboardSurfaceDestroy.reset();
+ 
+     // Don't gate leave on m_state.keyboardFocusResource — the WP can
+@@ -254,7 +327,8 @@
+         if (!k)
+             continue;
+ 
+-        k->sendMods(0, m_keyboard->m_modifiersState.latched, m_keyboard->m_modifiersState.locked, m_keyboard->m_modifiersState.group);
++        if (m_keyboard) // RoninOS: with no keyboard the focus is kept all the same, for when there is one
++            k->sendMods(0, m_keyboard->m_modifiersState.latched, m_keyboard->m_modifiersState.locked, m_keyboard->m_modifiersState.group);
+         k->sendLeave();
+     }
+ 
+@@ -266,44 +340,7 @@
+         return;
+     }
+ 
+-    wl_array keys;
+-    wl_array_init(&keys);
+-    CScopeGuard x([&keys] { wl_array_release(&keys); });
+-
+-    const auto& PRESSED = g_pInputManager->getKeysFromAllKBs();
+-    static_assert(std::is_same_v<std::decay_t<decltype(PRESSED)>::value_type, uint32_t>, "Element type different from keycode type uint32_t");
+-
+-    const auto PRESSEDARRSIZE = PRESSED.size() * sizeof(uint32_t);
+-    if (PRESSEDARRSIZE > 0) {
+-        const auto PKEYS = wl_array_add(&keys, PRESSEDARRSIZE);
+-        if (PKEYS)
+-            std::ranges::copy(PRESSED, sc<uint32_t*>(PKEYS));
+-    }
+-
+-    auto client = surf->client();
+-    for (auto const& r : m_seatResources | std::views::reverse) {
+-        if (r->resource->client() != client)
+-            continue;
+-
+-        m_state.keyboardFocusResource = r->resource;
+-        for (auto const& k : r->resource->m_keyboards) {
+-            if (!k)
+-                continue;
+-
+-            k->sendEnter(surf, &keys);
+-            uint32_t depressed = m_keyboard->m_modifiersState.depressed;
+-            uint32_t latched   = m_keyboard->m_modifiersState.latched;
+-            uint32_t locked    = m_keyboard->m_modifiersState.locked;
+-            for (auto const& kb : g_pInputManager->m_keyboards) {
+-                if (!kb->m_enabled || !kb->shareStates() || (kb->isVirtual() && g_pInputManager->shouldIgnoreVirtualKeyboard(kb)))
+-                    continue;
+-                depressed |= kb->m_modifiersState.depressed;
+-                latched |= kb->m_modifiersState.latched;
+-                locked |= kb->m_modifiersState.locked;
+-            }
+-            k->sendMods(depressed, latched, locked, m_keyboard->m_modifiersState.group);
+-        }
+-    }
++    enterKeyboardFocus(m_seatResources);
+ 
+     m_listeners.keyboardSurfaceDestroy = surf->m_events.destroy.listen([this] { setKeyboardFocus(nullptr); });
+ 
+--- a/src/protocols/core/Seat.cpp
++++ b/src/protocols/core/Seat.cpp
+@@ -358,6 +358,10 @@
+         sendEnter(g_pSeatManager->m_state.keyboardFocus.lock(), &keys);
+ 
+         wl_array_release(&keys);
++
++        // RoninOS: the modifiers go after the enter
++        const auto& MODS = g_pSeatManager->m_keyboard->m_modifiersState;
++        sendMods(MODS.depressed, MODS.latched, MODS.locked, MODS.group);
+     }
+ }
+ 
