@@ -933,7 +933,7 @@ private slots:
         debs->jobs.last()->reportProgress(0, Job::waitingPhase());
         debs->jobs.last()->setCancelHandler([] {}, true);
         QTRY_VERIFY(shown(findIn(find("plugin-barClock"), "pluginCancel")));
-        QCOMPARE(accessibleName(findIn(find("plugin-barClock"), "pluginCancel")), QStringLiteral("Cancel removing ") + extras->plugin("barClock").value("name").toString());
+        QCOMPARE(accessibleName(findIn(find("plugin-barClock"), "pluginCancel")), QStringLiteral("Cancel removing Bar Clock"));
         QVERIFY(!shown(findIn(find("plugin-barClock"), "pluginInstall")));
         debs->jobs.last()->setCancelHandler({});
         debs->jobs.last()->reportProgress(0, {});
