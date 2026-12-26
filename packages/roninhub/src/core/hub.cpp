@@ -1552,7 +1552,15 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_skipped.clear();
     for (const auto &s : lists.skipped)
         m_skipped << skippedSentence(sourceName(s.file), s);
+    if (!m_refreshAgain)   // else this list was read before the last of them ended, and the next one drops them
+        m_updatedApps.clear();
     rebuildUpdateRows();
+}
+
+void Hub::markUpdated(const QString &id)
+{
+    m_updatedApps.insert(id);
+    m_updates->setJob(id, QStringLiteral("updated"), 100);  // until the next list drops the row
 }
 
 // One row per update: Applications (Flatpak, AppImage) right away, System Software (each apt
@@ -1572,6 +1580,10 @@ void Hub::rebuildUpdateRows()
         } else {
             r.status = m_jobs.value(r.appId).first;
             r.percent = m_jobs.value(r.appId).second;
+            if (r.status.isEmpty() && r.group == QLatin1String("apps") && m_updatedApps.contains(r.appId)) {
+                r.status = QStringLiteral("updated");
+                r.percent = 100;
+            }
         }
         r.selected = r.group != QLatin1String("firmware") && r.status.isEmpty() && !m_unchecked.contains(r.key) && !m_runKeys.contains(r.key);
     };
@@ -1905,10 +1917,8 @@ void Hub::runChoice(const Choice &choice)
         m_systemJobRows.clear();
         m_runKeys.clear();
         // taken back: the page says so now, as the list isn't read again until the helper is free
-        if (m_doneCancelled) {
+        if (m_doneCancelled)
             rebuildUpdateRows();
-            emit updatesChanged();
-        }
         refreshUpdateList();
         if (apps)
             bringAddonsBack();
@@ -1922,7 +1932,7 @@ void Hub::runChoice(const Choice &choice)
         jobs << Pending{f.id, [this, f] { return m_flatpak->update(f.ref, f.user, f.disk); }, [this, appsOk, oneDone, id = f.id](bool ok) {
             *appsOk = *appsOk && ok;
             if (ok)
-                m_updates->setJob(id, QStringLiteral("updated"), 100);  // until the next list drops the row
+                markUpdated(id);
             refreshInstalled();
             oneDone();
         }};
@@ -1936,7 +1946,7 @@ void Hub::runChoice(const Choice &choice)
         for (const QString &id : choice.appImages)
             jobs << Pending{id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, oneDone, id](bool ok) {
                 if (ok)
-                    m_updates->setJob(id, QStringLiteral("updated"), 100);
+                    markUpdated(id);
                 refreshInstalled();
                 oneDone();
             }};
