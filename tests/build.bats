@@ -426,6 +426,29 @@ cache_pkg() {
   [ "$(cat "$d/log")" = 'modprobe --ignore-install nouveau' ]
 }
 
+# Qt knows a screen's compiled copy by its file's date, and a package gives every file its changelog's: with the same
+# date, a PC that updates keeps running the old screen (25 Dec, in a test).
+@test "a changed screen reaches a PC that has the published one: its package's changelog is dated later" {
+  # without main's history this would be skipped on GitHub, always; there, it is a failure
+  sed -n '/^  tool-tests:/,/run:/p' .github/workflows/ci.yml > "$BATS_TEST_TMPDIR/job"
+  grep -q 'fetch-depth: 0' "$BATS_TEST_TMPDIR/job"
+  grep -q 'env NEEDS_MAIN=1 bats' "$BATS_TEST_TMPDIR/job"
+  if ! git rev-parse -q --verify origin/main >/dev/null; then
+    echo "origin/main is not here"
+    [ -z "${NEEDS_MAIN:-}" ] || false
+    skip "no origin/main here"
+  fi
+  bad=""
+  for p in dms roninos-snap roninhub; do
+    if git diff --quiet origin/main -- "packages/$p" ":!packages/$p/debian/changelog"; then continue; fi
+    old=$(git show "origin/main:packages/$p/debian/changelog" | dpkg-parsechangelog -l - -S Timestamp)
+    new=$(dpkg-parsechangelog -l "packages/$p/debian/changelog" -S Timestamp)
+    echo "$p: published $old, here $new"
+    [ "$new" -gt "$old" ] || bad="$bad $p"
+  done
+  [ -z "$bad" ]
+}
+
 @test "every [deb.*] package with patches records their sum in versions.toml" {
   python3 - <<'PY'
 import tomllib, glob, hashlib, os, sys

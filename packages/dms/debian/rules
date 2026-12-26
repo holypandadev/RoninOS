@@ -131,6 +131,18 @@ override_dh_auto_install:
 	# Logging out, restarting and powering off ask the open apps to close first (roninos-session's leave).
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-leave.patch
 	grep -c '^        if (!roninosLeave(' $(Q)/Services/SessionService.qml | grep -qx 5
+	# Asleep while the shell starts: the PC waited 30 s, open, for a lock nobody had asked for.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-sleep-lock.patch
+	# The desktop's menu takes Esc and the arrows: its keys went to the app behind.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-desktop-menu-keys.patch
+	# So do the menus of the System Monitor and the Notepad with the pointer on their window; and the
+	# Notepad's stays where it takes clicks.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-window-menu-keys.patch
+	# The System Monitor opened from the bar gets the keys: its frame took them from the search and the list.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-bar-monitor-keys.patch
+	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
+	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
+	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \

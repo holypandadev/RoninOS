@@ -1,0 +1,46 @@
+--- a/Modules/Notepad/NotepadTextEditor.qml
++++ b/Modules/Notepad/NotepadTextEditor.qml
+@@ -1191,7 +1191,10 @@
+             }
+         }
+ 
+-        contextMenu.openAtItem(root, x, finalY, fromKeyboard);
++        // RoninOS: kept inside the editor: the side panel's window is wider than what takes clicks.
++        const menuX = Math.max(0, Math.min(x, root.width - contextMenu.effectiveMenuWidth));
++        const menuY = Math.max(0, Math.min(finalY, root.height - contextMenu.effectiveMenuHeight));
++        contextMenu.openAtItem(root, menuX, menuY, fromKeyboard);
+     }
+ 
+     onSurfaceVisibleChanged: {
+@@ -1245,6 +1248,8 @@
+     DContextMenu {
+         id: contextMenu
+         keyboardNavigable: true
++        // RoninOS: drawn inside its window, as the Dock's folder menu is. Hyprland gives the keyboard to the surface under the pointer when a popup opens, so with the pointer on this window a popup menu got no keys.
++        inlineHost: targetWindow?.contentItem ?? null
+         onRenderActiveChanged: {
+             if (!renderActive) {
+                 root.contextMenuLastClosedMs = Date.now();
+--- a/Modules/ProcessList/ProcessContextMenu.qml
++++ b/Modules/ProcessList/ProcessContextMenu.qml
+@@ -22,6 +22,8 @@
+ 
+     minMenuWidth: ProcessListMetrics.menuWidth
+     keyboardNavigable: true
++    // RoninOS: drawn inside its window, as the Dock's folder menu is. Hyprland gives the keyboard to the surface under the pointer when a popup opens, so with the pointer on this window a popup menu got no keys.
++    inlineHost: targetWindow?.contentItem ?? null
+ 
+     onRenderActiveChanged: {
+         transientSurfaceTracker?.setActive(processContextMenu, renderActive || confirmationOpen, contextWindow);
+--- a/Widgets/DContextMenu.qml
++++ b/Widgets/DContextMenu.qml
+@@ -377,7 +377,8 @@
+                 }
+                 width: root.effectiveMenuWidth
+                 height: root.effectiveMenuHeight
+-                color: Theme.readableSurfaceHigh
++                // RoninOS: opaque inside its window: nothing blurs what is behind it there, and its text was seen through the menu.
++                color: root.inlineHost ? Theme.withAlpha(Theme.cardSurface, 1) : Theme.readableSurfaceHigh
+                 radius: root.menuRadius
+                 border.color: BlurService.standaloneBorderColor
+                 border.width: BlurService.standaloneBorderWidth

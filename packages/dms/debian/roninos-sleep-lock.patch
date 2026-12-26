@@ -1,0 +1,54 @@
+--- a/Services/SessionService.qml
++++ b/Services/SessionService.qml
+@@ -103,6 +103,19 @@
+             return;
+         sleepRequestTimeout.stop();
+         sleepRequested = false;
++        roninosLockAsleep();
++    }
++
++    // RoninOS: the service locks before the PC sleeps once this shell has told it to. A PC that went to sleep while the
++    // shell was starting had only told it to wait: 30 seconds awake with the desktop open. It is asked for from here
++    // too, the same way; asked for twice, it locks once.
++    function roninosLockAsleep() {
++        if (!preparingForSleep || locked || !SettingsData.lockBeforeSuspend)
++            return;
++        DMSService.sendRequest("loginctl.lock", null, response => {
++            if (response.error)
++                log.warn("Failed to lock before sleeping:", response.error);
++        });
+     }
+ 
+     Process {
+@@ -977,6 +990,7 @@
+                 syncLockBeforeSuspend();
+             }
+             syncSleepInhibitor();
++            roninosLockAsleep();
+         }
+ 
+         function onKeepAwakeBlocksSleepChanged() {
+--- a/Modules/Lock/Lock.qml
++++ b/Modules/Lock/Lock.qml
+@@ -395,6 +395,21 @@
+         }
+     }
+ 
++    // RoninOS: the service lets the PC sleep once it hears that the lock screen is up, and forgets it when it was that
++    // sleep that locked: asleep again without having unlocked, the PC stayed awake 30 seconds. It is told in each sleep,
++    // from here as there may be no screen left to tell it, and not while the lock screen is being opened.
++    readonly property bool roninosAsleepCovered: SessionService.preparingForSleep && shouldLock && sessionLock.secure && !releasing
++
++    onRoninosAsleepCoveredChanged: {
++        if (!roninosAsleepCovered || !SessionService.loginctlAvailable || DMSService.apiVersion < 2)
++            return;
++        log.info("Going to sleep behind the lock screen");
++        DMSService.sendRequest("loginctl.lockerReady", null, response => {
++            if (response.error)
++                log.warn("lockerReady failed while going to sleep:", response.error);
++        });
++    }
++
+     Connections {
+         target: IdleService
+ 

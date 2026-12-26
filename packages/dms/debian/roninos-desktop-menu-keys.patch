@@ -1,0 +1,65 @@
+Description: Esc and the arrow keys work in the desktop's menu
+ On Hyprland the menu never asked for the keyboard, so its keys went to the app behind, or nowhere.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Modules/DesktopContextMenu.qml
++++ b/Modules/DesktopContextMenu.qml
+@@ -37,6 +37,7 @@
+ 
+     layerNamespace: "dms:desktop-context-menu"
+     keyboardNavigable: true
++    ownFocusGrab: true
+     minMenuWidth: stripUnit * (stripCount + 1) + Theme.spacingS * (stripCount + 1)
+ 
+     menuItems: {
+--- a/Widgets/DContextMenu.qml
++++ b/Widgets/DContextMenu.qml
+@@ -25,6 +25,14 @@
+     property real menuPadding: DCommon.Style.spacingXS
+     readonly property real menuRadius: DCommon.Style.cornerRadiusL
+     property bool keyboardNavigable: false
++    // RoninOS: on Hyprland a menu that no launcher or panel opened has nobody to ask for the keyboard: its keys did nothing.
++    property bool ownFocusGrab: false
++    DFocusGrab {
++        id: ownGrab
++        keyboardWindow: root.surface
++        wanted: KeyboardFocus.wantsGrab(root.ownFocusGrab && root.openState && root.surface !== null)
++        onCleared: root.hide()
++    }
+     property var transientSurfaceTracker: null
+     property var targetScreen: null
+     property var targetWindow: null
+@@ -50,7 +58,7 @@
+     readonly property var blurRegion: menuBlur.effectiveRegion
+     KeyboardFocusState {
+         id: keyboardFocusState
+-        active: root.keyboardNavigable && root.renderActive && !PopoutManager.screenshotActive && !CompositorService.useHyprlandFocusGrab
++        active: root.keyboardNavigable && root.renderActive && !PopoutManager.screenshotActive && (!CompositorService.useHyprlandFocusGrab || root.ownFocusGrab)
+         windowItem: root.contextWindow?.contentItem ?? null
+     }
+     readonly property int surfaceKeyboardFocus: keyboardFocusState.focus
+@@ -180,8 +188,10 @@
+             return;
+         openState = false;
+         // The fullscreen window grabs input until renderActive drops; never leave that to an animation that may not run.
+-        if (!closeFade.running)
++        if (!closeFade.running) {
++            ownGrab.releaseBeforeUnmap();
+             renderActive = false;
++        }
+     }
+ 
+     function activate(menuItem) {
+@@ -418,8 +428,10 @@
+                         easing.type: Easing.BezierSpline
+                         easing.bezierCurve: Theme.expressiveCurves.expressiveFastEffects
+                         onRunningChanged: {
+-                            if (!running && !root.openState)
++                            if (!running && !root.openState) {
++                                ownGrab.releaseBeforeUnmap();
+                                 root.renderActive = false;
++                            }
+                         }
+                     }
+                 }
