@@ -16,16 +16,32 @@ override_dh_auto_install:
 	cp -a files/home $(D)/usr/share/roninos/session/
 	install -Dm644 files/past-defaults $(D)/usr/share/roninos/session/past-defaults
 	install -Dm644 files/tmpfiles/roninos-flatpak-exports.conf $(D)/usr/lib/tmpfiles.d/roninos-flatpak-exports.conf
-	mkdir -p $(D)/usr/lib/systemd/user/graphical-session.target.wants
-	ln -s ../dms.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/dms.service
+	# the shell and what goes with it: only in the RoninOS session. KDE and GNOME start graphical-session.target too,
+	# and would get a second panel
+	mkdir -p $(D)/usr/lib/systemd/user/hyprland-session.target.wants
+	ln -s ../dms.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/dms.service
+	install -Dm755 files/hyprland-session $(D)/usr/libexec/roninos/hyprland-session
+	install -Dm644 files/roninos-session-end.service $(D)/usr/lib/systemd/user/roninos-session-end.service
+	ln -s ../roninos-session-end.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-session-end.service
+	for u in dms roninos-snap; do install -Dm644 files/only-in-session.conf $(D)/usr/lib/systemd/user/$$u.service.d/05-roninos-session.conf; done
 	install -Dm755 files/run-app $(D)/usr/lib/roninos/run-app
 	install -Dm644 files/dms-apps.conf $(D)/usr/lib/systemd/user/dms.service.d/10-roninos-apps.conf
 	install -Dm755 files/first-login $(D)/usr/libexec/roninos/first-login
 	install -Dm644 files/roninos-first-login.service $(D)/usr/lib/systemd/user/roninos-first-login.service
-	ln -s ../roninos-first-login.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service
+	ln -s ../roninos-first-login.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-first-login.service
 	install -Dm755 files/early-wallpaper $(D)/usr/libexec/roninos/early-wallpaper
 	install -Dm755 files/leave $(D)/usr/libexec/roninos/leave
 	install -Dm644 files/roninos-power-key.service $(D)/usr/lib/systemd/user/roninos-power-key.service
-	ln -s ../roninos-power-key.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-power-key.service
+	ln -s ../roninos-power-key.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-power-key.service
 	install -Dm644 files/roninos-early-wallpaper.service $(D)/usr/lib/systemd/user/roninos-early-wallpaper.service
-	ln -s ../roninos-early-wallpaper.service $(D)/usr/lib/systemd/user/graphical-session.target.wants/roninos-early-wallpaper.service
+	ln -s ../roninos-early-wallpaper.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-early-wallpaper.service
+	install -Dm755 files/kde-colors $(D)/usr/libexec/roninos/kde-colors
+	install -Dm644 files/plasma-colors.sh $(D)/etc/xdg/plasma-workspace/env/roninos-colors.sh
+	install -Dm755 files/lock-before-sleep $(D)/usr/libexec/roninos/lock-before-sleep
+	install -Dm644 files/roninos-lock-before-sleep.service $(D)/usr/lib/systemd/system/roninos-lock-before-sleep.service
+	mkdir -p $(D)/usr/lib/systemd/system/sleep.target.wants
+	ln -s ../roninos-lock-before-sleep.service $(D)/usr/lib/systemd/system/sleep.target.wants/roninos-lock-before-sleep.service
+
+# nothing of this package is started when it is installed: roninos-lock-before-sleep would lock the screen in the
+# middle of an update. sleep.target brings it in, and postinst has systemd read it.
+override_dh_installsystemd:

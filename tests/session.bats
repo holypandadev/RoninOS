@@ -118,11 +118,89 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   done
 }
 
+# Any desktop starts graphical-session.target: in KDE or GNOME there would be two panels (owner 25 Dec: only in Hyprland).
+@test "nothing of the shell is tied to other desktops' sessions" {
+  [ ! -e "$x/usr/lib/systemd/user/graphical-session.target.wants" ]
+  for u in dms roninos-first-login roninos-early-wallpaper roninos-power-key; do
+    [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/$u.service")" = "../$u.service" ] || { echo "$u"; return 1; }
+  done
+}
+
+# Logged into KDE 3 s after RoninOS's session was cut, systemd had started the panel again and it came up there (25 Dec).
+@test "what belongs to the session goes when its Hyprland goes, and is not started again without it" {
+  p="$x/usr/libexec/roninos/hyprland-session"; r=$(mktemp -d); mkdir -p "$r/bin" "$r/hypr/one"
+  printf '#!/bin/sh\n[ "$2" = show-environment ] && exec cat "%s/env"\necho "$@" >> "%s/log"\n' "$r" "$r" >"$r/bin/systemctl"; chmod +x "$r/bin/systemctl"
+  hs() { XDG_RUNTIME_DIR="$r" PATH="$r/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE="${sig-one}" "$p" "$@"; }
+  printf 'PATH=/bin\nLANG=C\n' >"$r/roninos-environment"
+  printf 'PATH=/bin\nLANG=C\nQT_QPA_PLATFORMTHEME=qt6ct\nHYPRLAND_INSTANCE_SIGNATURE=one\nSSH_AUTH_SOCK=/s\nMINE=$'"'"'a b'"'"'\n' >"$r/env"
+  run hs alive; [ "$status" -eq 1 ]
+  # a Hyprland: both sockets, and what it says is read
+  perl -MIO::Socket::UNIX -e '$d=shift; @s=map { IO::Socket::UNIX->new(Local=>"$d/$_",Listen=>5) } ".socket.sock",".socket2.sock"; $SIG{PIPE}="IGNORE"; $c=$s[1]->accept; for (1..200) { syswrite $c,"x"x4096 } open F,">$d/read"; close F; sleep 60' "$r/hypr/one" 3>&- & h=$!
+  for i in $(seq 50); do [ -S "$r/hypr/one/.socket2.sock" ] && break; sleep .1; done
+  hs alive
+  (sig='' hs alive)
+  run env sig=gone XDG_RUNTIME_DIR="$r" HYPRLAND_INSTANCE_SIGNATURE=gone "$p" alive; [ "$status" -eq 1 ]
+  hs end 3>&- & e=$!
+  for i in $(seq 50); do [ -e "$r/hypr/one/read" ] && break; sleep .1; done
+  [ -e "$r/hypr/one/read" ]
+  [ ! -e "$r/log" ]
+  kill -9 $h; wait $e
+  run hs alive; [ "$status" -eq 1 ]
+  grep -q '^--user --no-block stop hyprland-session.target graphical-session.target dms.service roninos-snap.service' "$r/log"
+  grep -qx -- '--user unset-environment QT_QPA_PLATFORMTHEME HYPRLAND_INSTANCE_SIGNATURE MINE' "$r/log"
+  # Hyprland drops whoever reads its events too slowly, and lives on: nothing is stopped until it is gone
+  rm "$r/log" "$r"/hypr/one/.s* "$r/hypr/one/read"
+  perl -MIO::Socket::UNIX -e '$d=shift; $a=IO::Socket::UNIX->new(Local=>"$d/.socket.sock",Listen=>50); $b=IO::Socket::UNIX->new(Local=>"$d/.socket2.sock",Listen=>5); for (1,2) { $c=$b->accept; close $c } unlink "$d/.socket2.sock"; close $b; open F,">$d/read"; close F; sleep 60' "$r/hypr/one" 3>&- & h=$!
+  for i in $(seq 50); do [ -S "$r/hypr/one/.socket2.sock" ] && break; sleep .1; done
+  hs end 3>&- & e=$!
+  for i in $(seq 50); do [ -e "$r/hypr/one/read" ] && break; sleep .1; done
+  [ -e "$r/hypr/one/read" ]
+  sleep 1.5
+  kill -0 $e
+  [ ! -e "$r/log" ]
+  kill -9 $h; wait $e
+  grep -q 'stop hyprland-session.target' "$r/log"
+  # after a crash start-hyprland starts another one: the session goes on, with the panel back and told about it
+  rm "$r/log" "$r"/hypr/one/.s*; mkdir "$r/hypr/two"
+  printf '#!/bin/sh\nsleep 60\n' >"$r/bin/start-hyprland"; chmod +x "$r/bin/start-hyprland"; "$r/bin/start-hyprland" 3>&- & w=$!
+  sleep .5
+  hs end 3>&- & e=$!
+  sleep 1
+  [ ! -e "$r/log" ]
+  perl -MIO::Socket::UNIX -e '$d=shift; @s=map { IO::Socket::UNIX->new(Local=>"$d/$_",Listen=>50) } ".socket.sock",".socket2.sock"; sleep 60' "$r/hypr/two" 3>&- & h=$!
+  # it answers before it has finished starting: its display is written last
+  sleep 1
+  [ ! -e "$r/log" ]
+  printf '5\n' > "$r/hypr/two/hyprland.lock"; sleep .7
+  [ ! -e "$r/log" ]
+  printf '5\nwayland-7\n' > "$r/hypr/two/hyprland.lock"
+  for i in $(seq 50); do [ "$(wc -l < "$r/log" 2>/dev/null)" = 2 ] && break; sleep .1; done
+  [ "$(cat "$r/log")" = "--user set-environment HYPRLAND_INSTANCE_SIGNATURE=two WAYLAND_DISPLAY=wayland-7
+--user --no-block start dms.service roninos-snap.service roninos-power-key.service" ]
+  sed -i 's/SIGNATURE=one/SIGNATURE=two/' "$r/env"
+  kill -0 $e
+  kill -9 $w $h; wait $e
+  grep -q 'stop hyprland-session.target' "$r/log"
+  sed -i 's/SIGNATURE=two/SIGNATURE=one/' "$r/env"
+  # what the manager had is not known: only Hyprland's own are taken out
+  rm "$r/log" "$r/roninos-environment"; hs end
+  grep -qx -- '--user unset-environment HYPRLAND_INSTANCE_SIGNATURE' "$r/log"
+  # another Hyprland is there already: its session is left alone
+  rm "$r/log"; sed -i 's/SIGNATURE=one/SIGNATURE=two/' "$r/env"; hs end
+  [ ! -e "$r/log" ]
+  for u in dms roninos-snap; do grep -qx 'ExecCondition=/usr/libexec/roninos/hyprland-session alive' "$x/usr/lib/systemd/user/$u.service.d/05-roninos-session.conf"; done
+  [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/roninos-session-end.service")" = ../roninos-session-end.service ]
+  grep -qx 'ExecStart=/usr/libexec/roninos/hyprland-session end' "$x/usr/lib/systemd/user/roninos-session-end.service"
+  ! grep -q '^PartOf' "$x/usr/lib/systemd/user/roninos-session-end.service" || false
+  # noted before Hyprland adds its own
+  awk '/roninos-environment/ { a = NR } /^exec systemd-cat/ { b = NR } END { exit !(a && a < b) }' "$x/usr/bin/roninos-session"
+}
+
 @test "Hyprland starts the session target that starts DMS, with Hatter icons and the Bibata cursor" {
   setup_home
   h="$home/.config/hypr/hyprland.lua"
   grep -q 'systemctl --user start hyprland-session.target' "$h"
-  [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/dms.service")" = ../dms.service ]
+  [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/dms.service")" = ../dms.service ]
   grep -q 'BindsTo=graphical-session.target' "$x/usr/lib/systemd/user/hyprland-session.target"
   grep -rq 'Bibata' "$home/.config/hypr"
   grep -rq 'Hatter' "$home/.config/hypr"
@@ -132,7 +210,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   # VS Code, not listed under one of its names, showed two; Firefox set to use the system's had none
   setup_home
   nobar=$(hyprdump | sed -n 's/^no_bar=//p'); echo "$nobar"
-  for app in quickshell duxlabs zenity 'roninos.*Hub' steam; do
+  for app in quickshell duxlabs zenity roninos-dialog 'roninos.*Hub' steam; do
     grep -q "$app" <<<"$nobar"
   done
   ! grep -qiE 'firefox|chrom|code|discord|spotify|gnome|github' <<<"$nobar" || false
@@ -1066,6 +1144,9 @@ EOL
   hidden="{ class = 'org.gnome.Nautilus', workspace = { name = 'special:minimized' } }"
   f=$(HL_SHOW_ARGS=1 HL_RUN=window.minimize HL_ARG="$w" HL_ARG2=true hyprdump); echo "$f"
   grep -qx 'move special:minimized follow=false' <<<"$f"
+  # Hyprland's question about an app that hung stays in sight
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.minimize HL_ARG="${w/org.gnome.Nautilus/roninos-dialog}" HL_ARG2=true hyprdump); echo "$f"
+  ! grep -q '^move ' <<<"$f" || false
   # the app asks to be shown again, or the dock focuses it: back on the desktop on screen
   for ev in window.minimize window.active; do
     f=$(HL_SHOW_ARGS=1 HL_RUN=$ev HL_ARG="$hidden" HL_ARG2=false hyprdump); echo "$f"
@@ -1294,7 +1375,7 @@ PY
 
 @test "the wallpaper shows while the shell starts, and goes once the shell is up (owner 24 Dec: black after the password)" {
   setup_home
-  [ -L "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-early-wallpaper.service" ]
+  [ -L "$x/usr/lib/systemd/user/hyprland-session.target.wants/roninos-early-wallpaper.service" ]
   dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | grep -qw swaybg
   mkdir "$x/bin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "$OUT"\nexec sleep 30\n' > "$x/bin/swaybg"
@@ -1398,7 +1479,7 @@ PY
 @test "RoninHub opens by itself at the first login after installing, and never again" {
   # owner 2026-12-11: RoninHub is the first app people see, without starting it at every login
   u="$x/usr/lib/systemd/user/roninos-first-login.service"
-  [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-first-login.service")" = ../roninos-first-login.service ]
+  [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/roninos-first-login.service")" = ../roninos-first-login.service ]
   grep -qx 'ExecStart=/usr/libexec/roninos/first-login' "$u"
   f="$x/usr/libexec/roninos/first-login"
   b=$(mktemp -d); printf '#!/bin/sh\necho opened >> "%s/opened"\n' "$b" > "$b/roninhub"; chmod +x "$b/roninhub"
@@ -1621,7 +1702,10 @@ PY
   t="$x/usr/lib/roninos/text-session"
   run env SHELL=/bin/true sh "$t" </dev/null
   [[ $output == *"The desktop could not start"* ]]
-  [[ $output == *"sudo apt install roninos-nvidia"* ]]
+  # as RoninHub installs it: the drivers are tried without what they only recommend
+  grep -qxE ' *sudo apt install --no-install-recommends roninos-nvidia' <<<"$output"
+  grep -qxE ' *sudo apt install --no-install-recommends roninos-nvidia-legacy' <<<"$output"
+  [ "$(grep -c 'apt install' <<<"$output")" = 2 ]
   [[ $output == *"nmtui"* ]]
 }
 
@@ -1791,4 +1875,269 @@ S
   go none /run/user/1000
   [ -e "$T/none/a" ]
   rm -r "$T"
+}
+
+# The PC sleeps only once the lock screen covers the desktop. A fake shell: $T/status-1, -2... are what "lock status"
+# answers in turn (the last one stays), $T/wanted what the setting says; no file, no answer.
+sleeper() {
+  T=$BATS_TEST_TMPDIR; L="${LOCKER:-$BATS_TEST_DIRNAME/../packages/roninos-session/files/lock-before-sleep}"; mkdir -p "$T/bin" "$T/home/.config/dms"
+  echo '{"lockBeforeSuspend": true}' > "$T/home/.config/dms/settings.json"; echo true > "$T/wanted"
+  cat > "$T/bin/setpriv" <<'F'
+#!/bin/bash
+while [ "$1" != env ]; do shift; done; exec "$@"
+F
+  cat > "$T/bin/getent" <<F
+#!/bin/bash
+echo "tester:x:1000:1000::$T/home:/bin/bash"
+F
+  # what it answers was copied from a VM (25 Dec): Debian 13's prints this table whatever --output says
+  FX="${FIXTURES:-$BATS_TEST_DIRNAME/fixtures}"; echo loginctl-desktop > "$T/sessions"
+  cat > "$T/bin/loginctl" <<F
+#!/bin/bash
+row() { awk -v s="\$1" '\$1 == s' "$FX/\$(cat "$T/sessions").txt"; }
+case "\$1 \$4" in
+  "list-sessions "*)
+    if [ "\$2" = --no-legend ]; then sed '1d;/^\$/,\$d' "$FX/\$(cat "$T/sessions").txt"; else cat "$FX/\$(cat "$T/sessions").txt"; fi ;;
+  "show-session Class") row "\$2" | grep -oE 'manager-early|manager|greeter|user' | tail -n 1 ;;
+  "show-session "*)
+    f="$T/\$(tr A-Z a-z <<<"\$4")"
+    if [ -e "\$f" ]; then cat "\$f"; else sed -n "s/^\$4=//p" "$FX/loginctl-session.txt"; fi ;;
+  *) echo "loginctl \$*" >> "$T/asked" ;;
+esac
+F
+  printf '#!/bin/sh\n[ -e "%s/hyprland" ]\n' "$T" > "$T/bin/pgrep"
+  cat > "$T/bin/systemd-run" <<F
+#!/bin/bash
+echo "systemd-run \$*" >> "$T/asked"
+F
+  cat > "$T/bin/dms" <<F
+#!/bin/bash
+case "\$3 \$4" in
+  "lock status") n=\$((\$(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo \$n > "$T/n"
+    while [ \$n -gt 1 ] && [ ! -e "$T/status-\$n" ]; do n=\$((n - 1)); done; cat "$T/status-\$n" 2>/dev/null || exit 1 ;;
+  "settings get") cat "$T/wanted" 2>/dev/null || exit 1 ;;
+  "lock lock") echo "lock" >> "$T/asked" ;;
+esac
+F
+  chmod +x "$T"/bin/*; : > "$T/asked"
+}
+state() { # state <n> <key=true>...: everything else is false
+  local n=$1; shift; printf '%s\n' "$@" | jq -Rn '{shouldLock:false,releasing:false,sessionLockSecure:false,pendingLock:false,customLocker:false,customLockerSpawned:false} + ([inputs | select(. != "") | {(.): true}] | add // {})' > "$T/status-$n"
+}
+sleeps() { SECONDS=0; run env PATH="$T/bin:$PATH" RONINOS_LOCK_LIMIT="${LIMIT:-10}" bash "$L" "$@"; }
+asked() { grep -c "^$1" "$T/asked" || true; }
+
+@test "sleeping waits for the lock screen, and asks for it when nobody has" {
+  sleeper; state 1; state 2 shouldLock; state 3 shouldLock; state 4 shouldLock sessionLockSecure
+  sleeps
+  [ "$status" -eq 0 ]
+  [ "$output" = "the desktop of user 1000 (session c2)" ]
+  [ "$(cat "$T/n")" -eq 4 ]
+  [ "$(asked lock)" -eq 1 ]
+}
+
+@test "sleeping waits for a shell that is still loading, and a desktop that has only just begun" {
+  sleeper; printf '' > "$T/status-1"; printf '' > "$T/status-2"; state 3; state 4 shouldLock sessionLockSecure
+  sleeps
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/n")" -eq 4 ]
+  [ "$(asked lock)" -eq 1 ]
+}
+
+@test "a lock screen that is being opened is not a covered desktop" {
+  sleeper; state 1 shouldLock sessionLockSecure releasing; state 2 shouldLock sessionLockSecure
+  sleeps
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/n")" -eq 2 ]
+  [ "$(asked lock)" -eq 1 ]
+}
+
+@test "with Lock before suspend off nothing is locked, also when only the file can say it (the USB stick)" {
+  sleeper; state 1; echo false > "$T/wanted"
+  sleeps
+  [ "$(asked .)" -eq 0 ]
+  rm "$T/wanted"; echo '{"lockBeforeSuspend": false}' > "$T/home/.config/dms/settings.json"
+  sleeps
+  [ "$(asked .)" -eq 0 ]
+  rm "$T"/status-*
+  sleeps
+  [ "$status" -eq 0 ]
+  [ "$(asked .)" -eq 0 ]
+  [ "$SECONDS" -lt 5 ]
+}
+
+@test "the person's own locker is started, and counts once it runs" {
+  sleeper; state 1 customLocker; state 2 customLocker customLockerSpawned
+  sleeps
+  [ "$(cat "$T/n")" -eq 2 ]
+  [ "$(asked lock)" -eq 1 ]
+}
+
+@test "a desktop on another console is asked to lock and does not hold up sleeping" {
+  sleeper; state 1; echo no > "$T/active"
+  sleeps
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/n")" -eq 1 ]
+  [ "$(asked lock)" -eq 1 ]
+  state 1 pendingLock; : > "$T/asked"
+  sleeps
+  [ "$(asked lock)" -eq 0 ]
+}
+
+@test "a shell that never answers lets the PC sleep in the end, and is asked again on waking" {
+  sleeper; LIMIT=1 sleeps
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"did not come in 1 seconds"* ]]
+  [ "$(asked 'loginctl lock-session c2')" -eq 1 ]
+  grep -q '^systemd-run .*--setenv=RONINOS_LOCK_TRIES=600 .*lock-before-sleep c2$' "$T/asked"
+  # on waking it goes on asking, whatever the clock says, and ends when the desktop is covered
+  state 1; state 2 shouldLock sessionLockSecure; rm -f "$T/n"; : > "$T/asked"
+  export RONINOS_LOCK_TRIES=600; LIMIT=0 sleeps c2
+  [ "$status" -eq 0 ]
+  [ "$(asked lock)" -eq 1 ]
+  [ "$(asked systemd-run)" -eq 0 ]
+}
+
+@test "a text console, a session without a screen and another desktop are not waited for" {
+  sleeper; echo tty > "$T/type"
+  sleeps
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/n" ]
+  echo wayland > "$T/type"; echo > "$T/seat"
+  sleeps
+  [ ! -e "$T/n" ]
+  echo gnome > "$T/desktop"; echo seat0 > "$T/seat"
+  sleeps
+  [ ! -e "$T/n" ]
+  echo loginctl-login > "$T/sessions"; rm "$T/desktop"
+  sleeps
+  [ ! -e "$T/n" ]
+  [ -z "$output" ]
+  echo loginctl-desktop > "$T/sessions"
+  # ...but ours is, before Hyprland runs too, and a Hyprland started under another name
+  state 1 shouldLock sessionLockSecure; echo roninos > "$T/desktop"
+  sleeps
+  [ -e "$T/n" ]
+  rm "$T/n"; echo > "$T/desktop"; touch "$T/hyprland"
+  sleeps
+  [ -e "$T/n" ]
+}
+
+@test "sleep.target brings the lock in, before the 580 driver leaves the screen; installing the package does not start it" {
+  d=$(echo "$DEBS"/roninos-session_*.deb); u="$BATS_TEST_TMPDIR/u"; dpkg-deb -x "$d" "$u"; dpkg-deb -e "$d" "$BATS_TEST_TMPDIR/c"
+  s="$u/usr/lib/systemd/system"
+  [ "$(readlink "$s/sleep.target.wants/roninos-lock-before-sleep.service")" = ../roninos-lock-before-sleep.service ]
+  [ -x "$u/usr/libexec/roninos/lock-before-sleep" ]
+  before=$(sed -n 's/^Before=//p' "$s/roninos-lock-before-sleep.service")
+  for x in sleep.target nvidia-suspend.service nvidia-hibernate.service nvidia-suspend-then-hibernate.service; do grep -qw -- "$x" <<<"$before"; done
+  # it gives up by itself well before systemd stops it
+  [ "$(sed -n 's/^TimeoutStartSec=//p' "$s/roninos-lock-before-sleep.service")" -gt "$(sed -n 's/^LIMIT=.*:-\([0-9]*\)}.*/\1/p' "$u/usr/libexec/roninos/lock-before-sleep")" ]
+  # installed on a running system it is known at once and not started: that is all systemd is asked, and nothing in a build
+  mkdir "$BATS_TEST_TMPDIR/b" "$BATS_TEST_TMPDIR/r"; printf '#!/bin/sh\necho "$*" >> "%s"\n' "$BATS_TEST_TMPDIR/asked" > "$BATS_TEST_TMPDIR/b/systemctl"; chmod 755 "$BATS_TEST_TMPDIR/b/systemctl"
+  install_it() { PATH="$BATS_TEST_TMPDIR/b:$PATH" DPKG_ROOT="$BATS_TEST_TMPDIR/r" "$BATS_TEST_TMPDIR/c/postinst" configure; }
+  install_it
+  [ ! -e "$BATS_TEST_TMPDIR/asked" ]
+  mkdir -p "$BATS_TEST_TMPDIR/r/run/systemd/system"
+  install_it
+  [ "$(cat "$BATS_TEST_TMPDIR/asked")" = daemon-reload ]
+}
+
+@test "KDE apps get the shell's colours: the scheme's groups go into kdeglobals, the person's own are left" {
+  t="$BATS_TEST_TMPDIR"; k="$t/config/kdeglobals"; s="$t/data/color-schemes/DankMatugen.colors"
+  run_it() { HOME="$t" XDG_CONFIG_HOME="$t/config" XDG_DATA_HOME="$t/data" XDG_STATE_HOME="$t/state" "$x/usr/libexec/roninos/kde-colors"; }
+  scheme() { mkdir -p "$(dirname "$s")"; printf '[General]\nName=Dank\n\n[Colors:Button]\nForegroundNormal=%s\n\n[Colors:Header][Inactive]\nForegroundNormal=%s\n' "$1" "$1" > "$s"; }
+  run_it   # no scheme yet: nothing is written
+  [ ! -e "$k" ]
+  scheme 230,230,230; run_it
+  [ "$(grep -c 'ForegroundNormal=230,230,230' "$k")" = 2 ]
+  # the scheme's own name does not go in
+  run grep -c 'Name=Dank' "$k"
+  [ "$output" = 0 ]
+  # the person's other settings stay, in a linked file too, and the colours follow the shell's
+  mkdir "$t/dots"; printf '[KDE]\nSingleClick=true\n' > "$t/dots/kdeglobals"; ln -sf "$t/dots/kdeglobals" "$k"; run_it
+  [ -L "$k" ]
+  scheme 20,20,20; run_it
+  grep -qx 'SingleClick=true' "$k"
+  [ "$(grep -c 'ForegroundNormal=20,20,20' "$k")" = 2 ]
+  run grep -c 230 "$k"
+  [ "$output" = 0 ]
+  # cut right after the file, or right before it: the next colours still go in
+  mkdir "$t/bin"
+  for cut in after before; do
+    printf '#!/bin/sh\ncase "$2" in */kdeglobals) [ %s = before ] || /bin/mv "$@"; kill -9 $PPID;; *) exec /bin/mv "$@";; esac\n' "$cut" > "$t/bin/mv"; chmod 755 "$t/bin/mv"
+    scheme "9,9,$([ "$cut" = after ] && echo 1 || echo 2)"; PATH="$t/bin:$PATH" run_it || true
+    scheme 30,30,30; run_it
+    [ "$(grep -c 'ForegroundNormal=30,30,30' "$k")" = 2 ]
+    rm -f "$t/dots"/kdeglobals.*
+  done
+  # KDE writing the same values in another order changes nothing
+  printf '[Colors:Header][Inactive]\nForegroundNormal=30,30,30\n[Colors:Button]\nForegroundNormal=30,30,30\n[KDE]\nSingleClick=true\n' > "$k"
+  scheme 40,40,40
+  # a login does it too, for an account whose colours were made before this
+  HOME="$t" XDG_CONFIG_HOME="$t/config" XDG_DATA_HOME="$t/data" XDG_STATE_HOME="$t/state" RONINOS_KDE_COLORS="$x/usr/libexec/roninos/kde-colors" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "$x/usr/bin/roninos-session-setup"
+  [ "$(grep -c 'ForegroundNormal=40,40,40' "$k")" = 2 ]
+  # colours the person chose are theirs
+  sed -i 's/40,40,40/1,2,3/' "$k"; scheme 50,50,50; run_it
+  [ "$(grep -c 'ForegroundNormal=1,2,3' "$k")" = 2 ]
+  # so is a scheme chosen in an app's own menu
+  rm -f "$k"; printf '[UiSettings]\nColorScheme=BreezeLight\n' > "$k"; cp "$k" "$t/was"; run_it
+  cmp "$k" "$t/was"
+  # nothing half-written is left beside it
+  [ "$(ls -A "$t/config" "$t/dots" | grep -c 'kdeglobals\.')" = 0 ]
+  # apps that are open are told once the new colours are in the file; without a session bus it is no failure
+  mkdir "$t/say"; printf '#!/bin/sh\n{ grep -c 60,60,60 "%s"; printf "%%s\\n" "$@"; } > "%s"\nexit 1\n' "$k" "$t/said" > "$t/say/gdbus"; chmod 755 "$t/say/gdbus"
+  rm "$k"; scheme 60,60,60; PATH="$t/say:$PATH" run_it
+  [ "$(head -n 1 "$t/said")" = 2 ]
+  grep -qx '/kdeglobals' "$t/said"
+  grep -qx 'org.kde.kconfig.notify.ConfigChanged' "$t/said"
+}
+
+# With a light scheme chosen in Plasma, KCalc's keys had dark text on dark buttons back in RoninOS: the window's
+# colours are the shell's there, whatever Plasma has.
+@test "a colour scheme chosen in Plasma is Plasma's: RoninOS's session uses the shell's, and Plasma gets it back" {
+  t="$BATS_TEST_TMPDIR"; k="$t/config/kdeglobals"; s="$t/data/color-schemes/DankMatugen.colors"; e="$x/etc/xdg/plasma-workspace/env/roninos-colors.sh"
+  run_it() { HOME="$t" XDG_CONFIG_HOME="$t/config" XDG_DATA_HOME="$t/data" XDG_STATE_HOME="$t/state" "$x/usr/libexec/roninos/kde-colors" "$@"; }
+  scheme() { mkdir -p "$(dirname "$s")"; printf '[Colors:Button]\nForegroundNormal=%s\n\n[Colors:Window]\nForegroundNormal=%s\n' "$1" "$1" > "$s"; }
+  values() { awk '/^\[/ { g = $0; next } NF { print g $0 }' "$1" | sort; }
+  mkdir -p "$t/config"; scheme 230,230,230; run_it
+  # chosen in Plasma: its name and its colours
+  printf '[General]\nColorScheme=BreezeLight\nfont=Noto\n\n[Colors:Button]\nForegroundNormal=35,38,41\n\n[Colors:View]\nForegroundNormal=35,38,41\n\n[KDE]\nSingleClick=true\n' > "$k"; cp "$k" "$t/plasma"
+  run_it
+  cat "$k"
+  [ "$(grep -c 'ForegroundNormal=230,230,230' "$k")" = 2 ]
+  ! grep -qE '35,38,41|ColorScheme=' "$k" || false
+  grep -qx 'font=Noto' "$k"
+  grep -qx 'SingleClick=true' "$k"
+  # the shell's colours keep changing meanwhile
+  scheme 20,20,20; run_it
+  [ "$(grep -c 'ForegroundNormal=20,20,20' "$k")" = 2 ]
+  # Plasma starts: everything is as it was left there, and once only
+  run_it plasma
+  [ "$(values "$k")" = "$(values "$t/plasma")" ]
+  cp "$k" "$t/was"; run_it plasma; cmp "$k" "$t/was"
+  # another one chosen there, and back again; with no [General] left in the file either
+  sed -i 's/BreezeLight/OceanLight/; s/35,38,41/1,1,1/; /^font=/d' "$k"; cp "$k" "$t/plasma"; run_it
+  ! grep -qE '1,1,1|ColorScheme=' "$k" || false
+  sed -i '/^\[General\]$/d' "$k"; run_it plasma
+  [ "$(values "$k")" = "$(values "$t/plasma")" ]
+  # one chosen since then in RoninOS, from KDE's settings, is the newest: the older does not come back over it
+  run_it; printf '[General]\nColorScheme=Newer\n' > "$k"; cp "$k" "$t/was"; run_it plasma
+  cmp "$k" "$t/was"
+  # a global theme of Plasma's leaves its colours without a scheme's name; Plasma has started here (kdedefaults)
+  mkdir "$t/config/kdedefaults"; rm -rf "$t/state"; printf '[KDE]\nSingleClick=true\n[Colors:Button]\nForegroundNormal=35,38,41\n' > "$k"; cp "$k" "$t/plasma"; run_it
+  ! grep -q '35,38,41' "$k" || false
+  grep -q '20,20,20' "$k"
+  run_it plasma
+  [ "$(values "$k")" = "$(values "$t/plasma")" ]
+  # the shell's own scheme named there meanwhile: one name is left, Plasma's
+  printf '[General]\nColorScheme=BreezeLight\n[Colors:Button]\nForegroundNormal=35,38,41\n' > "$k"; cp "$k" "$t/plasma"; run_it
+  sed -i '1i [General]\nColorScheme=DankMatugenDark' "$k"; run_it plasma
+  [ "$(values "$k")" = "$(values "$t/plasma")" ]
+  # nothing chosen in Plasma: nothing to give back
+  rm -rf "$k" "$t/state"; run_it; cp "$k" "$t/was"; run_it plasma; cmp "$k" "$t/was"
+  # Plasma sources it in its own shell before anything reads the colours: it can't stop it or change it
+  [ -f "$e" ]
+  sh -n "$e"
+  [ "$(sh -c 'set +e; . "$1"; case $- in *e*) echo changed;; esac; echo alive' sh "$e")" = alive ]
+  grep -q '/usr/libexec/roninos/kde-colors plasma' "$e"
 }

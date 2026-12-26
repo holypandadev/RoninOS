@@ -1,0 +1,72 @@
+#!/bin/bash
+# lock-before-sleep: the PC does not sleep until the lock screen covers the desktop (roninos-lock-before-sleep.service).
+# The shell locks by itself, but it only learns that it has to once it has loaded, and the system waits 5 seconds for
+# it at most: asleep just after logging in, the PC woke with the desktop open to anyone (25 Dec).
+# Someone who turned "Lock before suspend" off is not locked: on the USB stick nobody knows the password.
+set -u
+TRIES=${RONINOS_LOCK_TRIES:-0}    # after waking: how often it is asked, as the clock jumps while the PC sleeps
+LIMIT=${RONINOS_LOCK_LIMIT:-20}   # seconds: a shell that never answers must not keep a closed laptop awake in a bag
+RUN=${RONINOS_LOCK_RUN:-/run/user}
+
+as() { local u=$1; shift; setpriv --reuid "$u" --regid "$(id -g "$u")" --init-groups --reset-env env "XDG_RUNTIME_DIR=$RUN/$u" "$@"; }
+ask() { local u=$1; shift; as "$u" timeout 2 dms ipc call "$@" 2>/dev/null; }
+
+# What the person chose: the shell says it, and while it is loading or silent, their file.
+unwanted() {
+  local u=$1 wanted
+  wanted=$(ask "$u" settings get lockBeforeSuspend)
+  case $wanted in
+    true) return 1 ;;
+    false) return 0 ;;
+  esac
+  [ "$(as "$u" jq -r '.lockBeforeSuspend' "$(getent passwd "$u" | cut -d: -f6)/.config/dms/settings.json" 2>/dev/null)" = false ]
+}
+
+# 0: covered, or not to be locked. 1: not yet.
+covered() {
+  local id=$1 u=$2 status
+  status=$(ask "$u" lock status)
+  if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$status"; then
+    unwanted "$u"
+    return
+  fi
+  # covered, and not being opened just now; or the person's own locker, once it runs
+  jq -e '(.sessionLockSecure and (.releasing | not)) or .customLockerSpawned' >/dev/null <<<"$status" && return 0
+  unwanted "$u" && return 0
+  jq -e '(.shouldLock or .pendingLock) and (.releasing | not)' >/dev/null <<<"$status" || ask "$u" lock lock >/dev/null
+  # on another console the lock screen cannot come before the person is back there: it is asked for, and that is all
+  [ "$(loginctl show-session "$id" -P Active)" = no ]
+}
+
+one() {
+  local id=$1 u=$2 end=$((SECONDS + LIMIT)) n=0
+  until covered "$id" "$u"; do
+    if [ "$TRIES" -gt 0 ]; then
+      n=$((n + 1)); [ "$n" -lt "$TRIES" ] || return
+    elif [ "$SECONDS" -ge "$end" ]; then
+      echo "the lock screen of user $u did not come in $LIMIT seconds: sleeping without it, and asking again on waking" >&2
+      loginctl lock-session "$id"
+      systemd-run --quiet --collect --no-block --unit="roninos-lock-late-$id" --setenv=RONINOS_LOCK_TRIES=600 "$0" "$id"
+      return
+    fi
+    sleep 0.1
+  done
+}
+
+if [ $# -gt 0 ]; then
+  one "$1" "$(loginctl show-session "$1" -P User)"
+  exit 0
+fi
+# Every desktop with a screen that someone is in, also one whose Hyprland has not started yet: its session has our name
+# from the start. Not the login screen, a text console, or a desktop that is not ours and has no lock screen to wait for.
+for id in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
+  [ "$(loginctl show-session "$id" -P Class)" = user ] || continue
+  [ -n "$(loginctl show-session "$id" -P Seat)" ] || continue
+  u=$(loginctl show-session "$id" -P User)
+  [ "$(loginctl show-session "$id" -P Type)" != tty ] || continue
+  [ "$(loginctl show-session "$id" -P Desktop)" = roninos ] || pgrep -u "$u" -x Hyprland >/dev/null || continue
+  echo "the desktop of user $u (session $id)"
+  one "$id" "$u" &
+done
+wait
+exit 0
