@@ -48,6 +48,7 @@ Item {
                 enabled: root.idle && Hub.selectedUpdateCount > 0
                 onClicked: Hub.updateSelected()
             }
+            StopWaiting { objectName: "updatesCancel"; job: "system"; what: "updating RoninOS" }
         }
         Rectangle {
             objectName: "restartBanner"

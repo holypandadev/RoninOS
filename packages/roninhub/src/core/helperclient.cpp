@@ -63,7 +63,21 @@ Job *HelperClient::call(const QString &method, const QVariantList &args, IfBusy 
         job->finish(false, QStringLiteral("RoninHub's helper isn't available. Restart your computer and try again."));
         return job;
     }
-    ask(job, method, args, ifBusy == IfBusy::Wait ? QDateTime::currentMSecsSinceEpoch() + m_longestWait : 0);
+    if (ifBusy == IfBusy::Refuse) {
+        ask(job, method, args, 0);
+        return job;
+    }
+    // the helper asks for the password before it says that it is busy: look first, or it would be asked for twice
+    const qint64 waitUntil = QDateTime::currentMSecsSinceEpoch() + m_longestWait;
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(QDBusMessage::createMethodCall(service, path, iface, QStringLiteral("Busy"))), job);
+    connect(watcher, &QDBusPendingCallWatcher::finished, job, [=, this](QDBusPendingCallWatcher *w) {
+        const QDBusPendingReply<bool> busy = *w;
+        w->deleteLater();
+        if (!busy.isError() && busy.value())
+            waitForTurn(job, method, args, waitUntil, nullptr);
+        else
+            ask(job, method, args, waitUntil);
+    });
     return job;
 }
 

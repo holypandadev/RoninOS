@@ -402,6 +402,8 @@ void Extras::installPlugin(const QString &id)
         const QString name = plugin(id).value(QStringLiteral("name")).toString();
         setWorking({});
         rebuild();
+        if (m_packages.cancelled && m_packages.cancelled())
+            return;
         emit failed(QStringLiteral("%1 wasn't installed, because a program it needs couldn't be.").arg(name));
     });
 }

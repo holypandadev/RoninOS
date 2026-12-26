@@ -145,11 +145,21 @@ Item {
                 }
                 PillButton {
                     objectName: "sourceRemove"
+                    visible: !sourceStop.visible
                     small: true; kind: "ghost"; text: "Remove"
                     anchors.right: parent.right
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Hub.removeSource(modelData.file)
+                }
+                StopWaiting {
+                    id: sourceStop
+                    objectName: "sourceCancel"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    job: "source:" + modelData.file
+                    what: "removing " + modelData.name
                 }
             }
         }
@@ -201,10 +211,18 @@ Item {
                     Item {
                         width: 160; height: 34
                         anchors.verticalCenter: parent.verticalCenter
+                        StopWaiting {
+                            id: libraryStop
+                            objectName: "libraryCancel_" + appId
+                            anchors.right: parent.right
+                            job: libraryRow.appId
+                            what: "removing " + libraryRow.name
+                        }
                         Text {
                             textFormat: Text.PlainText
                             visible: status !== ""
-                            anchors.right: parent.right
+                            anchors.right: libraryStop.visible ? libraryStop.left : parent.right
+                            anchors.rightMargin: libraryStop.visible ? 12 : 0
                             anchors.verticalCenter: parent.verticalCenter
                             text: status === "waiting" ? "Waiting" : "Removing · " + percent + "%"
                             color: Theme.accentText; font.family: Theme.font; font.pixelSize: 13

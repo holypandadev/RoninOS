@@ -66,11 +66,23 @@ Flickable {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    ProgressPill {
-                        objectName: "fileProgress"
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 8
                         visible: root.busy
-                        percent: info.percent || 0
-                        text: info.status === "waiting" ? "Waiting..." : (info.kind === "appimage" ? "Adding" : "Installing") + " · " + (info.percent || 0) + "%"
+                        ProgressPill {
+                            objectName: "fileProgress"
+                            width: fileStop.visible ? 220 - parent.spacing - fileStop.width : 220
+                            percent: info.percent || 0
+                            text: info.status === "waiting" ? "Waiting..." : (info.kind === "appimage" ? "Adding" : "Installing") + " · " + (info.percent || 0) + "%"
+                        }
+                        StopWaiting {
+                            id: fileStop
+                            objectName: "fileCancel"
+                            height: 40   // the bar's
+                            job: info.job || ""
+                            what: "installing " + (info.name || "")
+                        }
                     }
                     PillButton {
                         objectName: "fileInstallButton"
