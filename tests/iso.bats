@@ -322,6 +322,11 @@ undecided() { # <dpkg status>
   [ "$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' <<<"$none$other" | awk '{ if (length > n) n = length } END { print n }')" -le 80 ]
 }
 
+@test "the icons are drawn by the Qt SVG that does not paint a clipPath (26 Dec: black squares)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/qlist" >/dev/null 2>&1
+  grep -qE "^libqt6svg6(:amd64)?[[:space:]].*\+roninos13\+" "$W/qlist" || { grep qt6svg "$W/qlist"; false; }
+}
+
 @test "the splash is the one that lets the console set a new graphics card's mode, in the initrd and in the system (owner 23 Dec: no signal)" {
   # plymouthd starts in the initrd: Debian's there would take the card first even with ours in the system
   xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" -extract /live/filesystem.packages "$W/plist" >/dev/null 2>&1

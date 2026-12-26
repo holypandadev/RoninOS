@@ -1,0 +1,21 @@
+A clipPath outside <defs> is not painted.
+
+Qt SVG does not know <clipPath>: it skips the element but reads its children as if they were
+drawings, so the clipping region is filled in black over the icon. Icons of GNOME's own style have
+it (Adwaita's trash, printer and headphones, the image viewer Loupe). Its children are now read
+like those of <defs>, which are never painted. The clipping itself is still not done.
+Seen the same in 6.8.2 (Debian 13) and 6.11.2 (sid).
+
+--- a/src/svg/qsvghandler.cpp
++++ b/src/svg/qsvghandler.cpp
+@@ -4288,6 +4288,10 @@
+ 
+     QStringView ref = QStringView{name}.mid(1, name.size() - 1);
+     switch (name.at(0).unicode()) {
++    case 'c':
++        // Not supported, but its children are a clipping region, not a drawing: read, never painted
++        if (ref == QLatin1String("lipPath")) return createDefsNode;
++        break;
+     case 'd':
+         if (ref == QLatin1String("efs")) return createDefsNode;
+         break;
