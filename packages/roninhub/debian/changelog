@@ -28,7 +28,7 @@ roninhub (0.1.35) trixie; urgency=medium
   * An app with an add-on (VLC and its plugins) is removed without a false
     "Couldn't remove", and what it leaves is cleared as with any other.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 20:47:24 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 20:57:39 -0400
 
 roninhub (0.1.34) trixie; urgency=medium
 

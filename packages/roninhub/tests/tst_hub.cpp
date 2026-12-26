@@ -734,7 +734,7 @@ private slots:
         const QList<std::pair<QString, std::function<void()>>> all{
             {"org.blender.Blender", [this] { hub->remove("org.blender.Blender", "deb"); }},
             {"driver:0", [this] { hub->installDriver(0); }},
-            {"system", [this] { hub->updateAll(); }},
+            {"system", [this] { hub->updateAll(); finish(fp->jobs.last()); }},   // the runtimes go first
             {"source:/etc/apt/sources.list.d/a.list", [this] { hub->removeSource("/etc/apt/sources.list.d/a.list"); }}};
         for (const auto &[key, start] : all) {
             const auto before = debs->calls.size();

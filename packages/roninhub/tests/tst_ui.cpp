@@ -301,7 +301,7 @@ private slots:
             QVERIFY2(at.width() > 40 && at.left() >= 0 && at.right() <= window->width(), qPrintable(button));
             QVERIFY(click(button));
             QTRY_VERIFY2(!shown(find(button)), qPrintable(button));
-            QVERIFY(!hub->busy());
+            QTRY_VERIFY(!hub->busy());
         };
         showApp("org.blender.Blender");
         hub->remove("org.blender.Blender", "deb");
@@ -325,6 +325,8 @@ private slots:
         window->setProperty("page", QStringLiteral("updates"));
         QTRY_VERIFY(find("updatesCancel"));
         QVERIFY(click("updateButton"));
+        if (!fp->jobs.isEmpty() && !fp->jobs.last()->isFinished())
+            fp->jobs.last()->finish(true, {});   // the runtimes go first
         check("updatesCancel", "Cancel updating RoninOS");
         FileInfo steam;
         steam.kind = FileKind::Deb;
