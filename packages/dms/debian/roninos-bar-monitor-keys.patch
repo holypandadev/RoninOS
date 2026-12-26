@@ -1,0 +1,25 @@
+Description: the System Monitor opened from the bar gets the keys
+ The search or the open row asked for the focus as the popout opened, and the
+ popout's frame then took it: with the window not yet active no item is the
+ active one, so it saw nobody inside with it. No key reached the search, the
+ list or its menu; only Esc worked.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Modules/ProcessList/ProcessListPopout.qml
++++ b/Modules/ProcessList/ProcessListPopout.qml
+@@ -93,7 +93,14 @@
+                     if (item === processListContent)
+                         return;
+                 }
++                // RoninOS: until the window has the keyboard no item is the active one, and taking the focus here took
++                // it from the view: no key reached the search nor the list. The view gets it back; with no row to
++                // take it, it stays here.
+                 forceActiveFocus();
++                if (styleLoader.item?.focusSearch)
++                    styleLoader.item.focusSearch();
++                else
++                    focusOverview();
+             }
+ 
+             function focusOverview() {

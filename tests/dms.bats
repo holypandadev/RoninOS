@@ -434,6 +434,32 @@ JS
   [ "$status" -eq 1 ]
 }
 
+@test "a PC that goes to sleep while the shell starts is locked by it at once, not after the 30 s the system waits" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/sleep-lock-test.js" "$x/usr/share/quickshell/dms/Services/SessionService.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'going to sleep: loginctl.lock' 'already locked: nothing' 'not to be locked: nothing' 'waking up: nothing' \
+    'the setting comes while it goes to sleep: loginctl.lock' 'the setting turned on in use: nothing')" ]
+}
+
+@test "a PC that goes to sleep again while still locked does not stay awake for 30 s" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/sleep-ready-test.js" "$x/usr/share/quickshell/dms/Modules/Lock/Lock.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'covered: loginctl.lockerReady' 'waking up: nothing' 'not covered yet: nothing' 'being opened: nothing' 'open: nothing')" ]
+}
+
+@test "the colours made for KDE apps are handed to them, and only the scheme in use" {
+  python3 - "$x/usr/share/quickshell/dms/matugen/configs/kcolorscheme.toml" <<'PY'
+import sys, tomllib
+t = tomllib.load(open(sys.argv[1], "rb"))["templates"]
+assert "/usr/libexec/roninos/kde-colors" in t["dmskcolorscheme"]["post_hook"], t
+assert [n for n in t if "post_hook" in t[n]] == ["dmskcolorscheme"], t
+PY
+}
+
 @test "a notice keeps its text, colour and buttons until it is gone, and the next one is whole" {
   # its text went first and an icon alone was left for a moment (24 Dec)
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
@@ -447,4 +473,21 @@ JS
   grep -qx 'same category after it left: true|Failed again|2|||w|false' <<<"$output"
   # what keeps its surface while it fades is on before what kept it goes off, or it blinks
   grep -A4 'frozenWidth = toast.width;' "$x/usr/share/quickshell/dms/Modules/Toast.qml" | grep -v // | tr -d ' \n' | grep -qF 'frozenWidth=toast.width;closeTimer.restart();shouldBeVisible=false;'
+}
+
+@test "the menus of the desktop, the System Monitor and the Notepad get the keys" {
+  q="$x/usr/share/quickshell/dms"
+  # each patch in the file it is for: the desktop's own grab, the other two drawn inside their window
+  grep -q 'ownFocusGrab: true' "$q/Modules/DesktopContextMenu.qml"
+  grep -q 'inlineHost: targetWindow?.contentItem ?? null' "$q/Modules/ProcessList/ProcessContextMenu.qml"
+  grep -q 'inlineHost: targetWindow?.contentItem ?? null' "$q/Modules/Notepad/NotepadTextEditor.qml"
+  # inside its window nothing is blurred behind it, so it is opaque
+  grep -q 'color: root.inlineHost ? Theme.withAlpha(Theme.cardSurface, 1) : Theme.readableSurfaceHigh' "$q/Widgets/DContextMenu.qml"
+}
+
+# its frame asked who had the focus before the window had the keyboard, saw nobody, and kept it (26 Dec)
+@test "the System Monitor opened from the bar gives the focus to its search or its open row" {
+  f="$x/usr/share/quickshell/dms/Modules/ProcessList/ProcessListPopout.qml"
+  got=$(awk '/function focusInitial\(\)/{f=1} f&&/forceActiveFocus\(\);|focusSearch\(\);|focusOverview\(\);/{print $1} f&&/function focusOverview\(\)/{exit}' "$f" | xargs); echo "$got"
+  [ "$got" = "forceActiveFocus(); styleLoader.item.focusSearch(); focusOverview();" ]
 }
