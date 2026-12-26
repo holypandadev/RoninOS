@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QSaveFile>
 #include <QUrl>
 
@@ -160,7 +161,8 @@ void DesktopSettings::setMode(const QString &mode)
 {
     if (mode != QLatin1String("light") && mode != QLatin1String("dark"))
         return;
-    if (m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), mode}) != 0) {
+    const bool shellDidIt = m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), mode}) == 0;
+    if (!shellDidIt) {
         std::optional<QJsonObject> file = readJsonObjectToChange(sessionPath());
         if (!file) {
             emit failed(QStringLiteral("Your desktop settings file can't be read, so it was left as it is."));
@@ -175,14 +177,24 @@ void DesktopSettings::setMode(const QString &mode)
     }
     m_mode = mode;
     m_switching.start();
-    // GTK apps follow too, whatever the shell did with them (a safety net: the owner's PC stayed dark)
-    const bool light = mode == QLatin1String("light");
-    const QString iface = QStringLiteral("org.gnome.desktop.interface");
-    m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("gtk-theme"),
-                                             light ? QStringLiteral("adw-gtk3") : QStringLiteral("adw-gtk3-dark")});
-    m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("color-scheme"),
-                                             light ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
+    if (!shellDidIt)
+        setGtkMode();
     emit changed();
+}
+
+// What the shell does for GTK apps, when it isn't there to do it. A theme chosen by hand stays.
+void DesktopSettings::setGtkMode()
+{
+    const QString iface = QStringLiteral("org.gnome.desktop.interface");
+    m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("color-scheme"),
+                                             m_mode == QLatin1String("light") ? QStringLiteral("default") : QStringLiteral("prefer-dark")});
+    m_cmd->ask(QStringLiteral("gsettings"), {QStringLiteral("get"), iface, QStringLiteral("gtk-theme")}, 5000,
+               [self = QPointer(this), iface](int, const QString &out) {
+        const QString theme = out.trimmed();
+        if (self && (theme == QLatin1String("'adw-gtk3'") || theme == QLatin1String("'adw-gtk3-dark'")))
+            self->m_cmd->start(QStringLiteral("gsettings"), {QStringLiteral("set"), iface, QStringLiteral("gtk-theme"),
+                                                         self->m_mode == QLatin1String("light") ? QStringLiteral("adw-gtk3") : QStringLiteral("adw-gtk3-dark")});
+    });
 }
 
 void DesktopSettings::openAdvanced()
