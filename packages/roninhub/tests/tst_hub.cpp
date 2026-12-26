@@ -1953,13 +1953,65 @@ private slots:
         hub->updatesFoundElsewhere();
         QTRY_COMPARE(hub->updates()->rows().size(), 1);
         QCOMPARE(debs->calls.count("refresh"), 0);   // that check has just done it
-        // not under an update or an install: each ends with a look of its own
-        hub->install("org.kde.krita", "flatpak");
-        QVERIFY(hub->busy());
+        // what the person left out stays out: the list is read with the page before them
+        hub->setUpdateSelected("flatpak:org.blender.Blender", false);
+        QCOMPARE(hub->selectedUpdateCount(), 0);
         QSignalSpy read(hub, &Hub::updatesRefreshed);
         hub->updatesFoundElsewhere();
+        QTRY_COMPARE(read.size(), 1);
+        QCOMPARE(hub->updates()->rows().size(), 1);
+        QCOMPARE(hub->selectedUpdateCount(), 0);
+        // not under an install: when it ends, once
+        fp->updateList.clear();
+        hub->install("org.kde.krita", "flatpak");
+        QVERIFY(hub->busy());
+        hub->updatesFoundElsewhere();
         QTest::qWait(300);
-        QCOMPARE(read.size(), 0);
+        QCOMPARE(read.size(), 1);
+        finish(fp->jobs.last());
+        QTRY_COMPARE(hub->updates()->rows().size(), 0);
+        QTest::qWait(300);
+        QCOMPARE(read.size(), 2);
+        hub->install("org.kde.krita", "flatpak");   // the next one has nothing to look for
+        finish(fp->jobs.last());
+        QTest::qWait(300);
+        QCOMPARE(read.size(), 2);
+    }
+    // Firmware too: an open window reads it at its own checks only (review 26 Dec).
+    void firmware_the_timers_check_found_comes_to_the_open_page_data()
+    {
+        QTest::addColumn<bool>("busy");
+        QTest::newRow("nothing going on") << false;
+        QTest::newRow("under an install") << true;
+    }
+    void firmware_the_timers_check_found_comes_to_the_open_page()
+    {
+        QFETCH(bool, busy);
+        auto *fw = new FakeFirmware;
+        hub->setFirmware(fw);
+        const QString status = stateDir.path() + "/found-firmware-" + (busy ? "busy" : "free") + "/updates.json";
+        hub->setStatusFile(status);
+        debs->upgradeList = {};
+        hub->load();
+        refreshUpdates();
+        QCOMPARE(hub->updateCount(), 0);
+        FirmwareUpdate dock;
+        dock.device = "dock";
+        dock.name = "Dock";
+        dock.to = "2";
+        fw->list = {dock};
+        if (busy)
+            hub->install("org.kde.krita", "flatpak");
+        hub->updatesFoundElsewhere();
+        if (busy) {
+            QTest::qWait(300);
+            QCOMPARE(hub->updateRowsIn("firmware"), 0);
+            finish(fp->jobs.last());
+        }
+        QTRY_COMPARE(hub->updateRowsIn("firmware"), 1);
+        QTRY_COMPARE(readStatus(status).value("count").toInt(), 1);   // the bar has it as well
+        QCOMPARE(fw->reads.load(), 2);
+        QCOMPARE(fw->refreshes.load(), 0);   // that check has just fetched it
     }
 
     void finished_work_is_announced_only_while_the_window_is_behind()

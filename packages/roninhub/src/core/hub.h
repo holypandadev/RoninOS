@@ -331,6 +331,7 @@ private:
     QList<InstalledFlatpak> m_appUpdates;
     QList<FirmwareUpdate> m_firmwareUpdates;
     bool m_firmwareKnown = false;
+    bool m_foundElsewhere = false;   // updates the timer's check found, not read here yet
     bool m_firmwareReading = false, m_firmwareAgain = false, m_firmwareRefresh = false, m_listReading = false;   // until their end is dealt with
     QFutureWatcher<FirmwareRead> *m_firmwareWatcher = nullptr;
     QList<EndOfLife> m_endOfLife;

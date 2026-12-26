@@ -458,7 +458,9 @@ void Hub::watchInstalled(const QString &root, const QStringList &files, int sett
 
 void Hub::updatesFoundElsewhere()
 {
-    if (!busy())   // each of its own jobs ends with a look anyway
+    m_firmwareKnown = false;   // it may be a firmware: read here at this window's own checks only
+    m_foundElsewhere = true;
+    if (!busy())   // else once it isn't
         refreshUpdateList();
 }
 
@@ -1465,6 +1467,7 @@ void Hub::refreshUpdateList()
                 updatesRead();
         });
     }
+    m_foundElsewhere = false;
     m_runIsCheck = std::exchange(m_checkPending, false);
     m_runFetchedAt = m_runIsCheck ? std::exchange(m_pendingFetchedAt, 0) : 0;
     IFlatpak *fp = m_flatpak;
@@ -2101,6 +2104,8 @@ void Hub::runNext()
     if (m_queue.isEmpty()) {
         emit busyChanged();
         emit idle();
+        if (m_foundElsewhere)
+            refreshUpdateList();
         return;
     }
     const Pending p = m_queue.takeFirst();
