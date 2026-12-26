@@ -1,0 +1,4 @@
+Debian 13's own qt6-svg source package, rebuilt by tools/build-package.sh with one fix (patches/).
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.qt6-svg].
+Icons with a clipPath outside <defs> had a black square: the panel, the launcher and RoninHub draw
+their icons with this library. Flatpak apps bring their own Qt and do not use it.

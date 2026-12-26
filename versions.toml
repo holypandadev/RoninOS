@@ -164,6 +164,18 @@ rev = 1
 # (tools/publish-sources.sh): GPL-2+
 source = "dsc"
 
+[deb.qt6-svg]
+# Debian 13's own version with our patch: numbered above Debian's, and followed in trixie
+suite = "trixie"
+dsc = "https://deb.debian.org/debian/pool/main/q/qt6-svg/qt6-svg_6.8.2-3.dsc"
+sha256 = "b552bf0efcdb81c914ffec2069461a3fec50a99dd7b78b8bdcaf026f2cc7c87a"
+# sha256 of packages/qt6-svg/patches/*.patch (name order); a change to them needs rev raised
+patches = "8e368d74e7e0e0b7aa91102b7235e735c4492a357fa80f963618527bc185ac1c"
+rev = 1
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): LGPL-3
+source = "dsc"
+
 [deb.libinput]
 dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.1-1.dsc"
 sha256 = "03761a5ceb264b82a37aaf2801522defce99d7afe36d8cdc17b56302354d9816"
