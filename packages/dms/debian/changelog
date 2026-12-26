@@ -4,8 +4,19 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     with only its icon.
   * Logging out, restarting and powering off wait for an app that has something
     unsaved, and say which one it is. You can always leave anyway.
+  * A PC that goes to sleep just after logging in is locked at once. It stayed
+    awake for 30 seconds with the desktop open, and slept without locking.
+    Asleep again without having unlocked, it also took those 30 seconds.
+  * The colours it makes for KDE apps reach them (roninos-session's kde-colors).
+  * Esc and the arrow keys work in the desktop's menu, and in the menus of the
+    System Monitor and the Notepad when the pointer is on their window. "Force
+    quit" can be reached with the keyboard alone.
+  * With the Notepad on the left side, its menu no longer opens partly where
+    clicks go to what is behind.
+  * The System Monitor opened from the bar can be searched and moved through
+    with the keyboard: only Esc worked.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 18:31:31 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 10:23:38 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 
