@@ -1,0 +1,112 @@
+#!/bin/sh
+# look <roninos|plasma|gnome>: that desktop is about to start, and gets back the look it had.
+# The look of GTK apps (theme, icons, font, buttons, sounds) is one for the whole account, and the RoninOS shell takes
+# its icons from it. Plasma writes its own over it each time it starts, so after one visit RoninOS's icons and font
+# were KDE's, for good, also the ones the person had chosen (26 Dec).
+# "owner" says whose look is there now; with no such file it is RoninOS's. When another desktop starts, what is there is
+# kept as the owner's, on the disk, and what the new one had is put back, if it has been here before. A cut in the
+# middle leaves "<owner> <new one>": the next start finishes putting that one back, and keeps nothing first, since what
+# is there is a mix. A step of it that fails is the same: the rest goes on, and it is not said to be done. The login
+# never waits for this, nor ends for it.
+set -u
+to=${1:-}
+case "$to" in roninos|plasma|gnome) ;; *) echo "usage: look roninos|plasma|gnome" >&2; exit 2 ;; esac
+state=${XDG_STATE_HOME:-$HOME/.local/state}/roninos/look
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+# the account's own settings only: read the usual way, the system's come with them, and what nobody chose would be
+# written down as chosen
+export DCONF_PROFILE="${RONINOS_DCONF_PROFILE:-/usr/share/roninos/session/dconf-user}"
+root=/org/gnome/desktop/
+# what KDE's kde-config-gtk-style writes (6.3.4), and the rest of GNOME's settings for how apps look
+keys='interface/accent-color interface/color-scheme interface/cursor-size interface/cursor-theme
+interface/document-font-name interface/enable-animations interface/font-antialiasing interface/font-hinting
+interface/font-name interface/font-rgba-order interface/gtk-theme interface/icon-theme interface/monospace-font-name
+interface/scaling-factor interface/text-scaling-factor interface/toolbar-style peripherals/mouse/double-click
+sound/event-sounds sound/theme-name wm/preferences/button-layout wm/preferences/titlebar-font'
+files='config/gtk-3.0/colors.css config/gtk-3.0/gtk.css config/gtk-3.0/settings.ini
+config/gtk-3.0/window_decorations.css config/gtk-4.0/colors.css config/gtk-4.0/gtk.css config/gtk-4.0/settings.ini
+config/gtk-4.0/window_decorations.css config/gtkrc config/gtkrc-2.0 config/Trolltech.conf
+config/xsettingsd/xsettingsd.conf home/.gtkrc-2.0'
+
+place() { case "$1" in config/*) echo "$config/${1#config/}" ;; home/*) echo "$HOME/${1#home/}" ;; esac; }
+# the settings that are there: "<key> <value>" each
+settings() {
+  all=$(dconf dump "$root") || return 1
+  printf '%s\n' "$all" | awk -v keys="$keys" 'BEGIN { split(keys, k, /[ \n]+/); for (i in k) want[k[i]] = 1 }
+    /^\[/ { dir = substr($0, 2, length($0) - 2); next }
+    (at = index($0, "=")) && (dir "/" substr($0, 1, at - 1)) in want { print dir "/" substr($0, 1, at - 1), substr($0, at + 1) }'
+}
+say() { printf '%s\n' "$1" > "$state/owner.new" && sync "$state/owner.new" && mv -f "$state/owner.new" "$state/owner" && sync "$state"; }
+
+# keep <desktop>: all of it or nothing
+keep() {
+  new=$state/$1.new
+  rm -rf "$new" && mkdir -p "$new/files" "$new/led-to" || return 1
+  settings > "$new/settings" || return 1
+  for f in $files; do
+    at=$(place "$f")
+    [ -L "$at" ] || [ -f "$at" ] || continue
+    mkdir -p "$new/files/${f%/*}" "$new/led-to/${f%/*}" && cp -pP "$at" "$new/files/$f" || return 1
+    # a link (the person's dotfiles): what it leads to as well
+    if [ -L "$at" ] && [ -f "$at" ]; then cp -p "$at" "$new/led-to/$f" || return 1; fi
+  done
+  find "$new" ! -type l -exec sync {} + || return 1
+  if [ -d "$state/$1" ]; then mv --exchange -T "$new" "$state/$1" && rm -rf "$new"; else mv -T "$new" "$state/$1"; fi
+}
+# put <file> <where>: whole, in one step
+put() { mkdir -p "$(dirname "$2")" && cp -pP "$1" "$2.roninos-new" && { [ -L "$1" ] || sync "$2.roninos-new"; } && mv -fT "$2.roninos-new" "$2" || { rm -f "$2.roninos-new"; return 1; }; }
+same() { if [ -L "$1" ] || [ -L "$2" ]; then [ -L "$1" ] && [ -L "$2" ] && [ "$(readlink "$1")" = "$(readlink "$2")" ]; else cmp -s "$1" "$2"; fi; }
+
+# back <desktop>: all that can be put back is, and it fails if something could not
+back() {
+  from=$state/$1 bad=0
+  [ -d "$from" ] || return 0   # its first time: it starts with what there is
+  had=$(cat "$from/settings") && now=$(settings) || return 1   # not taken for "nothing chosen"
+  for f in $files; do
+    at=$(place "$f")
+    [ ! -d "$at" ] || [ -L "$at" ] || continue
+    if [ -L "$from/files/$f" ] || [ -f "$from/files/$f" ]; then
+      same "$from/files/$f" "$at" || put "$from/files/$f" "$at" || bad=1
+      if [ -f "$from/led-to/$f" ] && ! cmp -s "$from/led-to/$f" "$at"; then put "$from/led-to/$f" "$(readlink -m "$at")" || bad=1; fi
+    else
+      rm -f "$at" || bad=1
+    fi
+  done
+  for key in $keys; do
+    old=$(printf '%s\n' "$had" | sed -n "s|^$key ||p"); new=$(printf '%s\n' "$now" | sed -n "s|^$key ||p")
+    if [ "$old" = "$new" ]; then :; elif [ -n "$old" ]; then dconf write "$root$key" "$old" || bad=1; else dconf reset "$root$key" || bad=1; fi
+  done
+  # on the disk before it is said to be done
+  for at in "$HOME" "$config" "$config/gtk-3.0" "$config/gtk-4.0" "$config/xsettingsd" "$config/dconf" "$config/dconf/user"; do
+    [ ! -e "$at" ] || sync "$at" || bad=1
+  done
+  return $bad
+}
+
+# KDE's daemon writes its look a moment after a change, and lives on for a while once Plasma is gone: it has to be over
+# before RoninOS's goes back. Not touched when Plasma is running on another console.
+quiet() {
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    pgrep -u "$(id -u)" -x kded6 >/dev/null || return 0
+    ! pgrep -u "$(id -u)" -x 'kwin_wayland|kwin_x11' >/dev/null || return 0
+    sleep 0.1
+  done
+  pkill -KILL -u "$(id -u)" -x kded6
+}
+
+was=roninos putting=''
+[ ! -r "$state/owner" ] || read -r was putting < "$state/owner" || :
+known() { case "$1" in roninos|plasma|gnome) ;; *) return 1 ;; esac; }
+known "$was" || was=roninos   # a damaged file
+known "$putting" || putting=''
+[ "$was $putting" != "$to " ] || exit 0
+mkdir -p "$state" || exit 1
+[ "$to" = plasma ] || quiet
+if [ -n "$putting" ]; then
+  back "$putting" && say "$putting" || { echo "look: $putting's look is not all back: the next start goes on" >&2; exit 1; }
+  was=$putting
+fi
+[ "$was" != "$to" ] || exit 0
+keep "$was" || { echo "look: could not keep $was's look: nothing changed" >&2; exit 1; }
+say "$was $to" || exit 1
+back "$to" && say "$to" || { echo "look: $to's look is not all back: the next start goes on" >&2; exit 1; }

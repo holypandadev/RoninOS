@@ -2,6 +2,10 @@
 # Start a RoninOS session: give a new user the RoninOS defaults, then Hyprland (which starts DMS).
 # Hyprland's output goes to the journal (journalctl -t roninos), never to the screen the boot
 # splash hands over to.
+# First RoninOS's own look back, if another desktop has been used (see the program): the defaults go on top of it.
+if [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/roninos/look/owner" ]; then
+    timeout 10 "${RONINOS_LOOK:-/usr/libexec/roninos/look}" roninos || echo "roninos-session: could not put the look back" >&2
+fi
 /usr/bin/roninos-session-setup || echo "roninos-session: could not set up the defaults" >&2
 # Drop-in environment for the session (the Nvidia driver packages put their variables here).
 for f in "${RONINOS_SESSION_ENV_DIR:-/usr/lib/roninos/session-env.d}"/*.sh; do

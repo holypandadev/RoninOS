@@ -2,7 +2,12 @@
 # roninos-session: the RoninOS desktop session (Hyprland + DMS) and its first-login defaults.
 # Needs DEBS=<dir with built .debs>.
 
-setup_file() { command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq >/dev/null; }; }
+setup_file() {
+  # jq, and a real dconf for the look each desktop keeps
+  for p in jq pgrep dconf dbus-run-session; do command -v "$p" >/dev/null || missing=1; done
+  [ -n "${missing:-}" ] || return 0
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends jq procps dconf-cli dconf-service dbus >/dev/null
+}
 
 setup() {
   [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
@@ -2193,4 +2198,174 @@ asked() { grep -c "^$1" "$T/asked" || true; }
   sh -n "$e"
   [ "$(sh -c 'set +e; . "$1"; case $- in *e*) echo changed;; esac; echo alive' sh "$e")" = alive ]
   grep -q '/usr/libexec/roninos/kde-colors plasma' "$e"
+}
+
+# look, run as the sessions run it, with a real dconf: a system database under the account's, as on an installed PC
+look_setup() {
+  t="$BATS_TEST_TMPDIR"; c="$t/config"; own="$t/state/roninos/look"; mkdir -p "$c/gtk-3.0" "$c/gtk-4.0" "$t/data" "$t/db.d" "$t/run"; chmod 700 "$t/run"
+  # not exported: HOME is the test runner's too
+  L=(env "HOME=$t" "XDG_CONFIG_HOME=$c" "XDG_STATE_HOME=$t/state" "XDG_DATA_HOME=$t/data" "XDG_RUNTIME_DIR=$t/run" "RONINOS_DCONF_PROFILE=$x/usr/share/roninos/session/dconf-user" "DCONF_PROFILE=$t/profile")
+  mkdir -p "/etc/dconf/db/look.d"; printf "[org/gnome/desktop/interface]\nicon-theme='Hatter'\ngtk-theme='adw'\n" > /etc/dconf/db/look.d/1; dconf update
+  printf 'user-db:user\nsystem-db:look\n' > "$t/profile"
+}
+look() { "${L[@]}" dbus-run-session -- "$x/usr/libexec/roninos/look" "$1" 2>&1 | { grep -v '^dbus-daemon' || true; }; return "${PIPESTATUS[0]}"; }
+sets() { "${L[@]}" dbus-run-session -- sh -c 'while [ $# -gt 0 ]; do dconf write "/org/gnome/desktop/$1" "$2"; shift 2; done' sh "$@" 2>/dev/null; }
+is() { "${L[@]}" dconf read "/org/gnome/desktop/$1"; }
+chosen_here() { "${L[@]}" "DCONF_PROFILE=$x/usr/share/roninos/session/dconf-user" dconf read "/org/gnome/desktop/$1"; }
+kde_writes() {
+  sets interface/icon-theme "'breeze'" interface/font-name "'Noto Sans,  10'" interface/gtk-theme "'Breeze'" sound/theme-name "'ocean'" wm/preferences/button-layout "'icon:close'"
+  for v in 3.0 4.0; do printf '[Settings]\ngtk-icon-theme-name=breeze\n' > "$c/gtk-$v/settings.ini"; printf '\n@import "colors.css";' >> "$c/gtk-$v/gtk.css"; echo '@define-color a b;' > "$c/gtk-$v/colors.css"; done
+  echo breeze > "$t/.gtkrc-2.0"; mkdir -p "$c/xsettingsd"; echo breeze > "$c/xsettingsd/xsettingsd.conf"
+}
+
+@test "after KDE, RoninOS has its icons, theme and font again: the ones chosen, and its own where nothing was" {
+  look_setup; echo ours > "$c/gtk-3.0/gtk.css"; echo ours4 > "$c/gtk-4.0/gtk.css"
+  sets interface/font-name "'Chosen 12'"
+  look plasma; kde_writes
+  [ "$(is interface/icon-theme)" = "'breeze'" ]
+  look roninos
+  [ "$(is interface/font-name)" = "'Chosen 12'" ]
+  [ "$(is interface/icon-theme)" = "'Hatter'" ]
+  [ -z "$(chosen_here interface/icon-theme)" ]   # nobody chose it: it follows RoninOS's updates
+  [ -z "$(chosen_here interface/gtk-theme)$(chosen_here sound/theme-name)$(chosen_here wm/preferences/button-layout)" ]
+  [ "$(cat "$c/gtk-3.0/gtk.css" "$c/gtk-4.0/gtk.css")" = "$(printf 'ours\nours4')" ]
+  [ -z "$(ls "$c"/gtk-*/settings.ini "$c"/gtk-*/colors.css "$t/.gtkrc-2.0" "$c/xsettingsd/xsettingsd.conf" 2>/dev/null)" ]
+  # a theme for GTK apps chosen in KDE's settings is only written there: KDE finds it again
+  look plasma
+  grep -q breeze "$c/gtk-3.0/settings.ini"
+  [ "$(is interface/icon-theme)" = "'breeze'" ]
+}
+
+@test "a new account that starts in KDE finds RoninOS as it comes" {
+  look_setup; look plasma; kde_writes; look roninos
+  [ "$(is interface/icon-theme)" = "'Hatter'" ]
+  [ -z "$(chosen_here interface/font-name)" ]
+  [ ! -e "$c/gtk-3.0/gtk.css" ]   # roninos-session-setup, right after, puts RoninOS's
+}
+
+@test "RoninOS, GNOME, KDE, RoninOS, GNOME: each finds its own look" {
+  look_setup; sets interface/icon-theme "'Mine'"
+  look gnome; [ "$(is interface/icon-theme)" = "'Mine'" ]   # its first time: as it was until now
+  sets interface/icon-theme "'Adwaita'" interface/color-scheme "'default'" interface/accent-color "'green'"
+  look plasma; kde_writes
+  look roninos; [ "$(is interface/icon-theme)" = "'Mine'" ]; [ -z "$(is interface/accent-color)" ]; [ ! -e "$c/gtk-3.0/settings.ini" ]
+  sets interface/icon-theme "'Mine2'"
+  look gnome; [ "$(is interface/icon-theme)" = "'Adwaita'" ]; [ "$(is interface/accent-color)" = "'green'" ]; [ -z "$(is sound/theme-name)" ]
+  look roninos; [ "$(is interface/icon-theme)" = "'Mine2'" ]
+  # the same desktop again: what was changed in it stays
+  sets interface/icon-theme "'Mine3'"; look roninos; [ "$(is interface/icon-theme)" = "'Mine3'" ]
+}
+
+@test "a cut while the look changes hands loses nothing, at any step" {
+  look_setup; sets interface/icon-theme "'Mine'" interface/font-name "'Chosen 12'"; echo ours > "$c/gtk-3.0/gtk.css"
+  look plasma; kde_writes; cp -a "$t" "$BATS_TEST_TMPDIR.kde"
+  # stopped before each command that writes, one later every time, until one run gets to the end
+  mkdir "$BATS_TEST_TMPDIR.bin"
+  for p in mv cp rm dconf mkdir sync; do
+    printf '#!/bin/sh\n[ "%s $1" = "dconf dump" ] || { n=$(($(cat "$CUT") - 1)); echo $n > "$CUT"; [ $n -gt 0 ] || { kill -9 $PPID; exit 1; }; }\nexec %s "$@"\n' "$p" "$(command -v $p)" > "$BATS_TEST_TMPDIR.bin/$p"
+  done
+  chmod +x "$BATS_TEST_TMPDIR.bin"/*
+  cuts=0
+  for n in $(seq 1 120); do
+    find "$t" -mindepth 1 -delete; cp -a "$BATS_TEST_TMPDIR.kde/." "$t/"; echo "$n" > "$BATS_TEST_TMPDIR.cut"
+    "${L[@]}" "CUT=$BATS_TEST_TMPDIR.cut" dbus-run-session -- env "PATH=$BATS_TEST_TMPDIR.bin:$PATH" "$x/usr/libexec/roninos/look" roninos >/dev/null 2>&1 || true
+    [ "$(cat "$BATS_TEST_TMPDIR.cut")" -le 0 ] || break
+    cuts=$n
+    look roninos
+    [ "$(is interface/icon-theme)$(is interface/font-name)$(cat "$c/gtk-3.0/gtk.css")" = "'Mine''Chosen 12'ours" ] || { echo "cut $n"; false; }
+    [ ! -e "$c/gtk-3.0/settings.ini" ] || { echo "cut $n"; false; }
+    look plasma
+    [ "$(is interface/icon-theme)$(cat "$t/.gtkrc-2.0")" = "'breeze'breeze" ] || { echo "cut $n: KDE's"; false; }
+  done
+  echo "$cuts cuts"
+  [ "$cuts" -gt 20 ]
+  [ "$cuts" -lt 120 ]
+}
+
+@test "a step that fails is not taken for done: the next start puts back what it left (26 Dec, review)" {
+  look_setup; sets interface/icon-theme "'Mine'" interface/font-name "'Chosen 12'"; mkdir "$t/dots"; echo ours > "$t/dots/gtk.css"; ln -s ../../dots/gtk.css "$c/gtk-3.0/gtk.css"; echo ours4 > "$c/gtk-4.0/gtk.css"
+  look plasma; rm "$c/gtk-3.0/gtk.css"; kde_writes; echo kde > "$t/dots/gtk.css"; cp -a "$t" "$BATS_TEST_TMPDIR.kde"
+  # one command more each time does nothing and says so, and look goes on
+  mkdir "$BATS_TEST_TMPDIR.bin"
+  for p in mv cp rm dconf mkdir sync cat; do
+    printf '#!/bin/sh\nn=$(($(%s "$CUT") - 1)); echo $n > "$CUT"; [ $n != 0 ] || { echo "%s $1" > "$CUT.what"; exit 1; }\nexec %s "$@"\n' "$(command -v cat)" "$p" "$(command -v $p)" > "$BATS_TEST_TMPDIR.bin/$p"
+  done
+  chmod +x "$BATS_TEST_TMPDIR.bin"/*
+  as_chosen() { [ "$(is interface/icon-theme)$(is interface/font-name)$(cat "$c/gtk-3.0/gtk.css" "$c/gtk-4.0/gtk.css" | tr -d '\n')$(readlink "$c/gtk-3.0/gtk.css")" = "'Mine''Chosen 12'oursours4../../dots/gtk.css" ] && [ -z "$(chosen_here sound/theme-name)" ] && [ ! -e "$c/gtk-3.0/settings.ini" ]; }
+  fails=0; seen=
+  for n in $(seq 1 160); do
+    find "$t" -mindepth 1 -delete; cp -a "$BATS_TEST_TMPDIR.kde/." "$t/"; echo "$n" > "$BATS_TEST_TMPDIR.cut"
+    "${L[@]}" "CUT=$BATS_TEST_TMPDIR.cut" dbus-run-session -- env "PATH=$BATS_TEST_TMPDIR.bin:$PATH" "$x/usr/libexec/roninos/look" roninos >/dev/null 2>&1 || true
+    [ "$(cat "$BATS_TEST_TMPDIR.cut")" -le 0 ] || break
+    fails=$n; what=$(cat "$BATS_TEST_TMPDIR.cut.what"); seen="$seen$what;"
+    if [ "$(cat "$own/owner")" = roninos ]; then as_chosen || { echo "failure $n ($what): said to be done, and it is not"; false; }; fi
+    look roninos
+    as_chosen || { echo "failure $n ($what): not put back at the next start"; false; }
+    look plasma
+    [ "$(is interface/icon-theme)$(cat "$t/.gtkrc-2.0")" = "'breeze'breeze" ] || { echo "failure $n ($what): KDE's"; false; }
+  done
+  echo "$fails failures: $seen"
+  [ "$fails" -gt 20 ]
+  [ "$fails" -lt 160 ]
+  for w in 'dconf write' 'dconf reset' 'dconf dump' 'cp -pP' 'rm -f' 'mv -fT'; do [[ "$seen" == *"$w"* ]] || { echo "never failed: $w"; false; }; done
+}
+
+@test "a file that is a link comes back as the link, and what it leads to as it was" {
+  look_setup; mkdir "$t/dots"; echo mine > "$t/dots/gtk.css"; ln -s ../../dots/gtk.css "$c/gtk-3.0/gtk.css"; echo ini > "$t/dots/ini"; ln -s "$t/dots/ini" "$c/gtk-3.0/settings.ini"; ln -s nowhere "$c/gtk-4.0/gtk.css"
+  look plasma
+  rm "$c/gtk-3.0/gtk.css" "$c/gtk-4.0/gtk.css"; echo kde | tee "$c/gtk-3.0/gtk.css" "$c/gtk-4.0/gtk.css" >/dev/null   # KDE puts a file in its place
+  echo kde > "$c/gtk-3.0/settings.ini"                                          # or writes through it
+  look roninos
+  [ "$(readlink "$c/gtk-3.0/gtk.css")" = ../../dots/gtk.css ]
+  [ "$(cat "$t/dots/gtk.css")" = mine ]
+  [ "$(readlink "$c/gtk-3.0/settings.ini")" = "$t/dots/ini" ]
+  [ "$(cat "$t/dots/ini")" = ini ]
+  [ "$(readlink "$c/gtk-4.0/gtk.css")" = nowhere ]
+}
+
+@test "KDE's daemon is over before RoninOS's look goes back, also one that does not end" {
+  look_setup; look plasma; kde_writes; bin="$t/bin"; mkdir "$bin"
+  # a kded6 that ends by itself, writing at the last moment
+  cp "$(command -v sleep)" "$bin/kded6"
+  ( "$bin/kded6" 1; sets interface/icon-theme "'late'" ) &
+  sleep 0.2; look roninos; wait
+  [ "$(is interface/icon-theme)" != "'breeze'" ]
+  # one that stays
+  look plasma; kde_writes; "$bin/kded6" 60 & p=$!
+  sleep 0.2; look roninos
+  ! kill -0 "$p" 2>/dev/null || false
+  [ "$(is interface/icon-theme)" = "'Hatter'" ]
+  # Plasma alive on another console keeps its own
+  look plasma; cp "$(command -v sleep)" "$bin/kwin_wayland"; "$bin/kwin_wayland" 60 & w=$!; "$bin/kded6" 60 & p=$!
+  sleep 0.2; look roninos
+  kill -0 "$p"
+  kill "$p" "$w"
+}
+
+@test "with no other desktop used the look is not touched, and a step that fails never stops the login" {
+  look_setup; look roninos
+  [ ! -e "$own" ]
+  s="$x/usr/bin/roninos-session"
+  # before the defaults are put, and only when somebody else has been there
+  [ "$(grep -n 'libexec/roninos/look' "$s" | cut -d: -f1)" -lt "$(grep -n '^/usr/bin/roninos-session-setup' "$s" | cut -d: -f1)" ]
+  grep -q 'roninos/look/owner" \]; then' "$s"
+  grep -q 'timeout 10 .*/look.* roninos || ' "$s"
+  e="$x/etc/xdg/plasma-workspace/env/roninos-colors.sh"
+  grep -q 'timeout 10 /usr/libexec/roninos/look plasma .*|| :$' "$e"
+  u="$x/usr/lib/systemd/user"
+  [ "$(readlink "$u/gnome-session-pre.target.wants/roninos-look-gnome.service")" = ../roninos-look-gnome.service ]
+  grep -qx 'ConditionUser=!@system' "$u/roninos-look-gnome.service"
+  grep -qx 'Before=gnome-session-pre.target' "$u/roninos-look-gnome.service"
+  grep -qx 'ExecStart=-/usr/libexec/roninos/look gnome' "$u/roninos-look-gnome.service"
+  # a damaged note of whose look it is counts as none
+  mkdir -p "$own"; echo '../x y' > "$own/owner"; look gnome
+  [ "$(cat "$own/owner")" = gnome ]
+  [ "$(ls "$own")" = "$(printf 'gnome\nowner\nroninos')" ] || [ "$(ls "$own")" = "$(printf 'owner\nroninos')" ]
+  rm -r "$own"
+  # settings that cannot be read are not taken for "nothing chosen"
+  sets interface/icon-theme "'Mine'"; mkdir "$t/bin"; printf '#!/bin/sh\nexit 1\n' > "$t/bin/dconf"; chmod +x "$t/bin/dconf"
+  run "${L[@]}" "PATH=$t/bin:$PATH" "$x/usr/libexec/roninos/look" plasma
+  [ "$status" = 1 ]
+  [ ! -e "$own/owner" ]
+  [ "$(is interface/icon-theme)" = "'Mine'" ]
 }

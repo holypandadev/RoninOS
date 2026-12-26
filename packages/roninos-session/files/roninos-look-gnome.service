@@ -1,0 +1,12 @@
+[Unit]
+Description=GNOME's own look for its apps, kept apart from RoninOS's
+DefaultDependencies=no
+After=dbus.socket
+Before=gnome-session-pre.target
+# not in GDM's login screen, which is a GNOME session of a system user
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/libexec/roninos/look gnome
+TimeoutStartSec=10
