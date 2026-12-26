@@ -275,6 +275,67 @@ private slots:
         QTRY_VERIFY(shown(find("installButton")));
         QCOMPARE(fp->calls.size(), 2);
     }
+    // wherever a wait for the helper shows, its Cancel does too (review of 392115d)
+    void every_wait_has_its_cancel_where_it_shows()
+    {
+        open(false, "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102 [GeForce RTX 3080] [10de:2206] (rev a1)\n"
+                    "\tKernel driver in use: nouveau\n");
+        debs->installedList.insert("blender", "4.3");
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        debs->sourcesList = {{"/etc/apt/sources.list.d/vscode.sources", "https://packages.microsoft.com/repos/code", {}}};
+        hub->load();
+        QSignalSpy listed(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        QVERIFY(listed.wait(5000));
+        const auto check = [this](const QString &button, const QString &name) {
+            QTRY_VERIFY(!debs->jobs.isEmpty() && !debs->jobs.last()->isFinished());
+            QVERIFY2(!shown(find(button)), qPrintable(button));
+            Job *job = debs->jobs.last();
+            job->reportProgress(0, Job::waitingPhase());
+            job->setCancelHandler([job] { job->finish(false); }, true);
+            QTRY_VERIFY2(shown(find(button)), qPrintable(button));
+            QCOMPARE(accessibleName(find(button)), name);
+            QCoreApplication::processEvents();
+            // inside the window, and over nothing else of its row
+            const QRectF at = find(button)->mapRectToScene(find(button)->boundingRect());
+            QVERIFY2(at.width() > 40 && at.left() >= 0 && at.right() <= window->width(), qPrintable(button));
+            QVERIFY(click(button));
+            QTRY_VERIFY2(!shown(find(button)), qPrintable(button));
+            QVERIFY(!hub->busy());
+        };
+        showApp("org.blender.Blender");
+        hub->remove("org.blender.Blender", "deb");
+        check("cancelButton", "Cancel removing Blender");
+        window->setProperty("page", QStringLiteral("library"));
+        QTRY_VERIFY(find("libraryCancel_org.blender.Blender"));
+        hub->remove("org.blender.Blender", "deb");
+        check("libraryCancel_org.blender.Blender", "Cancel removing Blender");
+        find("libraryPage")->setProperty("filter", "sources");
+        QTRY_VERIFY(find("sourceCancel"));
+        QVERIFY(click("sourceRemove"));
+        check("sourceCancel", accessibleName(find("sourceCancel")));
+        QVERIFY(accessibleName(find("sourceCancel")).startsWith("Cancel removing "));
+        QVERIFY(shown(find("sourceRemove")));
+        window->setProperty("page", QStringLiteral("drivers"));
+        QTRY_VERIFY(find("driverCancel0"));
+        QVERIFY(click("driverInstall0"));
+        check("driverCancel0", "Cancel installing the driver");
+        QTRY_VERIFY(shown(find("driverInstall0")));
+        QCOMPARE(find("driverInstall0")->property("text").toString(), QStringLiteral("Install"));   // not "Try again"
+        window->setProperty("page", QStringLiteral("updates"));
+        QTRY_VERIFY(find("updatesCancel"));
+        QVERIFY(click("updateButton"));
+        check("updatesCancel", "Cancel updating RoninOS");
+        FileInfo steam;
+        steam.kind = FileKind::Deb;
+        steam.id = "steam-launcher";
+        steam.name = "Steam";
+        showFile("/d/steam.deb", steam);
+        QVERIFY(click("fileInstallButton"));
+        check("fileCancel", "Cancel installing Steam");
+        QTRY_VERIFY(shown(find("fileInstallButton")));
+        QVERIFY(!hub->file().value("installed").toBool());
+    }
     void removing_offers_to_delete_the_apps_data_unchosen()
     {
         open(false);
@@ -868,6 +929,15 @@ private slots:
         QTRY_VERIFY(shown(find("pluginDetailsAct")));
         QCOMPARE(find("pluginDetailsAct")->property("text").toString(), QStringLiteral("Removing…"));
         QVERIFY(QMetaObject::invokeMethod(find("pluginDetailsClose"), "clicked"));
+        // while the helper is busy it can be taken back
+        debs->jobs.last()->reportProgress(0, Job::waitingPhase());
+        debs->jobs.last()->setCancelHandler([] {}, true);
+        QTRY_VERIFY(shown(findIn(find("plugin-barClock"), "pluginCancel")));
+        QCOMPARE(accessibleName(findIn(find("plugin-barClock"), "pluginCancel")), QStringLiteral("Cancel removing ") + extras->plugin("barClock").value("name").toString());
+        QVERIFY(!shown(findIn(find("plugin-barClock"), "pluginInstall")));
+        debs->jobs.last()->setCancelHandler({});
+        debs->jobs.last()->reportProgress(0, {});
+        QTRY_VERIFY(!shown(findIn(find("plugin-barClock"), "pluginCancel")));
         debs->jobs.last()->finish(true, {});
         QTRY_COMPARE(findIn(find("plugin-barClock"), "pluginInstall")->property("text").toString(), QStringLiteral("Install"));
         QVERIFY(findIn(find("plugin-barClock"), "pluginInstall")->isEnabled());

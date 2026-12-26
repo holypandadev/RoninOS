@@ -830,7 +830,7 @@ void Hub::installPrograms(const QStringList &packages, std::function<void(bool o
                      installPrograms(rest, done);
                  else
                      done(false);
-             }, {}, {}, {}, {}});
+             }, {}, {}, QStringLiteral("extras"), {}});
 }
 
 QSet<QString> Hub::removablePrograms(const QString &passwdFile) const
@@ -856,10 +856,10 @@ void Hub::removePrograms(const QStringList &packages, std::function<void(const Q
     const QString package = packages.first();
     enqueue({package, [this, package] { return m_debs->remove(package, package); },
              [this, package, gone, rest = packages.mid(1), done = std::move(done)](bool ok) {
-                 // no password given: that is the answer for the rest too
-                 const bool stop = !ok && m_doneRefusal == QLatin1String("NotAllowed");
+                 // no password given, or taken back: that is the answer for the rest too
+                 const bool stop = !ok && (m_doneRefusal == QLatin1String("NotAllowed") || m_doneCancelled);
                  removePrograms(stop ? QStringList{} : rest, done, ok ? gone + QStringList{package} : gone);
-             }, {}, {}, {}, {}});
+             }, {}, {}, QStringLiteral("extras"), {}});
 }
 
 QSet<QString> Hub::installedPackages() const
@@ -1986,8 +1986,13 @@ void Hub::enqueue(const Pending &p)
 bool Hub::canCancel(const QString &id) const
 {
     if (m_running == id)
-        return m_runningCancellable && !m_cancelled && m_runningJob && m_runningJob->canCancel();
+        return !m_cancelled && m_runningJob && m_runningJob->canCancel() && (m_runningCancellable || m_runningJob->isWaiting());
     return std::any_of(m_queue.cbegin(), m_queue.cend(), [&](const Pending &p) { return p.key == id && p.cancellable; });
+}
+
+QString Hub::waitingJob() const
+{
+    return m_runningJob && m_runningJob->isWaiting() && canCancel(m_running) ? m_running : QString();
 }
 
 void Hub::cancel(const QString &id)
@@ -2083,6 +2088,7 @@ void Hub::runNext()
     Job *job = p.start();
     m_runningJob = job;
     m_runningCancellable = p.cancellable;
+    m_runningPage = p.page;
     m_runningFlatpak = p.flatpak;
     m_cancelled = false;
     bump();   // whether it can be cancelled
@@ -2104,6 +2110,7 @@ void Hub::runNext()
         *ended = true;
         // the person stopped it: no failure to tell them of
         const bool cancelled = std::exchange(m_cancelled, false) && !ok;
+        m_doneCancelled = cancelled;
         const QString message = cancelled || p.quiet ? QString() : why;
         m_runningJob.clear();
         watchdog->deleteLater();
@@ -2328,7 +2335,7 @@ void Hub::startDriver(int index, const QString &flavour)
             // put in since this boot: it waits for the restart whatever asks for one next (second
             // review 20 Dec: a staged update's reason took the place of the driver's)
             m_driverThisBoot.insert(driverPackage(flavour));
-        } else if (m_doneRefusal != QLatin1String("DkmsAutoinstallOff"))
+        } else if (m_doneRefusal != QLatin1String("DkmsAutoinstallOff") && !m_doneCancelled)   // taken back before it began
             m_driverFailed.insert(driverPackage(flavour));
         refreshInstalled();
         if (ok)
@@ -2387,6 +2394,7 @@ QVariantMap Hub::file() const
         {QStringLiteral("note"), f.kind == FileKind::Deb ? QStringLiteral("Installing it asks for your password.") : QString()},
         {QStringLiteral("action"), f.kind == FileKind::AppImage ? QStringLiteral("Add to my apps") : QStringLiteral("Install")},
         {QStringLiteral("error"), f.error},
+        {QStringLiteral("job"), fileKey(f.path)},
         {QStringLiteral("status"), job.first},
         {QStringLiteral("percent"), job.second},
         {QStringLiteral("installed"), m_fileInstalled},
@@ -2506,6 +2514,8 @@ QVariantList Hub::sources() const
 
 void Hub::removeSource(const QString &file)
 {
+    if (!jobStatus(QStringLiteral("source:") + file).isEmpty())   // a second click
+        return;
     enqueue({QStringLiteral("source:") + file, [this, file] { return m_debs->removeSource(file); }, [this](bool) { refreshInstalled(); }});
 }
 

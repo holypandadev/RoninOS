@@ -4,6 +4,8 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <functional>
+#include <utility>
 
 #include "helperclient.h"
 
@@ -16,7 +18,7 @@ public slots:
     Q_SCRIPTABLE QString InstallDeb(const QString &)
     {
         ++installs;
-        if (busy) {
+        if (busy || std::exchange(taken, false)) {
             sendErrorReply(QStringLiteral("org.roninos.Hub1.Error.Busy"), QStringLiteral("RoninHub is busy with another task."));
             return {};
         }
@@ -25,6 +27,10 @@ public slots:
         return QStringLiteral("job-7");
     }
     Q_SCRIPTABLE QString Refresh() { return InstallDeb({}); }
+    Q_SCRIPTABLE QString RemoveDeb(const QString &) { return InstallDeb({}); }
+    Q_SCRIPTABLE QString RemoveSource(const QString &) { return InstallDeb({}); }
+    Q_SCRIPTABLE QString InstallDriver(const QString &) { return InstallDeb({}); }
+    Q_SCRIPTABLE QString DownloadUpgrades(const QStringList &) { return InstallDeb({}); }
     Q_SCRIPTABLE bool Busy() { ++looks; return busy; }
     Q_SCRIPTABLE bool Cancel(const QString &job) { asked << job; return stops; }
 signals:
@@ -32,6 +38,7 @@ signals:
     Q_SCRIPTABLE void Finished(const QString &job, bool ok, const QString &message);
 public:
     bool cancellable = false, stops = true, busy = false;
+    bool taken = false;   // by someone else, between the look and the call
     int installs = 0, looks = 0;
     QStringList asked;
 };
@@ -105,9 +112,9 @@ private slots:
             QCOMPARE(done.size(), 0);
             QCOMPARE(job->phase(), QStringLiteral("Waiting for another task to finish"));
             QVERIFY(job->canCancel());
-            QCOMPARE(fake.installs, 1);   // asked for again only once it is free: it may ask for a password
+            QCOMPARE(fake.installs, 0);   // it asks for the password first, so only once it is free
             fake.busy = false;
-            QTRY_COMPARE(fake.installs, 2);
+            QTRY_COMPARE(fake.installs, 1);
             QTRY_COMPARE(job->phase(), QString());
             QVERIFY(!job->canCancel());
             emit fake.Finished("job-7", true, QString());
@@ -123,7 +130,7 @@ private slots:
             QVERIFY(!second->ok() && second->message().isEmpty());
             fake.busy = false;
             QTest::qWait(1200);
-            QCOMPARE(fake.installs, 3);   // never asked for again
+            QCOMPARE(fake.installs, 1);   // never asked for
 
             // a check has nothing to wait for: the timer's comes back later
             fake.busy = true;
@@ -134,6 +141,47 @@ private slots:
         }
         QVERIFY(service.unregisterService("org.roninos.Hub1"));
         QDBusConnection::disconnectFromBus("fake-helper-3");
+    }
+    // the helper asks for the password before it says that it is busy (review of 392115d)
+    void nothing_that_asks_for_a_password_is_asked_of_a_busy_helper()
+    {
+        QDBusConnection service = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-helper-5");
+        FakeHelper fake;
+        QVERIFY(service.registerObject("/org/roninos/Hub1", &fake, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals));
+        QVERIFY(service.registerService("org.roninos.Hub1"));
+        {
+            HelperClient client(QDBusConnection::sessionBus());
+            const QList<std::function<Job *()>> all{[&] { return client.remove("helium", "Helium"); }, [&] { return client.removeSource("/etc/apt/sources.list.d/a.list"); },
+                                                    [&] { return client.installDriver("nvidia"); }, [&] { return client.downloadUpgrades({}); }};
+            for (const auto &start : all) {
+                fake.busy = true;
+                fake.installs = fake.looks = 0;
+                Job *job = start();
+                QSignalSpy done(job, &Job::finished);
+                QTRY_VERIFY(fake.looks >= 2);
+                QVERIFY(job->isWaiting() && job->canCancel());
+                QCOMPARE(fake.installs, 0);
+                fake.busy = false;
+                QTRY_COMPARE(fake.installs, 1);
+                QTRY_VERIFY(!job->isWaiting());
+                emit fake.Finished("job-7", true, QString());
+                QTRY_COMPARE(done.size(), 1);
+                QVERIFY(job->ok());
+            }
+            // someone else came first after all: it waits, as ever
+            fake.taken = true;
+            fake.installs = 0;
+            Job *job = client.remove("helium", "Helium");
+            QSignalSpy done(job, &Job::finished);
+            QTRY_VERIFY(job->isWaiting());
+            QTRY_COMPARE(fake.installs, 2);
+            QTRY_VERIFY(!job->isWaiting());
+            emit fake.Finished("job-7", true, QString());
+            QTRY_COMPARE(done.size(), 1);
+            QVERIFY(job->ok());
+        }
+        QVERIFY(service.unregisterService("org.roninos.Hub1"));
+        QDBusConnection::disconnectFromBus("fake-helper-5");
     }
     // a check that never ends, and a window closed meanwhile
     void a_wait_for_the_helper_always_ends()
@@ -152,14 +200,14 @@ private slots:
             QTRY_COMPARE(done.size(), 1);
             QVERIFY(!job->ok());
             QCOMPARE(job->message(), QStringLiteral("RoninHub is busy with another task."));
-            QCOMPARE(fake.installs, 2);
+            QCOMPARE(fake.installs, 1);
             client.setLongestWait(60000);
             Job *left = client.install("helium", "Helium");
             QTRY_VERIFY(left->canCancel());
         }
         fake.busy = false;
         QTest::qWait(1200);
-        QCOMPARE(fake.installs, 3);   // nothing is installed behind a closed window
+        QCOMPARE(fake.installs, 1);   // nothing is installed behind a closed window
         QVERIFY(service.unregisterService("org.roninos.Hub1"));
         QDBusConnection::disconnectFromBus("fake-helper-4");
     }

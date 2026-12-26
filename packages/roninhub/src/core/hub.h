@@ -28,6 +28,8 @@ class Hub : public QObject
     Q_PROPERTY(AppListModel *discover READ discover CONSTANT)
     Q_PROPERTY(QStringList featured READ featured NOTIFY featuredChanged)  // the banner's apps
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    Q_PROPERTY(QString waitingJob READ waitingJob NOTIFY revisionChanged)        // the one whose turn hasn't come: it can be taken back
+    Q_PROPERTY(QString waitingProgram READ waitingProgram NOTIFY revisionChanged)  // the same, for a program a plugin needs
     // the app Open started, until its window takes the focus (or 10 s): its button says "Opening"
     Q_PROPERTY(QString opening READ opening NOTIFY openingChanged)
     Q_PROPERTY(QString version READ version CONSTANT)  // RoninHub's own
@@ -170,6 +172,9 @@ public:
     Q_INVOKABLE void remove(const QString &id, const QString &kind, bool deleteData = false);
     // Stops an install, or takes it out of the queue. A .deb that is going in can't be stopped.
     Q_INVOKABLE bool canCancel(const QString &id) const;
+    QString waitingJob() const;
+    QString waitingProgram() const { return m_runningPage == QLatin1String("extras") ? waitingJob() : QString(); }
+    bool lastWasCancelled() const { return m_doneCancelled; }  // for a job's done: the person took it back
     Q_INVOKABLE void cancel(const QString &id);
     // What a store app's page says before installing it: readDetails() looks it up in the background,
     // then revision changes. {"known", "download", "permissions"}
@@ -446,6 +451,8 @@ private:
     QString m_running;
     QPointer<Job> m_runningJob;
     bool m_runningCancellable = false;
+    QString m_runningPage;
+    bool m_doneCancelled = false;
     bool m_runningFlatpak = false;
     bool m_cancelled = false;   // the person stopped the one running
     int m_stallMs = 15 * 60 * 1000;

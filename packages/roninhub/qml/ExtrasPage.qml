@@ -173,10 +173,17 @@ Item {
                     width: 84; height: 34
                     // off while a plugin goes in or out: a click on them stays here, and doesn't open the details
                     MouseArea { anchors.fill: parent; enabled: row.plugin.canSwitch === true || !row.plugin.installed }
+                    StopWaiting {
+                        id: pluginStop
+                        objectName: "pluginCancel"
+                        anchors.fill: parent
+                        job: row.working || row.removing ? Hub.waitingProgram : ""
+                        what: (row.removing ? "removing " : "installing ") + (row.plugin.name || "")
+                    }
                     PillButton {
                         objectName: "pluginInstall"
                         anchors.fill: parent
-                        visible: !row.plugin.installed || row.removing
+                        visible: (!row.plugin.installed || row.removing) && !pluginStop.visible
                         small: true
                         kind: "primary"
                         enabled: Extras.working === ""

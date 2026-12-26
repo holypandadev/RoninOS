@@ -103,6 +103,12 @@ Flickable {
                             anchors.verticalCenter: parent.verticalCenter
                             width: childrenRect.width
                             height: 34
+                            StopWaiting {
+                                id: driverStop
+                                objectName: "driverCancel" + index
+                                job: "driver:" + index
+                                what: "installing the driver"
+                            }
                             PillButton {
                                 objectName: "driverInstall" + index
                                 visible: modelData.state === "install" && modelData.status === ""
@@ -113,7 +119,7 @@ Flickable {
                             }
                             Text {
                                 textFormat: Text.PlainText
-                                visible: modelData.status !== "" || modelData.state === "in-use"
+                                visible: (modelData.status !== "" || modelData.state === "in-use") && !driverStop.visible
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData.status === "waiting" ? "Waiting" : modelData.status === "running" ? modelData.percent + "%" : "In use"
                                 color: modelData.status !== "" ? Theme.accentText : Theme.ok
