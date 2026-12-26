@@ -210,6 +210,68 @@ private slots:
         QVERIFY(kept.loadedFromCache());
         QVERIFY(QFileInfo::exists(kept.find("org.example.App")->iconPath));
     }
+    // The kept names are in the language they were read in: a PC put in another one reads them again.
+    void another_language_is_read_again_data()
+    {
+        QTest::addColumn<QByteArray>("name");
+        QTest::addColumn<QByteArray>("value");
+        QTest::newRow("LANG") << QByteArray("LANG") << QByteArray("en_US.UTF-8");
+        QTest::newRow("LC_MESSAGES") << QByteArray("LC_MESSAGES") << QByteArray("en_US.UTF-8");
+        QTest::newRow("LC_ALL") << QByteArray("LC_ALL") << QByteArray("en_US.UTF-8");
+        QTest::newRow("LANGUAGE") << QByteArray("LANGUAGE") << QByteArray("en_US:es");
+    }
+    void another_language_is_read_again()
+    {
+        QFETCH(QByteArray, name);
+        QFETCH(QByteArray, value);
+        QList<std::pair<const char *, QByteArray>> before;
+        for (const char *v : {"LANG", "LC_MESSAGES", "LC_ALL", "LANGUAGE"}) {
+            before.append({v, qgetenv(v)});
+            qunsetenv(v);
+        }
+        const auto back = qScopeGuard([&before] {
+            for (const auto &[v, was] : before)
+                was.isNull() ? qunsetenv(v) : qputenv(v, was);
+        });
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath("flathub/xml")));
+        QFile f(dir.filePath("flathub/xml/flathub.xml"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("<components version=\"1.0\" origin=\"flathub\"><component type=\"desktop-application\"><id>org.example.Player</id>"
+                "<name>Audio Player</name><name xml:lang=\"es\">Reproductor de sonido</name><summary>Plays music</summary>"
+                "<bundle type=\"flatpak\">app/org.example.Player/x86_64/stable</bundle></component></components>");
+        f.close();
+        const QString cache = dir.filePath("apps.cache");
+        const auto load = [&](Catalog &c) { return c.load({dir.filePath("flathub")}, {}, cache) && c.find("org.example.Player"); };
+
+        qputenv("LANG", "es_ES.UTF-8");
+        Catalog spanish;
+        QVERIFY(load(spanish));
+        QCOMPARE(spanish.find("org.example.Player")->name, QStringLiteral("Reproductor de sonido"));
+        Catalog sameLanguage;
+        QVERIFY(load(sameLanguage));
+        QVERIFY(sameLanguage.loadedFromCache());
+        QCOMPARE(sameLanguage.find("org.example.Player")->name, QStringLiteral("Reproductor de sonido"));
+
+        qputenv(name.constData(), value);
+        Catalog english;
+        QVERIFY(load(english));
+        QCOMPARE(english.find("org.example.Player")->name, QStringLiteral("Audio Player"));
+        QVERIFY(!english.loadedFromCache());
+        Catalog kept;
+        QVERIFY(load(kept));
+        QVERIFY(kept.loadedFromCache());
+        QCOMPARE(kept.find("org.example.Player")->name, QStringLiteral("Audio Player"));
+
+        // and back to the first one: nothing of the other stays
+        qunsetenv(name.constData());
+        qputenv("LANG", "es_ES.UTF-8");
+        Catalog spanishAgain;
+        QVERIFY(load(spanishAgain));
+        QCOMPARE(spanishAgain.find("org.example.Player")->name, QStringLiteral("Reproductor de sonido"));
+        QVERIFY(!spanishAgain.loadedFromCache());
+        QCOMPARE(dump(spanishAgain), dump(spanish));
+    }
     void a_damaged_cache_is_ignored()
     {
         QTemporaryDir dir;

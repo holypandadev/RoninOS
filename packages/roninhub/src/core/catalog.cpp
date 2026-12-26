@@ -8,6 +8,7 @@
 #include <AppStreamQt/developer.h>
 #include <AppStreamQt/icon.h>
 #include <AppStreamQt/launchable.h>
+#include <AppStreamQt/metadata.h>
 #include <AppStreamQt/pool.h>
 #include <AppStreamQt/provided.h>
 #include <AppStreamQt/release-list.h>
@@ -231,10 +232,11 @@ QDataStream &operator>>(QDataStream &s, AddonText &a) { return s >> a.name >> a.
 namespace {
 
 // What the catalogue was read from: each AppStream file with its size and time, and RoninOS's icons,
-// which are unpacked after its AppStream file is in (Flathub's come with theirs).
+// which are unpacked after its AppStream file is in (Flathub's come with theirs). And the language:
+// names and summaries are kept in the one AppStream gave them in.
 QByteArray sourceStamp(const QStringList &flatpakDirs, const QStringList &roninosDirs)
 {
-    QByteArray out = "v" + QByteArray::number(cacheVersion);
+    QByteArray out = "v" + QByteArray::number(cacheVersion) + " language " + AppStream::Metadata().locale().toUtf8();
     auto add = [&out](const QStringList &dirs, const char *kind) {
         for (const auto &dir : dirs) {
             out += '\n';
