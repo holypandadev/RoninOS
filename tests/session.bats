@@ -1565,6 +1565,59 @@ PY
   [ "$output" = "lang=fr_FR.UTF-8" ]
 }
 
+@test "GNOME's IBus runs in RoninOS only for who types with it: those languages, an engine or a choice (26 Dec)" {
+  bin=$(mktemp -d); mkdir "$bin/h"
+  printf '#!/bin/sh\necho "gtk=$GTK_IM_MODULE qt=$QT_IM_MODULE x=$XMODIFIERS phase=$IM_CONFIG_PHASE"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/roninos-session-setup"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$bin" > "$bin/systemctl"
+  chmod +x "$bin"/*
+  # what im-config's /etc/profile.d file leaves: greetd read it already, GDM did not
+  printf 'export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  enter() { env -u LC_ALL -u LC_CTYPE HOME="$bin/h" XDG_RUNTIME_DIR="$bin" PATH="$bin:/usr/bin:/bin" RONINOS_IM_CONFIG="$bin/im.sh" RONINOS_IBUS_ENGINES="$bin/engines" \
+    RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE=/nonexistent "$@" sh "$bin/session"; }
+  mkdir "$bin/engines"; touch "$bin/engines"/{dconf,gtkextension,gtkpanel,memconf,simple}.xml   # ibus-data's own
+  greetd="GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus IM_CONFIG_PHASE=1"
+  on="gtk=ibus qt=ibus x=@im=ibus phase=1"; off="gtk= qt= x= phase="
+  # shellcheck disable=SC2086 # one argument per variable
+  [ "$(enter LANG=es_ES.UTF-8 $greetd)" = "$off" ]
+  grep -q '^--user unset-environment .*IM_CONFIG_PHASE.*GTK_IM_MODULE' "$bin/calls"
+  [ "$(enter LANG=es_ES.UTF-8)" = "$off" ]
+  for l in ja_JP zh_CN zh_TW ko_KR vi_VN; do
+    # shellcheck disable=SC2086
+    [ "$(enter LANG=$l.UTF-8 $greetd)" = "$on" ]
+    [ "$(enter LANG=$l.UTF-8)" = "$on" ]
+  done
+  [ "$(enter LANG=es_ES.UTF-8 LC_CTYPE=ja_JP.UTF-8)" = "$on" ]
+  # an engine installed is a choice too, with the system in any language
+  touch "$bin/engines/anthy.xml"
+  # shellcheck disable=SC2086
+  [ "$(enter LANG=es_ES.UTF-8 $greetd)" = "$on" ]
+  [ "$(enter LANG=es_ES.UTF-8)" = "$on" ]
+  rm "$bin/engines/anthy.xml"
+  # Fcitx is there because somebody installed it
+  printf 'export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  fcitx="gtk=fcitx qt=fcitx x=@im=fcitx phase=1"
+  [ "$(enter LANG=es_ES.UTF-8 GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx IM_CONFIG_PHASE=1)" = "$fcitx" ]
+  [ "$(enter LANG=es_ES.UTF-8)" = "$fcitx" ]
+  # variables the user set, not im-config, are the user's (im-config leaves them too)
+  echo '[ -n "$GTK_IM_MODULE" ] || export GTK_IM_MODULE=ibus' > "$bin/im.sh"
+  [ "$(enter LANG=es_ES.UTF-8 GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus)" = "gtk=ibus qt= x=@im=ibus phase=" ]
+  # a broken im-config never stops the login
+  echo '. /nonexistent/xinputrc.common' > "$bin/im.sh"
+  [ "$(enter LANG=ja_JP.UTF-8 | tail -n 1)" = "$off" ]
+  printf 'export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  touch "$bin/h/.xinputrc"
+  # shellcheck disable=SC2086
+  [ "$(enter LANG=es_ES.UTF-8 $greetd)" = "$on" ]
+  [ "$(enter LANG=es_ES.UTF-8)" = "$on" ]
+}
+
+@test "KDE's video bridge does not start by itself in RoninOS: it was a white square (26 Dec)" {
+  grep -qx 'ConditionEnvironment=!XDG_CURRENT_DESKTOP=Hyprland' "$x/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/05-roninos-session.conf"
+}
+
 @test "an idle PC locks after 10 minutes, turns the screen off, and locks before it sleeps" {
   # DMS's own defaults are all 0: never lock, never turn the screen off (audit 2026-12-12)
   setup_home

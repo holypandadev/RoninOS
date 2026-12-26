@@ -23,6 +23,8 @@ roninos-session (0.1.23) trixie; urgency=medium
     beside it, it would have put a second panel. When Hyprland goes, however
     it goes, the shell and its variables go with it: logging into KDE within
     a few seconds brought the panel up there.
+  * With KDE installed beside RoninOS, no white square of its video bridge on
+    the desktop; with GNOME, IBus runs only for who types with it.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 23:20:00 -0400
 
