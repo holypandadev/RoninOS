@@ -23,6 +23,11 @@ if [ "$1" = configure ]; then
   update-alternatives --install /usr/share/wallpapers/DebianTheme desktop-plasma5-wallpaper /usr/share/wallpapers/RoninOS 100 ||
     echo "roninos-desktop: KDE's first wallpaper could not be set" >&2 # never at the cost of what follows (the firewall)
 fi
+# KDE's login screen has RoninOS's logo and wallpaper from the update that brings this on: apt read its settings before it
+# began, so what runs around its work (80roninos-login-screen) is there only from the next time.
+if [ "$1" = configure ]; then
+  /usr/lib/roninos/login-screen look || true
+fi
 # JACK programs load PipeWire's libjack (/etc/ld.so.conf.d/pipewire-jack-*.conf).
 if [ "$1" = configure ]; then
   ldconfig || true

@@ -65,6 +65,115 @@ teardown() { rm -rf "$OUT"; }
   grep -q '^Debian' /etc/issue.net
 }
 
+@test "KDE and GNOME say RoninOS in their About pages, installed before or after it, and purging gives Debian's back" {
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  ours=$(readlink -f "$OUT"/roninos-branding_*_all.deb); rc=/etc/xdg/kcm-about-distrorc
+  theirs() { apt-get install -y -qq --no-install-recommends desktop-base >/dev/null; } # Debian's real one
+  is_ours() {
+    grep -qx 'LogoPath=/usr/share/roninos/logos/roninos-logo.svg' $rc && ! grep -q '^Version=' $rc && [ -s /usr/share/roninos/logos/roninos-logo.svg ] || return 1
+    find -L /usr/share/images/vendor-logos /usr/share/icons/vendor -type f | while read -r f; do
+      case $(readlink -f "$f") in /usr/share/roninos/*) ;; *) echo "not ours: $f"; return 1 ;; esac
+    done || return 1
+    # the names GNOME's About and login screen ask for, and every one Debian has
+    [ -s /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg ] && [ -s /usr/share/images/vendor-logos/logo-text-version-64.png ] || return 1
+    # GNOME's About draws it at the size it says: the logo with the name, not 1200 wide
+    grep -m 1 '<svg' /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg | grep -q ' width="360" height="73" viewBox="0 0 1200 242"' || return 1
+    # in one colour where that is asked for: a shape a desktop can paint, not a picture
+    for k in symbolic white; do ! grep -q '<image' "/usr/share/icons/vendor/scalable/emblems/emblem-vendor-$k.svg" || return 1; done
+    # and the picture of an account made from now on, with nothing of Debian's beside it
+    cmp /etc/skel/.face /usr/share/roninos/logos/roninos-face.png && [ "$(readlink /etc/skel/.face.icon)" = .face ] || return 1
+    [ "$(find /etc/skel -name '*face*' | wc -l)" = 2 ] || return 1
+    # the login screens cannot read an account's folder (0700): they are told of the same picture where all can read it
+    for k in standard administrator; do
+      [ "$(sed -n 's/^Icon=//p' /etc/accountsservice/user-templates/$k)" = /usr/share/roninos/logos/roninos-face.png ] || return 1
+    done
+    [ "$(stat -c %a /usr/share/roninos/logos/roninos-face.png)" = 644 ] || return 1
+    # RoninOS's and KDE's look for the account's name in this folder; nothing there for a service's account
+    mkdir -p /var/lib/AccountsService/icons; ln -sfn /etc/hostname /var/lib/AccountsService/icons/facetest
+    useradd -m facetest && useradd -r facedaemon || return 1
+    [ ! -L /var/lib/AccountsService/icons/facetest ] || return 1
+    cmp /var/lib/AccountsService/icons/facetest ~facetest/.face || return 1
+    cmp ~facetest/.face /usr/share/roninos/logos/roninos-face.png || return 1
+    [ ! -e /var/lib/AccountsService/icons/facedaemon ] || return 1
+    userdel -r facetest 2>/dev/null; userdel facedaemon; rm -f /var/lib/AccountsService/icons/facetest
+    # an account is made all the same where the picture cannot be put
+    mv /var/lib/AccountsService /var/lib/AccountsService.away; useradd facetest || return 1
+    userdel facetest; mv /var/lib/AccountsService.away /var/lib/AccountsService
+    ! dpkg -s desktop-base >/dev/null 2>&1 || (cd /usr/share/desktop-base/debian-logos && for f in *; do [ -s "/usr/share/images/vendor-logos/$f" ] || { echo "missing $f"; exit 1; }; done)
+  }
+  # as the ISO: RoninOS's on a system without Debian's, which comes later with GNOME or KDE
+  dpkg --purge roninos-branding desktop-base >/dev/null 2>&1 || true
+  rm -rf /usr/share/images /usr/share/icons/vendor
+  apt-get install -y -qq "$ours" >/dev/null; is_ours
+  theirs; is_ours
+  dpkg --purge roninos-branding desktop-base >/dev/null
+  # and the other way round
+  theirs; [ -f /etc/skel/.face ]; apt-get install -y -qq "$ours" >/dev/null; is_ours
+  grep -qx 'Version=13' $rc.debian
+  dpkg --purge desktop-base >/dev/null; is_ours
+  theirs; is_ours
+  dpkg --purge roninos-branding >/dev/null
+  grep -qx 'Version=13' $rc
+  [ ! -e $rc.debian ]
+  grep -q '<svg' /etc/skel/.face
+  [ "$(readlink /etc/skel/.face.icon)" = .face ]
+  [ ! -e /etc/skel-face.debian ]
+  # a picture somebody put there is not lost with RoninOS's: beside Debian's, or in its place where Debian has none
+  apt-get install -y -qq "$ours" >/dev/null; echo mine > /etc/skel/.face
+  dpkg --purge roninos-branding >/dev/null
+  grep -q '<svg' /etc/skel/.face
+  [ "$(cat /etc/skel-face.local)" = mine ]
+  [ ! -e /etc/skel-face.debian ]
+  rm /etc/skel-face.local; dpkg --purge desktop-base >/dev/null
+  apt-get install -y -qq "$ours" >/dev/null; echo mine > /etc/skel/.face
+  dpkg --purge roninos-branding >/dev/null
+  [ "$(cat /etc/skel/.face)" = mine ]
+  rm /etc/skel/.face; theirs
+  [ "$(readlink -f /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg)" = /usr/share/icons/desktop-base/scalable/emblems/emblem-debian.svg ]
+  dpkg --purge desktop-base >/dev/null
+}
+
+# what the accounts service says of an account's picture: the real one, as the login screens and Settings ask it
+account_picture() { # <account>
+  [ -S /run/dbus/system_bus_socket ] || { mkdir -p /run/dbus; rm -f /run/dbus/pid; dbus-daemon --system --fork 3>&-; }
+  /usr/libexec/accounts-daemon >/dev/null 2>&1 3>&- & local d=$!
+  for _ in $(seq 50); do busctl --system status org.freedesktop.Accounts >/dev/null 2>&1 && break; sleep 0.1; done
+  busctl --system get-property org.freedesktop.Accounts "/org/freedesktop/Accounts/User$(id -u "$1")" org.freedesktop.Accounts.User IconFile | sed 's/^s "\(.*\)"$/\1/'
+  kill "$d"; wait "$d" 2>/dev/null || true
+}
+
+@test "an account with a picture in its own folder keeps it when RoninOS's logo comes" {
+  # the one shown until then: it was RoninOS's logo from the update on (29 Dec)
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  apt-get install -y -qq accountsservice dbus-daemon >/dev/null
+  dpkg --purge roninos-branding >/dev/null 2>&1 || true
+  useradd -m facemine; own=~facemine/.face; echo mine > "$own"; useradd -m facenone
+  [ "$(account_picture facemine)" = "$own" ]
+  apt-get install -y -qq "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  mine=$(account_picture facemine); none=$(account_picture facenone); echo "$mine $none"
+  mode=$(stat -c %a /var/lib/AccountsService/users/facemine 2>/dev/null || true); [ ! -e /var/lib/AccountsService/users/facenone ]
+  userdel -r facemine 2>/dev/null; userdel -r facenone 2>/dev/null; rm -f /var/lib/AccountsService/users/facemine
+  dpkg --purge roninos-branding >/dev/null
+  [ "$mine" = "$own" ]; [ "$none" = /usr/share/roninos/logos/roninos-face.png ]; [ "$mode" = 600 ]
+}
+
+@test "the picture somebody put for new accounts stays when RoninOS comes, and it is the one they show" {
+  # it was set aside as if it were Debian's, and new accounts showed RoninOS's logo (29 Dec)
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  apt-get install -y -qq accountsservice dbus-daemon >/dev/null
+  dpkg --purge roninos-branding desktop-base >/dev/null 2>&1 || true
+  echo theirs > /etc/skel/.face
+  apt-get install -y -qq "$(readlink -f "$OUT"/roninos-branding_*_all.deb)" >/dev/null
+  skel=$(head -c 6 /etc/skel/.face | tr -d '\0'); mkdir -p /var/lib/AccountsService/icons /var/lib/AccountsService/users
+  useradd -m facenew; shown=$(account_picture facenew); there=$(head -c 6 "$shown" | tr -d '\0'); echo "$skel, $shown: $there"
+  userdel -r facenew 2>/dev/null; rm -f /var/lib/AccountsService/icons/facenew /var/lib/AccountsService/users/facenew
+  # Debian's comes later: beside it, and back in its place once RoninOS's package goes
+  apt-get install -y -qq --no-install-recommends desktop-base >/dev/null; later=$(head -c 6 /etc/skel/.face | tr -d '\0')
+  dpkg --purge roninos-branding >/dev/null; kept=$(cat /etc/skel-face.local 2>/dev/null || true)
+  rm -f /etc/skel-face.local; dpkg --purge desktop-base >/dev/null
+  [ "$skel" = theirs ]; [ "$there" = theirs ]; [ "$later" = theirs ]; [ "$kept" = theirs ]
+}
+
 @test "while roninos-branding is unpacked but not yet set up, the system still has an os-release" {
   # 2026-12-12, upgrade test: in one big install (Debian to RoninOS) DKMS ran in that window and
   # failed with "System is missing os-release file", taking the kernel and the desktop with it

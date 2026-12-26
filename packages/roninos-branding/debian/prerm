@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  update-alternatives --remove vendor-logos /usr/share/roninos/vendor-logos
+  # the picture of new accounts goes only if it is still RoninOS's: here, where there is one to compare it with
+  ! cmp -s /etc/skel/.face /usr/share/roninos/logos/roninos-face.png || rm -f /etc/skel/.face
+  [ "$(readlink /etc/skel/.face.icon)" != .face ] || rm -f /etc/skel/.face.icon
+fi
+#DEBHELPER#

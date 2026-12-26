@@ -1,0 +1,21 @@
+#!/bin/sh
+# RoninOS's logo as the picture of an account that was just made, by whatever made it: useradd runs this. The login
+# screens look for it here, as they cannot read the account's own folder. Settings writes the one somebody chooses over it.
+# Where somebody put another one in /etc/skel for the new accounts, it is that one.
+# useradd fails when this does: it always ends well.
+icons=/var/lib/AccountsService/icons
+users=/var/lib/AccountsService/users
+face=/usr/share/roninos/logos/roninos-face.png
+own=/etc/skel/.face
+uid=$(id -u "$SUBJECT" 2>/dev/null) || exit 0
+if [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$icons" ] && [ -f "$face" ]; then
+  if [ ! -f "$own" ] || cmp -s "$own" "$face"; then own=""; fi
+  rm -f "$icons/$SUBJECT"
+  install -m 644 "${own:-$face}" "$icons/$SUBJECT"
+  # the accounts service says RoninOS's (user-templates) of an account with nothing written here
+  if [ -n "$own" ] && [ -d "$users" ] && [ ! -e "$users/$SUBJECT" ]; then
+    umask 077
+    printf '[User]\nIcon=%s\nSystemAccount=false\n' "$icons/$SUBJECT" > "$users/$SUBJECT"
+  fi
+fi 2>/dev/null
+exit 0
