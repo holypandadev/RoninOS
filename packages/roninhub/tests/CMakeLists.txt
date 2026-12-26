@@ -35,6 +35,12 @@ target_compile_definitions(tst_ui PRIVATE SHIPPED_THEMES="${CMAKE_SOURCE_DIR}/da
 roninhub_test(tst_windowbus Qt6::Gui Qt6::DBus)
 target_sources(tst_windowbus PRIVATE ../src/windowbus.h ../src/windowbus.cpp)
 target_include_directories(tst_windowbus PRIVATE ../src)
+# the timer's check is another process: they meet on a private session bus
+qt_add_executable(tst_updatesnotice tst_updatesnotice.cpp ../src/windowbus.h ../src/windowbus.cpp)
+target_link_libraries(tst_updatesnotice PRIVATE roninhub-core Qt6::Test Qt6::Gui Qt6::DBus)
+target_include_directories(tst_updatesnotice PRIVATE ../src)
+add_test(NAME tst_updatesnotice COMMAND dbus-run-session -- $<TARGET_FILE:tst_updatesnotice>)
+set_tests_properties(tst_updatesnotice PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 roninhub_test(tst_perf roninhub-ui roninhub-uiplugin Qt6::Quick)
 # Needs a bus of its own: a private session bus, never the system bus.
 qt_add_executable(tst_helperclient tst_helperclient.cpp)

@@ -6,11 +6,16 @@
 #include <QDBusMessage>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
+#include <QMetaMethod>
+#include <QMetaProperty>
 #include <QStringList>
 #include <QThread>
 #include <QWindow>
+#include <utility>
 
 #include "commands.h"
+#include "notifier.h"
 
 namespace {
 const QString service = QStringLiteral("org.roninos.Hub");
@@ -31,7 +36,43 @@ QString pageArgument(const QStringList &args)
     return i < 0 ? QString() : args.value(i + 1);
 }
 
-WindowBus::WindowBus(QWindow *window) : QObject(window), m_window(window) {}
+WindowBus::WindowBus(QWindow *window) : QObject(window), m_window(window)
+{
+    window->installEventFilter(this);
+    const QMetaObject *shown = window->metaObject();
+    if (const int i = shown->indexOfProperty("updatesShown"); i >= 0)
+        connect(window, shown->property(i).notifySignal(), this, metaObject()->method(metaObject()->indexOfSlot("look()")));
+}
+
+// On screen, with the focus or not. A window on another desktop, minimized (a hidden desktop) or under a
+// full screen one isn't exposed: Hyprland tells it so.
+bool WindowBus::updatesInView() const { return m_window->isExposed() && m_window->property("updatesShown").toBool(); }
+
+// An "Updates available" still on screen would cover the page's own buttons.
+void WindowBus::look()
+{
+    if (!m_listening)
+        return;
+    const bool before = std::exchange(m_updatesInView, updatesInView());
+    if (m_updatesInView && !before && DesktopNotifier::closeUpdates())
+        emit updatesFound();
+}
+
+bool WindowBus::UpdatesFound()
+{
+    if (!updatesInView())
+        return false;
+    DesktopNotifier::closeUpdates();
+    emit updatesFound();
+    return true;
+}
+
+bool WindowBus::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_window && event->type() == QEvent::Expose)
+        look();
+    return QObject::eventFilter(watched, event);
+}
 
 QString WindowBus::page() const { return m_window->property("page").toString(); }
 
@@ -43,6 +84,8 @@ void WindowBus::setPage(const QString &page)
 
 bool WindowBus::listen()
 {
+    m_listening = true;
+    look();
     QDBusConnection bus = QDBusConnection::sessionBus();
     return bus.isConnected() && bus.registerObject(path, this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
 }
