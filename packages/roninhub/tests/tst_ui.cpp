@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QClipboard>
 #include <cmath>
+#include <functional>
 
 #include "fakes.h"
 #include "hub.h"
@@ -287,8 +288,10 @@ private slots:
         QSignalSpy listed(hub, &Hub::updatesRefreshed);
         hub->refreshUpdateList();
         QVERIFY(listed.wait(5000));
-        const auto check = [this](const QString &button, const QString &name) {
-            QTRY_VERIFY(!debs->jobs.isEmpty() && !debs->jobs.last()->isFinished());
+        const auto check = [this](const std::function<void()> &start, const QString &button, const QString &name) {
+            const auto before = debs->jobs.size();
+            start();
+            QTRY_COMPARE(debs->jobs.size(), before + 1);   // the hub has deleted the ones that ended
             QVERIFY2(!shown(find(button)), qPrintable(button));
             Job *job = debs->jobs.last();
             job->reportProgress(0, Job::waitingPhase());
@@ -306,38 +309,35 @@ private slots:
             QTRY_VERIFY(!hub->busy());
         };
         showApp("org.blender.Blender");
-        hub->remove("org.blender.Blender", "deb");
-        check("cancelButton", "Cancel removing Blender");
+        const auto removeIt = [this] { hub->remove("org.blender.Blender", "deb"); };
+        check(removeIt, "cancelButton", "Cancel removing Blender");
         window->setProperty("page", QStringLiteral("library"));
         QTRY_VERIFY(find("libraryCancel_org.blender.Blender"));
-        hub->remove("org.blender.Blender", "deb");
-        check("libraryCancel_org.blender.Blender", "Cancel removing Blender");
+        check(removeIt, "libraryCancel_org.blender.Blender", "Cancel removing Blender");
         find("libraryPage")->setProperty("filter", "sources");
         QTRY_VERIFY(find("sourceCancel"));
         const QString source = accessibleName(find("sourceCancel"));
         QVERIFY2(source.startsWith("Cancel removing "), qPrintable(source));
-        QVERIFY(click("sourceRemove"));
-        check("sourceCancel", source);
+        check([this] { QVERIFY(click("sourceRemove")); }, "sourceCancel", source);
         QTRY_VERIFY(shown(find("sourceRemove")));
         window->setProperty("page", QStringLiteral("drivers"));
         QTRY_VERIFY(find("driverCancel0"));
-        QVERIFY(click("driverInstall0"));
-        check("driverCancel0", "Cancel installing the driver");
+        check([this] { QVERIFY(click("driverInstall0")); }, "driverCancel0", "Cancel installing the driver");
         QTRY_VERIFY(shown(find("driverInstall0")));
         QCOMPARE(find("driverInstall0")->property("text").toString(), QStringLiteral("Install"));   // not "Try again"
         window->setProperty("page", QStringLiteral("updates"));
         QTRY_VERIFY(find("updatesCancel"));
-        QVERIFY(click("updateButton"));
-        QTRY_VERIFY(!fp->jobs.isEmpty());
-        fp->jobs.last()->finish(true, {});   // the runtimes go first
-        check("updatesCancel", "Cancel updating RoninOS");
+        check([this] {
+            QVERIFY(click("updateButton"));
+            QTRY_COMPARE(fp->jobs.size(), 1);
+            fp->jobs.last()->finish(true, {});   // the runtimes go first
+        }, "updatesCancel", "Cancel updating RoninOS");
         FileInfo steam;
         steam.kind = FileKind::Deb;
         steam.id = "steam-launcher";
         steam.name = "Steam";
         showFile("/d/steam.deb", steam);
-        QVERIFY(click("fileInstallButton"));
-        check("fileCancel", "Cancel installing Steam");
+        check([this] { QVERIFY(click("fileInstallButton")); }, "fileCancel", "Cancel installing Steam");
         QTRY_VERIFY(shown(find("fileInstallButton")));
         QVERIFY(!hub->file().value("installed").toBool());
     }
