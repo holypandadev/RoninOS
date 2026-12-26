@@ -19,6 +19,30 @@ pinned() { python3 -c 'import sys,tomllib;print(tomllib.load(open("versions.toml
   [ -f "$x/usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css" ]
 }
 
+@test "Qt draws an icon with a clipPath without a black square, and one without it as before (26 Dec: Adwaita's trash)" {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-pyqt6 python3-pyqt6.qtsvg "$(realpath "$DEBS"/libqt6svg6_*_amd64.deb)" >/dev/null
+  [[ "$(dpkg-query -W -f '${Version}' libqt6svg6)" == *+roninos13+* ]]
+  QT_QPA_PLATFORM=offscreen run python3 - <<'PY'
+import sys
+from PyQt6.QtCore import QByteArray
+from PyQt6.QtGui import QGuiApplication, QImage, QPainter
+from PyQt6.QtSvg import QSvgRenderer
+app = QGuiApplication(sys.argv)
+def corner_and_centre(body):
+    r = QSvgRenderer(QByteArray(('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">' + body + '</svg>').encode()))
+    im = QImage(64, 64, QImage.Format.Format_ARGB32); im.fill(0)
+    p = QPainter(im); r.render(p); p.end()
+    return im.pixelColor(2, 2).name(im.pixelColor(2, 2).NameFormat.HexArgb), im.pixelColor(32, 32).name(im.pixelColor(32, 32).NameFormat.HexArgb)
+clip = '<clipPath id="c"><rect width="64" height="64"/><path d="M0 0h64v64h-64z"/></clipPath>'
+dot = '<circle cx="32" cy="32" r="10" fill="#00ff00"/>'
+print(*corner_and_centre(clip), *corner_and_centre(clip + dot), *corner_and_centre('<g clip-path="url(#c)">' + dot + '</g>' + clip),
+      *corner_and_centre('<rect width="8" height="8"/>' + dot))
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "#00000000 #00000000 #00000000 #ff00ff00 #00000000 #ff00ff00 #ff000000 #ff00ff00" ]
+}
+
 @test "Darkly installs a Qt 6 widget style plugin" {
   run dpkg-deb -c "$DEBS"/darkly_*_amd64.deb
   [[ "$output" == *"/qt6/plugins/styles/"* ]]
