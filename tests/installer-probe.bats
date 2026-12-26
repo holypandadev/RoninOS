@@ -1057,6 +1057,29 @@ EOF2
   [ "$s" -gt "$o" ]
 }
 
+@test "what only the installer needed goes with it, and nothing else (26 Dec: 19 packages stayed)" {
+  mkdir -p "$BATS_TEST_TMPDIR/sys/etc/initramfs-tools" "$BATS_TEST_TMPDIR/bin"
+  echo 'update_initramfs=yes' > "$BATS_TEST_TMPDIR/sys/etc/initramfs-tools/update-initramfs.conf"
+  mkdir -p "$BATS_TEST_TMPDIR/sys/var/lib/dbus"
+  # the system: "old-orphan" was nobody's before the installer went; foot's library is afterwards
+  cat > "$BATS_TEST_TMPDIR/bin/chroot" <<'EOF2'
+#!/bin/bash
+d=${0%/*}; shift
+while [[ $1 == env || $1 == *=* ]]; do shift; done
+case "$*" in
+  "dpkg-query"*) [ "${*: -1}" = foot ] && printf 'install ok installed' ;;
+  "apt-get -s autoremove") echo 'Reading package lists...'; echo 'Remv old-orphan [1.0]'
+    if grep -q '^dpkg --purge foot$' "$d/calls"; then echo 'Remv libfcft4t64 [3.3.1-1]'; echo 'Remv gdisk [1.0.10-2]'; fi ;;
+  debconf-set-selections) cat > /dev/null ;;
+  *) echo "$*" >> "$d/calls" ;;
+esac
+EOF2
+  chmod +x "$BATS_TEST_TMPDIR/bin/chroot"; : > "$BATS_TEST_TMPDIR/bin/calls"
+  RONINOS_OFFLINE_DEBS=/nonexistent PATH="$BATS_TEST_TMPDIR/bin:$PATH" \
+    "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-common" "$BATS_TEST_TMPDIR/sys" packages
+  [ "$(cat "$BATS_TEST_TMPDIR/bin/calls")" = "$(printf '%s\n' 'dpkg --purge foot' 'dpkg --purge gdisk libfcft4t64')" ]
+}
+
 # --- audit 9 (16 Dec): grub-install deletes every boot entry with "RoninOS" in its text, any disk
 boot_entry() { "$BATS_TEST_DIRNAME/../packages/roninos-installer/backend/roninos-install-boot-entry" "$@"; }
 fake_boot_tools() { # this install's EFI partition: /dev/nvme1n1p1, PARTUUID 1111...; another RoninOS on nvme0n1
