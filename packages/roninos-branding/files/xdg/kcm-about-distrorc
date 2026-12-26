@@ -1,0 +1,4 @@
+# KDE's "About this System": RoninOS's logo; its name and version come from os-release.
+# Debian's file, which says Debian 13 here, is set aside beside this one (.debian).
+[General]
+LogoPath=/usr/share/roninos/logos/roninos-logo.svg

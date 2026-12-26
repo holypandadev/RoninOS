@@ -4,4 +4,6 @@
 
 override_dh_install:
 	dh_install
+	# GNOME's "About" draws this one at the size the file says: the logo with the name, as wide as looks right there
+	sed '0,/width="1200" height="242"/s//width="360" height="73"/' files/logos/roninos-textlogo.svg > debian/roninos-branding/usr/share/roninos/vendor-logos/about.svg
 	install -Dm644 files/systemd/plymouth-start.conf debian/roninos-branding/usr/lib/systemd/system/plymouth-start.service.d/roninos.conf

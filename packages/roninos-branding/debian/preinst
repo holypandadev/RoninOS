@@ -5,8 +5,15 @@ if [ "$1" = install ] || [ "$1" = upgrade ]; then
   # until postinst points it at RoninOS's, Debian's stays readable: in one big install, DKMS and
   # others run before roninos-branding is set up and fail without an os-release
   [ -e /usr/lib/os-release ] || [ -L /usr/lib/os-release ] || ln -s os-release.debian /usr/lib/os-release
-  for f in /etc/issue /etc/issue.net; do
+  # the last one is desktop-base's: Debian's logo and its 13 in KDE's "About this System"
+  for f in /etc/issue /etc/issue.net /etc/xdg/kcm-about-distrorc; do
     dpkg-divert --package roninos-branding --rename --divert "$f.debian" --add "$f"
+  done
+  # and so is the picture new accounts get, Debian's logo. Set aside out of /etc/skel, or they would get that one too
+  # (one that no package brought is somebody's: it stays where it is, and new accounts go on getting it)
+  for f in .face .face.icon; do
+    dpkg-query -S "/etc/skel/$f" >/dev/null 2>&1 && move=--rename || move=--no-rename
+    dpkg-divert --package roninos-branding $move --divert "/etc/skel-${f#.}.debian" --add "/etc/skel/$f"
   done
   # live-boot's kms hook puts i915, radeon and nouveau and their firmware in the
   # initrd; the splash draws on the EFI framebuffer, so it is set aside.

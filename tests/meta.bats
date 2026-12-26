@@ -472,6 +472,26 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
     got="$(readlink "$r/$link" || echo none) $(cat "$r/$chosen")"
   }
   gdm=/lib/systemd/system/gdm3.service; sddm=/usr/lib/systemd/system/sddm.service; ours=/usr/lib/systemd/system/greetd.service
+  # KDE's, chosen, has RoninOS's logo and wallpaper; what somebody chose for it in KDE stays
+  r=$BATS_TEST_TMPDIR/s; t=$r/usr/share/sddm/themes/debian-breeze; mkdir -p "$t" "$r/run"; touch "$t/theme.conf" "$r/usr/share/keep"
+  RONINOS_ROOT=$r "$tool" after
+  b=$BATS_TEST_TMPDIR/b; dpkg-deb -x "$DEBS"/roninos-branding_*.deb "$b"
+  for k in logo background; do f=$(sed -n "s/^$k=//p" "$t/theme.conf.user"); [ -n "$f" ] && [ -f "$b$f" ] || return 1; done
+  echo mine > "$t/theme.conf.user"; RONINOS_ROOT=$r "$tool" after
+  [ "$(cat "$t/theme.conf.user")" = mine ]
+  # KDE's login screen removed: ours goes with its folder, somebody's stays
+  rm "$t/theme.conf"; RONINOS_ROOT=$r "$tool" after
+  [ "$(cat "$t/theme.conf.user")" = mine ]
+  rm "$t/theme.conf.user"; touch "$t/theme.conf"; RONINOS_ROOT=$r "$tool" after
+  [ -s "$t/theme.conf.user" ]
+  rm "$t/theme.conf"; RONINOS_ROOT=$r "$tool" after
+  [ ! -e "$r/usr/share/sddm" ]
+  [ -e "$r/usr/share/keep" ]
+  # from the update that brings this on, whose apt does not know of it yet; what "before" kept stays for apt's end
+  dpkg-deb --ctrl-tarfile "$DEBS"/roninos-desktop_*.deb | tar -xO ./postinst | grep -qF '/usr/lib/roninos/login-screen look || true'
+  mkdir -p "$t"; touch "$t/theme.conf"; echo "$gdm" > "$r/run/roninos-login-screen"; RONINOS_ROOT=$r "$tool" look
+  [ -s "$t/theme.conf.user" ]
+  [ "$(cat "$r/run/roninos-login-screen")" = "$gdm" ]
   # left pointing at nothing, or deleted, whichever it was before
   pc $gdm $gdm
   [ "$got" = "$ours /usr/sbin/greetd" ]

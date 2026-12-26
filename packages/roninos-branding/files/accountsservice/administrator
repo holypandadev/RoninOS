@@ -1,0 +1,5 @@
+# The picture an account has until somebody chooses one, for the login screens too: they cannot read the account's
+# own folder, where Debian looks for it. Read before the ones in /usr/share/accountsservice.
+[User]
+Session=
+Icon=/usr/share/roninos/logos/roninos-face.png

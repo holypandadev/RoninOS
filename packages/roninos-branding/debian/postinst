@@ -5,6 +5,22 @@ if [ "$1" = configure ]; then
   # The login banner (Debian's base-files copies stay as /etc/issue*.debian).
   cp /usr/lib/roninos/issue /etc/issue
   cp /usr/lib/roninos/issue.net /etc/issue.net
+  # KDE's "About this System": copied, not a setting of this package, so that no update asks about it
+  mkdir -p /etc/xdg
+  cp /usr/lib/roninos/kcm-about-distrorc /etc/xdg/kcm-about-distrorc
+  # The picture of a new account in its own folder too, .face.icon for KDE. One that somebody put there stays.
+  [ -e /etc/skel/.face ] || cp /usr/share/roninos/logos/roninos-face.png /etc/skel/.face
+  [ -e /etc/skel/.face.icon ] || ln -sf .face /etc/skel/.face.icon
+  # An account whose picture is only in its own folder keeps it: that was the one shown until this version, and
+  # RoninOS's would come in its place (files/accountsservice). Debian's logo, there from its /etc/skel, is nobody's choice.
+  users=/var/lib/AccountsService/users
+  if dpkg --compare-versions "${2:-0}" lt 0.7.0~ && [ -d "$users" ]; then
+    getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+      [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -f "$home/.face" ] && [ ! -e "$users/$name" ] || continue
+      ! cmp -s "$home/.face" /etc/skel-face.debian && ! cmp -s "$home/.face" /usr/share/roninos/logos/roninos-face.png || continue
+      (umask 077; printf '[User]\nIcon=%s\nSystemAccount=false\n' "$home/.face" > "$users/$name")
+    done
+  fi
   # The RoninOS boot splash. Remember the theme it replaces, for removal.
   if command -v plymouth-set-default-theme >/dev/null; then
     mkdir -p /var/lib/roninos
@@ -20,6 +36,22 @@ if [ "$1" = configure ]; then
     dpkg-trigger --no-await update-initramfs 2>/dev/null || true
   fi
 fi
+# The logo of the system where Debian shows its own (desktop-base, priority 50): GNOME's "About" and login screen,
+# and whatever else asks for the vendor's. Every size leads to RoninOS's,
+# in one colour where they ask for that (-symbolic, -white).
+if [ "$1" = configure ]; then (
+  v=/usr/share/roninos/vendor-logos
+  set --
+  for k in '' -symbolic -white; do
+    for n in 64 128 256; do
+      set -- "$@" --slave "/usr/share/icons/vendor/${n}x$n/emblems/emblem-vendor$k.png" "emblem-vendor$k-$n" "$v/logo$k-$n.png"
+    done
+    # GNOME's "About" shows the plain one, by this path: the logo with the name
+    set -- "$@" --slave "/usr/share/icons/vendor/scalable/emblems/emblem-vendor$k.svg" "emblem-vendor$k-scalable" "$v/$([ -n "$k" ] && echo "logo$k" || echo about).svg"
+  done
+  update-alternatives --install /usr/share/images/vendor-logos vendor-logos "$v" 100 "$@" ||
+    echo "roninos-branding: the system's logo could not be set" >&2
+) fi
 # The boot menu settings in /etc/default/grub.d/roninos.cfg take effect at once, not only at
 # the next kernel update.
 if [ "$1" = configure ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then
