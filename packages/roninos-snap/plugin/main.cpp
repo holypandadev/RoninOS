@@ -67,6 +67,7 @@ namespace {
         bool            pressed = false; // clicked before that: nothing until the pointer leaves the button
         SP<CEventLoopTimer> timer;
     } g_hover;
+    Vector2D g_lastPos = {-1, -1}; // where the pointer was last reported
 
     void post(std::string data) {
         IPC::Socket2::sock()->postEvent({.event = "roninossnap", .data = std::move(data)});
@@ -168,10 +169,14 @@ namespace {
     }
 
     void onMouse(const Vector2D& pos) {
+        const bool MOVED = pos != g_lastPos;
+        g_lastPos        = pos;
         if (g_layoutManager->dragController()->target()) {
             reportMove(); // the drag leaves out some moves of the pointer (VM, 25 Dec)
             return;
         }
+        // Hyprland also reports a pointer that did not move: a window came or went, a button was pressed. That can end
+        // a rest on the button, not start one: a click that maximizes the window would open the layouts by itself.
         const auto hit = maximizeButtonAt(pos);
         if (!hit || (g_hover.sent && coveredAt(pos))) {
             endHover();
@@ -181,6 +186,8 @@ namespace {
         if (address == g_hover.address)
             return;
         endHover();
+        if (!MOVED)
+            return;
         g_hover.address = address;
         g_hover.centre  = hit->second;
         g_hover.top     = (int)std::round(hit->first->getFullWindowReservedArea().topLeft.y);

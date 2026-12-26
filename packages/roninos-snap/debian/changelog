@@ -3,7 +3,8 @@ roninos-snap (0.2.4) trixie; urgency=medium
   * The layouts that open when the pointer rests on maximize take clicks only
     inside their own box, and no keyboard: they covered the whole screen, and
     the click on the button only closed them. They close shortly after the
-    pointer leaves, and a click before they open keeps them closed.
+    pointer leaves, and a click before they open keeps them closed. A window
+    that comes under a pointer at rest does not open them.
   * They stay closed when a notice or a menu covers the button.
   * They open over the button when they do not fit under it: they covered it.
   * A window snapped at the edge between two screens belongs to the screen it
@@ -15,10 +16,13 @@ roninos-snap (0.2.4) trixie; urgency=medium
   * A window keeps the keyboard when it changes screen.
   * It follows a screen's new scale, place and panel at once. It used the
     sizes from when the session started.
-  * Built against Hyprland 0.57.2+ds-1~roninos13+4: it depends on that exact
+  * Hyprland checks it with its own ABI name, not that of the first plugin
+    loaded: one built for another Hyprland was accepted.
+  * Built against Hyprland 0.57.2+ds-1~roninos13+13: it depends on that exact
     build.
+  * It starts only in the RoninOS session, not in KDE or GNOME.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 04:00:00 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 09:41:10 -0400
 
 roninos-snap (0.2.3) trixie; urgency=medium
 

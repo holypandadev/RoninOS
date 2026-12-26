@@ -31,7 +31,7 @@ setup() {
   [ -f "$x/usr/share/roninos/snap/SnapScreen.qml" ]
   grep -q 'ExecStart=/usr/bin/qs -p /usr/share/roninos/snap' "$x/usr/lib/systemd/user/roninos-snap.service"
   grep -q 'PartOf=graphical-session.target' "$x/usr/lib/systemd/user/roninos-snap.service"
-  [ "$(readlink "$x/usr/lib/systemd/user/graphical-session.target.wants/roninos-snap.service")" = ../roninos-snap.service ]
+  [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/roninos-snap.service")" = ../roninos-snap.service ]
 }
 
 @test "the overlay is a user service only: no system unit, nothing stops it on upgrade" {
@@ -318,6 +318,25 @@ SNAP done true,," ]
   dpkg --compare-versions "$(dpkg-parsechangelog -l packages/roninos-snap/debian/changelog -S Version)" gt 0.2.2
 }
 
+# g++ makes a class's or an inline function's static one for the whole process: every plugin would use the first
+# one's, its ABI name included, so one built for another Hyprland would be accepted (26 Dec)
+@test "each Hyprland plugin of ours keeps its own statics, its ABI name among them" {
+  d=$(mktemp -d); n=0
+  for f in "$DEBS"/hyprland-plugin-*.deb "$DEBS"/roninos-snap_*.deb; do
+    case $f in *-dbgsym_*) continue;; esac
+    dpkg-deb -x "$f" "$d"
+  done
+  for so in "$d"/usr/lib/x86_64-linux-gnu/hyprland/plugins/*.so; do
+    n=$((n + 1)); echo "$so"
+    nm -D "$so" > "$d/nm"
+    grep -q ' W __hyprland_api_get_client_hash$' "$d/nm"
+    [ "$(awk '$2 == "u"' "$d/nm" | tee /dev/stderr | wc -l)" = 0 ]
+    # without them it would leave the memory when unloaded, which it never did
+    readelf -d "$so" | grep -q NODELETE
+  done
+  [ "$n" = 5 ]
+}
+
 # Hyprland's plugins read its classes directly: with a class changed and the same ABI name, a plugin built
 # before would load and end the session (review 23 Dec).
 @test "a patch that changes what Hyprland's plugins see comes with a new ABI name" {
@@ -326,10 +345,65 @@ SNAP done true,," ]
   names=$(grep -ohE '_roninos[0-9]+' packages/hyprland/patches/*.patch | sort | uniq -c | xargs)
   # one of these changed: raise the number in own-title-bar.patch (both places), rev of [deb.hyprland] and
   # [deb.hyprland-plugins] and roninos-snap's version, then write the new sum here
-  [ "$(sha256sum <<<"$headers" | cut -c1-16) $names" = "98d3bf9a513a1a15 3 _roninos1" ]
+  [ "$(sha256sum <<<"$headers" | cut -c1-16) $names" = "bd7ecbf204ceb93d 3 _roninos2" ]
   for d in "$DEBS"/hyprland-plugin-*.deb; do
     dpkg-deb -f "$d" Depends | tr ',' '\n' | tr -d ' ' | grep -E '^hyprland-abi-' | grep -qxF "$(dpkg-deb -f "$DEBS"/hyprland_*_amd64.deb Provides | tr ',' '\n' | tr -d ' ' | grep '^hyprland-abi-')"
   done
   # not the name of Debian's own build, nor of ours before the change
   ! dpkg-deb -f "$DEBS"/hyprland_*_amd64.deb Provides | grep -q 'hyprland-abi-5f53af4' || false
+}
+
+# hyprland-dialog dies without 3D, and Hyprland crashes when the program it looked for at start is gone
+@test "Hyprland asks its questions with roninos-dialog, which comes in its own package" {
+  d=$(ls "$DEBS"/hyprland_*_amd64.deb)
+  dpkg-deb -c "$d" | grep -qE '^-rwxr-xr-x root/root .* \./usr/bin/roninos-dialog$'
+  # the three places that look for it, and the one that starts it
+  [ "$(grep -cE '^\+.*(executableExistsInPath|CProcess proc)\("roninos-dialog"' packages/hyprland/patches/own-dialog.patch)" = 4 ]
+  for p in python3-gi gir1.2-gtk-4.0; do
+    dpkg-deb -f "$d" Depends | tr ',' '\n' | tr -d ' ' | grep -qxF "$p"
+  done
+}
+
+@test "roninos-dialog reads only its own tags and never drops the rest" {
+  dpkg-deb --fsys-tarfile "$(ls "$DEBS"/hyprland_*_amd64.deb)" | tar -xO ./usr/bin/roninos-dialog > "$BATS_TEST_TMPDIR/d"
+  run python3 - "$BATS_TEST_TMPDIR/d" <<'P'
+import sys
+code = open(sys.argv[1]).read()
+assert code.endswith("\n\nmain()\n")
+exec(code[: -len("main()\n")])
+for text in ("<b>a&b</b><br/>c", "<b>open", "</b>x<b>", "<b>a<i>b</b>c</i>", "<a href='x'>y</a>", r"C:\new\notes.txt"):
+    print(markup(text).replace("\n", "|"))
+print(options(["--title", b"bad \xff title".decode("utf-8", "surrogateescape")])["title"].encode())
+print(markup("line\n" * 300 + "question").count("\n"), markup("line\u2028\u2029" * 300 + "question").count("\n"), markup("word " * 9000 + "\nquestion")[-8:], len(markup("w" * 9000)))
+P
+  [ "$output" = "<b>a&amp;b</b>|c
+&lt;b&gt;open
+&lt;/b&gt;x&lt;b&gt;
+&lt;b&gt;a&lt;i&gt;b&lt;/b&gt;c&lt;/i&gt;
+&lt;a href='x'&gt;y&lt;/a&gt;
+C:\new\notes.txt
+b'bad \xef\xbf\xbd title'
+11 11 question 851" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "safe mode says in plain words what happened, in Spanish too, and hyprbars draws a title on one line" {
+  dpkg-deb --fsys-tarfile "$(ls "$DEBS"/hyprland_*_amd64.deb)" | tar -xO ./usr/bin/Hyprland > "$BATS_TEST_TMPDIR/H"
+  for t in 'The desktop crashed and started again.' 'Load my settings' 'El escritorio fall' 'Cargar mis ajustes' 'Abrir los informes del fallo'; do
+    grep -qaF "$t" "$BATS_TEST_TMPDIR/H"
+  done
+  # Hyprland's own text, which named a terminal RoninOS does not have
+  ! grep -qaF 'SUPER+Q for kitty' "$BATS_TEST_TMPDIR/H" || false
+  # the other languages' texts get theirs when the window opens
+  grep -qxF '+        Hyprutils::String::replaceInString(description, name, "GNOME Terminal");' packages/hyprland/patches/own-dialog.patch
+  grep -qF 'replaceInString(TITLE, brk, " ")' packages/hyprland-plugins/patches/one-line-title.patch
+}
+
+# after a crash its shortcuts have to open something
+@test "Hyprland's configuration after a crash calls programs RoninOS has" {
+  dpkg-deb --fsys-tarfile "$(ls "$DEBS"/hyprland_*_amd64.deb)" | tar -xO ./usr/share/hypr/hyprland.lua > "$BATS_TEST_TMPDIR/h.lua"
+  run grep -E '^local (terminal|fileManager|menu) ' "$BATS_TEST_TMPDIR/h.lua"
+  [ "$output" = 'local terminal    = "xdg-terminal-exec"
+local fileManager = "nautilus"
+local menu        = "dms ipc call launcher open"' ]
 }
