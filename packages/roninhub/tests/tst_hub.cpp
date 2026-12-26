@@ -800,6 +800,45 @@ private slots:
         QCOMPARE(selected, 1);   // to be chosen again
         QCOMPARE(state, QStringLiteral("done"));
     }
+    // what was updated before the wait was cancelled is not to be updated again
+    void a_cancelled_update_keeps_what_was_already_updated()
+    {
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        fp->updateList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"},
+                          {"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.0"}};
+        hub->load();
+        hub->refreshUpdateList();
+        QTRY_COMPARE(hub->updateCount(), 3);
+        hub->updateAll();
+        // krita goes in, Blender doesn't, and the runtimes after them
+        for (int i = 0; i < 3; ++i) {
+            QTRY_COMPARE(fp->jobs.size(), i + 1);
+            finish(fp->jobs.last(), !fp->calls.last().contains("Blender"));
+        }
+        QTRY_COMPARE(debs->calls, QStringList{"download"});
+        makeWait(debs->jobs.last());
+        QTRY_VERIFY(hub->canCancel("system"));
+        const auto row = [this](const QString &id) {
+            for (const auto &r : hub->updates()->rows())
+                if (r.appId == id)
+                    return QString(r.status + (r.selected ? "+" : "-"));
+            return QStringLiteral("gone");
+        };
+        QStringList seen;
+        connect(hub, &Hub::jobFinished, this, [&](const QString &key) {   // before any list comes back
+            if (key == QLatin1String("system"))
+                seen = {row("org.kde.krita"), row("org.blender.Blender"), row("base-files")};
+        });
+        fp->updateList.removeFirst();
+        hub->cancel("system");
+        QTRY_VERIFY(!seen.isEmpty());
+        disconnect(hub, &Hub::jobFinished, this, nullptr);
+        QCOMPARE(seen, QStringList({"updated-", "+", "+"}));
+        // and the next list has only what is left
+        QTRY_COMPARE(hub->updateCount(), 2);
+        QCOMPARE(row("org.kde.krita"), QStringLiteral("gone"));
+        QCOMPARE(row("org.blender.Blender"), QStringLiteral("+"));
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};

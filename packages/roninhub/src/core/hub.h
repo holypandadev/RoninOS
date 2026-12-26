@@ -314,6 +314,7 @@ private:
     void updatesRead();
     void applyUpdates(const UpdateLists &lists);
     void rebuildUpdateRows();
+    void markUpdated(const QString &id);
     // What one press of Update runs: the chosen apps, and the system packages to stage.
     struct Choice {
         QList<InstalledFlatpak> apps;
@@ -334,6 +335,7 @@ private:
     QVariantMap endOfLifeOf(const QString &id) const;
     QSet<QString> m_unchecked;      // row keys left out; a new check chooses everything again
     QSet<QString> m_systemJobRows;  // row keys the running system download is for
+    QSet<QString> m_updatedApps;    // ids updated since the list was read: they stay "Updated" until the next one
     QSet<QString> m_runKeys;        // row keys in the update that runs now: not chosen again meanwhile
     QStringList m_staged;           // packages in the staged batch
     QStringList m_dependencyPrompt;
