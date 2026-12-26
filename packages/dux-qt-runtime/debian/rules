@@ -3,7 +3,7 @@
 # rebuilt whenever Qt changes (as quickshell was).
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
-DEB_VERSION_UPSTREAM := $(shell dpkg-parsechangelog -S Version | sed 's/-[^-]*$$//')
+DEB_VERSION_UPSTREAM := $(shell dpkg-parsechangelog -S Version | sed 's/[+-].*$$//')
 
 %:
 	dh $@ --buildsystem=cmake+ninja
@@ -30,5 +30,15 @@ override_dh_strip:
 override_dh_missing:
 	dh_missing --list-missing
 
-# upstream builds no test target (its tests are a separate, off-by-default option)
+# upstream builds no test target (its tests are a separate, off-by-default option). Ours: the polkit
+# agent asks for one request at a time (patches/polkit-one-at-a-time.patch), or the package is not built.
+QUEUE = agentimpl flow identity qml session
+QUEUE_PC = Qt6Core Qt6Qml Qt6Quick polkit-agent-1 polkit-gobject-1
 override_dh_auto_test:
+	mkdir -p debian/queue-test
+	set -e; for h in $(QUEUE:%=services/polkit/%) core/retainable; do \
+	  /usr/lib/qt6/libexec/moc $$(pkg-config --cflags-only-I $(QUEUE_PC)) src/$$h.hpp -o debian/queue-test/moc_$${h##*/}.cpp; done
+	$(CXX) -std=c++20 -O1 -fPIC $$(pkg-config --cflags $(QUEUE_PC)) -Isrc -Isrc/services/polkit \
+	  debian/polkit-queue-test.cpp debian/queue-test/moc_*.cpp $(QUEUE:%=src/services/polkit/%.cpp) src/core/retainable.cpp \
+	  -o debian/queue-test/run $$(pkg-config --libs $(QUEUE_PC))
+	debian/queue-test/run

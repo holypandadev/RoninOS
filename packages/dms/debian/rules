@@ -140,6 +140,8 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-window-menu-keys.patch
 	# The System Monitor opened from the bar gets the keys: its frame took them from the search and the list.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-bar-monitor-keys.patch
+	# Nothing is approved behind the lock screen: the finger that unlocks could answer a request nobody saw.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-polkit-locked.patch
 	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
 	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
 	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'

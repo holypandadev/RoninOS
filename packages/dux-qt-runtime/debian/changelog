@@ -1,3 +1,11 @@
+dux-qt-runtime (0.4.88+roninos1) trixie; urgency=medium
+
+  * Two apps that ask for the administrator's password at once are asked for
+    one after the other, and both are answered. The first one was left waiting
+    out of sight, where a finger could still approve it.
+
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 11:50:42 -0400
+
 dux-qt-runtime (0.4.88) trixie; urgency=medium
 
   * dux-qt-runtime 0.4.88, the version DMS 2.2.1 carries.

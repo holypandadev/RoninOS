@@ -35,7 +35,8 @@ pinned() { python3 -I -c 'import sys, tomllib; k, n = sys.argv[1].split("."); pr
 @test "dms depends on the UI runtime that RoninOS ships and on its helpers" {
   d=$(dpkg-deb -f "$DEBS"/dms_*_amd64.deb Depends)
   # DMS 2.2 runs its UI in dux-qt-runtime (quickshell as a library, dlopened by dms), not in qs
-  [[ "$d" == *"libdux-qt-runtime0 (>= $(pinned pkg.dux-qt-runtime))"* ]]
+  # ...with RoninOS's patch: the requests for the administrator's password one at a time
+  [[ "$d" == *"libdux-qt-runtime0 (>= $(pinned pkg.dux-qt-runtime)+roninos1)"* ]]
   [[ "$d" != *quickshell* ]]
   [[ "$d" == *danksearch* ]]; [[ "$d" == *dgop* ]]; [[ "$d" == *matugen* ]]
   # Qt's Wayland platform plugin: without it DMS aborts at start ("no Qt platform plugin")
@@ -490,4 +491,23 @@ PY
   f="$x/usr/share/quickshell/dms/Modules/ProcessList/ProcessListPopout.qml"
   got=$(awk '/function focusInitial\(\)/{f=1} f&&/forceActiveFocus\(\);|focusSearch\(\);|focusOverview\(\);/{print $1} f&&/function focusOverview\(\)/{exit}' "$f" | xargs); echo "$got"
   [ "$got" = "forceActiveFocus(); styleLoader.item.focusSearch(); focusOverview();" ]
+}
+
+# the finger that unlocks the PC could also approve what was waiting, or came, behind the lock screen (26 Dec)
+@test "no administrator's request is asked for or approved while the session is locked" {
+  q="$x/usr/share/quickshell/dms"
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/polkit-locked-test.js" "$q/Services/PolkitService.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'state unknown: shown -; refused early; waiting -' <<<"$output"
+  grep -qx 'unlocked: shown a; refused -; waiting a' <<<"$output"
+  grep -qx 'locked: shown -; refused a b c; waiting -' <<<"$output"
+  grep -qx 'while locked: shown -; refused d; waiting -' <<<"$output"
+  grep -qx 'only the session says so: shown -; refused e; waiting -' <<<"$output"
+  grep -qx 'unlocked again: shown f; refused -; waiting f' <<<"$output"
+  # the two password windows open for the requests the service lets through, not for the agent's
+  grep -A4 'target: PolkitService$' "$q/DMSShell.qml" | grep -q 'function onRequestStarted()'
+  grep -A4 'target: PolkitService$' "$q/Modules/DBar/Popouts/SystemUpdatePopout.qml" | grep -q 'function onRequestStarted()'
+  ! grep -rn 'onAuthenticationRequestStarted' "$q" --include='*.qml' | grep -v 'Services/PolkitService.qml' || false
 }
