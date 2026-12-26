@@ -5,6 +5,9 @@ if [ "$1" = configure ]; then
   # The login banner (Debian's base-files copies stay as /etc/issue*.debian).
   cp /usr/lib/roninos/issue /etc/issue
   cp /usr/lib/roninos/issue.net /etc/issue.net
+  # KDE's "About this System": copied, not a setting of this package, so that no update asks about it
+  mkdir -p /etc/xdg
+  cp /usr/lib/roninos/kcm-about-distrorc /etc/xdg/kcm-about-distrorc
   # The RoninOS boot splash. Remember the theme it replaces, for removal.
   if command -v plymouth-set-default-theme >/dev/null; then
     mkdir -p /var/lib/roninos
@@ -20,6 +23,21 @@ if [ "$1" = configure ]; then
     dpkg-trigger --no-await update-initramfs 2>/dev/null || true
   fi
 fi
+# The logo of the system where Debian shows its own (desktop-base, priority 50): GNOME's "About" and login screen,
+# and whatever else asks for the vendor's. Every size leads to RoninOS's,
+# in one colour where they ask for that (-symbolic, -white).
+if [ "$1" = configure ]; then (
+  v=/usr/share/roninos/vendor-logos
+  set --
+  for k in '' -symbolic -white; do
+    for n in 64 128 256; do
+      set -- "$@" --slave "/usr/share/icons/vendor/${n}x$n/emblems/emblem-vendor$k.png" "emblem-vendor$k-$n" "$v/logo$k-$n.png"
+    done
+    set -- "$@" --slave "/usr/share/icons/vendor/scalable/emblems/emblem-vendor$k.svg" "emblem-vendor$k-scalable" "$v/logo$k.svg"
+  done
+  update-alternatives --install /usr/share/images/vendor-logos vendor-logos "$v" 100 "$@" ||
+    echo "roninos-branding: the system's logo could not be set" >&2
+) fi
 # The boot menu settings in /etc/default/grub.d/roninos.cfg take effect at once, not only at
 # the next kernel update.
 if [ "$1" = configure ] && [ -x /usr/sbin/update-grub ] && [ -f /boot/grub/grub.cfg ]; then

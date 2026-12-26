@@ -65,6 +65,39 @@ teardown() { rm -rf "$OUT"; }
   grep -q '^Debian' /etc/issue.net
 }
 
+@test "KDE and GNOME say RoninOS in their About pages, installed before or after it, and purging gives Debian's back" {
+  tools/build-package.sh packages/roninos-branding --out "$OUT"
+  ours=$(readlink -f "$OUT"/roninos-branding_*_all.deb); rc=/etc/xdg/kcm-about-distrorc
+  theirs() { apt-get install -y -qq --no-install-recommends desktop-base >/dev/null; } # Debian's real one
+  is_ours() {
+    grep -qx 'LogoPath=/usr/share/roninos/logos/roninos-logo.svg' $rc && ! grep -q '^Version=' $rc && [ -s /usr/share/roninos/logos/roninos-logo.svg ] || return 1
+    find -L /usr/share/images/vendor-logos /usr/share/icons/vendor -type f | while read -r f; do
+      case $(readlink -f "$f") in /usr/share/roninos/*) ;; *) echo "not ours: $f"; return 1 ;; esac
+    done || return 1
+    # the names GNOME's About and login screen ask for, and every one Debian has
+    [ -s /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg ] && [ -s /usr/share/images/vendor-logos/logo-text-version-64.png ] || return 1
+    # in one colour where that is asked for: a shape a desktop can paint, not a picture
+    for k in symbolic white; do ! grep -q '<image' "/usr/share/icons/vendor/scalable/emblems/emblem-vendor-$k.svg" || return 1; done
+    ! dpkg -s desktop-base >/dev/null 2>&1 || (cd /usr/share/desktop-base/debian-logos && for f in *; do [ -s "/usr/share/images/vendor-logos/$f" ] || { echo "missing $f"; exit 1; }; done)
+  }
+  # as the ISO: RoninOS's on a system without Debian's, which comes later with GNOME or KDE
+  dpkg --purge roninos-branding desktop-base >/dev/null 2>&1 || true
+  rm -rf /usr/share/images /usr/share/icons/vendor
+  apt-get install -y -qq "$ours" >/dev/null; is_ours
+  theirs; is_ours
+  dpkg --purge roninos-branding desktop-base >/dev/null
+  # and the other way round
+  theirs; apt-get install -y -qq "$ours" >/dev/null; is_ours
+  grep -qx 'Version=13' $rc.debian
+  dpkg --purge desktop-base >/dev/null; is_ours
+  theirs; is_ours
+  dpkg --purge roninos-branding >/dev/null
+  grep -qx 'Version=13' $rc
+  [ ! -e $rc.debian ]
+  [ "$(readlink -f /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg)" = /usr/share/icons/desktop-base/scalable/emblems/emblem-debian.svg ]
+  dpkg --purge desktop-base >/dev/null
+}
+
 @test "while roninos-branding is unpacked but not yet set up, the system still has an os-release" {
   # 2026-12-12, upgrade test: in one big install (Debian to RoninOS) DKMS ran in that window and
   # failed with "System is missing os-release file", taking the kernel and the desktop with it

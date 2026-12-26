@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  update-alternatives --remove vendor-logos /usr/share/roninos/vendor-logos
+fi
+#DEBHELPER#

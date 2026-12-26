@@ -2,6 +2,9 @@ files/os-release usr/lib/roninos/
 files/logos/roninos-logo.svg usr/share/roninos/logos/
 files/logos/roninos-textlogo.svg usr/share/roninos/logos/
 files/logos/roninos-logo.svg usr/share/pixmaps/
+files/logos/roninos-logo.svg usr/share/icons/hicolor/scalable/apps/
+files/vendor-logos/* usr/share/roninos/vendor-logos/
+files/xdg/kcm-about-distrorc usr/lib/roninos/
 files/preferences.d/roninos etc/apt/preferences.d/
 files/issue usr/lib/roninos/
 files/issue.net usr/lib/roninos/

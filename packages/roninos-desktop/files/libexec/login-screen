@@ -5,6 +5,7 @@
 # login screen. Then the one there was comes back if it is still installed, and RoninOS's if not. A link that was not
 # there before, one to /dev/null and any other login screen that is there are somebody's choice. It shows at the next
 # start: the one just removed may still be in use.
+# KDE's, chosen, shows RoninOS's logo and wallpaper instead of Debian's, unless something was chosen for it in KDE.
 r=${RONINOS_ROOT:-}
 link=$r/etc/systemd/system/display-manager.service
 was=$r/run/roninos-login-screen
@@ -15,6 +16,17 @@ case ${1:-} in
     rm -f "$was"
     if [ -L "$link" ] && [ "$(readlink "$link")" != /dev/null ]; then readlink "$link" > "$was"; fi ;;
   after)
+    theme=$r/usr/share/sddm/themes/debian-breeze
+    mark="# RoninOS's, until something is chosen in KDE"
+    if [ ! -e "$theme/theme.conf" ]; then   # KDE's login screen is gone: what this script left goes too
+      if [ "$(head -n 1 "$theme/theme.conf.user" 2>/dev/null)" = "$mark" ]; then
+        rm -f "$theme/theme.conf.user"
+        rmdir -p --ignore-fail-on-non-empty "$theme" 2>/dev/null || true
+      fi
+    elif [ ! -e "$theme/theme.conf.user" ]; then
+      printf '%s\n[General]\nlogo=%s\nbackground=%s\ntype=image\n' "$mark" /usr/share/roninos/logos/roninos-textlogo.svg \
+        /usr/share/backgrounds/roninos/RoninOS-Wallpaper-4K-Katana.png > "$theme/theme.conf.user" || true
+    fi
     [ -s "$was" ] || exit 0
     before=$(cat "$was")
     rm -f "$was"
