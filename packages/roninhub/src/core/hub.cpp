@@ -1904,6 +1904,11 @@ void Hub::runChoice(const Choice &choice)
         m_updatesState = QStringLiteral("done");
         m_systemJobRows.clear();
         m_runKeys.clear();
+        // taken back: the page says so now, as the list isn't read again until the helper is free
+        if (m_doneCancelled) {
+            rebuildUpdateRows();
+            emit updatesChanged();
+        }
         refreshUpdateList();
         if (apps)
             bringAddonsBack();
