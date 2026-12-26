@@ -27,6 +27,9 @@ roninhub (0.1.35) trixie; urgency=medium
     and can be cancelled while it waits.
   * An app with an add-on (VLC and its plugins) is removed without a false
     "Couldn't remove", and what it leaves is cleared as with any other.
+  * "Updates available" doesn't show while the Updates page is in view, and
+    one on screen goes when that page opens: it covered Update and Cancel. The
+    page lists what the check found.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
 

@@ -20,6 +20,8 @@ ApplicationWindow {
     property string page: "discover"
     property string currentApp: ""
     property string returnPage: "discover"
+    // the Updates page, not under the welcome: "Updates available" has no place over it (windowbus.cpp)
+    readonly property bool updatesShown: page === "updates" && Hub.welcomeSeen
 
     function openApp(id) {
         if (page !== "app")

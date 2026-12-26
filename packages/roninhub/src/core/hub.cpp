@@ -456,6 +456,12 @@ void Hub::watchInstalled(const QString &root, const QStringList &files, int sett
     });
 }
 
+void Hub::updatesFoundElsewhere()
+{
+    if (!busy())   // each of its own jobs ends with a look anyway
+        refreshUpdateList();
+}
+
 void Hub::refreshInstalled()
 {
     m_installedFlatpaks = m_flatpak->installedApps();
@@ -2801,8 +2807,7 @@ void Hub::announceMoreUpdates()
     QString body = names.mid(0, 4).join(QStringLiteral(", "));
     if (names.size() > 4)
         body += QStringLiteral(" and %1 more").arg(names.size() - 4);
-    m_notifier->notify(QStringLiteral("Updates available"), body, QStringLiteral("Open Updates"),
-                       [this] { openPage(QStringLiteral("updates"), {}); });
+    m_notifier->notifyUpdates(body, [this] { openPage(QStringLiteral("updates"), {}); });
 }
 
 void Hub::announce(const QString &title, const QString &body, const QString &page, const QString &app)

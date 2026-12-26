@@ -164,6 +164,7 @@ int main(int argc, char *argv[])
             bringForward(window);
         });
         QObject::connect(bus, &WindowBus::fileOpened, hub, &Hub::openFile);
+        QObject::connect(bus, &WindowBus::updatesFound, hub, &Hub::updatesFoundElsewhere);
         if (!file.isEmpty()) {
             hub->openFile(file);
             window->setProperty("page", QStringLiteral("file"));

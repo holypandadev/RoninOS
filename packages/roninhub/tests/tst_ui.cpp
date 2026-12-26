@@ -1374,9 +1374,13 @@ private slots:
         open(false);
         window->setProperty("page", QStringLiteral("updates"));
         QTRY_VERIFY(shown(find("welcomePage")));
+        QCOMPARE(window->property("updatesShown"), QVariant(false));   // under the welcome
         QVERIFY(click("welcomeContinue"));
         QTRY_VERIFY(!shown(find("welcomePage")));
         QCOMPARE(window->property("page").toString(), QStringLiteral("updates"));
+        QCOMPARE(window->property("updatesShown"), QVariant(true));    // no "Updates available" over it
+        window->setProperty("page", QStringLiteral("library"));
+        QCOMPARE(window->property("updatesShown"), QVariant(false));
         QVERIFY(QFile::exists(welcomeFile));
     }
 
