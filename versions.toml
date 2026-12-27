@@ -222,8 +222,8 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
 # sha256 of packages/hyprland/patches/*.patch (name order); a change to them needs rev raised
-patches = "441bbef2d9b377ce0df5a2427b47dbbbc7157f98708d3c76be22380869ca8968"
-rev = 14
+patches = "6824da011ea234271f2f467ebe80b9a4dd49253f0bb51c497d6fb7b19631fd24"
+rev = 15
 # its Debian source package (the .dsc and the files it lists), published next to the packages
 # (tools/publish-sources.sh): an LGPL-2.1+ protocol is built in
 source = "dsc"

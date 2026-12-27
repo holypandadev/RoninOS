@@ -286,6 +286,26 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -q '^dispatch' <<<"$g" || false
 }
 
+@test "an X11 menu keeps the place and the size its app gave it (27 Dec: they opened in the middle of the screen)" {
+  setup_home
+  screen="{ x = 0, y = 0, width = 1920, height = 1080, scale = 1, reserved = { top = 40, bottom = 3, left = 3, right = 3 } }"
+  tall="at = { x = 903, y = 40 }, size = { x = 199, y = 1080 }"      # taller than the screen
+  fits="at = { x = 903, y = 43 }, size = { x = 190, y = 997 }"       # fits, its top under where a title bar would be
+  for g in "$tall" "$fits"; do
+    f=$(HL_RUN=window.open HL_ARG="{ class = 'app', xwayland = true, override_redirect = true, floating = true, monitor = $screen, $g }" hyprdump); echo "$f"
+    grep -q '^resize_on_border=' <<<"$f"      # the configuration did load
+    ! grep -q '^dispatch' <<<"$f" || false
+    # a normal window is still made to fit, also with a Hyprland that does not say which one it is
+    for o in "override_redirect = false," ""; do
+      f=$(HL_RUN=window.open HL_ARG="{ class = 'app', xwayland = true, $o floating = true, monitor = $screen, $g }" hyprdump); echo "$f"
+      grep -qx 'dispatch window.move' <<<"$f"
+    done
+  done
+  # one of a game, asking for the whole screen, still goes to its corner
+  f=$(HL_SHOW_ARGS=1 HL_RUN=window.open HL_ARG="{ class = 'steam_app_1', xwayland = true, override_redirect = true, floating = true, monitor = $screen, at = { x = 3, y = 20 }, size = { x = 1920, y = 1080 } }" hyprdump); echo "$f"
+  grep -q 'move to 0 0$' <<<"$f"
+}
+
 @test "Firefox opens big, not at 296 pixels (owner 19 Dec: Firefox opens small)" {
   # Hyprland tells every app it is maximized (so GTK draws no borders of its own): Firefox believes it,
   # saves "maximized" and takes the size it is given, which for a floating window is its smallest
