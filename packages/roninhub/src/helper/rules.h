@@ -125,4 +125,8 @@ QString ownSourcesAptConfig(const QString &dir);
 // What an `apt-get -s install` run would install, "name:arch=version" each, without `package`.
 QStringList simulatedVersions(const QString &simulation, const QString &package);
 // Why it couldn't be fetched, from apt's output.
+// Whether apt refused a source for its signature, and not for want of a network or a captive portal's page.
+bool signatureRefused(const QString &output);
+// The public keys in a file as makers publish them, in the form apt takes from a .gpg file; empty when it isn't one.
+QByteArray publicKeys(const QByteArray &file);
 QString vendorFailure(const QString &output, const VendorApp &app);

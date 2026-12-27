@@ -8,7 +8,8 @@
       "url": "https://repo.steampowered.com/steam",
       "suite": "stable",
       "component": "steam",
-      "keyring": "steam.gpg"
+      "keyring": "steam.gpg",
+      "keyUrl": "https://repo.steampowered.com/steam/archive/stable/steam.gpg"
     },
     {
       "app": "com.google.Chrome",
@@ -18,7 +19,8 @@
       "url": "https://dl.google.com/linux/chrome-stable/deb",
       "suite": "stable",
       "component": "main",
-      "keyring": "google.gpg"
+      "keyring": "google.gpg",
+      "keyUrl": "https://dl.google.com/linux/linux_signing_key.pub"
     },
     {
       "app": "com.brave.Browser",
@@ -29,6 +31,7 @@
       "suite": "stable",
       "component": "main",
       "keyring": "brave.gpg",
+      "keyUrl": "https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg",
       "needs": ["brave-keyring"]
     },
     {
@@ -39,7 +42,30 @@
       "url": "https://packages.microsoft.com/repos/edge-stable",
       "suite": "stable",
       "component": "main",
-      "keyring": "microsoft.gpg"
+      "keyring": "microsoft.gpg",
+      "keyUrl": "https://packages.microsoft.com/keys/microsoft.asc"
+    },
+    {
+      "app": "com.opera.Opera",
+      "name": "Opera",
+      "vendor": "Opera",
+      "package": "opera-stable",
+      "url": "https://deb.opera.com/opera-stable",
+      "suite": "stable",
+      "component": "non-free",
+      "keyring": "opera.gpg",
+      "keyUrl": "https://deb.opera.com/archive.key"
+    },
+    {
+      "app": "com.vivaldi.Vivaldi",
+      "name": "Vivaldi",
+      "vendor": "Vivaldi",
+      "package": "vivaldi-stable",
+      "url": "https://repo.vivaldi.com/stable/deb",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "vivaldi.gpg",
+      "keyUrl": "https://repo.vivaldi.com/archive/linux_signing_key.pub"
     },
     {
       "app": "com.visualstudio.code",
@@ -49,7 +75,8 @@
       "url": "https://packages.microsoft.com/repos/code",
       "suite": "stable",
       "component": "main",
-      "keyring": "microsoft.gpg"
+      "keyring": "microsoft.gpg",
+      "keyUrl": "https://packages.microsoft.com/keys/microsoft.asc"
     },
     {
       "app": "com.vscodium.codium",
@@ -59,7 +86,8 @@
       "url": "https://download.vscodium.com/debs",
       "suite": "vscodium",
       "component": "main",
-      "keyring": "vscodium.gpg"
+      "keyring": "vscodium.gpg",
+      "keyUrl": "https://gitlab.com/paulcarroty/vscodium-deb-rpm-repo/raw/master/pub.gpg"
     },
     {
       "app": "com.onepassword.OnePassword",
@@ -69,7 +97,8 @@
       "url": "https://downloads.1password.com/linux/debian/amd64",
       "suite": "stable",
       "component": "main",
-      "keyring": "1password.gpg"
+      "keyring": "1password.gpg",
+      "keyUrl": "https://downloads.1password.com/linux/keys/1password.asc"
     },
     {
       "app": "org.signal.Signal",
@@ -79,7 +108,19 @@
       "url": "https://updates.signal.org/desktop/apt",
       "suite": "xenial",
       "component": "main",
-      "keyring": "signal.gpg"
+      "keyring": "signal.gpg",
+      "keyUrl": "https://updates.signal.org/desktop/apt/keys.asc"
+    },
+    {
+      "app": "im.riot.Riot",
+      "name": "Element",
+      "vendor": "Element",
+      "package": "element-desktop",
+      "url": "https://packages.element.io/debian",
+      "suite": "default",
+      "component": "main",
+      "keyring": "element.gpg",
+      "keyUrl": "https://packages.element.io/debian/element-io-archive-keyring.gpg"
     },
     {
       "app": "com.anydesk.Anydesk",
@@ -89,7 +130,8 @@
       "url": "https://deb.anydesk.com",
       "suite": "all",
       "component": "main",
-      "keyring": "anydesk.gpg"
+      "keyring": "anydesk.gpg",
+      "keyUrl": "https://keys.anydesk.com/repos/DEB-GPG-KEY"
     }
   ]
 }

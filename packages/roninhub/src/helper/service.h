@@ -126,6 +126,11 @@ private:
     void installDownloaded(const QString &id, const QStringList &options, const QStringList &names, bool recommended, const QString &shown,
                            const std::function<void()> &after, const QString &note);
     void fetchVendorApp(const QString &id, const VendorApp &app, bool haveLists);
+    // The maker's key as it publishes it now, kept if it signs its source; what was fetched to know it stays in vendorDir().
+    void renewKey(const QString &id, const VendorApp &app, const std::function<void(bool)> &done);
+    void renewKeys(const QString &id, const QList<VendorApp> &apps, bool any, const std::function<void(bool)> &done);
+    QProcess *m_keyFetch = nullptr;
+    void refreshLists(const QString &id, bool mayRenew);
     void installVendorApp(const QString &id, const VendorApp &app);
     void installPrepared(const QString &id, const struct DebFile &file, const QString &failure, bool partly = false);
     void completeFromItsSources(const QString &id, const QString &package, const QString &copy, const QStringList &sources, bool partly);

@@ -1915,6 +1915,56 @@ apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run gre
   [ -z "$(ls /etc/apt/preferences.d/roninhub-* 2>/dev/null)" ]
 }
 
+# Owner, 26 Dec: a maker's key is renewed by itself, never by hand.
+@test "a maker that signs with a new key: RoninHub gets it from its site, to install its app and to keep updating it" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 '' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"
+  other_key() {  # signs with a key of its own from here on; what the maker publishes is said apart
+    rm -rf "$WORK/v/gpg"; install -d -m 700 "$WORK/v/gpg"
+    GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Maker $1" ed25519 sign 1d
+  }
+  publishes() { GNUPGHOME=$WORK/v/gpg gpg --batch --armor --export > "$WORK/v/site/key.asc"; chmod 644 "$WORK/v/site/key.asc"; }
+  publishes
+  # someone else's signature, and the maker still publishes its own key: nothing goes in
+  other_key someone; vendor_publish
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "false "*"isn't signed by Maker"* ]]
+  not_installed maker-app; [ ! -e /var/lib/roninhub/keys/maker.pgp ]; [ ! -e /var/lib/roninhub/vendor ]
+  # the maker's new key
+  publishes
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  cmp /var/lib/roninhub/keys/maker.pgp <(gpg --dearmor < "$WORK/v/site/key.asc")
+  grep -qx 'Signed-By: /var/lib/roninhub/keys/maker.pgp' /etc/apt/sources.list.d/roninhub-maker-app.sources
+  apt_content
+  # another one, with the app installed: the next check gets it, and finds the update
+  other_key third; publishes; tiny_deb maker-app 1.1 '' "$WORK/v/site/pool/maker-app_1.1_amd64.deb"; vendor_publish
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -s /var/lib/roninhub/skipped ]; [ ! -e /var/lib/roninhub/vendor ]
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\t'
+  apt_content
+  # and one nobody published: that source is left out, the rest of the system is checked
+  other_key fourth; vendor_publish
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  grep -qxP "/etc/apt/sources.list.d/roninhub-maker-app.sources\tits signature isn't valid" /var/lib/roninhub/skipped
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -e /var/lib/roninhub/keys/maker.pgp ]
+  apt_content
+}
+
+@test "a key an app's own scripts wrote is renewed too, when the app missed the update that brought it" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  d=$(mktemp -d); mkdir -p "$d/DEBIAN"
+  printf 'Package: maker-app\nVersion: 1\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  printf '#!/bin/sh\ncp /usr/share/roninhub/keys/maker.pgp /usr/share/keyrings/maker-app.gpg; chmod 644 /usr/share/keyrings/maker-app.gpg\necho "deb [signed-by=/usr/share/keyrings/maker-app.gpg] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/maker-app.list\n' > "$d/DEBIAN/postinst"
+  chmod 755 "$d/DEBIAN/postinst"; rm -f "$WORK"/v/site/pool/*; dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_1_all.deb" >/dev/null; vendor_publish
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  rm -rf "$WORK/v/gpg"; install -d -m 700 "$WORK/v/gpg"
+  GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Maker new" ed25519 sign 1d
+  GNUPGHOME=$WORK/v/gpg gpg --batch --armor --export > "$WORK/v/site/key.asc"; chmod 644 "$WORK/v/site/key.asc"; vendor_publish
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -s /var/lib/roninhub/skipped ]
+  apt_content
+}
+
 # 1Password's scripts write its source and its key, and leave them when it is purged.
 @test "the source and the key a maker's scripts wrote go when its app is removed" {
   helper_setup; vendor_repo; maker_list
