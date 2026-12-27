@@ -101,6 +101,7 @@ private:
     QString authorize(const QString &action, bool interactive, const std::function<QString()> &next);
     bool allowThen(const QString &action, bool interactive, const std::function<QVariant()> &next, QVariant *now);
     bool reject(const QString &error, const QString &message);
+    bool rejectUnknown(const QString &name);
     void runDriverStep(const QString &id, const QString &driver, const QList<QStringList> &steps, int step, bool puttingBack, bool canPutBack);
     void takeOutDriver(const QString &id, const QStringList &packages, bool built);
     void finishDriverJob(const QString &id, bool ok, const QString &message);
@@ -163,6 +164,7 @@ private:
     QSet<QString> m_driverBefore;   // the packages installed when the driver change started
     QSet<QString> m_driverBrings;   // what apt said the driver change's installs bring
     bool m_driverGone = false;      // a run of this change got a 404: its server no longer has a package the list names
+    bool m_driverNoRoom = false;    // ...or found the disk full
     int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {

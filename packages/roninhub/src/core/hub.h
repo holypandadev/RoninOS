@@ -49,6 +49,7 @@ class Hub : public QObject
     Q_PROPERTY(QString updatesError READ updatesError NOTIFY updatesChanged)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadProblemChanged)   // why there are no apps to show
     Q_PROPERTY(QString category READ category NOTIFY categoryChanged)
     Q_PROPERTY(QStringList categories READ categories CONSTANT)
     Q_PROPERTY(int installedApps READ installedApps NOTIFY installedChanged)
@@ -95,6 +96,7 @@ public:
     bool checkTurnedAway() const { return m_checkTurnedAway; }  // the last check wasn't made: the helper was busy
     QString updatesState() const { return m_updatesState.isEmpty() && m_firstListPending ? QStringLiteral("checking") : m_updatesState; }
     QString state() const { return m_state; }
+    QString loadProblem() const { return m_loadProblem; }
     QString message() const { return m_message; }
     QString category() const { return m_category; }
     QStringList categories() const;
@@ -248,6 +250,7 @@ signals:
     void checked();
     void updatesChanged();
     void stateChanged();
+    void loadProblemChanged();
     void messageChanged();
     void categoryChanged();
     void installedChanged();
@@ -364,6 +367,7 @@ private:
     QFutureWatcher<Loaded> *m_loadWatcher = nullptr;
     bool m_loadAgain = false;
     bool m_retryIfEmpty = false;
+    QString m_loadProblem = QStringLiteral("Check your internet connection.");
     AppListModel::Row rowFor(const AppEntry &e) const;
 
     bool launchDesktopFile(const QString &file, const QString &id);

@@ -1,8 +1,12 @@
+#include <QProcess>
 #include <QtTest>
 
 #include "catalog.h"
 #include "sources.h"
 #include "categories.h"
+
+#include <csignal>
+#include <sys/resource.h>
 
 static QStringList ids(const QList<AppEntry> &apps)
 {
@@ -388,6 +392,27 @@ private slots:
     {
         QCOMPARE(cat.debAppPackages(), (QSet<QString>{"blender", "krita", "helium", "localsend"}));
         QCOMPARE(cat.roninosDebs(), cat.debAppPackages());
+    }
+    // AppStream keeps its own copy of what it reads: where that can't be written, the apps are still there
+    void a_full_disk_still_gives_the_apps()
+    {
+        QTemporaryDir fresh;   // folders AppStream has no copy of yet
+        QCOMPARE(QProcess::execute("cp", {"-r", QStringLiteral(FIXTURES "/catalog/flatpak"), QStringLiteral(FIXTURES "/catalog/roninos"), fresh.path()}), 0);
+        struct rlimit before {};
+        QCOMPARE(getrlimit(RLIMIT_FSIZE, &before), 0);
+        const auto handler = signal(SIGXFSZ, SIG_IGN);   // a write past the limit fails, as on a full disk
+        const struct rlimit none{64, before.rlim_max};
+        QCOMPARE(setrlimit(RLIMIT_FSIZE, &none), 0);
+        Catalog c;
+        const bool ok = c.load({fresh.filePath("flatpak")}, {fresh.filePath("roninos")});
+        QFile big(fresh.filePath("big"));
+        const bool wrote = big.open(QIODevice::WriteOnly | QIODevice::Unbuffered) && big.write(QByteArray(4096, 'x')) == 4096;
+        setrlimit(RLIMIT_FSIZE, &before);
+        signal(SIGXFSZ, handler);
+        QVERIFY(!wrote);
+        QVERIFY2(ok, qPrintable(c.error()));
+        QCOMPARE(ids(c.apps()), ids(cat.apps()));
+        QCOMPARE(c.roninosDebs(), cat.roninosDebs());
     }
     void empty_dirs_give_an_empty_catalogue_not_an_error()
     {

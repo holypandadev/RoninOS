@@ -1,3 +1,5 @@
+#include <appstream.h>   // before Qt: GLib has names Qt makes macros of
+
 #include "catalog.h"
 #include "timing.h"
 
@@ -65,11 +67,15 @@ bool loadPool(AppStream::Pool &pool, const QStringList &dirs, QString *error)
         pool.addExtraDataLocation(d, AppStream::Metadata::FormatStyleCatalog);
     if (dirs.isEmpty())
         return true;
-    if (!pool.load()) {
-        *error = pool.lastError();
-        return false;
-    }
-    return true;
+    // Not pool.load(): when AppStream can't write its own copy of what it read (a full disk), it hands back an error
+    // it has already freed, and reading its text took the helper and RoninHub down (27 Dec, appstream 1.0.5).
+    // So the error is never read nor freed here. What was read is in memory all the same.
+    // One folder to a pool: AppStream stops at the first it can't write its copy of, and the next would be left out.
+    GError *unread = nullptr;
+    if (as_pool_load(pool.cPtr(), nullptr, &unread) || !pool.components().isEmpty())
+        return true;
+    *error = QStringLiteral("AppStream couldn't read %1").arg(dirs.join(QLatin1String(", ")));
+    return false;
 }
 
 // The screenshots an app page shows: images only, in order. "large" is the smallest image at
