@@ -301,18 +301,7 @@
       "mode": "compact",
       "name": "Dock",
       "openOnOverview": false,
-      "order": [
-        "dock_launcher",
-        "dock_1797010550200",
-        "dock_trash",
-        "dock_1797008709083",
-        "dock_1797010536709",
-        "dock_1797011217275",
-        "dock_1797010641082",
-        "dock_1797010591385",
-        "dock_1797010466063",
-        "dock_1797010507235"
-      ],
+      "order": [],
       "position": 1,
       "restoreSpecialWorkspaceOnClick": false,
       "screenPreferences": [
