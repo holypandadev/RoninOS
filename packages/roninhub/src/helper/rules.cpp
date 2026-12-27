@@ -478,6 +478,12 @@ bool signatureRefused(const QString &output)
     return !output.contains(QLatin1String("does the network require authentication")) && refused.match(output).hasMatch();
 }
 
+bool noRoomLeft(const QString &output, bool full)
+{
+    static const QRegularExpression says(QStringLiteral("No space left on device|enough free space"));
+    return says.match(output).hasMatch() || (full && signatureRefused(output));
+}
+
 QByteArray publicKeys(const QByteArray &file)
 {
     QByteArray out;
@@ -529,8 +535,7 @@ QByteArray armouredKeys(const QByteArray &keys)
 QString vendorFailure(const QString &output, const VendorApp &app, bool tempFull)
 {
     const auto says = [&output](const char *pattern) { return QRegularExpression(QLatin1String(pattern)).match(output).hasMatch(); };
-    // with no room for its temporary files apt can't split a list from its signature, and calls it not signed: a list cut short says the same
-    if (says("No space left on device|enough free space") || (tempFull && signatureRefused(output)))
+    if (noRoomLeft(output, tempFull))
         return QStringLiteral("There isn't enough free space to install %1.").arg(app.name);
     // a captive portal's page isn't signed either: it is the network
     if (!says("does the network require authentication")) {

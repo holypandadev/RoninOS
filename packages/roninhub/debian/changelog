@@ -42,7 +42,8 @@ roninhub (0.1.35) trixie; urgency=medium
   * Three apps Flathub doesn't have can be installed as their maker's .deb too:
     RoninHub has their pages.
   * A full /tmp no longer stops a .deb from being installed or removed, nor
-    the check for updates. Where the disk itself is full, RoninHub says so.
+    the check for updates. Where the disk itself is full, RoninHub says so,
+    instead of blaming the connection or an app's source.
   * The Dock look has its trash right after the apps, as the other looks do:
     the order it had saved still put it before them.
 
