@@ -55,6 +55,10 @@ private slots:
         for (const auto &[output, message] : cases)
             QVERIFY2(vendorFailure(output, steam) == message, qPrintable(output + vendorFailure(output, steam)));
         QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
+        QVERIFY(vendorSourceFile(steam).endsWith("Suites: stable\nComponents: steam\nArchitectures: amd64\nSigned-By: /k.gpg\n"));
+        const VendorApp folder{"io.dbeaver.DBeaverCommunity", "DBeaver Community", "DBeaver", "dbeaver-ce", "https://dbeaver.io/debs/dbeaver-ce", "/", "", "/k.gpg"};
+        QCOMPARE(vendorSourceLine(folder), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://dbeaver.io/debs/dbeaver-ce /\n"));
+        QVERIFY(vendorSourceFile(folder).endsWith("Suites: /\nArchitectures: amd64\nSigned-By: /k.gpg\n"));
         QVERIFY(signatureRefused("E: The repository 'https://x stable InRelease' is not signed.\n"));
         QVERIFY(!signatureRefused("E: ... got 'NOSPLIT' (does the network require authentication?)\nE: The repository 'x' is not signed.\n"));
         QVERIFY(!signatureRefused("E: Failed to fetch https://x/y  Could not resolve 'x'\n"));

@@ -35,7 +35,7 @@ private slots:
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
         const QList<VendorApp> apps = vendorApps();
-        QCOMPARE(apps.size(), 14);
+        QCOMPARE(apps.size(), 17);
         QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
         QCOMPARE(apps[0].name, QStringLiteral("Steam"));
         QStringList needing, withPage, withoutKeyUrl;
@@ -55,14 +55,15 @@ private slots:
                 QVERIFY(!v.page.description.isEmpty() && !v.page.license.isEmpty() && !v.page.categories.isEmpty() && v.page.desktopId.endsWith(".desktop"));
                 QVERIFY2(v.page.icon.startsWith(QStringLiteral(SHIPPED_DATA "/pages/")) && QFileInfo(v.page.icon).size() > 0, qPrintable(v.page.icon));
             }
-            QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty() && !v.component.isEmpty());
+            QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty());
+            QCOMPARE(v.component.isEmpty(), v.suite.endsWith('/'));
             QVERIFY2(v.keyring.startsWith(QStringLiteral(SHIPPED_DATA "/keys/")) && QFileInfo(v.keyring).size() > 0, qPrintable(v.keyring));
         }
         QCOMPARE(apps[0].keyring, QStringLiteral(SHIPPED_DATA "/keys/steam.gpg"));
         QCOMPARE(ids.size(), apps.size());
         QCOMPARE(packages.size(), apps.size());
         QCOMPARE(needing, QStringList{"brave-browser brave-keyring"});
-        QCOMPARE(withPage, (QStringList{"chatgpt", "claude-desktop"}));
+        QCOMPARE(withPage, (QStringList{"chatgpt", "claude-desktop", "mullvad-vpn"}));
         QCOMPARE(withoutKeyUrl, QStringList{"chatgpt"});   // OpenAI gives no address for it, and it never expires
     }
     // An entry without all it needs is left out: apt must never run with half a source.
@@ -74,13 +75,17 @@ private slots:
         QByteArray list = "{'apps': [{'app': 'a.b.C', 'name': 'C', 'vendor': 'V', 'package': 'cc', 'url': 'u', 'suite': 's', 'component': 'm'},"
                           " {'app': 'a.b.D', 'name': 'D', 'vendor': 'V', 'package': '-o=x', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'},"
                           " {'app': 'a.b.F', 'name': 'F', 'vendor': 'V', 'package': 'ff', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k', 'needs': ['-o=x']},"
+                          " {'app': 'a.b.G', 'name': 'G', 'vendor': 'V', 'package': 'gg', 'url': 'u', 'suite': 's', 'keyring': 'k'},"
+                          " {'app': 'a.b.H', 'name': 'H', 'vendor': 'V', 'package': 'hh', 'url': 'u', 'suite': 'x/', 'component': 'm', 'keyring': 'k'},"
+                          " {'app': 'a.b.I', 'name': 'I', 'vendor': 'V', 'package': 'ii', 'url': 'u', 'suite': 'x/', 'keyring': 'k'},"
                           " {'app': 'a.b.E', 'name': 'E', 'vendor': 'V', 'package': 'ee', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'}]}";
         f.write(list.replace('\'', '"'));
         f.close();
         qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(f.fileName()));
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
-        QCOMPARE(vendorApps().size(), 1);
-        QCOMPARE(vendorApps().first().package, QStringLiteral("ee"));
+        QCOMPARE(vendorApps().size(), 2);
+        QCOMPARE(vendorApps().first().package, QStringLiteral("ii"));   // a folder has no components
+        QCOMPARE(vendorApps().last().package, QStringLiteral("ee"));
     }
     void sources_a_package_ships_as_its_configuration()
     {
@@ -118,8 +123,8 @@ private slots:
             QFile f(dir.filePath(name));
             QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
         };
-        put("vendor-apps.json", R"({"apps": [{"app": "a", "name": "n", "vendor": "v", "package": "maker", "url": "https://m.example/deb", "suite": "s",
-                                             "component": "c", "keyring": "k"}]})");
+        put("vendor-apps.json", R"({"apps": [{"app": "a", "name": "n", "vendor": "v", "package": "maker", "suite": "s", "component": "c",)"
+                                " \"keyring\": \"k\", \"url\": \"https://m.example/deb\"}]}");   // moc takes the // in a raw string of several lines for a comment
         qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(dir.filePath("vendor-apps.json")));
         qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.path()));
         qputenv("RONINHUB_ROOT", QFile::encodeName(dir.path()));

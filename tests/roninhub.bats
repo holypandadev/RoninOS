@@ -1881,6 +1881,45 @@ apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run gre
   apt_content
 }
 
+# Owner, 26 Dec: DBeaver's and Sublime Text's servers are one folder, with no suites or components.
+@test "a maker whose server is one folder: its app installs, updates, gets its new key and goes with its source" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  sed -i 's/"suite": "stable", "component": "main"/"suite": "deb\/"/' /usr/share/roninhub/vendor-apps.json
+  grep -q '"suite": "deb/"' /usr/share/roninhub/vendor-apps.json
+  folder() {   # <version>
+    rm -rf "$WORK/v/site/dists" "$WORK/v/site/deb"; rm -f "$WORK"/v/site/pool/*; mkdir "$WORK/v/site/deb"
+    tiny_deb maker-app "$1" '' "$WORK/v/site/deb/maker-app_$1_amd64.deb"
+    (cd "$WORK/v/site"; apt-ftparchive packages deb > "$WORK/v/Packages"; mv "$WORK/v/Packages" deb/Packages
+     apt-ftparchive release deb > "$WORK/v/Release"
+     GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --clearsign -o deb/InRelease "$WORK/v/Release"; chmod -R a+rX .)
+  }
+  folder 1.0
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  own=/etc/apt/sources.list.d/roninhub-maker-app.sources
+  grep -qx 'Suites: deb/' "$own"
+  ! grep -q '^Components' "$own" || false
+  apt_content
+  folder 1.1
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\t'
+  apt-cache policy maker-app | grep -q 'Candidate: 1.1$'
+  # it signs the folder with a new key: the next check gets it, and finds what is signed with it
+  new_key second; folder 1.2
+  run apt-get update; echo "$output"; grep -q '^[WE]:.*signature' <<<"$output"
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -s /var/lib/roninhub/skipped ]
+  cmp /var/lib/roninhub/keys/maker-app.gpg <(gpg --dearmor < "$WORK/v/site/key.asc")
+  grep -qx 'Signed-By: /var/lib/roninhub/keys/maker-app.gpg' "$own"
+  apt-cache policy maker-app | grep -q 'Candidate: 1.2$'
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\t'
+  apt_content
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app
+  [ ! -e "$own" ]; [ ! -e /var/lib/roninhub/keys/maker-app.gpg ]
+  apt_content
+}
+
 @test "a maker's source stays while another installed package is updated from it" {
   helper_setup; vendor_repo; maker_list
   rm -f "$WORK"/v/site/pool/*; for p in maker-app maker-cli; do tiny_deb $p 1 '' "$WORK/v/site/pool/${p}_1_amd64.deb"; done; vendor_publish

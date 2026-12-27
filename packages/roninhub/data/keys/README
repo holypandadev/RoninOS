@@ -71,8 +71,25 @@ claude.gpg: Anthropic, for https://downloads.claude.ai/claude-desktop/apt/stable
   31DD DE24 DDFA B679 F42D  7BD2 BAA9 29FF 1A7E CACE  no expiry
   From https://downloads.claude.ai/claude-desktop/key.asc
 
+sublime.gpg: Sublime HQ, for https://download.sublimetext.com
+  sha256 0c1b881841c723766c142ca122f3778016dc62d16f0011ccc36b6f8e5a836b28
+  1EDD E2CD FC02 5D17 F6DA  9EC0 ADAE 6AD2 8A8F 901A  no expiry
+  1B64 2796 75A4 299D CFC7  0858 CA46 4A9A 222D 23D0  no expiry
+  EBC7 33B7 8AAB 352D C773  BF85 7FE2 FA12 CF6E 38F2  no expiry
+  From https://download.sublimetext.com/sublimehq-pub.gpg
+
+dbeaver.gpg: DBeaver, for https://dbeaver.io/debs/dbeaver-ce
+  sha256 04d88e0a12497e31fa29e2529fd665035a8de26ad1a20f21bcce711250d99398
+  BDFB 19F6 8151 4B43 875D  16FA 132C 13A8 A330 F403  until 31 Jan 2036; not on keyserver.ubuntu.com
+  From https://dbeaver.io/debs/dbeaver.gpg.key
+
+mullvad.gpg: Mullvad, for https://repository.mullvad.net/deb/stable
+  sha256 3876ff5c82acaf5586cc1f5400eed7ff9c4d3a1ced7dff3bacc4caf29bf4b2af
+  A119 8702 FC3E 0A09 A9AE  5B75 D5A1 D4F2 66DE 8DDF  no expiry
+  From https://repository.mullvad.net/deb/mullvad-keyring.asc
+
 The ones from Google on were fetched on 26 Dec 2026, each from its maker's own site over https but OpenAI's; each
-signs the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints.
+signs the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints but DBeaver's.
 
 Nobody has to renew them by hand (owner, 26 Dec 2026). When a maker's source is no longer signed with the key
 RoninHub has, it fetches the one at the maker's own address (keyUrl), and keeps it, in /var/lib/roninhub/keys,
