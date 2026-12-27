@@ -11,6 +11,7 @@ struct VendorApp {
     QString package;
     QString url, suite, component;
     QString keyring;   // full path
+    QStringList needs = {};    // packages it depends on that only its maker's source has (brave-keyring)
 };
 QList<VendorApp> vendorApps();
 
@@ -19,5 +20,16 @@ bool isVendorPackage(const QString &package);
 // The apt source files that go when `package` is removed. dpkg's `remove` leaves the ones shipped as
 // configuration, while the key that signs them goes with the package's files, and from then on every
 // check for updates complains (Valve's steam-stable.list). A maker's package of the list above is
-// purged; for any other only the source goes, as a purge may delete data it keeps in /var/lib.
+// purged, and every source of its maker's address goes, whoever wrote it: its own scripts (1Password)
+// or RoninHub; not the ones the person had before it
+// (sourcesFromBefore), nor any that another app needs. For any other package only the source goes, as a purge may delete data it keeps in /var/lib.
 QStringList sourcesGoneWith(const QString &package);
+
+// Whether another installed package comes from the same address (1password-cli, code-insiders): its source stays.
+bool makersSourceIsShared(const QString &package);
+
+// The record of the maker's sources that were there before RoninHub installed `package`: the person's own.
+QString sourcesFromBefore(const QString &package);
+
+// The keys that go with those sources: no package owns them, and no source that stays names them.
+QStringList keysGoneWith(const QString &package, const QStringList &sources);

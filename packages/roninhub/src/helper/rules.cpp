@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QUrl>
 #include <QStringList>
 
 bool validPackageName(const QString &name)
@@ -451,6 +452,20 @@ QStringList simulatedVersions(const QString &simulation, const QString &package)
 QString vendorSourceLine(const VendorApp &app)
 {
     return QStringLiteral("deb [arch=amd64 signed-by=%1] %2 %3 %4\n").arg(app.keyring, app.url, app.suite, app.component);
+}
+
+QString vendorSourceFile(const VendorApp &app)
+{
+    return QStringLiteral("# %1's updates, from %2. Added by RoninHub: its package brings no source of its own.\n"
+                          "Types: deb\nURIs: %3\nSuites: %4\nComponents: %5\nArchitectures: amd64\nSigned-By: %6\n")
+        .arg(app.name, app.vendor, app.url, app.suite, app.component, app.keyring);
+}
+
+QString vendorPreferences(const VendorApp &app)
+{
+    // below the 500 of Debian and the 990 of RoninOS, whatever the version; what only this server has installs and updates as ever
+    return QStringLiteral("# %1's server gives only what Debian and RoninOS don't have. Added by RoninHub with %1.\n"
+                          "Package: *\nPin: origin \"%2\"\nPin-Priority: 100\n").arg(app.name, QUrl(app.url).host());
 }
 
 QString vendorFailure(const QString &output, const VendorApp &app)

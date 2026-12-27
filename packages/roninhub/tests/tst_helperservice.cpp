@@ -1729,6 +1729,56 @@ private slots:
         QVERIFY(QDir(state.path() + "/spool").isEmpty());
         QFile::remove(state.path() + "/files/steam-launcher");
     }
+    // Signal's .deb brings no source: without RoninHub's it would never be updated.
+    void an_app_whose_deb_brings_no_source_gets_its_makers()
+    {
+        QTemporaryDir list, prefs;
+        qputenv("RONINHUB_APT_PREFERENCES", QFile::encodeName(prefs.path()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_APT_PREFERENCES"); });
+        const QByteArray before = qgetenv("RONINHUB_SOURCES_DIR");
+        qputenv("RONINHUB_SOURCES_DIR", QFile::encodeName(list.path()));
+        const auto back = qScopeGuard([&] { before.isEmpty() ? qunsetenv("RONINHUB_SOURCES_DIR") : qputenv("RONINHUB_SOURCES_DIR", before); });
+        const QString record = state.path() + "/files/signal-desktop";
+        const auto contents = [](const QString &file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        bool ok = false;
+        QString message;
+        vendorRuns("never", {}, &ok, &message, nullptr, "signal-desktop", "signal-desktop");
+        QVERIFY2(ok, qPrintable(message));
+        const QString own = list.filePath("roninhub-signal-desktop.sources");
+        QVERIFY(contents(own).endsWith("Types: deb\nURIs: https://updates.signal.org/desktop/apt\nSuites: xenial\nComponents: main\n"
+                                       "Architectures: amd64\nSigned-By: " SHIPPED_DATA "/keys/signal.gpg\n"));
+        QVERIFY(QFile::permissions(own) & QFile::ReadOther);   // apt reads it as its own user
+        QCOMPARE(contents(record), own + "\n");
+        QVERIFY(contents(prefs.filePath("roninhub-signal-desktop.pref")).contains("Pin: origin \"updates.signal.org\""));
+        QVERIFY(!QFile::exists(state.path() + "/sources-from-before/signal-desktop"));
+        // the person has Signal's source already: a second one with another key would stop apt
+        QVERIFY(QFile::remove(own));
+        QFile mine(list.filePath("signal.list"));
+        QVERIFY(mine.open(QIODevice::WriteOnly) && mine.write("deb [signed-by=/k.gpg] https://updates.signal.org/desktop/apt/ xenial main\n") > 0);
+        mine.close();
+        vendorRuns("never", {}, &ok, &message, nullptr, "signal-desktop", "signal-desktop");
+        QVERIFY2(ok, qPrintable(message));
+        QVERIFY(!QFile::exists(own));
+        QCOMPARE(contents(record), mine.fileName() + "\n");
+        QCOMPARE(contents(state.path() + "/sources-from-before/signal-desktop"), mine.fileName() + "\n");
+        QFile::remove(state.path() + "/sources-from-before/signal-desktop");
+        QFile::remove(record);
+    }
+    // Brave's needs a package only Brave has: it is asked for with it, and without it nothing goes in.
+    void what_only_the_maker_has_is_fetched_with_the_app()
+    {
+        bool ok = true;
+        QString message;
+        const QStringList runs = vendorRuns("never", {}, &ok, &message, nullptr, "brave-browser", "brave-browser");
+        QCOMPARE(runs.size(), 2);
+        QVERIFY2(runs[1].endsWith(" download brave-browser brave-keyring"), qPrintable(runs[1]));
+        QVERIFY(!ok);
+        QVERIFY(QDir(state.path() + "/spool").isEmpty());
+        QVERIFY(!QFile::exists(state.path() + "/files/brave-browser"));
+    }
     void a_makers_own_deb_is_cancelled_while_it_is_fetched()
     {
         QFile::remove(state.path() + "/apt.log");

@@ -35,15 +35,24 @@ private slots:
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
         const QList<VendorApp> apps = vendorApps();
-        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.size(), 9);
         QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
         QCOMPARE(apps[0].name, QStringLiteral("Steam"));
+        QStringList needing;
+        QSet<QString> ids, packages;
         for (const VendorApp &v : apps) {
+            ids << v.app;
+            packages << v.package;
+            if (!v.needs.isEmpty())
+                needing << v.package + QLatin1Char(' ') + v.needs.join(QLatin1Char(' '));
             QVERIFY(v.url.startsWith("https://"));
             QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty() && !v.component.isEmpty());
-            QCOMPARE(v.keyring, QStringLiteral(SHIPPED_DATA "/keys/steam.gpg"));
-            QVERIFY(QFileInfo(v.keyring).size() > 0);
+            QVERIFY2(v.keyring.startsWith(QStringLiteral(SHIPPED_DATA "/keys/")) && QFileInfo(v.keyring).size() > 0, qPrintable(v.keyring));
         }
+        QCOMPARE(apps[0].keyring, QStringLiteral(SHIPPED_DATA "/keys/steam.gpg"));
+        QCOMPARE(ids.size(), apps.size());
+        QCOMPARE(packages.size(), apps.size());
+        QCOMPARE(needing, QStringList{"brave-browser brave-keyring"});
     }
     // An entry without all it needs is left out: apt must never run with half a source.
     void a_broken_entry_in_the_makers_list_is_left_out()
@@ -53,6 +62,7 @@ private slots:
         QVERIFY(f.open(QIODevice::WriteOnly));
         QByteArray list = "{'apps': [{'app': 'a.b.C', 'name': 'C', 'vendor': 'V', 'package': 'cc', 'url': 'u', 'suite': 's', 'component': 'm'},"
                           " {'app': 'a.b.D', 'name': 'D', 'vendor': 'V', 'package': '-o=x', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'},"
+                          " {'app': 'a.b.F', 'name': 'F', 'vendor': 'V', 'package': 'ff', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k', 'needs': ['-o=x']},"
                           " {'app': 'a.b.E', 'name': 'E', 'vendor': 'V', 'package': 'ee', 'url': 'u', 'suite': 's', 'component': 'm', 'keyring': 'k'}]}";
         f.write(list.replace('\'', '"'));
         f.close();
@@ -87,6 +97,54 @@ private slots:
         put("x.list", "/usr/share/keyrings/x.gpg\n/etc/apt/keyrings/x.gpg\n/etc/apt/sources.list.d/gone.list\n");
         QCOMPARE(sourcesGoneWith("x"), QStringList{"/etc/apt/sources.list.d/gone.list"});
         QVERIFY(sourcesGoneWith("google-chrome-stable").isEmpty());
+    }
+    // 1Password's scripts write its source and key, and leave both behind when it is purged.
+    void what_a_makers_scripts_wrote_goes_with_its_app()
+    {
+        QTemporaryDir dir;
+        const auto put = [&dir](const QString &name, const QByteArray &text) {
+            QVERIFY(QDir().mkpath(QFileInfo(dir.filePath(name)).path()));
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+        };
+        put("vendor-apps.json", R"({"apps": [{"app": "a", "name": "n", "vendor": "v", "package": "maker", "url": "https://m.example/deb", "suite": "s",
+                                             "component": "c", "keyring": "k"}]})");
+        qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(dir.filePath("vendor-apps.json")));
+        qputenv("RONINHUB_DPKG_INFO", QFile::encodeName(dir.path()));
+        qputenv("RONINHUB_ROOT", QFile::encodeName(dir.path()));
+        const auto unset = qScopeGuard([] { for (const char *v : {"RONINHUB_VENDOR_APPS", "RONINHUB_DPKG_INFO", "RONINHUB_ROOT"}) qunsetenv(v); });
+        const QString src = "etc/apt/sources.list.d/", keys = "usr/share/keyrings/";
+        put(src + "maker.sources", "Types: deb\nURIs: https://m.example/deb/\nSuites: s\nComponents: c\nSigned-By: /usr/share/keyrings/maker.gpg\n");
+        put(src + "maker-two.list", "deb [signed-by=/usr/share/keyrings/shared.gpg] https://m.example/deb s c\n");
+        put(src + "mixed.list", "deb https://m.example/deb s c\ndeb https://mine.example/deb s c\n");
+        put(src + "longer.list", "deb [signed-by=/usr/share/keyrings/shared.gpg] https://m.example/deb-two s c\n");
+        put(src + "owned.list", "deb [signed-by=/usr/share/keyrings/owned.gpg] https://m.example/deb s c\n");
+        for (const char *k : {"maker", "shared", "owned"})
+            put(keys + k + ".gpg", k);
+        put("other.list", "/usr/share/keyrings/owned.gpg\n");
+        const QStringList gone = sourcesGoneWith("maker");
+        QCOMPARE(gone, (QStringList{"/" + src + "maker-two.list", "/" + src + "maker.sources", "/" + src + "owned.list"}));
+        QCOMPARE(keysGoneWith("maker", gone), QStringList{"/" + keys + "maker.gpg"});
+        // the person had it before the app: theirs, and its key too
+        qputenv("RONINHUB_STATE_DIR", QFile::encodeName(dir.path()));
+        const auto back = qScopeGuard([] { qunsetenv("RONINHUB_STATE_DIR"); });
+        put("sources-from-before/maker", QByteArray("/" + src.toUtf8() + "maker.sources\n"));
+        const QStringList rest = sourcesGoneWith("maker");
+        QCOMPARE(rest, (QStringList{"/" + src + "maker-two.list", "/" + src + "owned.list"}));
+        QVERIFY(keysGoneWith("maker", rest).isEmpty());
+        // another installed package is updated from there (1password-cli): nothing of it goes
+        QVERIFY(QFile::remove(dir.filePath("sources-from-before/maker")));
+        put("lists/m.example_deb_dists_s_c_binary-amd64_Packages", "Package: maker\nVersion: 1\n\nPackage: maker-cli\nVersion: 1\n");
+        put("status", "Package: maker\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1\n\n"
+                      "Package: maker-cli\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1\n\n");
+        qputenv("RONINHUB_APT_LISTS", QFile::encodeName(dir.filePath("lists")));
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(dir.filePath("status")));
+        const auto lists = qScopeGuard([] { qunsetenv("RONINHUB_APT_LISTS"); qunsetenv("RONINHUB_DPKG_STATUS"); });
+        QVERIFY(makersSourceIsShared("maker"));
+        QVERIFY(sourcesGoneWith("maker").isEmpty());
+        // one that isn't on the list: nothing its scripts wrote is taken for its own
+        QVERIFY(sourcesGoneWith("other").isEmpty());
+        QVERIFY(keysGoneWith("other", gone).isEmpty());
     }
     void initTestCase()
     {
