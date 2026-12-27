@@ -62,7 +62,7 @@ private slots:
         QCOMPARE(apps[0].keyring, QStringLiteral(SHIPPED_DATA "/keys/steam.gpg"));
         QCOMPARE(ids.size(), apps.size());
         QCOMPARE(packages.size(), apps.size());
-        QCOMPARE(needing, QStringList{"brave-browser brave-keyring"});
+        QCOMPARE(needing, (QStringList{"steam-launcher steam-libs-amd64", "brave-browser brave-keyring", "element-desktop element-io-archive-keyring"}));
         QCOMPARE(withPage, (QStringList{"chatgpt", "claude-desktop", "mullvad-vpn"}));
         QCOMPARE(withoutKeyUrl, QStringList{"chatgpt"});   // OpenAI gives no address for it, and it never expires
     }
@@ -156,6 +156,36 @@ private slots:
         qputenv("RONINHUB_APT_LISTS", QFile::encodeName(dir.filePath("lists")));
         qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(dir.filePath("status")));
         const auto lists = qScopeGuard([] { qunsetenv("RONINHUB_APT_LISTS"); qunsetenv("RONINHUB_DPKG_STATUS"); });
+        QVERIFY(makersSourceIsShared("maker"));
+        QVERIFY(sourcesGoneWith("maker").isEmpty());
+        // what the app needs from there goes with it when apt brought it for it, and stays when the person installed it
+        put("vendor-apps.json", R"({"apps": [{"app": "a", "name": "n", "vendor": "v", "package": "maker", "suite": "s", "component": "c",)"
+                                " \"needs\": [\"maker-cli\"], \"keyring\": \"k\", \"url\": \"https://m.example/deb\"}]}");
+        qputenv("RONINHUB_APT_STATES", QFile::encodeName(dir.filePath("extended_states")));
+        const auto states = qScopeGuard([] { qunsetenv("RONINHUB_APT_STATES"); });
+        put("extended_states", "Package: maker-cli\nArchitecture: amd64\nAuto-Installed: 1\n\n");
+        QVERIFY(!makersSourceIsShared("maker"));
+        QVERIFY(makersSourceIsShared("maker", true));   // something else keeps it
+        QCOMPARE(sourcesGoneWith("maker"), gone);
+        QVERIFY(sourcesGoneWith("maker", true).isEmpty());
+        put("extended_states", "Package: maker-cli\nArchitecture: amd64\nAuto-Installed: 0\n\n");
+        QVERIFY(makersSourceIsShared("maker"));
+        QVERIFY(sourcesGoneWith("maker").isEmpty());
+        // apt keeps its lists compressed when told to (Acquire::GzipIndexes); read as _apt when root
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::permissions(dir.path()) | QFileDevice::ReadOther | QFileDevice::ExeOther));
+        QCOMPARE(QProcess::execute("gzip", {dir.filePath("lists/m.example_deb_dists_s_c_binary-amd64_Packages")}), 0);
+        QVERIFY(makersSourceIsShared("maker"));
+        QVERIFY(sourcesGoneWith("maker").isEmpty());
+        // only the maker's app is in the list: nobody else needs the source...
+        QVERIFY(QFile::remove(dir.filePath("lists/m.example_deb_dists_s_c_binary-amd64_Packages.gz")));
+        put("lists/m.example_deb_dists_s_c_binary-amd64_Packages", "Package: maker\nVersion: 1\n");
+        put("lists/m.example_deb_dists_s_c_binary-all_Packages", "");
+        for (const char *arch : {"amd64", "all"})
+            QCOMPARE(QProcess::execute("gzip", {dir.filePath(QStringLiteral("lists/m.example_deb_dists_s_c_binary-%1_Packages").arg(arch))}), 0);
+        QVERIFY(!makersSourceIsShared("maker"));
+        // ...but it stays when the list can't be read
+        qputenv("RONINHUB_APT_HELPER", "/bin/false");
+        const auto helper = qScopeGuard([] { qunsetenv("RONINHUB_APT_HELPER"); });
         QVERIFY(makersSourceIsShared("maker"));
         QVERIFY(sourcesGoneWith("maker").isEmpty());
         // one that isn't on the list: nothing its scripts wrote is taken for its own

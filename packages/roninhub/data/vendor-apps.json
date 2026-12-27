@@ -9,7 +9,8 @@
       "suite": "stable",
       "component": "steam",
       "keyring": "steam.gpg",
-      "keyUrl": "https://repo.steampowered.com/steam/archive/stable/steam.gpg"
+      "keyUrl": "https://repo.steampowered.com/steam/archive/stable/steam.gpg",
+      "needs": ["steam-libs-amd64"]
     },
     {
       "app": "com.google.Chrome",
@@ -120,7 +121,8 @@
       "suite": "default",
       "component": "main",
       "keyring": "element.gpg",
-      "keyUrl": "https://packages.element.io/debian/element-io-archive-keyring.gpg"
+      "keyUrl": "https://packages.element.io/debian/element-io-archive-keyring.gpg",
+      "needs": ["element-io-archive-keyring"]
     },
     {
       "app": "com.anydesk.Anydesk",
