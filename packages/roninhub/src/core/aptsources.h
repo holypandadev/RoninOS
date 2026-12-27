@@ -46,6 +46,7 @@ QList<SkippedSource> failedSources(const QString &aptUpdateOutput, const QList<A
 // reply. A signature, a hash or any other reason makes it a real failure.
 bool refreshFailedForNetwork(const QString &aptUpdateOutput);
 // The helper's message for a refresh that failed that way; RoninHub tells it apart from a real one.
+inline const QString kRefreshNoRoom = QStringLiteral("There isn't enough free space to check for updates. Free up some space and try again.");
 inline const QString kRefreshNoNetwork = QStringLiteral("Couldn't reach the update servers. Check your internet connection.");
 
 // True when apt couldn't download a package because its server no longer has it (a 404): the system's

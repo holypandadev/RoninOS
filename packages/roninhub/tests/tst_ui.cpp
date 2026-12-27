@@ -1077,6 +1077,7 @@ private slots:
                 showApp(app);
                 QTRY_COMPARE(shown(find("openButton")), app == QLatin1String("org.kde.krita"));
                 QQuickItem *chips = find("chips");
+                QVERIFY(chips);
                 QTRY_VERIFY2(chips->width() > 0 && chips->width() <= chips->parentItem()->width(),
                              qPrintable(QStringLiteral("%1 at %2: %3 of %4").arg(app).arg(width).arg(chips->width()).arg(chips->parentItem()->width())));
                 if (width == 1280)

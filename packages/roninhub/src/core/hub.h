@@ -446,6 +446,7 @@ private:
     QString m_updatesError;
     bool m_refreshFailed = false;
     bool m_refreshNoNetwork = false;  // ...for want of a network, as apt saw it
+    bool m_refreshNoRoom = false;     // ...or for want of space on the disk
     bool m_refreshNotAllowed = false; // the helper said this user may not refresh: the system's lists are read
     qint64 m_runFetchedAt = 0;        // that check's time: when the system last checked (0: now)
     qint64 m_pendingFetchedAt = 0;    // ...for the check about to be read

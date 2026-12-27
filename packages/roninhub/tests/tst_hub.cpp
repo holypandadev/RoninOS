@@ -545,6 +545,9 @@ private slots:
         finish(debs->jobs.last(), false, QStringLiteral("no network"));
         QTRY_COMPARE(hub->updatesError(), QStringLiteral("Couldn't check for updates. Check your internet connection."));
         hub->checkUpdates();
+        finish(debs->jobs.last(), false, kRefreshNoRoom);   // a full disk is not the connection
+        QTRY_COMPARE(hub->updatesError(), kRefreshNoRoom);
+        hub->checkUpdates();
         finish(debs->jobs.last());
         QTRY_COMPARE(hub->updatesError(), QString());
     }

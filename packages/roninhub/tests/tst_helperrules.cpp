@@ -61,6 +61,9 @@ private slots:
         QCOMPARE(vendorFailure(notSplit, steam), notTheirs);
         QCOMPARE(vendorFailure(notSplit, steam, true), QStringLiteral("There isn't enough free space to install Steam."));
         QCOMPARE(vendorFailure(cases.first().first, steam, true), offline);
+        QVERIFY(noRoomLeft(notSplit, true) && !noRoomLeft(notSplit, false));
+        QVERIFY(noRoomLeft("E: Write error - write (28: No space left on device)\n", false));
+        QVERIFY(!noRoomLeft(cases.first().first, true));
         QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
         QVERIFY(vendorSourceFile(steam).endsWith("Suites: stable\nComponents: steam\nArchitectures: amd64\nSigned-By: /k.gpg\n"));
         const VendorApp folder{"io.dbeaver.DBeaverCommunity", "DBeaver Community", "DBeaver", "dbeaver-ce", "https://dbeaver.io/debs/dbeaver-ce", "/", "", "/k.gpg"};

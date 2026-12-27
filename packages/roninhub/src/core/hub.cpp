@@ -1447,6 +1447,7 @@ void Hub::checkUpdates()
             // apt couldn't fetch for want of a network (the helper says so): offline, whatever
             // NetworkManager says (second audit of main 2026-12-16)
             m_refreshNoNetwork = m_refreshFailed && m_doneMessage == kRefreshNoNetwork;
+            m_refreshNoRoom = m_refreshFailed && m_doneMessage == kRefreshNoRoom;
             m_checkPending = !(m_refreshNotAllowed && fetched <= 0);
             m_pendingFetchedAt = fetched;
         }
@@ -1566,7 +1567,8 @@ void Hub::updatesRead()
 
 void Hub::applyUpdates(const UpdateLists &lists)
 {
-    m_updatesError = m_refreshFailed ? QStringLiteral("Couldn't check for updates. Check your internet connection.")
+    m_updatesError = m_refreshNoRoom ? kRefreshNoRoom
+                   : m_refreshFailed ? QStringLiteral("Couldn't check for updates. Check your internet connection.")
                    : m_refreshNotAllowed && lists.systemError.isEmpty() ? QStringLiteral("Only an administrator can check for updates.")
                    : !lists.systemError.isEmpty() ? QStringLiteral("Couldn't check RoninOS for updates. Try again later.")
                    : QString();
