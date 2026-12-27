@@ -55,6 +55,7 @@ private slots:
         for (const auto &[output, message] : cases)
             QVERIFY2(vendorFailure(output, steam) == message, qPrintable(output + vendorFailure(output, steam)));
         QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
+        QVERIFY(vendorPreferences(steam).endsWith("Package: *\nPin: origin \"repo.steampowered.com\"\nPin-Priority: 100\n"));
     }
 
     void greetd_autologin_on_adds_initial_session_for_the_user()

@@ -107,6 +107,8 @@ QList<const AptSource *> sourcesFor(const QString &url, const QList<AptSource> &
 
 } // namespace
 
+bool sameSourceUrl(const QString &a, const QString &b) { return !a.isEmpty() && normalised(a) == normalised(b); }
+
 QString aptListPrefix(const QString &url)
 {
     // as apt's URItoFileName: no scheme, user or password; its special characters as %xx; "/" as "_"

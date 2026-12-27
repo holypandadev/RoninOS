@@ -7,3 +7,46 @@ steam.gpg: Valve, for https://repo.steampowered.com/steam
   From usr/share/keyrings/steam.gpg in Valve's steam-launcher 1:1.0.0.87 (steam_latest.deb).
   Checked on 23 Dec 2026: the same file as https://repo.steampowered.com/steam/archive/stable/steam.gpg,
   and keyserver.ubuntu.com has both keys under these fingerprints.
+
+google.gpg: Google, for https://dl.google.com/linux/chrome-stable/deb
+  sha256 0631021cd0efb5ebe428b09b003e4dc45f9c8cd1c47befd5196906768eff96e0
+  EB4C 1BFD 4F04 2F6D DDCC  EC91 7721 F63B D38B 4796
+  From https://dl.google.com/linux/linux_signing_key.pub
+
+brave.gpg: Brave, for https://brave-browser-apt-release.s3.brave.com
+  sha256 c85e85aa3d1783ffaa649ee8dbbc22af7f87192d304602d37e3018226b394788
+  DBF1 A116 C220 B8C7 164F  9823 0686 B784 2003 8257
+  47D3 2A74 E9A9 E013 A4B4  926C 68D5 13D3 6A73 CD96
+  B2A3 DCA3 50E6 7256 740D  F904 DE4E C67B E4B0 DCA0
+  From https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+
+microsoft.gpg: Microsoft, for https://packages.microsoft.com/repos/code and .../edge-stable
+  sha256 098f10efd65c0d0a856a980144b5f37c05374eaa575a208d46913fd8f7eae951
+  BC52 8686 B50D 79E3 39D3  721C EB3E 94AD BE12 29CF
+  From https://packages.microsoft.com/keys/microsoft.asc
+
+vscodium.gpg: VSCodium, for https://download.vscodium.com/debs
+  sha256 39c23ed70d1fd11b003adca8605ec0fd4bbd8a7991dfc48c186c64a0d0eb4f80
+  1302 DE60 2318 89FE 1EBA  CADC 5467 8CF7 5A27 8D9C
+  From https://gitlab.com/paulcarroty/vscodium-deb-rpm-repo/raw/master/pub.gpg
+
+1password.gpg: 1Password, for https://downloads.1password.com/linux/debian/amd64
+  sha256 ecd06dc2e2e94e4e9d7cffef9f5376d3a87df19067986f7ac60139ab245a6bf0
+  3FEF 9748 469A DBE1 5DA7  CA80 AC2D 6274 2012 EA22
+  From https://downloads.1password.com/linux/keys/1password.asc
+
+signal.gpg: Signal, for https://updates.signal.org/desktop/apt
+  sha256 efff7943ad544a2a10e10e232e695b6e7888348fb95f1deff2085fd8cab67e32
+  DBA3 6B51 81D0 C816 F630  E889 D980 A174 57F6 FB06
+  From https://updates.signal.org/desktop/apt/keys.asc
+
+anydesk.gpg: AnyDesk, for https://deb.anydesk.com
+  sha256 ab2f74a2d5b6e6084d8d0a6fda99d0b10db871b1cc817753dbe814e8d825f855
+  06B5 EA2F AE20 8E7C DA97  61DC A2FB 21D5 A877 2835
+  From https://keys.anydesk.com/repos/DEB-GPG-KEY
+
+The ones from Google on were fetched on 26 Dec 2026, each from its maker's own site over https; each signs
+the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints.
+Only makers whose key lasts for years are here (owner, 26 Dec 2026): Opera's, Vivaldi's, Spotify's and Element's
+end in 2027, and nobody should have to renew one by hand. The first to end: Google's, whose repository is signed
+with subkeys (the ones here last until March 2029), then 1Password's and Brave's, in 2032.

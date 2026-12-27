@@ -116,6 +116,10 @@ bool downloadFailed(const QString &aptOutput);
 // system's: `dir` holds everything of it. The configuration apt runs with (-c), and that one source.
 QString vendorAptConfig(const QString &dir);
 QString vendorSourceLine(const VendorApp &app);
+// The source RoninHub leaves for an app whose .deb brings none: without it the app would never be updated.
+QString vendorSourceFile(const VendorApp &app);
+// apt's preferences for the maker's server: it gives its own packages, and never takes the place of one Debian or RoninOS has.
+QString vendorPreferences(const VendorApp &app);
 // The configuration that reads only the sources in `dir`/sources into the system's lists, for apt -c.
 QString ownSourcesAptConfig(const QString &dir);
 // What an `apt-get -s install` run would install, "name:arch=version" each, without `package`.

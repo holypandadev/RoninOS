@@ -40,7 +40,7 @@ setup() { [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   # the makers whose own .deb it installs, and their keys
   cmp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
   cmp packages/roninhub/data/extra-packages.json /usr/share/roninhub/extra-packages.json
-  cmp packages/roninhub/data/keys/steam.gpg /usr/share/roninhub/keys/steam.gpg
+  diff -r packages/roninhub/data/keys /usr/share/roninhub/keys
   dpkg-deb -f "$DEBS"/roninhub_*_amd64.deb Depends | grep -q squashfs-tools
 }
 
@@ -1821,6 +1821,120 @@ tiny_deb() {
   [ "$(dpkg-query -W -f '${Version}' autolib)" = 2 ]
   [ "$(dpkg-query -W -f '${Version}' handlib)" = 2 ]
   [ "$(apt-mark showauto autolib handlib)" = autolib ]
+}
+
+# maker_list <fields>: RoninHub's list with maker-app and these fields more
+maker_list() {
+  cat > /usr/share/roninhub/vendor-apps.json <<EOF
+{"apps": [{"app": "org.roninos.TestApp", "name": "Maker App", "vendor": "Maker", "package": "maker-app",
+           "url": "http://127.0.0.4:8770", "suite": "stable", "component": "main", "keyring": "maker.pgp"${1:-}}]}
+EOF
+}
+# apt reads every source without a word
+apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run grep -E '^(W|E|Err)' <<<"$output"; [ "$status" -eq 1 ]; }
+
+# Owner, 26 Dec: Signal, VSCodium and AnyDesk bring no source, and Brave needs a package only Brave has.
+@test "a maker's .deb that brings no source is updated from RoninHub's, with what only the maker has, and all of it goes" {
+  helper_setup; vendor_repo; maker_list ', "needs": ["maker-key"]'
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 'Depends: maker-key\n' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"
+  tiny_deb maker-key 1 '' "$WORK/v/site/pool/maker-key_1_amd64.deb"; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  dpkg -s maker-app | grep -q '^Status: install ok installed'
+  dpkg -s maker-key | grep -q '^Status: install ok installed'
+  [ "$(apt-mark showauto maker-app maker-key)" = maker-key ]
+  [ -z "$(ls -A /var/lib/roninhub/spool)" ]
+  own=/etc/apt/sources.list.d/roninhub-maker-app.sources
+  grep -qx "$own" /var/lib/roninhub/files/maker-app
+  apt_content
+  # its server can't take the place of a package Debian has, whatever version it says; its own ones come from it
+  tiny_deb bash 99 '' "$WORK/v/site/pool/bash_99_amd64.deb"; vendor_publish; apt-get update -qq
+  apt-cache policy bash | grep -q '^ *99 100$'
+  ! apt-cache policy bash | grep -q 'Candidate: 99' || false
+  ! apt-get -s dist-upgrade | grep -q '^Inst bash ' || false
+  apt-cache policy maker-key | grep -q 'Candidate: 1$'
+  rm "$WORK/v/site/pool/bash_99_amd64.deb"
+  tiny_deb maker-app 1.1 'Depends: maker-key\n' "$WORK/v/site/pool/maker-app_1.1_amd64.deb"; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\tFrom its own source · installs at restart$'
+  # another app's scripts delete it (VSCodium's do that to VS Code's): it is back at the next check
+  rm "$own"
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  grep -qx 'URIs: http://127.0.0.4:8770' "$own"
+  [ "$(cat /var/lib/roninhub/files/maker-app)" = "$own" ]
+  # the app starts to bring its own, signed by another file: apt refuses both, so RoninHub's goes
+  cp "$WORK/v/maker.pgp" /usr/share/keyrings/maker-own.pgp
+  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/maker-own.pgp] http://127.0.0.4:8770/ stable main" > /etc/apt/sources.list.d/maker-own.list
+  run apt-get update; echo "$output"; [ "$status" -ne 0 ]
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -e "$own" ]
+  [ "$(cat /var/lib/roninhub/files/maker-app)" = /etc/apt/sources.list.d/maker-own.list ]
+  apt_content
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app; not_installed maker-key
+  [ ! -e /etc/apt/sources.list.d/maker-own.list ]
+  [ ! -e /usr/share/keyrings/maker-own.pgp ]
+  [ ! -e /var/lib/roninhub/files/maker-app ]
+  [ -z "$(ls /etc/apt/preferences.d/roninhub-* 2>/dev/null)" ]
+  apt_content
+}
+
+@test "a maker's source stays while another installed package is updated from it" {
+  helper_setup; vendor_repo; maker_list
+  rm -f "$WORK"/v/site/pool/*; for p in maker-app maker-cli; do tiny_deb $p 1 '' "$WORK/v/site/pool/${p}_1_amd64.deb"; done; vendor_publish
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  apt-get update -qq; apt-get install -y -qq maker-cli >/dev/null
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app
+  apt-cache policy maker-cli | grep -q 'http://127.0.0.4:8770'
+  [ -e /etc/apt/preferences.d/roninhub-maker-app.pref ]
+  apt_content
+  # back again: its record names the source that was still there
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  grep -qx /etc/apt/sources.list.d/roninhub-maker-app.sources /var/lib/roninhub/files/maker-app
+  dpkg --purge maker-cli >/dev/null
+}
+
+@test "a maker's source the person had before its app stays when the app is removed, and a second one never joins it" {
+  helper_setup; vendor_repo; maker_list
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 '' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"; vendor_publish
+  cp "$WORK/v/maker.pgp" /usr/share/keyrings/mine.pgp
+  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/mine.pgp] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/mine.list
+  apt_content
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  [ "$(grep -l 127.0.0.4 /etc/apt/sources.list.d/*)" = /etc/apt/sources.list.d/mine.list ]
+  apt_content
+  # its server down: the rest of the system still checks for updates
+  kill "$(cat "$WORK/vendor.pid")"
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  grep -q '^/etc/apt/sources.list.d/mine.list' /var/lib/roninhub/skipped
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app
+  [ -s /etc/apt/sources.list.d/mine.list ]; [ -s /usr/share/keyrings/mine.pgp ]
+  [ ! -e /var/lib/roninhub/sources-from-before/maker-app ]
+  [ -z "$(ls /etc/apt/preferences.d/roninhub-* 2>/dev/null)" ]
+}
+
+# 1Password's scripts write its source and its key, and leave them when it is purged.
+@test "the source and the key a maker's scripts wrote go when its app is removed" {
+  helper_setup; vendor_repo; maker_list
+  d=$(mktemp -d); mkdir -p "$d/DEBIAN" "$d/usr/share/maker-app"; cp "$WORK/v/maker.pgp" "$d/usr/share/maker-app/maker-new.gpg"
+  printf 'Package: maker-app\nVersion: 2\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  cat > "$d/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+cp /usr/share/maker-app/maker-new.gpg /usr/share/keyrings/maker-new.gpg
+echo "deb [signed-by=/usr/share/keyrings/maker-new.gpg] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/maker-scripts.list
+EOF
+  chmod 755 "$d/DEBIAN/postinst"; rm -f "$WORK"/v/site/pool/*
+  dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_2_all.deb" >/dev/null; vendor_publish
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  [ "$(grep -l 127.0.0.4 /etc/apt/sources.list.d/*)" = /etc/apt/sources.list.d/maker-scripts.list ]
+  apt_content
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-app
+  [ ! -e /etc/apt/sources.list.d/maker-scripts.list ]
+  [ ! -e /usr/share/keyrings/maker-new.gpg ]
+  apt_content
 }
 
 @test "an app whose extras can't live with what is installed goes in without them, and RoninHub says that, not that they couldn't be downloaded" {
