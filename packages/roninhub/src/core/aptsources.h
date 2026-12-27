@@ -26,6 +26,9 @@ bool isExternalSourceFile(const QString &fileName);
 // http://deb.debian.org/debian. Empty for something that is no URL.
 QString aptListPrefix(const QString &url);
 
+// Whether both are the same address for apt, for which two sources with different keys make it refuse every source.
+bool sameSourceUrl(const QString &a, const QString &b);
+
 // Files present after an install that were not there before.
 QStringList newFiles(const QStringList &before, const QStringList &after);
 

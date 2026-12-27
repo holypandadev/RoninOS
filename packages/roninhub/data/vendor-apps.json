@@ -9,6 +9,87 @@
       "suite": "stable",
       "component": "steam",
       "keyring": "steam.gpg"
+    },
+    {
+      "app": "com.google.Chrome",
+      "name": "Google Chrome",
+      "vendor": "Google",
+      "package": "google-chrome-stable",
+      "url": "https://dl.google.com/linux/chrome-stable/deb",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "google.gpg"
+    },
+    {
+      "app": "com.brave.Browser",
+      "name": "Brave",
+      "vendor": "Brave",
+      "package": "brave-browser",
+      "url": "https://brave-browser-apt-release.s3.brave.com",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "brave.gpg",
+      "needs": ["brave-keyring"]
+    },
+    {
+      "app": "com.microsoft.Edge",
+      "name": "Microsoft Edge",
+      "vendor": "Microsoft",
+      "package": "microsoft-edge-stable",
+      "url": "https://packages.microsoft.com/repos/edge-stable",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "microsoft.gpg"
+    },
+    {
+      "app": "com.visualstudio.code",
+      "name": "Visual Studio Code",
+      "vendor": "Microsoft",
+      "package": "code",
+      "url": "https://packages.microsoft.com/repos/code",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "microsoft.gpg"
+    },
+    {
+      "app": "com.vscodium.codium",
+      "name": "VSCodium",
+      "vendor": "VSCodium",
+      "package": "codium",
+      "url": "https://download.vscodium.com/debs",
+      "suite": "vscodium",
+      "component": "main",
+      "keyring": "vscodium.gpg"
+    },
+    {
+      "app": "com.onepassword.OnePassword",
+      "name": "1Password",
+      "vendor": "1Password",
+      "package": "1password",
+      "url": "https://downloads.1password.com/linux/debian/amd64",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "1password.gpg"
+    },
+    {
+      "app": "org.signal.Signal",
+      "name": "Signal",
+      "vendor": "Signal",
+      "package": "signal-desktop",
+      "url": "https://updates.signal.org/desktop/apt",
+      "suite": "xenial",
+      "component": "main",
+      "keyring": "signal.gpg"
+    },
+    {
+      "app": "com.anydesk.Anydesk",
+      "name": "AnyDesk",
+      "vendor": "AnyDesk",
+      "package": "anydesk",
+      "url": "https://deb.anydesk.com",
+      "suite": "all",
+      "component": "main",
+      "keyring": "anydesk.gpg"
     }
   ]
 }
