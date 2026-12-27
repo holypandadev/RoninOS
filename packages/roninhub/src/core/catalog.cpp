@@ -294,11 +294,29 @@ bool Catalog::load(const QStringList &flatpakDirs, const QStringList &roninosDir
     return true;
 }
 
-// The makers' own .debs, beside the Flatpak of the app Flathub's catalogue describes: without that
-// entry there is no app to show. An app RoninOS packages itself keeps RoninOS's.
+// The makers' own .debs, beside the Flatpak of the app Flathub's catalogue describes. An app Flathub
+// doesn't have is described in the list itself; one it should have and isn't there has no page to
+// show. An app RoninOS packages itself keeps RoninOS's.
 void Catalog::addVendorApps()
 {
+    if (m_apps.isEmpty())
+        return;   // nothing was read: a store of these few would pass for the whole one
     for (const VendorApp &v : vendorApps()) {
+        if (!m_index.contains(v.app) && !v.page.summary.isEmpty()) {
+            AppEntry e;
+            e.id = v.app;
+            e.name = v.name;
+            e.summary = v.page.summary;
+            e.description = safeDescription(v.page.description);
+            e.developer = v.vendor;
+            e.license = v.page.license;
+            e.iconPath = v.page.icon;
+            e.desktopId = v.page.desktopId;
+            e.storeCategories = storeCategoriesFor(v.page.categories);
+            e.keywords = v.page.keywords;
+            m_index.insert(e.id, m_apps.size());
+            m_apps.append(e);
+        }
         const auto at = m_index.constFind(v.app);
         if (at == m_index.constEnd() || m_apps[*at].package(AppPackage::Deb))
             continue;

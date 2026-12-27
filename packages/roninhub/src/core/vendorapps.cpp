@@ -32,6 +32,18 @@ QList<VendorApp> vendorApps()
             continue;
         a.keyring = keys.filePath(a.keyring);
         a.keyUrl = text("keyUrl");
+        const QJsonObject page = o.value(QStringLiteral("page")).toObject();
+        if (!page.isEmpty()) {
+            const auto said = [&page](const char *key) { return page.value(QLatin1String(key)).toString(); };
+            const auto list = [&page](const char *key) {
+                QStringList out;
+                for (const auto &s : page.value(QLatin1String(key)).toArray())
+                    out << s.toString();
+                return out;
+            };
+            a.page = {said("summary"), said("description"), said("license"), said("desktopId"),
+                      QFileInfo(file).absolutePath() + QStringLiteral("/pages/") + said("icon"), list("categories"), list("keywords")};
+        }
         bool named = true;
         for (const auto &n : o.value(QStringLiteral("needs")).toArray()) {
             a.needs << n.toString();

@@ -505,6 +505,23 @@ QByteArray publicKeys(const QByteArray &file)
     return first == 0xc6 || (first & 0xfc) == 0x98 ? out : QByteArray();
 }
 
+QByteArray armouredKeys(const QByteArray &keys)
+{
+    QByteArray out = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n";
+    const QByteArray text = keys.toBase64();
+    for (qsizetype i = 0; i < text.size(); i += 64)
+        out += text.mid(i, 64) + '\n';
+    quint32 crc = 0xb704ce;   // its checksum (RFC 4880, 6.1)
+    for (const char c : keys) {
+        crc ^= quint32(uchar(c)) << 16;
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc << 1) ^ (crc & 0x800000 ? 0x1864cfb : 0);
+        crc &= 0xffffff;
+    }
+    const char sum[] = {char(crc >> 16), char(crc >> 8), char(crc)};
+    return out + '=' + QByteArray(sum, 3).toBase64() + "\n-----END PGP PUBLIC KEY BLOCK-----\n";
+}
+
 QString vendorFailure(const QString &output, const VendorApp &app)
 {
     const auto says = [&output](const char *pattern) { return QRegularExpression(QLatin1String(pattern)).match(output).hasMatch(); };

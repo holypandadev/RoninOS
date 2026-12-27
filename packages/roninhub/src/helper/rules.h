@@ -129,4 +129,6 @@ QStringList simulatedVersions(const QString &simulation, const QString &package)
 bool signatureRefused(const QString &output);
 // The public keys in a file as makers publish them, in the form apt takes from a .gpg file; empty when it isn't one.
 QByteArray publicKeys(const QByteArray &file);
+// The same, as text: what apt takes from an .asc file.
+QByteArray armouredKeys(const QByteArray &keys);
 QString vendorFailure(const QString &output, const VendorApp &app);
