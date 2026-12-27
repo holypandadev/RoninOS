@@ -93,6 +93,9 @@ hl.on("window.open", function(w)
         hl.dispatch(hl.dsp.window.fullscreen({ action = "set", window = w }))
         return
     end
+    -- An X11 menu or tooltip has the place and the size its app gave it: moved or shrunk, its lines were not
+    -- where the mouse clicked. override_redirect comes from RoninOS's Hyprland; in one without it, nil is no.
+    if w.override_redirect then return end
     -- one that opens maximized or full screen has its place already
     if (w.fullscreen or 0) ~= 0 then return end
     local left, top = (m.x or 0) + (r.left or 0), (m.y or 0) + (r.top or 0)

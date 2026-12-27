@@ -1,0 +1,117 @@
+Description: an X11 menu or tooltip opens where its app put it, solid and without blur
+ A rule that centres every window took the menus and tooltips of X11 apps (GTK, Chromium, Electron) to
+ the middle of the screen, away from the mouse. An override-redirect window that says where it goes is
+ not centred, nor moved to fit inside the free area; a rule with a position of its own still counts.
+ window.override_redirect tells the Lua config which ones they are. They are not blurred, open or fading
+ out, unless decoration:blur:popups asks for it, as with Wayland menus: the blur filled the clear edge
+ kept for their shadow. Nor are they see-through, as a window without the focus is: menus do not take it.
+ Nor are their corners rounded, which cut the line that menus draw around them.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/config/lua/objects/LuaWindow.cpp
++++ b/src/config/lua/objects/LuaWindow.cpp
+@@ -120,6 +120,8 @@
+         lua_pushboolean(L, w->backend().isX11());
+     else if (key == "suggests_float") // RoninOS: a dialog, a child window or a fixed size (what floats it when tiling)
+         lua_pushboolean(L, w->backend().traits().suggestsFloat);
++    else if (key == "override_redirect") // RoninOS: an X11 menu or tooltip, which its app places itself
++        lua_pushboolean(L, w->backend().isX11() && w->backend().traits().overrideRedirect);
+     else if (key == "pinned")
+         lua_pushboolean(L, sc<bool>(w->m_state & Desktop::View::WINDOW_STATE_PINNED));
+     else if (key == "pin_fullscreened")
+--- a/src/desktop/state/WindowFadeout.cpp
++++ b/src/desktop/state/WindowFadeout.cpp
+@@ -24,10 +24,15 @@
+ }
+ 
+ static bool shouldBlurWindow(PHLWINDOW window) {
+-    static auto PBLUR = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
++    static auto PBLUR       = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
++    static auto PBLURPOPUPS = CConfigValue<Config::INTEGER>("decoration:blur:popups");
+     if (!*PBLUR)
+         return false;
+ 
++    // RoninOS: an X11 menu, as while it was open (CWindow::shouldBlur)
++    if (!*PBLURPOPUPS && window->backend().isX11() && window->backend().traits().overrideRedirect)
++        return false;
++
+     if (window->m_ruleApplicator->noBlur().valueOrDefault() || window->m_ruleApplicator->RGBX().valueOrDefault() || window->presentation().opaque())
+         return false;
+ 
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -628,10 +628,15 @@
+ }
+ 
+ bool CWindow::shouldBlur(const Render::SWindowRenderPresentation& presentation) const {
+-    static auto PBLUR = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
++    static auto PBLUR       = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
++    static auto PBLURPOPUPS = CConfigValue<Config::INTEGER>("decoration:blur:popups");
+     if (!*PBLUR)
+         return false;
+ 
++    // RoninOS: an X11 menu, as Wayland ones: the blur filled the clear edge kept for its shadow
++    if (!*PBLURPOPUPS && m_backend->isX11() && m_backend->traits().overrideRedirect)
++        return false;
++
+     const bool DONT_BLUR = m_ruleApplicator->noBlur().valueOrDefault() || m_ruleApplicator->RGBX().valueOrDefault() || this->presentation().opaque(presentation);
+     if (DONT_BLUR)
+         return false;
+--- a/src/desktop/view/window/WindowPresentation.cpp
++++ b/src/desktop/view/window/WindowPresentation.cpp
+@@ -286,6 +286,10 @@
+     static auto PROUNDING      = CConfigValue<Config::INTEGER>("decoration:rounding");
+     static auto PROUNDINGPOWER = CConfigValue<Config::FLOAT>("decoration:rounding_power");
+ 
++    // RoninOS: an X11 menu draws its own corners, as Wayland ones: ours cut the line around it. A rule still rounds it
++    if (m_window.backend().isX11() && m_window.backend().traits().overrideRedirect && !m_window.m_ruleApplicator->rounding().hasValue())
++        return 0;
++
+     float       roundingPower = m_window.m_ruleApplicator->roundingPower().valueOr(*PROUNDINGPOWER);
+     float       rounding      = m_window.m_ruleApplicator->rounding().valueOr(*PROUNDING) * (roundingPower / 2.0); /* Make perceived roundness consistent. */
+ 
+@@ -474,9 +478,12 @@
+ 
+     const bool  IS_SHADOWED_BY_MODAL = m_window.backend().traits().hasModalChild;
+ 
++    // RoninOS: an X11 menu does not take the focus: it is as solid as a window that has it, as Wayland menus are
++    const bool OWN_POPUP = m_window.backend().isX11() && m_window.backend().traits().overrideRedirect;
++
+     if (Fullscreen::controller()->getFullscreenModes(m_window.m_self.lock()).internal == Fullscreen::FSMODE_FULLSCREEN)
+         *alpha(WINDOW_ALPHA_ACTIVE) = m_window.m_ruleApplicator->alphaFullscreen().valueOrDefault().applyAlpha(*PFULLSCREENALPHA);
+-    else if (m_window.m_self == Desktop::focusState()->window())
++    else if (OWN_POPUP || m_window.m_self == Desktop::focusState()->window())
+         *alpha(WINDOW_ALPHA_ACTIVE) = m_window.m_ruleApplicator->alpha().valueOrDefault().applyAlpha(*PACTIVEALPHA);
+     else
+         *alpha(WINDOW_ALPHA_ACTIVE) = m_window.m_ruleApplicator->alphaInactive().valueOrDefault().applyAlpha(*PINACTIVEALPHA);
+--- a/src/layout/algorithm/floating/default/DefaultFloatingAlgorithm.cpp
++++ b/src/layout/algorithm/floating/default/DefaultFloatingAlgorithm.cpp
+@@ -47,6 +47,9 @@
+ 
+     bool posOverridden = false;
+ 
++    // RoninOS: an X11 menu or tooltip, which its app places itself (by the mouse)
++    const bool OWN_PLACE = target->window() && target->window()->backend().isX11() && target->window()->backend().traits().overrideRedirect && DESIRED_GEOM && DESIRED_GEOM->pos;
++
+     if (target->window() && (target->window()->m_state & Desktop::View::WINDOW_STATE_FIRST_MAP)) {
+         const auto WINDOW = target->window();
+ 
+@@ -77,7 +80,7 @@
+             }
+         }
+ 
+-        if (WINDOW->m_ruleApplicator->static_.center.value_or(false)) {
++        if (WINDOW->m_ruleApplicator->static_.center.value_or(false) && !OWN_PLACE) {
+             const auto POS   = WORK_AREA.middle() - windowGeometry.size() / 2.f;
+             windowGeometry.x = POS.x;
+             windowGeometry.y = POS.y;
+@@ -92,7 +95,7 @@
+         windowGeometry = CBox{WORK_AREA.middle() - windowGeometry.size() / 2.F, windowGeometry.size()};
+ 
+     static auto PFORCEONSCREEN = CConfigValue<Config::INTEGER>("misc:new_float_force_onscreen");
+-    switch (*PFORCEONSCREEN) {
++    switch (OWN_PLACE && !posOverridden ? 0 : *PFORCEONSCREEN) {
+         default:
+         case 0: target->setPositionGlobal(windowGeometry); break;
+         case 1: target->setPositionGlobal(fitBoxInWorkArea(windowGeometry, target, false)); break;
