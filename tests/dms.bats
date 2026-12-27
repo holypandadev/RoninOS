@@ -486,6 +486,21 @@ PY
   grep -q 'color: root.inlineHost ? Theme.withAlpha(Theme.cardSurface, 1) : Theme.readableSurfaceHigh' "$q/Widgets/DContextMenu.qml"
 }
 
+# only a click outside closed them: on Hyprland none asked for the keyboard (26 Dec)
+@test "Esc closes the menus of a notification, of the bar's buttons and of the dock" {
+  q="$x/usr/share/quickshell/dms"
+  for f in Notifications/NotificationContextMenu DBar/Widgets/ClipboardButton DBar/Widgets/NotepadButton DBar/Widgets/RunningApps; do
+    echo "$f"
+    grep -A2 'layerNamespace: "dms:.*-context-menu"' "$q/Modules/$f.qml" | tr -d ' \n' | grep -q 'keyboardNavigable:trueownFocusGrab:true$'
+  done
+  for f in DockContextMenu DockTrashContextMenu; do grep -q '^    ownFocusGrab: true$' "$q/Modules/Dock/$f.qml"; done
+  b="$q/Modules/Dock/DockContextMenuBase.qml"
+  grep -q 'Keys.onEscapePressed: root.close()' "$b"
+  grep -q 'WlrLayershell.keyboardFocus: keyboardFocusState.focus' "$b"
+  # the keyboard goes back before the menu's window leaves, or nobody has it
+  awk '/function close\(\)/{f=1} f{print} f&&/^    }/{exit}' "$b" | tr -d ' \n' | grep -qF 'holdsKeyboard=false;ownGrab.releaseBeforeUnmap();visible=false;'
+}
+
 # its frame asked who had the focus before the window had the keyboard, saw nobody, and kept it (26 Dec)
 @test "the System Monitor opened from the bar gives the focus to its search or its open row" {
   f="$x/usr/share/quickshell/dms/Modules/ProcessList/ProcessListPopout.qml"
@@ -510,4 +525,78 @@ PY
   grep -A4 'target: PolkitService$' "$q/DMSShell.qml" | grep -q 'function onRequestStarted()'
   grep -A4 'target: PolkitService$' "$q/Modules/DBar/Popouts/SystemUpdatePopout.qml" | grep -q 'function onRequestStarted()'
   ! grep -rn 'onAuthenticationRequestStarted' "$q" --include='*.qml' | grep -v 'Services/PolkitService.qml' || false
+}
+
+# in a new account the shell went light and GTK 3 apps stayed dark, until "Apply GTK colors" was pressed (26 Dec)
+@test "GTK 3 apps go light and dark with the shell from the first day, and a theme chosen by hand stays" {
+  q="$x/usr/share/quickshell/dms"
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  for t in adw-gtk3 adw-gtk3-dark; do
+    mkdir -p "$BATS_TEST_TMPDIR/data/themes/$t/gtk-3.0"
+    touch "$BATS_TEST_TMPDIR/data/themes/$t/gtk-3.0/"{gtk,gtk-dark}.css
+  done
+  run node "$BATS_TEST_DIRNAME/fixtures/gtk-theme-test.js" "$q" "$BATS_TEST_DIRNAME/../packages/roninos-session/files/home" "$BATS_TEST_TMPDIR/data"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'to light: adw-gtk3; set: adw-gtk3' <<<"$output"
+  grep -qx 'to dark: adw-gtk3-dark; set: adw-gtk3-dark' <<<"$output"
+  grep -qx 'light already: adw-gtk3; set: -' <<<"$output"
+  grep -qx 'another theme, to light: Adwaita; set: -' <<<"$output"
+  grep -qx 'another theme, to dark: Breeze; set: -' <<<"$output"
+  # the colours go in the account's copy of the theme, which an open app reads again with the theme;
+  # ~/.config/gtk-3.0/gtk.css is read once, and an open app kept the mode before (26 Dec)
+  grep -qx 'light colours: adw-gtk3; set: adw-gtk3' <<<"$output"
+  grep -qx 'in the light theme: window_bg_color #eeeeee;' <<<"$output"
+  grep -qx 'dark colours: adw-gtk3-dark; set: adw-gtk3-dark' <<<"$output"
+  grep -qx 'in the dark theme: window_bg_color #111111; and the light one keeps: window_bg_color #eeeeee;' <<<"$output"
+  grep -qx 'the copy has the new version: true window_bg_color #111111;' <<<"$output"
+  grep -qx 'gtk.css as shipped: true true' <<<"$output"
+  grep -qx 'own gtk.css, to light: adw-gtk3; set: adw-gtk3' <<<"$output"
+  grep -qxF 'own gtk.css: copies none - kept * { color: red; }' <<<"$output"
+}
+
+# with the mode left to the wallpaper, the colours are made first and the mode is known after them (26 Dec)
+@test "title bars are told of a new mode once it is saved, also a wallpaper's" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/mode-saved-test.js" "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  r='hyprctl reload'
+  grep -qx "by hand: saved light, $r" <<<"$output"
+  grep -qx 'by hand, not in Hyprland: saved light' <<<"$output"
+  grep -qx "a light wallpaper: saved light, $r" <<<"$output"
+  grep -qx "a dark wallpaper: saved dark, $r" <<<"$output"
+  grep -qx 'a wallpaper of the same mode: -' <<<"$output"
+  grep -qx 'a wallpaper, the mode by hand: -' <<<"$output"
+}
+
+# the list sorted itself between pressing and releasing a button, and the row that left lost the click (27 Dec)
+@test "a click in the System Monitor is not lost when its list moves, with either button or a finger" {
+  q="$x/usr/share/quickshell/dms"; f="$BATS_TEST_DIRNAME/fixtures/press-menu"; m="$BATS_TEST_TMPDIR/qs/DCommon"; v="$q/Modules/ProcessList/ProcessesView.qml"
+  [ -x /usr/lib/qt6/bin/qmltestrunner ] || { apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick-templates >/dev/null; }
+  # the package's own row and button; only the colours and the tooltip are made up
+  mkdir -p "$m/Common" "$m/Widgets" "$BATS_TEST_TMPDIR/t"
+  cp "$f"/{Style,I18n,DAnim}.qml "$m/Common"
+  cp "$q"/DCommon/Widgets/{DListItem,StyledButton,StateLayer,DRipple}.qml "$f/DTooltipHost.qml" "$m/Widgets"
+  printf '%s\n' 'module qs.DCommon.Common' 'singleton Style 1.0 Style.qml' 'singleton I18n 1.0 I18n.qml' 'DAnim 1.0 DAnim.qml' > "$m/Common/qmldir"
+  { echo 'module qs.DCommon.Widgets'; for w in DListItem StyledButton StateLayer DRipple DTooltipHost; do echo "$w 1.0 $w.qml"; done; } > "$m/Widgets/qmldir"
+  # when the order waits, in the package's own lines, with a sample every 200 ms
+  { printf '%s\n' 'import QtQuick' 'Item {' 'property var contextMenu: null' 'property string expandedPid: ""' 'property var openGroups: ({})' 'property int forceRefreshCount: 0'
+    # and what closing does to it
+    printf '%s\n' 'function reconcileSort() {}' 'function updateProcesses() {}'
+    grep '^    property bool active: visible$' "$v"
+    sed -n '/^    onActiveChanged: {/,/^    }/p' "$v"
+    grep '^    property Item heldRow' "$v" || true
+    sed -n '/^    readonly property bool holdOrder:/,/^    Timer {/p' "$v"
+    printf '%s\n' 'id: resumeHold' 'interval: 200' '}' '}'; } > "$BATS_TEST_TMPDIR/t/Hold.qml"
+  cat "$BATS_TEST_TMPDIR/t/Hold.qml"
+  cp "$f/tst_press_menu.qml" "$BATS_TEST_TMPDIR/t/"
+  run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$BATS_TEST_TMPDIR" -input "$BATS_TEST_TMPDIR/t/tst_press_menu.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # fifteen cases, with the runner's start and end
+  [[ "$output" == *'Totals: 17 passed, 0 failed, 0 skipped'* ]]
+  # the rows of that list tell it
+  grep -qxF '                        onHeldChanged: if (held) root.heldRow = this' "$v"
+  grep -qE '^                        menuPressLimit: 0 ' "$v"
 }

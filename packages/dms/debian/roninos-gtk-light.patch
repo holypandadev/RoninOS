@@ -1,0 +1,22 @@
+--- a/Common/Theme.qml
++++ b/Common/Theme.qml
+@@ -2246,6 +2246,8 @@
+                 refreshGtkTheme(false, claimTheme);
+                 break;
+             case 2:
++                // RoninOS: no colours to put in GTK's theme, but light and dark still change with the shell
++                refreshGtkTheme(false, false);
+                 break;
+             default:
+                 log.warn(`Failed to patch GTK3 colors: ${output}`);
+--- a/scripts/gtk.sh
++++ b/scripts/gtk.sh
+@@ -379,6 +379,8 @@
+ 			echo "DMS GTK theming is not applied, skipping patch"
+ 			exit 2
+ 		fi
++		# RoninOS: the copy is there from the first day, and follows the theme's updates
++		ensure_user_adw_gtk3
+ 		patch_gtk3_colors "$CONFIG_DIR" "$IS_LIGHT"
+ 		echo "GTK3 colors patched successfully"
+ 		;;
