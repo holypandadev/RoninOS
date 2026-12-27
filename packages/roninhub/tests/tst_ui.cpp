@@ -452,6 +452,14 @@ private slots:
         QVERIFY(visibleTexts().contains("Can't load apps right now."));
         QVERIFY(shown(find("tryAgain")));
         QCOMPARE(find("tryAgain")->property("text").toString(), QStringLiteral("Try again"));
+        QVERIFY(visibleTexts().contains("Check your internet connection."));
+        // for want of room, it says that instead
+        const QByteArray cache = qgetenv("XDG_CACHE_HOME");
+        const auto back = qScopeGuard([&] { cache.isNull() ? qunsetenv("XDG_CACHE_HOME") : qputenv("XDG_CACHE_HOME", cache); });
+        qputenv("XDG_CACHE_HOME", "/proc/sys/fs");
+        hub->load();
+        QTRY_VERIFY(visibleTexts().contains("There isn't enough free space. Free up some space and try again."));
+        QVERIFY(!visibleTexts().contains("Check your internet connection."));
     }
 
     void package_type_card_only_for_two_formats()

@@ -37,7 +37,6 @@
 #include <vector>
 
 #include <QDBusPendingCallWatcher>
-#include <QStorageInfo>
 
 #include "dpkgstatus.h"
 #include "polkitsubject.h"
@@ -52,15 +51,8 @@ const QString errorPrefix = QStringLiteral("org.roninos.Hub1.Error.");
 
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 QString listsDir() { return qEnvironmentVariable("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists")); }
-const QString kNoRoom = QStringLiteral("There isn't enough free space. Free up some space and try again.");
 // No room where apt writes: its temporary files (main.cpp: /var/tmp) and its lists.
-bool diskFull()
-{
-    for (const QString &dir : {QDir::tempPath(), listsDir()})
-        if (const qint64 room = QStorageInfo(dir).bytesAvailable(); room >= 0 && room < 4 * 1024 * 1024)
-            return true;
-    return false;
-}
+bool diskFull() { return folderFull({QDir::tempPath(), listsDir()}); }
 QString statusFile() { return qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")); }
 // Packages installed from downloaded files: one file per package name, listing the apt source
 // files the package added (none: it doesn't update through apt).
@@ -688,6 +680,12 @@ void HubService::checkStop()
     stop();
 }
 
+// Not in the catalogue. With the disk full RoninOS's own lists can't be checked either, and its apps are missing there.
+bool HubService::rejectUnknown(const QString &name)
+{
+    return diskFull() ? reject(QStringLiteral("NoRoom"), kNoRoom) : reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name));
+}
+
 bool HubService::reject(const QString &error, const QString &message)
 {
     if (m_deferred) {
@@ -869,8 +867,8 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         // a package the list names that its server no longer has: what failed, then to check for updates
         if (!ok && why.isEmpty() && downloadGoneFromServer(output))
             why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged;
-        // a full disk is not the connection
-        if (!ok && why.isEmpty() && failure.contains(QLatin1String("internet connection")) && noRoomLeft(output, false))
+        // a full disk is not the connection, and trying again later won't empty it: dpkg needs room to remove too
+        if (!ok && why.isEmpty() && noRoomLeft(output, false))
             why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kNoRoom;
         finishJob(id, ok, ok ? QString() : (why.isEmpty() ? failure : why));
     });
@@ -1048,7 +1046,7 @@ QString HubService::InstallDeb(const QString &name)
                     return reject(QStringLiteral("AlreadyInstalled"), QStringLiteral("%1 is already installed.").arg(extra->name)), QString();
             }
         if (!vendor)
-            return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
+            return rejectUnknown(name), QString();
         return authorize(QStringLiteral("org.roninos.hub.install"), true, [=, this] {
             if (Busy())
                 return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
@@ -1455,7 +1453,7 @@ QString HubService::InstallDriver(const QString &driver)
     const QString had = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia-legacy") : QStringLiteral("roninos-nvidia");
     m_driverBefore = presentDebs(statusFile());
     m_driverBrings.clear();
-    m_driverGone = false;
+    m_driverGone = m_driverNoRoom = false;
     m_driverJobPackage = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy");
     runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
@@ -1473,6 +1471,8 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
         bool ok = aptOk;
         if (!aptOk && downloadGoneFromServer(output))
             m_driverGone = true;
+        if (!aptOk && noRoomLeft(output, false))
+            m_driverNoRoom = true;
         if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, driver, steps, step + 1, puttingBack, canPutBack); });
@@ -1611,8 +1611,9 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     QString said = message;
     // a download its server no longer had: the packages changed, not the connection (21 Dec)
     static const QRegularExpression network(QStringLiteral("Check your internet connection and try (?:the change )?again\\."));
-    if (!ok && std::exchange(m_driverGone, false))
-        said.replace(network, kPackagesChanged);
+    const bool gone = std::exchange(m_driverGone, false), noRoom = std::exchange(m_driverNoRoom, false);
+    if (!ok && (gone || noRoom))
+        said.replace(network, gone ? kPackagesChanged : kNoRoom);
     finishJob(id, ok, said);
 }
 
@@ -1659,7 +1660,7 @@ QString HubService::RemoveDeb(const QString &name)
             return removeExtra(*extra);
     // a store app, a .deb installed from a file, or an app RoninOS preinstalls (the helper's own list)
     if (!m_catalog.debAppPackages().contains(name) && !fromFile && !removableApps().contains(name) && !vendorAppFor(name))
-        return reject(QStringLiteral("NotAnApp"), QStringLiteral("%1 isn't a RoninOS app.").arg(name)), QString();
+        return rejectUnknown(name), QString();
     return authorize(QStringLiteral("org.roninos.hub.remove"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();

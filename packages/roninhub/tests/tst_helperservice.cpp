@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QScopeGuard>
+#include <QStorageInfo>
 #include <QtTest>
 #include <unistd.h>
 
@@ -760,6 +761,25 @@ private slots:
     }
     QString aptLog() { return text(state.path() + "/apt.log"); }
 
+    // With no room RoninOS's lists can't be checked, so its apps aren't in the catalogue: it's the disk, not the app
+    void an_unknown_app_on_a_full_disk_says_so()
+    {
+        extrasReady("Inst wtype [] (0.4 Debian:13 [amd64])");
+        for (const char *method : {"InstallDeb", "RemoveDeb"})
+            QCOMPARE(askFor(method, "cowsay")->error().message(), QStringLiteral("cowsay isn't a RoninOS app."));
+        const QByteArray lists = qgetenv("RONINHUB_APT_LISTS");
+        const auto back = qScopeGuard([&] { lists.isNull() ? qunsetenv("RONINHUB_APT_LISTS") : qputenv("RONINHUB_APT_LISTS", lists); });
+        qputenv("RONINHUB_APT_LISTS", "/proc/sys/fs");   // a file system with no room, ever
+        QCOMPARE(QStorageInfo("/proc/sys/fs").bytesAvailable(), qint64(0));
+        for (const char *method : {"InstallDeb", "RemoveDeb"}) {
+            const auto refused = askFor(method, "cowsay");
+            QCOMPARE(refused->error().message(), QStringLiteral("There isn't enough free space. Free up some space and try again."));
+            QCOMPARE(refused->error().name(), QStringLiteral("org.roninos.Hub1.Error.NoRoom"));
+            QVERIFY(polkit.asked.isEmpty());
+        }
+        extrasDone();
+    }
+
     // What a plugin needs: a package of the shipped list, named exactly, and never at the cost of another.
     void a_plugins_program_is_only_one_on_the_list()
     {
@@ -863,6 +883,35 @@ private:
         qputenv("RONINHUB_APT_GET", QFile::encodeName(script.fileName()));
     }
 private slots:
+    // apt can say what would go with the disk full, and dpkg then has no room to do it: waiting doesn't help. For an app
+    // and for a program RoninHub added, which goes another way.
+    void a_removal_with_no_room_says_so()
+    {
+        const auto done = qScopeGuard([this] { QFile::remove(state.path() + "/added/wtype"); extrasDone(); });
+        const auto remove = [this](const QString &name, const QByteArray &problem) {
+            extrasReady({}, {}, dpkgHas({"firefox", "wtype"}));
+            QDir().mkpath(state.path() + "/added");
+            QFile added(state.path() + "/added/wtype");
+            if (added.open(QIODevice::WriteOnly))
+                added.write("wtype\n");
+            added.close();
+            aptScript("-s*) echo 'Remv " + name.toUtf8() + " [1]';;\n*remove*) echo '" + problem + "'; exit 100;;\n");
+            QSignalSpy finished(service, &HubService::Finished);
+            const auto w = askFor("RemoveDeb", name);
+            if (w->isError())
+                return "refused: " + w->error().message();
+            QTest::qWaitFor([&] { return finished.size() == 1; }, 10000);
+            return finished.size() == 1 && !finished.first().at(1).toBool() ? finished.first().at(2).toString() : QStringLiteral("no failure");
+        };
+        const QByteArray full = "unable to fill /var/lib/dpkg/updates/tmp.i with padding: No space left on device";
+        for (const char *name : {"firefox", "wtype"}) {
+            const QString said = remove(name, full), other = remove(name, "dpkg: error processing package");
+            QVERIFY2(aptLog().contains("-y remove -- " + QLatin1String(name)), qPrintable(aptLog()));
+            QVERIFY2(said.startsWith("Couldn't remove ") && said.endsWith(". There isn't enough free space. Free up some space and try again."), qPrintable(said));
+            QVERIFY2(other.startsWith("Couldn't remove ") && other.endsWith(". Try again later."), qPrintable(other));
+        }
+    }
+
     // Review 25 Dec: a .deb can be cancelled while it downloads, by whoever asked for it; never once dpkg may be at work.
     void a_deb_is_cancelled_only_while_it_downloads()
     {
@@ -1483,6 +1532,25 @@ private slots:
         QVERIFY(!ok);
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. ") + kPackagesChanged);
         // and the next change, offline, says the connection again
+        driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"));
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
+    }
+
+    // review 27 Dec: nor the connection when it is the disk that is full, also said once the driver is back
+    void a_driver_the_disk_has_no_room_for_says_so()
+    {
+        const QString full = QStringLiteral("E: Write error - write (28: No space left on device)\n");
+        const QString noRoom = QStringLiteral("There isn't enough free space. Free up some space and try again.");
+        bool ok = true;
+        QString message;
+        polkit.asked.clear();
+        driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"), true, {}, {}, full);
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. ") + noRoom);
+        driverRuns(QStringLiteral("*install\\ --no-remove\\ --allow-downgrades*"), QStringLiteral("nvidia-legacy"), &ok, &message,
+                   QStringLiteral("roninos-nvidia"), true, {}, {}, full);
+        QVERIFY(!ok);
+        QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver, so the one you had was put back. ") + noRoom);
         driverRuns(QStringLiteral("*\\ -d\\ *"), QStringLiteral("nvidia"), &ok, &message, QStringLiteral("roninos-nvidia-legacy"));
         QCOMPARE(message, QStringLiteral("Couldn't install the NVIDIA driver. Check your internet connection and try again."));
     }

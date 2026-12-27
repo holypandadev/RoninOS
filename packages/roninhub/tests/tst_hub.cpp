@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QThread>
 #include <atomic>
 #include <QtTest>
@@ -1344,7 +1345,23 @@ private slots:
         catalogOk = false;
         hub->load();
         QCOMPARE(hub->state(), QStringLiteral("error"));
-        QVERIFY(!hub->message().isEmpty());
+        QCOMPARE(hub->message(), QStringLiteral("Can't load apps right now. Check your internet connection."));
+    }
+    // Nothing to show because there is no room to read it: the connection has nothing to do with it
+    void no_apps_on_a_full_disk_blames_the_disk()
+    {
+        const QByteArray cache = qgetenv("XDG_CACHE_HOME");
+        const auto back = qScopeGuard([&] { cache.isNull() ? qunsetenv("XDG_CACHE_HOME") : qputenv("XDG_CACHE_HOME", cache); });
+        withLargeCatalogue();
+        catalogOk = false;
+        qputenv("XDG_CACHE_HOME", "/proc/sys/fs");   // a file system with no room, ever
+        hub->load();
+        QCOMPARE(hub->message(), QStringLiteral("Can't load apps right now. There isn't enough free space. Free up some space and try again."));
+        cache.isNull() ? qunsetenv("XDG_CACHE_HOME") : qputenv("XDG_CACHE_HOME", cache);
+        QSignalSpy changed(hub, &Hub::loadProblemChanged);
+        hub->load();   // there is room again, and it still can't be read
+        QCOMPARE(hub->loadProblem(), QStringLiteral("Check your internet connection."));
+        QCOMPARE(changed.size(), 1);
     }
     // Review, 23 Dec: an app installed from the search results went on saying it was not installed, and
     // the lists were made again (back to their top) at every change.

@@ -26,7 +26,7 @@ Item {
         Text {
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Check your internet connection."
+            text: Hub.loadProblem
             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
         }
         Item { width: 1; height: 6 }
