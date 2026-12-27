@@ -37,6 +37,7 @@
 #include <vector>
 
 #include <QDBusPendingCallWatcher>
+#include <QStorageInfo>
 
 #include "dpkgstatus.h"
 #include "polkitsubject.h"
@@ -1087,11 +1088,14 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
            AptMode::DownloadOnly, [this, id, app, haveLists](bool ok, const QString &output) {
         if (!ok && !m_cancelled) {
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
-            const auto fail = [this, id, app, output] {
+            // apt checks a list's signature in there (main.cpp: /var/tmp), as its own user
+            const qint64 room = QStorageInfo(QDir::tempPath()).bytesAvailable();
+            const bool tempFull = room >= 0 && room < 4 * 1024 * 1024;
+            const auto fail = [this, id, app, output, tempFull] {
                 QDir(vendorDir()).removeRecursively();
-                finishJob(id, false, m_cancelled ? QString() : m_stop ? QStringLiteral("The PC is shutting down.") : vendorFailure(output, app));
+                finishJob(id, false, m_cancelled ? QString() : m_stop ? QStringLiteral("The PC is shutting down.") : vendorFailure(output, app, tempFull));
             };
-            if (haveLists || app.keyUrl.isEmpty() || !signatureRefused(output))
+            if (haveLists || tempFull || app.keyUrl.isEmpty() || !signatureRefused(output))
                 return fail();
             // the maker may sign with another key by now
             QTimer::singleShot(0, this, [=, this] {

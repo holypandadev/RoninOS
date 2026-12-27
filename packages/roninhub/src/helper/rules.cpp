@@ -59,6 +59,8 @@ RemovalVerdict checkRemoval(const QString &simulation, const QSet<QString> &prot
     QStringList removed;
     for (auto it = remv.globalMatch(simulation); it.hasNext();)
         removed << it.next().captured(1).section(QLatin1Char(':'), 0, 0);  // drop any :arch
+    if (removed.isEmpty() && simulation.contains(QLatin1String("No space left on device")))   // apt can't even read what is there
+        return {false, QStringLiteral("There isn't enough free space to remove this app. Free up some space and try again.")};
     if (removed.isEmpty())
         return {false, QStringLiteral("This app isn't installed.")};
     for (const QString &p : removed) {
@@ -524,10 +526,11 @@ QByteArray armouredKeys(const QByteArray &keys)
     return out + '=' + QByteArray(sum, 3).toBase64() + "\n-----END PGP PUBLIC KEY BLOCK-----\n";
 }
 
-QString vendorFailure(const QString &output, const VendorApp &app)
+QString vendorFailure(const QString &output, const VendorApp &app, bool tempFull)
 {
     const auto says = [&output](const char *pattern) { return QRegularExpression(QLatin1String(pattern)).match(output).hasMatch(); };
-    if (says("No space left on device|enough free space"))
+    // with no room for its temporary files apt can't split a list from its signature, and calls it not signed: a list cut short says the same
+    if (says("No space left on device|enough free space") || (tempFull && signatureRefused(output)))
         return QStringLiteral("There isn't enough free space to install %1.").arg(app.name);
     // a captive portal's page isn't signed either: it is the network
     if (!says("does the network require authentication")) {

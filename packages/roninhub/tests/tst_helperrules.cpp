@@ -54,6 +54,13 @@ private slots:
         };
         for (const auto &[output, message] : cases)
             QVERIFY2(vendorFailure(output, steam) == message, qPrintable(output + vendorFailure(output, steam)));
+        // apt 3.0 says this of a list cut short, and of a good one when its temporary files don't fit
+        const QString notSplit = "W: OpenPGP signature verification failed: https://repo.steampowered.com/steam stable InRelease: Splitting up "
+                                 "/var/lib/roninhub/vendor/lists/partial/repo.steampowered.com_steam_dists_stable_InRelease into data and signature failed\n"
+                                 "E: The repository 'https://repo.steampowered.com/steam stable InRelease' is not signed.\n";
+        QCOMPARE(vendorFailure(notSplit, steam), notTheirs);
+        QCOMPARE(vendorFailure(notSplit, steam, true), QStringLiteral("There isn't enough free space to install Steam."));
+        QCOMPARE(vendorFailure(cases.first().first, steam, true), offline);
         QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
         QVERIFY(vendorSourceFile(steam).endsWith("Suites: stable\nComponents: steam\nArchitectures: amd64\nSigned-By: /k.gpg\n"));
         const VendorApp folder{"io.dbeaver.DBeaverCommunity", "DBeaver Community", "DBeaver", "dbeaver-ce", "https://dbeaver.io/debs/dbeaver-ce", "/", "", "/k.gpg"};
@@ -195,6 +202,11 @@ private slots:
     void removal_of_nothing_is_not_allowed()
     {
         QVERIFY(!checkRemoval(fixture("remove-nothing.txt"), protectedPackages(), important).allowed);
+        QCOMPARE(checkRemoval(fixture("remove-nothing.txt"), protectedPackages(), important).message, QStringLiteral("This app isn't installed."));
+        const auto full = checkRemoval("Reading package lists...\nE: Write error - write (28: No space left on device)\n"
+                                       "E: The package lists or status file could not be parsed or opened.\n", protectedPackages(), important);
+        QVERIFY(!full.allowed);
+        QCOMPARE(full.message, QStringLiteral("There isn't enough free space to remove this app. Free up some space and try again."));
     }
     void protected_list_names_the_system()
     {
