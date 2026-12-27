@@ -52,6 +52,15 @@ const QString errorPrefix = QStringLiteral("org.roninos.Hub1.Error.");
 
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 QString listsDir() { return qEnvironmentVariable("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists")); }
+const QString kNoRoom = QStringLiteral("There isn't enough free space. Free up some space and try again.");
+// No room where apt writes: its temporary files (main.cpp: /var/tmp) and its lists.
+bool diskFull()
+{
+    for (const QString &dir : {QDir::tempPath(), listsDir()})
+        if (const qint64 room = QStorageInfo(dir).bytesAvailable(); room >= 0 && room < 4 * 1024 * 1024)
+            return true;
+    return false;
+}
 QString statusFile() { return qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")); }
 // Packages installed from downloaded files: one file per package name, listing the apt source
 // files the package added (none: it doesn't update through apt).
@@ -860,6 +869,9 @@ QString HubService::startJob(const QStringList &args, AptMode mode, const QStrin
         // a package the list names that its server no longer has: what failed, then to check for updates
         if (!ok && why.isEmpty() && downloadGoneFromServer(output))
             why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged;
+        // a full disk is not the connection
+        if (!ok && why.isEmpty() && failure.contains(QLatin1String("internet connection")) && noRoomLeft(output, false))
+            why = failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kNoRoom;
         finishJob(id, ok, ok ? QString() : (why.isEmpty() ? failure : why));
     });
     return id;
@@ -1088,9 +1100,7 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
            AptMode::DownloadOnly, [this, id, app, haveLists](bool ok, const QString &output) {
         if (!ok && !m_cancelled) {
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
-            // apt checks a list's signature in there (main.cpp: /var/tmp), as its own user
-            const qint64 room = QStorageInfo(QDir::tempPath()).bytesAvailable();
-            const bool tempFull = room >= 0 && room < 4 * 1024 * 1024;
+            const bool tempFull = diskFull();
             const auto fail = [this, id, app, output, tempFull] {
                 QDir(vendorDir()).removeRecursively();
                 finishJob(id, false, m_cancelled ? QString() : m_stop ? QStringLiteral("The PC is shutting down.") : vendorFailure(output, app, tempFull));
@@ -1256,7 +1266,7 @@ void HubService::installNamed(const QString &id, const QStringList &options, con
                 return installNamed(id, options, names, false, shown, after, onlyPartly(shown));
             if (!ok) {
                 qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
-                const QString why = downloadGoneFromServer(output) ? kPackagesChanged : QStringLiteral("Check your internet connection and try again.");
+                const QString why = downloadGoneFromServer(output) ? kPackagesChanged : noRoomLeft(output, false) ? kNoRoom : QStringLiteral("Check your internet connection and try again.");
                 return finishJob(id, false, QStringLiteral("Couldn't install %1. ").arg(shown) + why);
             }
             setCancellable(id, false);
@@ -1279,7 +1289,7 @@ void HubService::installDownloaded(const QString &id, const QStringList &options
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
         if (ok && after)
             after();
-        const QString why = downloadGoneFromServer(output) ? kPackagesChanged : QStringLiteral("Check your internet connection and try again.");
+        const QString why = downloadGoneFromServer(output) ? kPackagesChanged : noRoomLeft(output, false) ? kNoRoom : QStringLiteral("Check your internet connection and try again.");
         finishJob(id, ok, !ok ? QStringLiteral("Couldn't install %1. ").arg(shown) + why : note);
     });
 }
@@ -1345,7 +1355,8 @@ void HubService::installPrepared(const QString &id, const DebFile &file, const Q
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
         QFile::remove(file.copy);
         QDir(ownSourcesDir()).removeRecursively();
-        const QString gone = !ok && downloadGoneFromServer(output) ? failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + kPackagesChanged : failure;
+        const QString cause = downloadGoneFromServer(output) ? kPackagesChanged : noRoomLeft(output, false) ? kNoRoom : QString();
+        const QString gone = cause.isEmpty() ? failure : failure.section(QStringLiteral(". "), 0, 0) + QStringLiteral(". ") + cause;
         finishJob(id, ok, !ok ? gone : partly ? onlyPartly(file.package) : QString());
     });
 }
@@ -1780,6 +1791,11 @@ void HubService::refreshLists(const QString &id, bool mayRenew)
 {
     runJob(id, {QStringLiteral("update")}, AptMode::DownloadOnly, [this, id, mayRenew](bool ok, const QString &output) {
         const QList<SkippedSource> failed = failedSources(output, allSources());
+        // no source's fault: none is noted as left out, and no key is asked for
+        if ((!ok || !failed.isEmpty()) && noRoomLeft(output, diskFull())) {
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+            return finishJob(id, false, kRefreshNoRoom);
+        }
         // an app of the makers' list that is updated from a source the person had before it
         const auto yours = [](const SkippedSource &f) {
             const QSet<QString> here = installedByArch(statusFile());

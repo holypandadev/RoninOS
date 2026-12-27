@@ -1,0 +1,8 @@
+Hit:1 http://deb.debian.org/debian trixie InRelease
+Get:2 http://127.0.0.4:8770 stable InRelease [845 B]
+Err:2 http://127.0.0.4:8770 stable InRelease
+  Splitting up /var/lib/apt/lists/partial/127.0.0.4:8770_dists_stable_InRelease into data and signature failed
+Reading package lists...
+W: OpenPGP signature verification failed: http://127.0.0.4:8770 stable InRelease: Splitting up /var/lib/apt/lists/partial/127.0.0.4:8770_dists_stable_InRelease into data and signature failed
+E: The repository 'http://127.0.0.4:8770 stable InRelease' is not signed.
+E: Write error - write (28: No space left on device)

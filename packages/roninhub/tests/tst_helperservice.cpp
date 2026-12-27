@@ -245,6 +245,24 @@ private slots:
         QVERIFY2(bad != kRefreshNoNetwork && !bad.isEmpty(), qPrintable(bad));
     }
 
+    // review 27 Dec: with the disk full apt calls every list not signed. An outside source was noted as left out
+    // and the check passed for good, or the connection was blamed.
+    void a_refresh_with_the_disk_full_says_so_and_blames_no_source()
+    {
+        QDir().mkpath(state.path() + "/sources.list.d");
+        const QString other = state.path() + "/sources.list.d/maker.list";
+        QFile theirs(other);
+        QVERIFY(theirs.open(QIODevice::WriteOnly));
+        theirs.write("deb http://127.0.0.4:8770 stable main\n");
+        theirs.close();
+        const auto gone = qScopeGuard([&] { QFile::remove(other); });
+        bool ok = true;
+        QCOMPARE(refreshWith("full", 0, &ok), kRefreshNoRoom);
+        QCOMPARE(ok, false);
+        QFile skipped(state.path() + "/skipped");
+        QVERIFY(!skipped.open(QIODevice::ReadOnly) || !skipped.readAll().contains("maker.list"));
+    }
+
     // A password prompt nobody answers must not freeze the helper's other calls.
     void the_helper_answers_while_a_password_prompt_waits()
     {
