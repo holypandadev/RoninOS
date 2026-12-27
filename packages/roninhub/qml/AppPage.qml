@@ -75,19 +75,33 @@ Flickable {
                             color: Theme.muted; font.family: Theme.font; font.pixelSize: 14
                         }
                         Row {
+                            id: chips
+                            objectName: "chips"
                             spacing: 6
-                            Chip {
-                                objectName: "makerChip"
-                                visible: root.chosenPackage.verified === true
-                                text: "Verified maker"
-                                iconName: "check"
-                                textColor: Theme.ok
-                                fill: Theme.okTint
+                            Row {
+                                id: facts
+                                spacing: 6
+                                Chip {
+                                    id: maker
+                                    objectName: "makerChip"
+                                    visible: root.chosenPackage.verified === true
+                                    text: "Verified maker"
+                                    iconName: "check"
+                                    textColor: Theme.ok
+                                    fill: Theme.okTint
+                                }
+                                // under About too: in a narrow window a long one would go under the buttons
+                                Chip {
+                                    objectName: "licenceChip"
+                                    visible: text !== "" && (maker.visible ? maker.implicitWidth + 6 : 0) + implicitWidth + 6 + format.implicitWidth <= chips.parent.width
+                                    text: info.license || ""
+                                }
+                                Chip { id: format; text: root.kind === "deb" ? ".deb" : "Flatpak" }
                             }
-                            Chip { visible: (info.license || "") !== ""; text: info.license || "" }
-                            Chip { text: root.kind === "deb" ? ".deb" : "Flatpak" }
+                            // so would this one; Open and Remove say it too
                             Chip {
-                                visible: info.installedKind !== ""
+                                objectName: "installedChip"
+                                visible: info.installedKind !== "" && facts.width + chips.spacing + implicitWidth <= chips.parent.width
                                 text: "Installed"
                                 iconName: "check"
                                 textColor: Theme.ok

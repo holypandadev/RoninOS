@@ -1063,6 +1063,26 @@ private slots:
         QCOMPARE(find("packageNotice")->property("text").toString(), QStringLiteral("It starts with the PC."));
         QQuickItem *notice = find("packageNotice"), *card = find("packageTypeCard");
         QVERIFY(notice->mapRectToItem(card, notice->boundingRect()).bottom() <= card->height());
+        QCOMPARE(card->property("note").toString(), QStringLiteral("You can switch later."));   // they don't work the same way
+    }
+    // 27 Dec, in the narrowest window: "Installed" went under Open, and a long licence under the size
+    void the_labels_stay_clear_of_the_buttons_in_a_narrow_window()
+    {
+        open(false);
+        fp->installedList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"}};
+        hub->load();
+        for (const int width : {1280, 720}) {
+            window->setWidth(width);
+            for (const QString &app : {QStringLiteral("org.kde.krita"), QStringLiteral("org.blender.Blender")}) {
+                showApp(app);
+                QTRY_COMPARE(shown(find("openButton")), app == QLatin1String("org.kde.krita"));
+                QQuickItem *chips = find("chips");
+                QTRY_VERIFY2(chips->width() > 0 && chips->width() <= chips->parentItem()->width(),
+                             qPrintable(QStringLiteral("%1 at %2: %3 of %4").arg(app).arg(width).arg(chips->width()).arg(chips->parentItem()->width())));
+                if (width == 1280)
+                    QVERIFY(shown(find("licenceChip")) && shown(find("installedChip")) == (app == QLatin1String("org.kde.krita")));
+            }
+        }
     }
     void no_flathub_text_anywhere()
     {

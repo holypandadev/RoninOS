@@ -34,12 +34,17 @@ roninhub (0.1.35) trixie; urgency=medium
   * After changing the PC's language, app names and summaries come in the new
     one.
   * Chrome, Brave, Edge, Opera, Vivaldi, VS Code, VSCodium, 1Password, Signal,
-    Element and AnyDesk can also be installed as their maker's own .deb, as
-    Steam already could, in one click and with its updates in Updates. It is
-    the one recommended for them. When a maker changes its signing key,
-    RoninHub gets the new one from its site by itself.
-  * Two apps Flathub doesn't have can be installed as their maker's .deb too:
+    Element, Sublime Text, DBeaver and AnyDesk can also be installed as their
+    maker's own .deb, as Steam already could, in one click and with its updates
+    in Updates. It is the one recommended for them, except for AnyDesk, whose
+    .deb runs in the background from startup: its page says so. When a maker
+    changes its signing key, RoninHub gets the new one from its site by itself.
+  * Three apps Flathub doesn't have can be installed as their maker's .deb too:
     RoninHub has their pages.
+  * A full /tmp no longer stops a .deb from being installed or removed, nor
+    the check for updates. Where the disk itself is full, RoninHub says so.
+  * The Dock look has its trash right after the apps, as the other looks do:
+    the order it had saved still put it before them.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
 
