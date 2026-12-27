@@ -3,6 +3,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <atomic>
 
 #include "addons.h"
 #include "firmware.h"
@@ -10,6 +11,7 @@
 #include "aptsources.h"
 #include "job.h"
 #include "localfile.h"
+#include "packagesize.h"
 #include "upgradeinfo.h"
 
 // What the Hub needs from Flatpak and from the RoninOS repo; real ones and test fakes implement these.
@@ -78,6 +80,8 @@ struct IDebs {
     virtual Job *restartToUpdate() = 0;
     // The version apt would install; empty when no source has the package.
     virtual QString candidate(const QString &package) const = 0;
+    // What installing it takes. Asks its maker's server or apt, so it runs off the UI thread; it ends soon once `stop` is set.
+    virtual PackageSize packageSize(const QString &package, const std::atomic<bool> &stop) const { Q_UNUSED(package) Q_UNUSED(stop) return {}; }
 };
 
 // The PC itself: its graphics cards and whether Secure Boot is on.

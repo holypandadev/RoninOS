@@ -8,6 +8,7 @@ struct AppPackage {
     Kind kind = Flatpak;
     QString ref;     // Flatpak: app/<id>/<arch>/<branch>; deb: package name
     QString vendor;  // its maker, when this .deb is the maker's own and not RoninOS's (vendorapps.h)
+    QString notice;  // what the person must know before installing it (vendorapps.h)
     QString remote;  // Flatpak remote (origin of the catalogue data); empty for deb
     QString version;
     qint64 downloadSize = 0;

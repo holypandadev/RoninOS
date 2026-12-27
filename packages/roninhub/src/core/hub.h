@@ -3,7 +3,9 @@
 #include <QSet>
 #include <QObject>
 #include <QPointer>
+#include <QThreadPool>
 #include <QVariantMap>
+#include <atomic>
 #include <functional>
 #include "version.h"
 
@@ -410,6 +412,12 @@ private:
     bool m_addonsAgain = false;                            // something was installed or removed meanwhile
     QList<FlatpakAddon> m_addons;
     void updateDetails();
+    void readDebSize();   // of the app whose page is open
+    QHash<QString, PackageSize> m_debSizes;   // by package, while RoninHub is open
+    QSet<QString> m_sizeReads;
+    // of their own: a server that doesn't answer never holds up the catalogue, the pages or the updates
+    QThreadPool m_sizeThreads;
+    std::atomic<bool> m_sizeStop{false};   // RoninHub closes
     QFutureWatcher<StoreDetails> *m_detailsWatcher = nullptr;
     QString m_detailsWanted, m_detailsReading, m_detailsOf;
     bool m_detailsAgain = false;   // asked for while one was being read

@@ -1,6 +1,7 @@
 #include "helperclient.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
@@ -20,6 +21,7 @@
 #include <QFileInfo>
 
 #include "dpkgstatus.h"
+#include "vendorapps.h"
 
 namespace {
 const QString service = QStringLiteral("org.roninos.Hub1");
@@ -233,6 +235,41 @@ QString HelperClient::candidate(const QString &package) const
     }
     return {};
 }
+
+PackageSize HelperClient::packageSize(const QString &package, const std::atomic<bool> &stop) const
+{
+    for (const VendorApp &v : vendorApps())
+        if (v.package == package)
+            return sizeFromMaker(v, stop);
+    const auto said = [&stop](const QString &program, const QStringList &args) {
+        QProcess p;
+        p.start(program, args);
+        QElapsedTimer since;
+        since.start();
+        while (!p.waitForFinished(50) && p.state() != QProcess::NotRunning)
+            if (stop || since.hasExpired(10000)) {
+                p.kill();
+                p.waitForFinished();
+                return QByteArray();
+            }
+        return p.error() != QProcess::FailedToStart && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? p.readAllStandardOutput() : QByteArray();
+    };
+    // with all it brings, what it recommends too, as the helper installs it
+    const QHash<QString, qint64> downloads = downloadsIn(said(QStringLiteral("apt-get"), {QStringLiteral("-qq"), QStringLiteral("--print-uris"),
+        QStringLiteral("--install-recommends"), QStringLiteral("install"), QStringLiteral("--"), package}));
+    PackageSize out;
+    QStringList more;   // the ones only updated take no more disk than they did
+    const QHash<QString, QString> have = installed();
+    for (auto it = downloads.cbegin(); it != downloads.cend(); ++it) {
+        out.download += it.value();
+        if (!have.contains(it.key()))
+            more << it.key();
+    }
+    if (!more.isEmpty())
+        out.disk = diskIn(said(QStringLiteral("apt-cache"), QStringList{QStringLiteral("show"), QStringLiteral("--no-all-versions"), QStringLiteral("--")} + more));
+    return out;
+}
+
 Job *HelperClient::setAutologin(bool on) { return call(QStringLiteral("SetAutologin"), {on}); }
 Job *HelperClient::restartToUpdate() { return call(QStringLiteral("RestartToUpdate"), {}); }
 
