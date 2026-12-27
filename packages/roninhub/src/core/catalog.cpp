@@ -324,6 +324,7 @@ void Catalog::addVendorApps()
         p.kind = AppPackage::Deb;
         p.ref = v.package;
         p.vendor = v.vendor;
+        p.notice = v.notice;
         m_apps[*at].packages.append(p);
     }
 }

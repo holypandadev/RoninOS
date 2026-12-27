@@ -1,10 +1,13 @@
 #include <QImage>
 #include <QScopeGuard>
+#include <QTcpServer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QtTest>
 
 #include "vendorapps.h"
 #include "catalog.h"
 #include "dpkgstatus.h"
+#include "packagesize.h"
 #include "sources.h"
 
 static void write(const QString &path, const QByteArray &data)
@@ -38,11 +41,13 @@ private slots:
         QCOMPARE(apps.size(), 17);
         QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
         QCOMPARE(apps[0].name, QStringLiteral("Steam"));
-        QStringList needing, withPage, withoutKeyUrl;
+        QStringList needing, withPage, withoutKeyUrl, noticed;
         QSet<QString> ids, packages;
         for (const VendorApp &v : apps) {
             ids << v.app;
             packages << v.package;
+            if (!v.notice.isEmpty())
+                noticed << v.package;
             if (!v.needs.isEmpty())
                 needing << v.package + QLatin1Char(' ') + v.needs.join(QLatin1Char(' '));
             QVERIFY(v.url.startsWith("https://"));
@@ -63,8 +68,65 @@ private slots:
         QCOMPARE(ids.size(), apps.size());
         QCOMPARE(packages.size(), apps.size());
         QCOMPARE(needing, (QStringList{"steam-launcher steam-libs-amd64", "brave-browser brave-keyring", "element-desktop element-io-archive-keyring"}));
+        QCOMPARE(noticed, QStringList{"anydesk"});   // its service starts with the PC
         QCOMPARE(withPage, (QStringList{"chatgpt", "claude-desktop", "mullvad-vpn"}));
         QCOMPARE(withoutKeyUrl, QStringList{"chatgpt"});   // OpenAI gives no address for it, and it never expires
+    }
+    // What a .deb takes: the newest version for this kind of PC, wherever it is in the maker's list.
+    void a_makers_list_says_what_its_deb_takes()
+    {
+        const QByteArray list = "Package: maker-app\nVersion: 1.9\nArchitecture: amd64\nInstalled-Size: 10\nSize: 100\n\n"
+                                "Package: maker-app\nVersion: 1.10\nArchitecture: amd64\nInstalled-Size: 2000\nDescription: x\n Size: 7\nSize: 540885846\n\n"
+                                "Package: maker-app\nVersion: 3\nArchitecture: arm64\nInstalled-Size: 30\nSize: 300\n\n"
+                                "Package: maker-app-beta\nVersion: 4\nArchitecture: amd64\nInstalled-Size: 40\nSize: 400\n\n"
+                                "Package: maker-app\nVersion: 1.2\nArchitecture: amd64\nInstalled-Size: 50\nSize: 500\n";
+        QCOMPARE(newestInList(list, "maker-app").download, qint64(540885846));
+        QCOMPARE(newestInList(list, "maker-app").disk, qint64(2000) * 1024);
+        QCOMPARE(newestInList(list, "maker").download, qint64(0));
+        QCOMPARE(newestInList({}, "maker-app").download, qint64(0));
+
+        // read from where apt would read it, for both shapes of source
+        QTemporaryDir dir;
+        const QString url = QUrl::fromLocalFile(dir.path()).toString();
+        const VendorApp dists{"a.b.C", "C", "V", "maker-app", url + "/", "stable", "main", "k"}, folder{"a.b.C", "C", "V", "maker-app", url, "apt/stable/", "", "k"},
+            root{"a.b.C", "C", "V", "maker-app", url, "/", "", "k"};
+        QCOMPARE(makersListUrl(dists), url + "/dists/stable/main/binary-amd64/Packages");
+        QCOMPARE(makersListUrl(folder), url + "/apt/stable/Packages");
+        QCOMPARE(makersListUrl(root), url + "/Packages");
+        std::atomic<bool> stop{false};
+        for (const VendorApp &v : {dists, folder, root}) {
+            QCOMPARE(sizeFromMaker(v, stop).download, qint64(0));   // nothing there
+            write(QUrl(makersListUrl(v)).toLocalFile(), list);
+            QCOMPARE(sizeFromMaker(v, stop).download, qint64(540885846));
+        }
+    }
+    // A server that takes the call and never answers: closing RoninHub doesn't wait for it.
+    void a_silent_server_is_left_at_once()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const VendorApp v{"a.b.C", "C", "V", "maker-app", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()), "stable", "main", "k"};
+        std::atomic<bool> stop{false};
+        QElapsedTimer t;
+        t.start();
+        QFuture<PackageSize> asked = QtConcurrent::run([&] { return sizeFromMaker(v, stop); });
+        const bool called = server.waitForNewConnection(5000);
+        QTest::qWait(200);
+        const bool waiting = !asked.isFinished();
+        stop = true;
+        asked.waitForFinished();
+        QVERIFY(called && waiting);
+        QVERIFY2(t.elapsed() < 6000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(asked.result().download, qint64(0));
+    }
+    void apt_says_what_a_deb_takes_with_all_it_brings()
+    {
+        const QHash<QString, qint64> d = downloadsIn("'http://deb.debian.org/debian/pool/k/krita_5.2.9_amd64.deb' krita_1%3a5.2.9_amd64.deb 1000 SHA256:aa\n"
+                                                     "'http://deb.debian.org/debian/pool/k/krita-data_5.2.9_all.deb' krita-data_1%3a5.2.9_all.deb 200 \n"
+                                                     "'http://deb.debian.org/debian/pool/l/libx_1_i386.deb' libx_1_i386.deb 30 MD5Sum:bb\nW: something\n");
+        QCOMPARE(d, (QHash<QString, qint64>{{"krita", 1000}, {"krita-data", 200}, {"libx:i386", 30}}));
+        QVERIFY(downloadsIn({}).isEmpty());
+        QCOMPARE(diskIn("Package: krita\nInstalled-Size: 10\nSize: 1\n\nPackage: krita-data\nInstalled-Size: 5\n"), qint64(15 * 1024));
     }
     // An entry without all it needs is left out: apt must never run with half a source.
     void a_broken_entry_in_the_makers_list_is_left_out()

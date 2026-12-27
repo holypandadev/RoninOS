@@ -29,6 +29,7 @@ public:
     Job *installDriver(const QString &flavour) override;
     Job *setAutologin(bool on) override;
     QString candidate(const QString &package) const override;
+    PackageSize packageSize(const QString &package, const std::atomic<bool> &stop) const override;
     QHash<QString, QStringList> installedFromFiles() const override;
     QHash<QString, QStringList> addedPrograms() const override;
     QSet<QString> installedByArch() const override;

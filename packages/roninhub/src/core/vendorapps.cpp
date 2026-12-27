@@ -33,6 +33,7 @@ QList<VendorApp> vendorApps()
             continue;
         a.keyring = keys.filePath(a.keyring);
         a.keyUrl = text("keyUrl");
+        a.notice = text("notice");
         const QJsonObject page = o.value(QStringLiteral("page")).toObject();
         if (!page.isEmpty()) {
             const auto said = [&page](const char *key) { return page.value(QLatin1String(key)).toString(); };

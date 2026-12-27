@@ -1029,6 +1029,41 @@ private slots:
         QCOMPARE(deb->property("checked").toBool(), false);
     }
 
+    void a_debs_size_is_shown_before_installing_it()
+    {
+        open(false);
+        debs->sizes["blender"] = {540885846, 1649107968};
+        showApp("org.blender.Blender");
+        const auto choose = [this](const QString &kind) { return QMetaObject::invokeMethod(find("packageTypeCard"), "choose", Q_ARG(QString, kind)); };
+        QVERIFY(choose("deb"));
+        QTRY_VERIFY(shown(find("downloadSize")));
+        QCOMPARE(find("downloadSize")->property("text").toString(), QStringLiteral("About 541 MB download\n1.6 GB on the disk"));
+        QVERIFY(!shown(find("packageNotice")));
+        // inside its card, under the button
+        QQuickItem *size = find("downloadSize"), *button = find("installButton"), *card = button->parentItem()->parentItem();
+        QTRY_VERIFY(size->mapRectToItem(card, size->boundingRect()).bottom() <= card->height() + 20);   // the card's padding
+        QTRY_VERIFY(size->mapToItem(card, QPointF(0, 0)).y() >= button->mapToItem(card, QPointF(0, button->height())).y());
+        QVERIFY(choose("flatpak"));
+        QTRY_VERIFY(!shown(find("downloadSize")));   // not read here
+    }
+    void what_a_makers_deb_does_is_said_beside_the_choice()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath("v.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"apps": [{"app": "com.valvesoftware.Steam", "name": "Steam", "vendor": "Valve", "package": "steam-launcher", "url": "u",
+                   "suite": "s", "component": "m", "keyring": "k", "notice": "It starts with the PC."}]})");
+        f.close();
+        qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(f.fileName()));
+        withSteam = true;
+        const auto back = qScopeGuard([this] { qunsetenv("RONINHUB_VENDOR_APPS"); withSteam = false; });
+        open(false);
+        showApp("com.valvesoftware.Steam");
+        QTRY_VERIFY(shown(find("packageNotice")));   // whichever is chosen
+        QCOMPARE(find("packageNotice")->property("text").toString(), QStringLiteral("It starts with the PC."));
+        QQuickItem *notice = find("packageNotice"), *card = find("packageTypeCard");
+        QVERIFY(notice->mapRectToItem(card, notice->boundingRect()).bottom() <= card->height());
+    }
     void no_flathub_text_anywhere()
     {
         open(false);

@@ -226,6 +226,9 @@ void Hub::settle(int ms)
 
 Hub::~Hub()
 {
+    m_sizeStop = true;   // first: it goes while the others are waited for
+    m_sizeThreads.clear();
+    m_sizeThreads.waitForDone();
     if (m_loadWatcher)
         m_loadWatcher->waitForFinished();
     if (m_addonWatcher)
@@ -363,6 +366,7 @@ void Hub::useCatalog(Catalog catalog, bool ok)
     std::swap(m_catalog, catalog);
     if (m_detailsOf != m_detailsWanted)
         updateDetails();   // an app page opened before the catalogue was in
+    readDebSize();
     if (hadFlatpaks && !hasFlatpakApps()) {
         qWarning("catalogue: Flathub's apps are missing; keeping the ones shown");
         std::swap(m_catalog, catalog);
@@ -590,10 +594,32 @@ void Hub::updateAddons()
 
 void Hub::readDetails(const QString &appId)
 {
-    if (appId == m_detailsWanted && (m_detailsOf != appId || m_details.known))
-        return;   // on its way, or read already
-    m_detailsWanted = appId;
-    updateDetails();
+    if (appId != m_detailsWanted || (m_detailsOf == appId && !m_details.known)) {   // not on its way, nor read already
+        m_detailsWanted = appId;
+        updateDetails();
+    }
+    readDebSize();
+}
+
+void Hub::readDebSize()
+{
+    const AppEntry *e = m_catalog.find(m_detailsWanted);
+    const AppPackage *p = e ? e->package(AppPackage::Deb) : nullptr;
+    if (!p || p->installed || m_debSizes.contains(p->ref) || m_sizeReads.contains(p->ref))
+        return;
+    auto *watcher = new QFutureWatcher<PackageSize>(this);
+    m_sizeReads.insert(p->ref);
+    m_sizeThreads.setMaxThreadCount(2);
+    connect(watcher, &QFutureWatcher<PackageSize>::finished, this, [this, watcher, package = p->ref] {
+        m_sizeReads.remove(package);
+        watcher->deleteLater();
+        const PackageSize size = watcher->result();
+        if (size.download <= 0)
+            return;   // no connection: asked again when a page opens
+        m_debSizes.insert(package, size);
+        bump();
+    });
+    watcher->setFuture(QtConcurrent::run(&m_sizeThreads, [debs = m_debs, package = p->ref, stop = &m_sizeStop] { return debs->packageSize(package, *stop); }));
 }
 
 void Hub::updateDetails()
@@ -1098,7 +1124,10 @@ QVariantMap Hub::app(const QString &id) const
                                                    : QStringLiteral("Part of the system · updates with RoninOS")},
             {QStringLiteral("version"), vendor && p.installed ? m_installedDebs.value(p.ref) : p.version},
             {QStringLiteral("installed"), p.installed},
-            {QStringLiteral("recommended"), vendor || (fp && !fromVendor)},
+            {QStringLiteral("recommended"), (vendor && p.notice.isEmpty()) || (fp && !fromVendor)},
+            {QStringLiteral("notice"), p.notice},
+            {QStringLiteral("download"), fp ? qint64(0) : m_debSizes.value(p.ref).download},   // a Flatpak's: details()
+            {QStringLiteral("disk"), fp ? qint64(0) : m_debSizes.value(p.ref).disk},
             {QStringLiteral("verified"), fp ? e->verified : vendor},
             {QStringLiteral("publisher"), fp ? (!e->verified ? QStringLiteral("Its maker hasn't confirmed this package. It may be made by the community.")
                                                 : e->makerSite.isEmpty() ? QStringLiteral("Published by its maker")
@@ -2161,6 +2190,7 @@ void Hub::runNext()
         sweepIfDue();
         if (m_running.isEmpty())
             updateDetails();   // what there is to download depends on the runtimes that are in
+            readDebSize();     // of the one just removed
     };
     if (job->isFinished()) {
         end(job->ok(), job->message(), false);

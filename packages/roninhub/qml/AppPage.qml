@@ -135,11 +135,12 @@ Flickable {
                     Text {
                         objectName: "downloadSize"
                         textFormat: Text.PlainText
-                        visible: !info.status && !root.installedChosen && root.kind === "flatpak" && (root.details.download || 0) > 0
+                        readonly property var takes: root.kind === "deb" ? root.chosenPackage : root.details
+                        visible: !info.status && !root.installedChosen && (takes.download || 0) > 0
                         anchors.right: parent.right
                         width: 140
                         horizontalAlignment: Text.AlignHCenter
-                        text: "About " + Theme.size(root.details.download || 0) + " download"
+                        text: "About " + Theme.size(takes.download || 0) + " download" + ((takes.disk || 0) > 0 ? "\n" + Theme.size(takes.disk) + " on the disk" : "")
                         color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
                     }
                     Row {

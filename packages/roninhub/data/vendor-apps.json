@@ -133,7 +133,8 @@
       "suite": "all",
       "component": "main",
       "keyring": "anydesk.gpg",
-      "keyUrl": "https://keys.anydesk.com/repos/DEB-GPG-KEY"
+      "keyUrl": "https://keys.anydesk.com/repos/DEB-GPG-KEY",
+      "notice": "AnyDesk's .deb runs in the background from the moment the PC starts, even when you don't open it, so that others can ask to connect to this PC."
     },
     {
       "app": "com.openai.chatgpt",

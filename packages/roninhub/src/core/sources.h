@@ -2,6 +2,9 @@
 #include <QMap>
 #include <QStringList>
 
+// a newer than b, as dpkg orders versions
+bool newerVersion(const QString &a, const QString &b);
+
 struct CatalogDirs {
     QStringList flatpak;  // one prepared catalogue directory per Flatpak remote
     QStringList roninos;  // the RoninOS repo's catalogue
