@@ -131,4 +131,4 @@ bool signatureRefused(const QString &output);
 QByteArray publicKeys(const QByteArray &file);
 // The same, as text: what apt takes from an .asc file.
 QByteArray armouredKeys(const QByteArray &keys);
-QString vendorFailure(const QString &output, const VendorApp &app);
+QString vendorFailure(const QString &output, const VendorApp &app, bool tempFull = false);

@@ -374,6 +374,10 @@ private slots:
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_SQV"); });
         QFile::setPermissions(tmp.path(), QFile::permissions(tmp.path()) | QFile::ReadOther | QFile::ExeOther);
         QCOMPARE(roninosComponentFiles(lists), QStringList{lists + "/example.org_roninos_latest_Components-amd64.yml"});
+        // the helper keeps its temporary files on the disk: with that full, /tmp is what is left
+        write(sqv, "#!/bin/sh\ncase \"$*\" in *' /var/tmp/'*) echo x > /dev/full; exit 1;; esac\nexec /usr/bin/sqv \"$@\"\n");
+        qputenv("TMPDIR", "/var/tmp");
+        QCOMPARE(roninosComponentFiles(lists), QStringList{lists + "/example.org_roninos_latest_Components-amd64.yml"});
     }
     void missing_lists_dir_gives_empty_list()
     {

@@ -222,6 +222,7 @@ QString HelperClient::candidate(const QString &package) const
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
     env.remove(QStringLiteral("LANGUAGE"));  // gettext reads it before C.UTF-8 (review 20 Dec)
+    env.insert(QStringLiteral("TMPDIR"), QStringLiteral("/var/tmp"));  // apt fails with a full /tmp, which is in memory
     p.setProcessEnvironment(env);
     p.start(QStringLiteral("apt-cache"), {QStringLiteral("policy"), QStringLiteral("--"), package});
     if (!p.waitForFinished(5000))
@@ -243,6 +244,9 @@ PackageSize HelperClient::packageSize(const QString &package, const std::atomic<
             return sizeFromMaker(v, stop);
     const auto said = [&stop](const QString &program, const QStringList &args) {
         QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("TMPDIR"), QStringLiteral("/var/tmp"));
+        p.setProcessEnvironment(env);
         p.start(program, args);
         QElapsedTimer since;
         since.start();

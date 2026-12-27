@@ -515,6 +515,7 @@ helper_teardown() {
 }
 # runs after every test, failed or not, so one failure cannot poison the next
 teardown() {
+  chmod 1777 /tmp
   [ -z "${site:-}" ] || { kill "$(cat "$site.pid" 2>/dev/null)" 2>/dev/null || true; site=; }
   rm -f /etc/polkit-1/rules.d/10-test-at-the-computer.rules
   helper_teardown
@@ -1737,6 +1738,22 @@ not_installed() { ! dpkg -s "$1" 2>/dev/null | grep -q 'install ok installed' ||
   [ "$status" -eq 0 ]
   run grep -E '^(W|E|Err)' <<<"$output"
   [ "$status" -eq 1 ]
+}
+
+# 27 Dec: /tmp is in memory and small; with it full, apt called every list "not signed". Here apt's own user can't
+# write in it, which fails the same way.
+@test "installing from a maker and checking for updates need no room in /tmp" {
+  helper_setup; vendor_repo
+  chmod 755 /tmp
+  run env -u TMPDIR apt-get update
+  hub Refresh > "$WORK/refresh"; r1=$(wait_job "$(jobid < "$WORK/refresh")")
+  hub InstallDeb s maker-app > "$WORK/install"; r2=$(wait_job "$(jobid < "$WORK/install")")
+  chmod 1777 /tmp
+  echo "$output"; echo "$r1"; echo "$r2"
+  [[ $output == *"is not signed"* ]]
+  [ "$r1" = "true " ]; [ ! -s /var/lib/roninhub/skipped ]
+  [ "$r2" = "true " ]; dpkg -s maker-app | grep -q '^Status: install ok installed'
+  [ -z "$(find /var/tmp -mindepth 1 -user _apt)" ]
 }
 
 # Review 23 Dec: a purge ran the package's own clean-up, and what it kept in /var/lib was gone without a word.

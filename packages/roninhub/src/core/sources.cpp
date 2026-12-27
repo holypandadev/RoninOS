@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
 #include <grp.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -81,10 +82,13 @@ bool signedBy(const QString &keyring, const QString &path, const QString &room)
 }
 
 // sqv fails the same for a bad signature and for a full disk, and /tmp is in memory and small: one
-// that fails there is checked again in /var/tmp, on the disk (review of #52)
+// that fails there is checked again in /var/tmp, on the disk (review of #52). The helper's own folder is
+// /var/tmp already: with the disk full it is /tmp that may have room.
 bool signedBy(const QString &keyring, const QString &path)
 {
-    return signedBy(keyring, path, QDir::tempPath()) || signedBy(keyring, path, QStringLiteral("/var/tmp"));
+    QStringList rooms{QDir::tempPath(), QStringLiteral("/var/tmp"), QStringLiteral("/tmp")};
+    rooms.removeDuplicates();
+    return std::any_of(rooms.cbegin(), rooms.cend(), [&](const QString &room) { return signedBy(keyring, path, room); });
 }
 QString roninosKeyring() { return qEnvironmentVariable("RONINHUB_RONINOS_KEYRING", QStringLiteral("/usr/share/keyrings/roninos-archive-keyring.pgp")); }
 
