@@ -10,14 +10,24 @@ hl.plugin.load(hyprbars)
 
 if not (hl.plugin and hl.plugin.hyprbars) then return end
 
--- Looks like KDE's Breeze Dark title bar: centred title, minimize, maximize and close icons on
--- the right. Colours from Breeze Dark's window manager colours (active title bar 39,44,49).
+-- Looks like KDE's Breeze title bar: centred title, minimize, maximize and close icons on the right, in the
+-- colours Breeze gives an active window: the light ones in light mode, the dark ones in dark mode. The shell
+-- notes the mode in its session file and then writes dms/colors.lua, which makes Hyprland read this again.
+local bar, text = "rgb(272c31)", "rgb(fcfcfc)"
+local state = os.getenv("XDG_STATE_HOME")
+if not state or state == "" then state = (os.getenv("HOME") or "") .. "/.local/state" end
+local session = io.open(state .. "/dms/session.json")
+if session then
+    if (session:read("a") or ""):find('"isLightMode"%s*:%s*true') then bar, text = "rgb(e3e5e7)", "rgb(232629)" end
+    session:close()
+end
+
 hl.config({
     plugin = {
         hyprbars = {
             bar_height = 30,
-            bar_color = "rgb(272c31)",
-            ["col.text"] = "rgb(fcfcfc)",
+            bar_color = bar,
+            ["col.text"] = text,
             bar_text_size = 10,
             -- the icons are Material Symbols glyphs (the font DMS ships); text falls back to DejaVu Sans
             bar_text_font = "DejaVu Sans, Material Symbols Rounded",
@@ -32,19 +42,20 @@ hl.config({
     },
 })
 
--- Added right to left: close is the rightmost, as in KDE. Breeze-like plain icons on the bar's
--- colour: Material Symbols close (U+E5CD), expand_less (U+E5CE) and expand_more (U+E5CF).
+-- Added right to left: close is the rightmost, as in KDE. Breeze-like plain icons with nothing behind them
+-- (the bar's colour showed as a circle on a window without focus, which is see-through): Material Symbols close (U+E5CD), expand_less (U+E5CE) and expand_more (U+E5CF).
+local none = "rgba(00000000)"
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5cd}",
+    bg_color = none, fg_color = text, size = 28, icon = "\u{e5cd}",
     action = "hyprctl dispatch 'hl.dsp.window.close()'",
 })
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5ce}",
+    bg_color = none, fg_color = text, size = 28, icon = "\u{e5ce}",
     action = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
 })
 -- Minimize: the window goes to the hidden workspace (see windows.lua); its dock icon brings it back.
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(272c31)", fg_color = "rgb(fcfcfc)", size = 28, icon = "\u{e5cf}",
+    bg_color = none, fg_color = text, size = 28, icon = "\u{e5cf}",
     action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:minimized", follow = false })']],
 })
 
