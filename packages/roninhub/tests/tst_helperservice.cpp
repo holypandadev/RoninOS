@@ -1716,12 +1716,15 @@ private slots:
         const QStringList runs = vendorRuns("never", {}, &ok, &message);
         QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.install 1"});   // the store's password, once
         QVERIFY2(ok, qPrintable(message));
-        QCOMPARE(runs.size(), 4);
+        QVERIFY2(runs.size() == 6, qPrintable(runs.join('\n')));
         const QString conf = "-c " + state.path() + "/vendor/apt.conf ";
         QVERIFY2(runs[0].endsWith(conf + "update"), qPrintable(runs[0]));
         QVERIFY2(runs[1].endsWith(conf + "download steam-launcher"), qPrintable(runs[1]));
         QVERIFY2(runs[2].startsWith("-s ") && runs[2].contains(state.path() + "/spool/"), qPrintable(runs[2]));
         QVERIFY2(runs[3].contains("-y -o Dpkg::Options::=--force-confmiss install --no-remove --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[3]));
+        // this .deb brings no source, so RoninHub leaves it one: what its maker recommends may be only there
+        QVERIFY2(runs[4].contains(" -c " + state.path() + "/own-sources/apt.conf ") && runs[4].endsWith(" update"), qPrintable(runs[4]));
+        QVERIFY2(runs[5].startsWith("-s ") && runs[5].contains(" install --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[5]));
         QFile seen(state.path() + "/seen.list");
         QVERIFY(seen.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(seen.readAll()),
@@ -1791,7 +1794,7 @@ private slots:
         fetcher("\\231new key");
         QStringList runs = vendorRuns(QStringLiteral("*' update') grep -q /vendor/key.gpg %1/vendor/source.list && exit 0; cat %1/apt-v.out; exit 100;; never").arg(state.path()), refused, &ok, &message);
         QVERIFY2(ok, qPrintable(message));
-        QCOMPARE(runs.filter(" update").size(), 2);
+        QCOMPARE(runs.filter("/vendor/apt.conf update").size(), 2);   // refused, then taken
         QFile now(kept);
         QVERIFY(now.open(QIODevice::ReadOnly));
         QCOMPARE(now.readAll(), QByteArray("\x99new key"));

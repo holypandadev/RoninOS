@@ -26,9 +26,9 @@ QList<VendorApp> vendorApps()
         const QJsonObject o = v.toObject();
         const auto text = [&o](const char *key) { return o.value(QLatin1String(key)).toString(); };
         VendorApp a{text("app"), text("name"), text("vendor"), text("package"), text("url"), text("suite"), text("component"), text("keyring")};
-        // half an entry would give apt half a source
+        // half an entry would give apt half a source; a suite that ends in "/" is a folder, which has no components
         if (a.app.isEmpty() || a.name.isEmpty() || a.vendor.isEmpty() || !packageName.match(a.package).hasMatch() || a.url.isEmpty()
-            || a.suite.isEmpty() || a.component.isEmpty() || a.keyring.isEmpty())
+            || a.suite.isEmpty() || a.component.isEmpty() != a.suite.endsWith(QLatin1Char('/')) || a.keyring.isEmpty())
             continue;
         a.keyring = keys.filePath(a.keyring);
         a.keyUrl = text("keyUrl");

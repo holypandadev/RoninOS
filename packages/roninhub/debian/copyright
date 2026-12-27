@@ -9,7 +9,7 @@ Comment: The colours of two looks come from other projects; their notices are in
  /usr/share/doc/roninhub/NOTICE.
 
 Files: data/pages/*
-Copyright: OpenAI (chatgpt.png); Anthropic (claude.png)
+Copyright: OpenAI (chatgpt.png); Anthropic (claude.png); Mullvad VPN AB (mullvad-vpn.png)
 License: makers-icons
  These icons are their makers' trademarks, taken from each one's own package.
  They are here only to show which app a page of the store is about, and are not

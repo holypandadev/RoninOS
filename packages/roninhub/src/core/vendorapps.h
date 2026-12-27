@@ -9,7 +9,7 @@ struct VendorApp {
     QString app;       // its id in Flathub's catalogue, which has its name, picture and texts
     QString name, vendor;
     QString package;
-    QString url, suite, component;
+    QString url, suite, component;   // no component where the suite is a folder ("/": DBeaver, Sublime Text)
     QString keyring;   // full path
     QString keyUrl = {};       // where its maker publishes the key, for when the one in `keyring` is no longer the one
     // What its page says, for an app Flathub doesn't have; no summary: Flathub's page is the one.
