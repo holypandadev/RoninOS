@@ -222,8 +222,8 @@ sha256 = "ecb8e5ffa8de72c27d3c9659f61c7583bcc843bb58f3cde33a1db2c1436e415e"
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland/hyprland_0.57.2+ds-1.dsc"
 sha256 = "06a2c97f389aac6a3d04ca969a0b2196a3bde54403f8d779cb907c253fbfe450"
 # sha256 of packages/hyprland/patches/*.patch (name order); a change to them needs rev raised
-patches = "0a7d7179b25998d53a0b4b17b78d3ebc32b94ef48341b7b7c4748e59d5763a0b"
-rev = 13
+patches = "441bbef2d9b377ce0df5a2427b47dbbbc7157f98708d3c76be22380869ca8968"
+rev = 14
 # its Debian source package (the .dsc and the files it lists), published next to the packages
 # (tools/publish-sources.sh): an LGPL-2.1+ protocol is built in
 source = "dsc"
@@ -239,8 +239,8 @@ source = "dsc"
 dsc = "https://deb.debian.org/debian/pool/main/h/hyprland-plugins/hyprland-plugins_0.57.0-1.dsc"
 sha256 = "4507a07792f004c240df0bd1d4766876581a8d41f9abd088bc6ba093ed41c9a6"
 # sha256 of packages/hyprland-plugins/patches/*.patch (name order); a change to them needs rev raised
-patches = "7940e6d4a3b2bba6c621fc22845eb9e9898ec7689ade75a7e1b2b46207f0586b"
-rev = 11
+patches = "ec42ebf64f0cac21bfbb0dc20de7dca5d0564341e5ab9743e85c808523d090ca"
+rev = 12
 
 [files.zed]
 version = "1.33.0"

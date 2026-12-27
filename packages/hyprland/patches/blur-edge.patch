@@ -1,0 +1,84 @@
+Description: no line of the wallpaper on the rounded corners of a see-through window
+ The blurred background and the window are drawn one over the other, each with its own soft edge. On those
+ points the background showed more than it should, over whatever was behind: on a window without focus, a line
+ of the wallpaper's colour between the window and its title bar (seen 26 Dec).
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -1421,6 +1421,9 @@
+     return shader;
+ }
+ 
++// RoninOS: opacity of the window that goes over the blurred background being drawn, 0 for anything else
++static float opacityAbove = 0.F;
++
+ WP<CShader> CHyprOpenGLImpl::renderToFBInternal(CRenderContext& ctx, SP<ITexture> tex, const STextureRenderData& data, eTextureType texType, const CBox& newBox) {
+     static const auto  PENABLECM = CConfigValue<Config::INTEGER>("render:cm_enabled");
+     static auto        PBLEND    = CConfigValue<Config::INTEGER>("render:use_shader_blur_blend");
+@@ -1550,6 +1553,8 @@
+     }
+ 
+     shader->setUniformFloat(SHADER_ALPHA, alpha);
++    if (!(shaderFeatures & SH_FEAT_BLUR))
++        shader->setUniformFloat(SHADER_BLUR_ALPHA, opacityAbove);
+ 
+     if (shaderFeatures & SH_FEAT_BLUR) {
+         const auto BLURUV = resolveBlurUV(newBox, data.blurredBG->m_size);
+@@ -1949,6 +1954,8 @@
+         if (!data.blockBlurOptimization)
+             ctx.m_data.renderModif.enabled = false;
+ 
++        // a window that is not see-through itself, only its app is: how much it covers is not known, left as it was
++        opacityAbove = data.a * data.overallA < 1.F ? std::max(data.a * data.overallA, 0.F) : 0.F;
+         renderTextureInternal(ctx, data.blurredBG, box,
+                               STextureRenderData{
+                                   .damage         = data.damage,
+@@ -1969,6 +1976,8 @@
+                                   .primarySurfaceUVBottomRight = (monitorSpaceBox.pos() + monitorSpaceBox.size()) / m_renderData.pMonitor->m_transformedSize,
+                               });
+ 
++        opacityAbove = 0.F;
++
+         ctx.m_data.renderModif.enabled = renderModif;
+ 
+         if (NEEDS_STENCIL)
+--- a/src/render/shaders/glsl/surface.frag
++++ b/src/render/shaders/glsl/surface.frag
+@@ -35,6 +35,17 @@
+ uniform vec2  topLeft;
+ uniform vec2  fullSize;
+ #include "rounding.glsl"
++#if !USE_BLUR && !USE_MOTION_BLUR
++// RoninOS: the opacity of what goes over this with the same rounded corners, 0 for nothing.
++// Two soft edges one over the other cover more than one: this one takes off what is too much.
++uniform float blurAlpha;
++vec4 underSameCorners(vec4 color) {
++    float edge = rounding(vec4(1.0), radius, roundingPower, topLeft, fullSize).a;
++    return edge < 1.0 ? color * (1.0 - blurAlpha) / (1.0 - blurAlpha * edge) : color;
++}
++#else
++#define underSameCorners(color) (color)
++#endif
+ #else
+ const float radius        = 0.0;
+ const float roundingPower = 2.0;
+@@ -133,7 +144,7 @@
+ #endif
+ 
+ #if USE_ROUNDING && !USE_MOTION_BLUR
+-    pixColor = rounding(pixColor, radius, roundingPower, topLeft, fullSize);
++    pixColor = underSameCorners(rounding(pixColor, radius, roundingPower, topLeft, fullSize));
+ #endif
+ #if !USE_CM
+     pixColor *= alpha;
+@@ -188,7 +199,7 @@
+ #endif
+ 
+ #if USE_ROUNDING && !USE_MOTION_BLUR
+-    mirrorColor = rounding(mirrorColor, radius, roundingPower, topLeft, fullSize);
++    mirrorColor = underSameCorners(rounding(mirrorColor, radius, roundingPower, topLeft, fullSize));
+ #endif
+ #if !USE_CM
+     mirrorColor *= alpha;
