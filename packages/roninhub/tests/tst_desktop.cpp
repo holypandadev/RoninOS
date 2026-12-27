@@ -335,6 +335,29 @@ private slots:
         }
     }
 
+    // 27 Dec: Dux Shell puts the bar's style it kept under the frame back at the next login: over the new look's,
+    // and no look was the one in use any more. The settings RoninOS comes with have it kept already.
+    void a_look_drops_the_bar_style_kept_from_the_one_before()
+    {
+        const QString kept = QStringLiteral("connectedFrameBarStyleBackups");
+        QJsonObject fresh = readJson(settingsPath());
+        QJsonObject styles = fresh.value(kept).toObject();
+        QVERIFY(styles.contains("default"));
+        const QJsonObject second{{"squareCorners", true}};   // of a second bar, which no look sets
+        styles.insert("second", second);
+        fresh.insert(kept, styles);
+        DesktopSettings d(&cmd, QStringLiteral(SHIPPED_LOOKS), home.path());
+        for (const QString id : {"dock", "modern", "focus", "island"}) {
+            QFile f(settingsPath());
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(fresh).toJson());
+            f.close();
+            d.applyLook(id);
+            QCOMPARE(readJson(settingsPath()).value(kept).toObject(), (QJsonObject{{"second", second}}));
+            QVERIFY2(look(d, id).value("current").toBool(), qPrintable(id));
+        }
+    }
+
     void ronin_is_current_on_a_fresh_install()
     {
         DesktopSettings d(&cmd, looks(), home.path());
