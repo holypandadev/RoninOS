@@ -1,0 +1,21 @@
+Description: no faint points where a window's rounded corners meet its title bar
+ The bar leaves out the shape of the window one pixel inside it, but with a smaller radius: on the curve
+ the window's softened edge lay over the wallpaper, not over the bar. Hyprland's own part of that line is
+ corrected in packages/hyprland (blur-edge.patch); this is what was left: a few darker points on a light
+ window over a dark wallpaper, with focus and without (measured 27 Dec).
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -564,8 +564,9 @@
+         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+ 
+         windowBox.translate(WORKSPACEOFFSET).scale(pMonitor->m_scale).round();
++        // RoninOS: the window's own radius; two less left its softened corners over the wallpaper, not over the bar
+         g_pHyprOpenGL->renderRect(ctx, windowBox, CHyprColor(0, 0, 0, 0),
+-                                  CHyprOpenGLImpl::SRectRenderData{.round = sc<int>(scaledRounding), .roundingPower = m_pWindow->presentation().roundingPower()});
++                                  CHyprOpenGLImpl::SRectRenderData{.round = sc<int>(std::round(ROUNDING * pMonitor->m_scale)), .roundingPower = m_pWindow->presentation().roundingPower()});
+         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+ 
+         glStencilFunc(GL_NOTEQUAL, 1, -1);
