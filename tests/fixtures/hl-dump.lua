@@ -2,6 +2,7 @@
 -- the merged hl.config values, the hyprbars buttons and the windows without a hyprbars bar.
 -- Usage (from ~/.config/hypr): lua5.4 hl-dump.lua hyprland.lua
 local cfg, buttons, nobar, floats, tiles, events, env, binds, persistent = {}, {}, {}, {}, {}, {}, {}, {}, {}
+local bcolors = {}
 local handlers, nocenter, execs, dispatched, sized = {}, {}, {}, {}, {}
 local running = false   -- true while HL_RUN's handlers run
 -- HL_MONITORS: the screens hl.get_monitors() gives, as a Lua table expression
@@ -52,7 +53,7 @@ hl = setmetatable({
   get_cursor_pos = function() return os.getenv("HL_CURSOR") and load("return " .. os.getenv("HL_CURSOR"))() or nil end,
   env = function(k, v) env[#env + 1] = k .. "=" .. v end,
   bind = function(keys, _, opts) binds[#binds + 1] = keys .. ((opts and opts.release) and " release" or "") end,
-  plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action end } }, { __index = function() return proxy() end }),
+  plugin = setmetatable({ load = function() end, hyprbars = { add_button = function(b) buttons[#buttons + 1] = b.icon .. "@" .. b.action; bcolors[#bcolors + 1] = b.fg_color .. " on " .. b.bg_color end } }, { __index = function() return proxy() end }),
 }, { __index = function() return proxy() end })
 -- the plugin file is "there", as on the installed system
 local real_open = io.open
@@ -70,7 +71,8 @@ print("kb_options=" .. tostring(i.kb_options))
 print("active_opacity=" .. tostring(d.active_opacity))
 print("inactive_opacity=" .. tostring(d.inactive_opacity))
 print("bar_text_align=" .. tostring(b.bar_text_align))
-print("bar_color=" .. tostring(b.bar_color))
+print("bar_color=" .. tostring(b.bar_color) .. " text=" .. tostring(b["col.text"]))
+print("button_colors=" .. table.concat(bcolors, ", "))
 print("buttons=" .. table.concat(buttons, " "))
 for _, b in ipairs(buttons) do print("button=" .. b) end
 print("bar_text_font=" .. tostring(b.bar_text_font))

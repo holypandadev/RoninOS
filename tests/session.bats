@@ -56,7 +56,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   # the bar keeps following the surfaces' style (DMS compares it with the opacity only when migrating)
   [ "$(jq -r '.barConfigs[0].followInterfaceStyle' "$s")" = true ]
   # Hyprland's title bars keep their own solid colour: no opacity or blur rule touches them
-  out=$(hyprdump); grep -qx 'bar_color=rgb(272c31)' <<<"$out"
+  out=$(hyprdump); grep -qx 'bar_color=rgb(272c31) text=rgb(fcfcfc)' <<<"$out"
 }
 
 @test "the dock starts with Firefox, RoninHub, Terminal, Files and Settings pinned" {
@@ -1114,6 +1114,26 @@ EOL
   [ "$(grep '^button=' <<<"$out" | cut -c8-10)" = $'\n\n' ]
 }
 
+# light apps had a dark bar (owner 26 Dec: "que el color de la barra dependa de si RoninOS está en modo oscuro o modo blanco")
+@test "title bars are light in light mode and dark in dark mode, their buttons too" {
+  setup_home
+  # nothing behind the icons: the bar's own colour there was a lighter circle on a see-through window without focus
+  light='rgb(232629) on rgba(00000000)'; dark='rgb(fcfcfc) on rgba(00000000)'
+  bar() { hyprdump | grep -E '^(bar_color|button_colors)='; }
+  is_light() { grep -qx 'bar_color=rgb(e3e5e7) text=rgb(232629)' <<<"$1" && grep -qxF "button_colors=$light, $light, $light" <<<"$1"; }
+  is_dark() { grep -qx 'bar_color=rgb(272c31) text=rgb(fcfcfc)' <<<"$1" && grep -qxF "button_colors=$dark, $dark, $dark" <<<"$1"; }
+  s="$home/.local/state/dms/session.json"
+  export HOME="$home"; unset XDG_STATE_HOME
+  out=$(bar); echo "a new account: $out"; is_dark "$out"
+  sed -i 's/"isLightMode": false/"isLightMode": true/' "$s"; grep -q '"isLightMode": true' "$s"
+  out=$(bar); echo "light: $out"; is_light "$out"
+  echo '{"isLightMode":true,"x":1}' > "$s"; out=$(bar); echo "written in one line: $out"; is_light "$out"
+  mkdir -p "$home/st/dms"; echo '{"isLightMode": false}' > "$home/st/dms/session.json"
+  out=$(XDG_STATE_HOME="$home/st" bar); echo "the state kept elsewhere: $out"; is_dark "$out"
+  echo '{' > "$s"; out=$(bar); echo "a broken file: $out"; is_dark "$out"
+  rm "$s"; out=$(bar); echo "no file: $out"; is_dark "$out"
+}
+
 @test "the title bar is part of the window, so a panel or frame cannot cover it" {
   # 2026-12-10: with DMS background blur on, the bar of a maximized window was squashed under the top panel.
   setup_home
@@ -1267,7 +1287,10 @@ EOL
 @test "GTK 3 apps use the shell's greys; GTK 4 apps (Files) keep GNOME's and follow light mode at once (owner 19 Dec)" {
   # GTK 4 reads gtk.css once: Files' background process kept the dark greys after a switch to light
   setup_home
-  grep -q '^@import url("dank-colors.css");$' "$home/.config/gtk-3.0/gtk.css"
+  # and GTK 3 at each app's start: the colours go in the shell's copy of the theme, not in this file,
+  # which only has to name dank-colors.css for the shell to do it (tests/dms.bats)
+  ! grep -q '^@import' "$home/.config/gtk-3.0/gtk.css" || false
+  grep -q 'dank-colors\.css' "$home/.config/gtk-3.0/gtk.css"
   ! grep -q 'dank-colors' "$home/.config/gtk-4.0/gtk.css" || false
 }
 
@@ -1453,9 +1476,8 @@ PY
   [ -d "$home/.local/share/flatpak/exports/share/applications" ]
 }
 
-@test "GTK apps find dank-colors.css from the first login (it is written later by the shell)" {
+@test "the shell finds dank-colors.css from the first login (it writes the colours later)" {
   setup_home
-  grep -q '@import url("dank-colors.css")' "$home/.config/gtk-3.0/gtk.css"
   [ -f "$home/.config/gtk-3.0/dank-colors.css" ]
 }
 

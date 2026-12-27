@@ -28,6 +28,10 @@ roninos-session (0.1.23) trixie; urgency=medium
   * RoninOS, KDE and GNOME, installed side by side, keep each its own icons,
     theme, font and buttons for apps. After one visit to KDE, RoninOS's were
     KDE's, also the ones chosen by hand.
+  * Title bars are light in light mode, like the apps under them. They were
+    dark in both.
+  * GTK 3 apps, as Terminal, follow light and dark also in a new account and
+    while they are open: they stayed with the colours they started with.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 23:20:00 -0400
 
