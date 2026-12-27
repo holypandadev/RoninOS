@@ -480,6 +480,17 @@ QString preferencesPath(const VendorApp &app)
 {
     return qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")) + QStringLiteral("/roninhub-") + app.package + QStringLiteral(".pref");
 }
+// Once the app is gone: what limits a maker's source has nothing left to limit when no source is of that maker any
+// more (Steam's goes with its package, though steam-libs stays), and the key when no source names it.
+void dropLeftoversOf(const VendorApp &app, bool shared)
+{
+    const QList<AptSource> left = allSources();
+    if (shared && std::any_of(left.begin(), left.end(), [&](const AptSource &s) { return sameSourceUrl(s.url, app.url); }))
+        return;
+    QFile::remove(preferencesPath(app));
+    if (std::none_of(left.begin(), left.end(), [&](const AptSource &s) { return QDir::cleanPath(s.keyring) == QDir::cleanPath(keyPath(app)); }))
+        QFile::remove(keyPath(app));
+}
 void writeForApt(const QString &path, const QByteArray &text)
 {
     QSaveFile f(path);
@@ -1010,8 +1021,8 @@ QString HubService::InstallDeb(const QString &name)
     if (!validPackageName(name))
         return reject(QStringLiteral("InvalidName"), QStringLiteral("%1 is not a valid package name.").arg(name)), QString();
     loadCatalog();
-    if (!m_catalog.debAppPackages().contains(name)) {
-        // its maker's own .deb: where it comes from is the list's word, never the caller's
+    if (!m_catalog.roninosDebs().contains(name)) {
+        // its maker's own .deb (one with a page of RoninHub's is in the catalogue too): where it comes from is the list's word, never the caller's
         const std::optional<VendorApp> vendor = vendorAppFor(name);
         if (!vendor)
             if (const std::optional<ExtraPackage> extra = extraPackageFor(name)) {
@@ -1639,13 +1650,7 @@ QString HubService::RemoveDeb(const QString &name)
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
     // Only a maker's package of RoninHub's list is purged: another's purge may delete data without a word
     QStringList remove{isVendorPackage(name) ? QStringLiteral("purge") : QStringLiteral("remove"), QStringLiteral("--"), name};
-    const QStringList sources = sourcesGoneWith(name);   // asked while the package is there
-    QStringList gone = sources + keysGoneWith(name, sources);
-    if (const auto app = vendorAppFor(name)) {
-        gone << sourcesFromBefore(name);
-        if (!makersSourceIsShared(name))
-            gone << preferencesPath(*app) << keyPath(*app);
-    }
+    bool needsStay = false;
     QString sim = AptRunner::simulate(remove);
     // what came only for it (brave-keyring) goes with it, when nothing else is lost
     if (const auto app = vendorAppFor(name); app && !app->needs.isEmpty()) {
@@ -1662,8 +1667,16 @@ QString HubService::RemoveDeb(const QString &name)
         if (!came.isEmpty() && rc == 0 && others.isEmpty()) {
             remove += came;
             sim = withThem;
+        } else {
+            needsStay = !came.isEmpty();
         }
     }
+    const QStringList sources = sourcesGoneWith(name, needsStay);   // asked while the package is there
+    QStringList gone = sources + keysGoneWith(name, sources);
+    const std::optional<VendorApp> maker = vendorAppFor(name);
+    if (maker)
+        gone << sourcesFromBefore(name);
+    const bool shared = makersSourceIsShared(name, needsStay);
     RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
     bool putsBack = false;
     if (!verdict.allowed) {
@@ -1683,10 +1696,12 @@ QString HubService::RemoveDeb(const QString &name)
         return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
     return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove,
                     (putsBack ? QStringLiteral("Couldn't remove %1. Check your internet connection and try again.")
-                              : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name, gone] {
+                              : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name, gone, maker, shared] {
         QFile::remove(filesDir() + QLatin1Char('/') + name);
         for (const QString &f : gone)
             QFile::remove(f);
+        if (maker)
+            dropLeftoversOf(*maker, shared);
     });
     });
 }
