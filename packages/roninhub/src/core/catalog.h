@@ -20,6 +20,7 @@ public:
     const AppEntry *find(const QString &id) const;
     const QHash<QString, AddonText> &addons() const { return m_addons; }   // by id
     QSet<QString> debAppPackages() const;
+    QSet<QString> roninosDebs() const;   // of those, the ones RoninOS's own source has, not a maker's
     // Apps matching every word of the text, best match first.
     // Sets AppPackage::installed from the installed Flatpak refs and deb package names.
     void markInstalled(const QSet<QString> &flatpakRefs, const QSet<QString> &debs);

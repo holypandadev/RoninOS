@@ -12,6 +12,7 @@
 
 #include "aptsources.h"
 #include "dpkgstatus.h"
+#include "sources.h"
 
 QList<VendorApp> vendorApps()
 {
@@ -93,7 +94,26 @@ bool isVendorPackage(const QString &package)
     return std::any_of(all.begin(), all.end(), [&](const VendorApp &v) { return v.package == package; });
 }
 
-bool makersSourceIsShared(const QString &package)
+namespace {
+// What apt brought for another package, as apt-mark showauto says it.
+QSet<QString> broughtByApt()
+{
+    QSet<QString> out;
+    QFile f(qEnvironmentVariable("RONINHUB_APT_STATES", QStringLiteral("/var/lib/apt/extended_states")));
+    if (!f.open(QIODevice::ReadOnly))
+        return out;
+    QString package;
+    for (const QByteArray &line : f.readAll().split('\n')) {
+        if (line.startsWith("Package: "))
+            package = QString::fromUtf8(line.mid(9)).trimmed();
+        else if (line.trimmed() == "Auto-Installed: 1")
+            out << package;
+    }
+    return out;
+}
+} // namespace
+
+bool makersSourceIsShared(const QString &package, bool needsStay)
 {
     const QList<VendorApp> all = vendorApps();
     const auto app = std::find_if(all.begin(), all.end(), [&](const VendorApp &v) { return v.package == package; });
@@ -101,15 +121,20 @@ bool makersSourceIsShared(const QString &package)
         return false;
     QSet<QString> others = installedByArch(qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")));
     others.remove(package);
-    for (const QString &need : app->needs)
-        others.remove(need);
+    if (!needsStay) {
+        const QSet<QString> brought = broughtByApt();
+        for (const QString &need : app->needs)
+            if (brought.contains(need))
+                others.remove(need);
+    }
     const QDir lists(qEnvironmentVariable("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists")));
-    for (const QString &name : lists.entryList({aptListPrefix(app->url) + QStringLiteral("*_Packages")}, QDir::Files)) {
-        QFile f(lists.filePath(name));
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        while (!f.atEnd())
-            if (const QByteArray line = f.readLine(); line.startsWith("Package: ") && others.contains(QString::fromUtf8(line.mid(9)).trimmed()))
+    const QString prefix = aptListPrefix(app->url);
+    for (const QString &name : lists.entryList({prefix + QStringLiteral("*_Packages"), prefix + QStringLiteral("*_Packages.*")}, QDir::Files)) {
+        const QByteArray text = aptListText(lists.filePath(name));
+        if (text.isNull())   // nobody knows: a source too many does no harm, one too few leaves an app without updates
+            return true;
+        for (const QByteArray &line : text.split('\n'))
+            if (line.startsWith("Package: ") && others.contains(QString::fromUtf8(line.mid(9)).trimmed()))
                 return true;
     }
     return false;
@@ -120,7 +145,7 @@ QString sourcesFromBefore(const QString &package)
     return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")) + QStringLiteral("/sources-from-before/") + package;
 }
 
-QStringList sourcesGoneWith(const QString &package)
+QStringList sourcesGoneWith(const QString &package, bool needsStay)
 {
     const QStringList conffiles = dpkgInfo(package, "conffiles");
     const bool purged = isVendorPackage(package);
@@ -136,7 +161,7 @@ QStringList sourcesGoneWith(const QString &package)
             }))
             out << file;
     }
-    if (!purged || makersSourceIsShared(package))
+    if (!purged || makersSourceIsShared(package, needsStay))
         return out;
     QString url;
     for (const VendorApp &v : vendorApps())

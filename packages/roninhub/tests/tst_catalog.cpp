@@ -368,6 +368,8 @@ private slots:
             QCOMPARE(e->packages.size(), 1);
             QCOMPARE(e->preferred()->kind, AppPackage::Deb);
             QCOMPARE(e->preferred()->ref, QStringLiteral("chatgpt"));
+            QVERIFY(c.debAppPackages().contains("chatgpt"));
+            QVERIFY(!c.roninosDebs().contains("chatgpt"));   // or the helper looks for it in RoninOS's source
             QCOMPARE(c.search("chatgpt").value(0).id, QStringLiteral("com.openai.chatgpt"));
             c.markInstalled({}, {"chatgpt"});
             QVERIFY(c.find("com.openai.chatgpt")->preferred()->installed);
@@ -385,6 +387,7 @@ private slots:
     void deb_app_packages_lists_only_roninos_apps_and_addons()
     {
         QCOMPARE(cat.debAppPackages(), (QSet<QString>{"blender", "krita", "helium", "localsend"}));
+        QCOMPARE(cat.roninosDebs(), cat.debAppPackages());
     }
     void empty_dirs_give_an_empty_catalogue_not_an_error()
     {

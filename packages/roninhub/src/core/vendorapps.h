@@ -29,10 +29,11 @@ bool isVendorPackage(const QString &package);
 // purged, and every source of its maker's address goes, whoever wrote it: its own scripts (1Password)
 // or RoninHub; not the ones the person had before it
 // (sourcesFromBefore), nor any that another app needs. For any other package only the source goes, as a purge may delete data it keeps in /var/lib.
-QStringList sourcesGoneWith(const QString &package);
+QStringList sourcesGoneWith(const QString &package, bool needsStay = false);
 
 // Whether another installed package comes from the same address (1password-cli, code-insiders): its source stays.
-bool makersSourceIsShared(const QString &package);
+// What the app needs from there and apt brought for it goes with it, unless needsStay; what the person installed stays.
+bool makersSourceIsShared(const QString &package, bool needsStay = false);
 
 // The record of the maker's sources that were there before RoninHub installed `package`: the person's own.
 QString sourcesFromBefore(const QString &package);

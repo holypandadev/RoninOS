@@ -107,36 +107,11 @@ QStringList roninosPrefixes(const QDir &dir)
     return prefixes;
 }
 
-// A Packages list's text. apt keeps them compressed when told to (Acquire::GzipIndexes, as Debian's
-// container images set it): apt's own apt-helper reads every compression apt writes.
-QByteArray listText(const QString &path)
-{
-    if (path.endsWith(QLatin1String("_Packages"))) {
-        QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-    }
-    QProcess p;
-    if (!runAsApt(p))
-        return {};
-    p.setStandardErrorFile(QProcess::nullDevice());
-    p.start(qEnvironmentVariable("RONINHUB_APT_HELPER", QStringLiteral("/usr/lib/apt/apt-helper")), {QStringLiteral("cat-file"), path});
-    QByteArray text;
-    while (p.state() != QProcess::NotRunning || p.bytesAvailable()) {
-        if (!p.waitForReadyRead(10000) && p.state() != QProcess::NotRunning) {
-            p.kill();
-            p.waitForFinished(1000);
-            return {};
-        }
-        text += p.readAllStandardOutput();
-    }
-    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? text : QByteArray();
-}
-
 // The versions of `package` in one Packages list.
 QStringList versionsIn(const QString &path, const QString &package)
 {
     QStringList out;
-    const QByteArray text = listText(path);
+    const QByteArray text = aptListText(path);
     const QByteArray name = package.toUtf8();
     bool ours = false;
     for (const QByteArray &raw : text.split('\n')) {
@@ -160,6 +135,32 @@ bool newerVersion(const QString &a, const QString &b)
 }
 
 } // namespace
+
+// A Packages list's text. apt keeps them compressed when told to (Acquire::GzipIndexes, as Debian's
+// container images set it): apt's own apt-helper reads every compression apt writes.
+QByteArray aptListText(const QString &path)
+{
+    const auto read = [](const QByteArray &text) { return text.isNull() ? QByteArray("") : text; };
+    if (path.endsWith(QLatin1String("_Packages"))) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? read(f.readAll()) : QByteArray();
+    }
+    QProcess p;
+    if (!runAsApt(p))
+        return {};
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.start(qEnvironmentVariable("RONINHUB_APT_HELPER", QStringLiteral("/usr/lib/apt/apt-helper")), {QStringLiteral("cat-file"), path});
+    QByteArray text;
+    while (p.state() != QProcess::NotRunning || p.bytesAvailable()) {
+        if (!p.waitForReadyRead(10000) && p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(1000);
+            return {};
+        }
+        text += p.readAllStandardOutput();
+    }
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? read(text) : QByteArray();
+}
 
 StoreCandidate roninosCandidate(const QString &aptListsDir, const QString &package)
 {

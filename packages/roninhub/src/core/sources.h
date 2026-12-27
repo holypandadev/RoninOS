@@ -11,6 +11,10 @@ struct CatalogDirs {
 // Release file says "Origin: RoninOS" and is signed with RoninOS's key (RONINHUB_RONINOS_KEYRING).
 QStringList roninosComponentFiles(const QString &aptListsDir);
 
+// The text of one of apt's Packages lists, compressed (Acquire::GzipIndexes) or not; null if it can't be read,
+// never for a list with nothing in it.
+QByteArray aptListText(const QString &path);
+
 // What InstallDeb installs for a RoninOS app (review of lab/roninhub-audit8): the newest version
 // RoninOS's signed lists have (empty when they have none), and the host of another source that has
 // that same version too, if any (apt could take it from either).

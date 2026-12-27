@@ -605,6 +605,15 @@ QSet<QString> Catalog::debAppPackages() const
     return out;
 }
 
+QSet<QString> Catalog::roninosDebs() const
+{
+    QSet<QString> out;
+    for (const auto &a : m_apps)
+        if (auto *d = a.package(AppPackage::Deb); d && d->vendor.isEmpty())
+            out.insert(d->ref);
+    return out;
+}
+
 void Catalog::markInstalled(const QSet<QString> &flatpakRefs, const QSet<QString> &debs)
 {
     // the search index follows m_apps by position; installed flags do not change it
