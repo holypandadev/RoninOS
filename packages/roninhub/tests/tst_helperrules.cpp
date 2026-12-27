@@ -79,6 +79,8 @@ private slots:
         QVERIFY(publicKeys(armoured("not a key")).isEmpty());
         QVERIFY(publicKeys(armoured(QByteArray::fromHex("9501"))).isEmpty());   // a secret key
         QVERIFY(publicKeys({}).isEmpty());
+        QCOMPARE(publicKeys(armouredKeys(one)), one);
+        QVERIFY(armouredKeys("123456789").contains("\n=Ic8C\n"));   // CRC-24's published check value, 21cf02
         for (const QFileInfo &f : QDir(QStringLiteral(SHIPPED_DATA "/keys")).entryInfoList({"*.gpg"})) {
             QFile file(f.filePath());
             QVERIFY(file.open(QIODevice::ReadOnly));

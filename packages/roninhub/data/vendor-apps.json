@@ -132,6 +132,63 @@
       "component": "main",
       "keyring": "anydesk.gpg",
       "keyUrl": "https://keys.anydesk.com/repos/DEB-GPG-KEY"
+    },
+    {
+      "app": "com.openai.chatgpt",
+      "name": "ChatGPT",
+      "vendor": "OpenAI",
+      "package": "chatgpt",
+      "url": "https://persistent.oaistatic.com/codex-app-prod/linux/deb",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "chatgpt.gpg",
+      "page": {
+        "summary": "AI assistant by OpenAI",
+        "description": "<p>Chat with ChatGPT, ask about your files, and work on code with Codex, in one app.</p><p>You need an OpenAI account. The Linux app is a preview.</p>",
+        "license": "LicenseRef-proprietary=https://openai.com/policies/terms-of-use/",
+        "categories": [
+          "Utility",
+          "Development"
+        ],
+        "keywords": [
+          "AI",
+          "chat",
+          "assistant",
+          "GPT",
+          "Codex"
+        ],
+        "desktopId": "chatgpt.desktop",
+        "icon": "chatgpt.png"
+      }
+    },
+    {
+      "app": "com.anthropic.Claude",
+      "name": "Claude",
+      "vendor": "Anthropic",
+      "package": "claude-desktop",
+      "url": "https://downloads.claude.ai/claude-desktop/apt/stable",
+      "suite": "stable",
+      "component": "main",
+      "keyring": "claude.gpg",
+      "keyUrl": "https://downloads.claude.ai/claude-desktop/key.asc",
+      "page": {
+        "summary": "AI assistant by Anthropic",
+        "description": "<p>Chat with Claude, ask about your files, and work on code with Claude Code, in one app.</p><p>You need a Claude account. The Linux app is a beta.</p>",
+        "license": "LicenseRef-proprietary=https://www.anthropic.com/legal/consumer-terms",
+        "categories": [
+          "Utility",
+          "Development"
+        ],
+        "keywords": [
+          "AI",
+          "chat",
+          "assistant",
+          "LLM",
+          "code"
+        ],
+        "desktopId": "com.anthropic.Claude.desktop",
+        "icon": "claude.png"
+      }
     }
   ]
 }

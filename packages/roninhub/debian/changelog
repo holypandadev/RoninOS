@@ -38,6 +38,8 @@ roninhub (0.1.35) trixie; urgency=medium
     Steam already could, in one click and with its updates in Updates. It is
     the one recommended for them. When a maker changes its signing key,
     RoninHub gets the new one from its site by itself.
+  * Two apps Flathub doesn't have can be installed as their maker's .deb too:
+    RoninHub has their pages.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
 

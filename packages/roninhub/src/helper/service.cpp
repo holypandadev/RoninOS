@@ -468,7 +468,8 @@ QString otherSourceOf(const VendorApp &app)
     return {};
 }
 // The key RoninHub checks a maker's source with: the package's, or the newer one it got from the maker.
-QString keyPath(const VendorApp &app) { return stateDir() + QStringLiteral("/keys/") + QFileInfo(app.keyring).fileName(); }
+// Each app has its own: a maker may change the key of one of its sources and not of another.
+QString keyPath(const VendorApp &app) { return stateDir() + QStringLiteral("/keys/") + app.package + QStringLiteral(".gpg"); }
 VendorApp withItsKey(VendorApp app)
 {
     if (QFileInfo::exists(keyPath(app)))
@@ -515,11 +516,23 @@ void keepKey(const VendorApp &app, const QByteArray &key)
     writeForApt(keyPath(app), key);
     // the app may have missed the update that brought it (a PC that was off for months)
     const QStringList care = sourcesInCare(app);
-    for (const AptSource &s : allSources()) {
+    const QList<AptSource> all = allSources();
+    for (const AptSource &s : all) {
+        if (!care.contains(s.file) || !sameSourceUrl(s.url, app.url) || s.keyring.isEmpty() || s.keyring == keyPath(app))
+            continue;
+        // another source is checked with that file too, and may still be signed with the old key: the app's
+        // gets RoninHub's file instead. Not when something else reads the same address: two keys for one, and
+        // apt refuses every source there is.
+        if (std::any_of(all.begin(), all.end(), [&](const AptSource &o) { return QDir::cleanPath(o.keyring) == QDir::cleanPath(s.keyring) && !sameSourceUrl(o.url, app.url); })) {
+            QFile f(s.file);
+            if (std::none_of(all.begin(), all.end(), [&](const AptSource &o) { return (o.file == s.file) != sameSourceUrl(o.url, app.url); }) && f.open(QIODevice::ReadOnly))
+                writeForApt(s.file, f.readAll().replace(s.keyring.toUtf8(), keyPath(app).toUtf8()));
+            continue;
+        }
         const QString dir = QFileInfo(s.keyring).absolutePath();
-        if (care.contains(s.file) && sameSourceUrl(s.url, app.url) && s.keyring.endsWith(QLatin1String(".gpg"))
+        if ((s.keyring.endsWith(QLatin1String(".gpg")) || s.keyring.endsWith(QLatin1String(".asc")))
             && (dir == QLatin1String("/usr/share/keyrings") || dir == QLatin1String("/etc/apt/keyrings") || dir == QLatin1String("/etc/apt/trusted.gpg.d")))
-            writeForApt(s.keyring, key);
+            writeForApt(s.keyring, s.keyring.endsWith(QLatin1String(".asc")) ? armouredKeys(key) : key);
     }
 }
 // A source an installed app of the list was updated from, and that is gone though nobody took it out in
@@ -601,10 +614,11 @@ HubService::HubService(QObject *parent) : QObject(parent)
         if (!now.contains(name))
             QFile::remove(addedDir() + QLatin1Char('/') + name);
     // Started on demand by D-Bus; gone again a minute after the last job.
+    m_idle.setObjectName(QStringLiteral("idle"));
     m_idle.setSingleShot(true);
     m_idle.setInterval(60000);
     connect(&m_idle, &QTimer::timeout, this, [this] {
-        if (!m_apt.isRunning() && !repairing() && m_asking == 0 && !m_diskBusy)
+        if (!m_apt.isRunning() && m_current.isEmpty() && !repairing() && m_asking == 0 && !m_diskBusy)
             QCoreApplication::quit();
         else
             m_idle.start();   // still busy: look again in a minute
@@ -640,6 +654,8 @@ void HubService::checkStop()
     // downloads again (audit 18 Dec)
     if (!m_stop || repairing() || m_diskBusy)
         return;
+    if (m_keyFetch)
+        m_keyFetch->kill();   // its job ends with it
     const bool downloading = m_currentDownloadOnly && m_apt.isRunning() && m_apt.mode() == AptMode::DownloadOnly;
     if ((m_apt.isRunning() || !m_current.isEmpty()) && !downloading)
         return;
@@ -1627,14 +1643,8 @@ QString HubService::RemoveDeb(const QString &name)
     QStringList gone = sources + keysGoneWith(name, sources);
     if (const auto app = vendorAppFor(name)) {
         gone << sourcesFromBefore(name);
-        const QSet<QString> here = installedByArch(statusFile());
-        const QList<VendorApp> all = vendorApps();
-        if (!makersSourceIsShared(name)) {
-            gone << preferencesPath(*app);
-            // Microsoft's is Edge's and VS Code's
-            if (std::none_of(all.begin(), all.end(), [&](const VendorApp &v) { return v.package != name && v.keyring == app->keyring && here.contains(v.package); }))
-                gone << keyPath(*app);
-        }
+        if (!makersSourceIsShared(name))
+            gone << preferencesPath(*app) << keyPath(*app);
     }
     QString sim = AptRunner::simulate(remove);
     // what came only for it (brave-keyring) goes with it, when nothing else is lost
@@ -1751,6 +1761,14 @@ void HubService::refreshLists(const QString &id, bool mayRenew)
 {
     runJob(id, {QStringLiteral("update")}, AptMode::DownloadOnly, [this, id, mayRenew](bool ok, const QString &output) {
         const QList<SkippedSource> failed = failedSources(output, allSources());
+        // an app of the makers' list that is updated from a source the person had before it
+        const auto yours = [](const SkippedSource &f) {
+            const QSet<QString> here = installedByArch(statusFile());
+            const QList<VendorApp> all = vendorApps();
+            return f.reason == kBadSignature && std::any_of(all.begin(), all.end(), [&](const VendorApp &v) {
+                return here.contains(v.package) && sameSourceUrl(f.url, v.url) && !sourcesInCare(v).contains(f.file);
+            });
+        };
         const auto conclude = [=, this] {
             bool onlyExternal = !failed.isEmpty();
             QHash<QString, QString> skipped;
@@ -1758,7 +1776,7 @@ void HubService::refreshLists(const QString &id, bool mayRenew)
                 if (QFileInfo(f.file).absolutePath() != QDir(sourcesDir()).absolutePath() || !isExternalSourceFile(QFileInfo(f.file).fileName()))
                     onlyExternal = false;
                 else
-                    skipped.insert(f.file, f.reason);
+                    skipped.insert(f.file, f.reason + (yours(f) ? QStringLiteral(". You added this source, so RoninHub doesn't change its key. Set it up again from its maker's site") : QString()));
             }
             // trixie's apt ends `update` with exit code 0 when indexes couldn't be fetched (no network):
             // a failure on RoninOS's or Debian's own sources fails the refresh whatever the exit code
