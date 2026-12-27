@@ -10,7 +10,7 @@ Frame {
     property string locked  // the installed format; the other cannot be picked until it is removed
     signal choose(string kind)
     title: "Package type"
-    note: locked ? "Remove this copy to switch to the other type." : "Both work the same way. You can switch later."
+    note: locked ? "Remove this copy to switch to the other type." : root.notice ? "You can switch later." : "Both work the same way. You can switch later."
 
     readonly property bool narrow: width < 680   // one over the other: beside each other, their texts don't fit
     readonly property string notice: { for (const p of packages) if (p.notice) return p.notice; return "" }

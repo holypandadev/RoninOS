@@ -1417,7 +1417,9 @@ PY
   # owner 2026-12-16: the trash had moved beside the app launcher (looks rework of 2026-12-12); it
   # goes back to the end, right of Settings
   # right after the apps; a look's own widgets after them (a clock, buttons) stay where they are
-  after() { jq -r "$1 | [.widgets[].widgetId] | (index(\"dockTrash\") - index(\"appsDock\"))" "$2"; }
+  # in the order the dock draws: the saved order first, then the widgets it doesn't name
+  after() { jq -r "$1"' | (.widgets | map({(.id): .widgetId}) | add) as $w | (.widgets | map(.id)) as $ids
+    | [.order[]? | select($w[.])] | . + ($ids - .) | map($w[.]) | index("dockTrash") - index("appsDock")' "$2"; }
   got=$(after '.dockConfigs[0]' packages/roninos-session/files/home/.config/dms/settings.json)
   [ "$got" = 1 ] || { echo "default: $got"; false; }
   for f in packages/roninhub/data/looks/*/look.json; do
