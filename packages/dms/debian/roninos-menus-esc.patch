@@ -1,0 +1,137 @@
+Description: Esc closes the menus of a notification, of the bar and of the dock
+ On Hyprland none of them asked for the keyboard, so Esc went to the app behind and only a click outside
+ closed them. They take it as the desktop's menu does, and give it back to the app when they close.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Modules/DBar/Widgets/ClipboardButton.qml
++++ b/Modules/DBar/Widgets/ClipboardButton.qml
+@@ -141,6 +141,8 @@
+         active: false
+         sourceComponent: DContextMenu {
+             layerNamespace: "dms:clipboard-context-menu"
++            keyboardNavigable: true
++            ownFocusGrab: true
+             menuItems: [
+                 {
+                     type: "item",
+--- a/Modules/DBar/Widgets/NotepadButton.qml
++++ b/Modules/DBar/Widgets/NotepadButton.qml
+@@ -131,6 +131,8 @@
+     DContextMenu {
+         id: contextMenu
+         layerNamespace: "dms:notepad-context-menu"
++        keyboardNavigable: true
++        ownFocusGrab: true
+         menuItems: root.savedTabEntries.map(entry => ({
+                     type: "item",
+                     icon: "description",
+--- a/Modules/DBar/Widgets/RunningApps.qml
++++ b/Modules/DBar/Widgets/RunningApps.qml
+@@ -533,6 +533,8 @@
+         readonly property string scratchpadName: CompositorService.windowScratchpadName(currentWindow)
+ 
+         layerNamespace: "dms:running-apps-context-menu"
++        keyboardNavigable: true
++        ownFocusGrab: true
+         menuItems: {
+             const items = [];
+             if (CompositorService.canMinimize(currentWindow))
+--- a/Modules/Dock/DockContextMenuBase.qml
++++ b/Modules/Dock/DockContextMenuBase.qml
+@@ -18,6 +18,20 @@
+     property real dockVisibleHeight: 40
+     property int margin: 10
+     property string layerNamespace: "dms:dock-context-menu"
++    // RoninOS: the menu asked nobody for the keyboard: Esc went to the app behind.
++    property bool ownFocusGrab: false
++    property bool holdsKeyboard: false
++    DFocusGrab {
++        id: ownGrab
++        keyboardWindow: root
++        wanted: KeyboardFocus.wantsGrab(root.holdsKeyboard)
++        onCleared: root.close()
++    }
++    KeyboardFocusState {
++        id: keyboardFocusState
++        active: root.holdsKeyboard
++        windowItem: root.contentItem
++    }
+     property real menuMaxWidth: 400
+     property real menuMinWidth: 180
+     readonly property real menuPadding: DCommon.Style.spacingXS
+@@ -35,6 +49,7 @@
+         dockVisibleHeight = dockHeight || 40;
+         heldY = -1;
+         visible = true;
++        holdsKeyboard = ownFocusGrab;
+     }
+ 
+     function holdPosition() {
+@@ -48,6 +63,8 @@
+     readonly property alias menuSurface: menuContainer
+ 
+     function close() {
++        holdsKeyboard = false;
++        ownGrab.releaseBeforeUnmap();
+         visible = false;
+     }
+ 
+@@ -85,11 +102,17 @@
+             updatePosition();
+             return;
+         }
++        holdsKeyboard = false;
+         anchorItem = null;
+         surfaceContext = null;
+         heldY = -1;
+     }
+ 
++    Item {
++        focus: root.holdsKeyboard
++        Keys.onEscapePressed: root.close()
++    }
++
+     WindowBlur {
+         targetWindow: root
+         surfaceColor: menuContainer.color
+@@ -103,7 +126,7 @@
+     WlrLayershell.namespace: root.layerNamespace
+     WlrLayershell.layer: WlrLayershell.Overlay
+     WlrLayershell.exclusiveZone: -1
+-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
++    WlrLayershell.keyboardFocus: keyboardFocusState.focus
+ 
+     screen: null
+     visible: false
+--- a/Modules/Dock/DockContextMenu.qml
++++ b/Modules/Dock/DockContextMenu.qml
+@@ -8,6 +8,7 @@
+ 
+ DockContextMenuBase {
+     id: root
++    ownFocusGrab: true
+ 
+     property var appData: null
+     property bool hidePin: false
+--- a/Modules/Dock/DockTrashContextMenu.qml
++++ b/Modules/Dock/DockTrashContextMenu.qml
+@@ -9,6 +9,7 @@
+     property var dockApps: null
+ 
+     layerNamespace: "dms:dock-trash-context-menu"
++    ownFocusGrab: true
+ 
+     function showForButton(button, dockHeight, dockScreen, parentDockApps) {
+         dockApps = parentDockApps || null;
+--- a/Modules/Notifications/NotificationContextMenu.qml
++++ b/Modules/Notifications/NotificationContextMenu.qml
+@@ -14,6 +14,8 @@
+     signal appMuted
+ 
+     layerNamespace: "dms:notification-context-menu"
++    keyboardNavigable: true
++    ownFocusGrab: true
+     minMenuWidth: NotificationMetrics.menuWidth
+     menuItems: actions.items.map(item => ({
+                 type: "item",
