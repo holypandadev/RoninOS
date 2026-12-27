@@ -31,6 +31,7 @@ QList<VendorApp> vendorApps()
             || a.suite.isEmpty() || a.component.isEmpty() || a.keyring.isEmpty())
             continue;
         a.keyring = keys.filePath(a.keyring);
+        a.keyUrl = text("keyUrl");
         bool named = true;
         for (const auto &n : o.value(QStringLiteral("needs")).toArray()) {
             a.needs << n.toString();

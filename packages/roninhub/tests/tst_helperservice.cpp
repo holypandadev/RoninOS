@@ -1658,6 +1658,7 @@ private slots:
     // Steam from Discover (owner, 23 Dec): the caller gives only the name. The lists and the .deb come
     // with an apt of their own, then it is installed as a downloaded file, all in one job.
 private:
+    QByteArray keyFetcher;   // what fetches a maker's key in vendorRuns
     QStringList vendorRuns(const QString &failOn, const QByteArray &output, bool *ok, QString *message, QString *error = nullptr,
                            const QString &package = QStringLiteral("steam-launcher"), const QString &brings = QStringLiteral("steam-launcher"))
     {
@@ -1683,8 +1684,9 @@ private:
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
         qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(state.path() + "/status-v"));
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        qputenv("RONINHUB_APT_HELPER", keyFetcher.isEmpty() ? QByteArray("/bin/false") : keyFetcher);   // never the maker's real site
         const auto unset = qScopeGuard([] {
-            for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_DPKG_STATUS", "RONINHUB_VENDOR_APPS"})
+            for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_DPKG_STATUS", "RONINHUB_VENDOR_APPS", "RONINHUB_APT_HELPER"})
                 qunsetenv(v);
         });
         QSignalSpy finished(service, &HubService::Finished);
@@ -1749,10 +1751,12 @@ private slots:
         QVERIFY2(ok, qPrintable(message));
         const QString own = list.filePath("roninhub-signal-desktop.sources");
         QVERIFY(contents(own).endsWith("Types: deb\nURIs: https://updates.signal.org/desktop/apt\nSuites: xenial\nComponents: main\n"
-                                       "Architectures: amd64\nSigned-By: " SHIPPED_DATA "/keys/signal.gpg\n"));
+                                       "Architectures: amd64\nSigned-By: " + state.path() + "/keys/signal.gpg\n"));
         QVERIFY(QFile::permissions(own) & QFile::ReadOther);   // apt reads it as its own user
         QCOMPARE(contents(record), own + "\n");
         QVERIFY(contents(prefs.filePath("roninhub-signal-desktop.pref")).contains("Pin: origin \"updates.signal.org\""));
+        QFile ourKey(state.path() + "/keys/signal.gpg"), shipped(SHIPPED_DATA "/keys/signal.gpg");
+        QVERIFY(ourKey.open(QIODevice::ReadOnly) && shipped.open(QIODevice::ReadOnly) && ourKey.readAll() == shipped.readAll());
         QVERIFY(!QFile::exists(state.path() + "/sources-from-before/signal-desktop"));
         // the person has Signal's source already: a second one with another key would stop apt
         QVERIFY(QFile::remove(own));
@@ -1766,6 +1770,46 @@ private slots:
         QCOMPARE(contents(state.path() + "/sources-from-before/signal-desktop"), mine.fileName() + "\n");
         QFile::remove(state.path() + "/sources-from-before/signal-desktop");
         QFile::remove(record);
+    }
+    // Owner, 26 Dec: nobody renews a key by hand. The maker's new one is kept only if it signs its source.
+    void a_makers_new_key_is_fetched_when_its_source_is_no_longer_signed_with_the_old()
+    {
+        const QString helper = state.path() + "/apt-helper", kept = state.path() + "/keys/steam.gpg", asked = state.path() + "/key-asked";
+        const auto fetcher = [&](const QByteArray &gives) {
+            QFile f(helper);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\nfor last; do :; done\necho \"$*\" > " + QFile::encodeName(asked) + "\nprintf '" + gives + "' > \"$last\"\n");
+            f.close();
+            QVERIFY(QFile::setPermissions(helper, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            keyFetcher = QFile::encodeName(helper);
+        };
+        const auto back = qScopeGuard([&] { keyFetcher.clear(); QFile::remove(kept); QFile::remove(state.path() + "/files/steam-launcher"); });
+        const QByteArray refused = "E: The repository 'https://repo.steampowered.com/steam stable InRelease' is not signed.\n";
+        bool ok = false;
+        QString message;
+        // refused with the key it has, taken with the new one: apt's double looks at which one the source names
+        fetcher("\\231new key");
+        QStringList runs = vendorRuns(QStringLiteral("*' update') grep -q /vendor/key.gpg %1/vendor/source.list && exit 0; cat %1/apt-v.out; exit 100;; never").arg(state.path()), refused, &ok, &message);
+        QVERIFY2(ok, qPrintable(message));
+        QCOMPARE(runs.filter(" update").size(), 2);
+        QFile now(kept);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), QByteArray("\x99new key"));
+        QFile how(asked);
+        QVERIFY(how.open(QIODevice::ReadOnly) && how.readAll().contains("download-file https://repo.steampowered.com/steam/archive/stable/steam.gpg "));
+        QVERIFY(!QFile::exists(state.path() + "/vendor"));
+        // one that doesn't sign it, or no key at all: not kept, and nothing goes in
+        QVERIFY(QFile::remove(kept));
+        for (const QByteArray &gives : {QByteArray("\\231wrong"), QByteArray("<html>")}) {
+            fetcher(gives);
+            ok = true;
+            runs = vendorRuns("*' update'", refused, &ok, &message);
+            QVERIFY(!ok);
+            QVERIFY2(message.contains("isn't signed by Valve"), qPrintable(message));
+            QVERIFY(!QFile::exists(kept));
+            QVERIFY(!QFile::exists(state.path() + "/vendor"));
+            QVERIFY(std::none_of(runs.begin(), runs.end(), [](const QString &r) { return r.contains(" download ") || r.contains("-y install"); }));
+        }
     }
     // Brave's needs a package only Brave has: it is asked for with it, and without it nothing goes in.
     void what_only_the_maker_has_is_fetched_with_the_app()

@@ -467,24 +467,60 @@ QString otherSourceOf(const VendorApp &app)
             return s.file;
     return {};
 }
+// The key RoninHub checks a maker's source with: the package's, or the newer one it got from the maker.
+QString keyPath(const VendorApp &app) { return stateDir() + QStringLiteral("/keys/") + QFileInfo(app.keyring).fileName(); }
+VendorApp withItsKey(VendorApp app)
+{
+    if (QFileInfo::exists(keyPath(app)))
+        app.keyring = keyPath(app);
+    return app;
+}
 QString preferencesPath(const VendorApp &app)
 {
     return qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")) + QStringLiteral("/roninhub-") + app.package + QStringLiteral(".pref");
 }
-void writeForApt(const QString &path, const QString &text)
+void writeForApt(const QString &path, const QByteArray &text)
 {
     QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit())
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) < 0 || !f.commit())
         return qWarning("%s couldn't be written", qPrintable(path));
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
 }
 void leaveSourceFor(const VendorApp &app)
 {
-    writeForApt(preferencesPath(app), vendorPreferences(app));
-    if (otherSourceOf(app).isEmpty())
-        writeForApt(ownSourcePath(app), vendorSourceFile(app));
-    else
+    writeForApt(preferencesPath(app), vendorPreferences(app).toUtf8());
+    if (!otherSourceOf(app).isEmpty()) {
         QFile::remove(ownSourcePath(app));
+        return;
+    }
+    // a copy of its own: a renewed key takes its place
+    if (QFile shipped(app.keyring); !QFileInfo::exists(keyPath(app)) && shipped.open(QIODevice::ReadOnly)) {
+        QDir().mkpath(QFileInfo(keyPath(app)).path());
+        writeForApt(keyPath(app), shipped.readAll());
+    }
+    writeForApt(ownSourcePath(app), vendorSourceFile(withItsKey(app)).toUtf8());
+}
+// The sources RoninHub answers for: the app's or its own, never the ones the person had before.
+QStringList sourcesInCare(const VendorApp &app)
+{
+    QStringList out = fileRecords().value(app.package);
+    QFile f(sourcesFromBefore(app.package));
+    const QStringList theirs = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList{};
+    out.removeIf([&theirs](const QString &s) { return theirs.contains(s); });
+    return out;
+}
+void keepKey(const VendorApp &app, const QByteArray &key)
+{
+    QDir().mkpath(QFileInfo(keyPath(app)).path());
+    writeForApt(keyPath(app), key);
+    // the app may have missed the update that brought it (a PC that was off for months)
+    const QStringList care = sourcesInCare(app);
+    for (const AptSource &s : allSources()) {
+        const QString dir = QFileInfo(s.keyring).absolutePath();
+        if (care.contains(s.file) && sameSourceUrl(s.url, app.url) && s.keyring.endsWith(QLatin1String(".gpg"))
+            && (dir == QLatin1String("/usr/share/keyrings") || dir == QLatin1String("/etc/apt/keyrings") || dir == QLatin1String("/etc/apt/trusted.gpg.d")))
+            writeForApt(s.keyring, key);
+    }
 }
 // A source an installed app of the list was updated from, and that is gone though nobody took it out in
 // RoninHub: VSCodium's scripts delete VS Code's each time they run. The app gets RoninHub's.
@@ -532,6 +568,23 @@ std::optional<VendorApp> vendorAppFor(const QString &package)
 }
 // Where a maker's .deb is fetched, apart from the system's apt; there only while it is.
 QString vendorDir() { return stateDir() + QStringLiteral("/vendor"); }
+// That folder, made from nothing each time: apt takes a file already there for the one it would download.
+// Why it couldn't be, or empty.
+QString makeVendorDir(const VendorApp &app)
+{
+    const QString dir = vendorDir();
+    QDir(dir).removeRecursively();
+    for (const char *sub : {"/lists/partial", "/archives/partial", "/get"})
+        QDir().mkpath(dir + QLatin1String(sub));
+    // apt downloads as its own user
+    if (const struct passwd *user = ::getpwnam("_apt"); user && ::chown(QFile::encodeName(dir + QStringLiteral("/get")).constData(), user->pw_uid, gid_t(-1)) != 0)
+        qWarning("the download folder couldn't be given to _apt");
+    QFile conf(dir + QStringLiteral("/apt.conf")), source(dir + QStringLiteral("/source.list"));
+    if (conf.open(QIODevice::WriteOnly) && conf.write(vendorAptConfig(dir).toUtf8()) >= 0 && conf.flush()
+        && source.open(QIODevice::WriteOnly) && source.write(vendorSourceLine(app).toUtf8()) >= 0 && source.flush())
+        return {};
+    return copyFailureMessage(conf.error() == QFileDevice::ResourceError || source.error() == QFileDevice::ResourceError ? ENOSPC : EIO);
+}
 // What finishes an app that brought its own source needs; there only while it is.
 QString ownSourcesDir() { return stateDir() + QStringLiteral("/own-sources"); }
 
@@ -814,6 +867,8 @@ bool HubService::Cancel(const QString &job)
     if (!m_canCancel || job != m_current || !calledFromDBus() || message().service() != j.owner || connection().name() != j.bus)
         return false;
     m_cancelled = true;   // between two of its runs too: the next one doesn't start
+    if (m_keyFetch)
+        m_keyFetch->kill();
     m_apt.cancel();
     return true;
 }
@@ -991,18 +1046,7 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
 {
     const QString dir = vendorDir();
     if (!haveLists) {
-        // from nothing each time: apt takes a file already there for the one it would download
-        QDir(dir).removeRecursively();
-        QDir().mkpath(dir + QStringLiteral("/lists/partial"));
-        QDir().mkpath(dir + QStringLiteral("/archives/partial"));
-        QDir().mkpath(dir + QStringLiteral("/get"));
-        // apt downloads as its own user
-        if (const struct passwd *user = ::getpwnam("_apt"); user && ::chown(QFile::encodeName(dir + QStringLiteral("/get")).constData(), user->pw_uid, gid_t(-1)) != 0)
-            qWarning("the download folder couldn't be given to _apt");
-        QFile conf(dir + QStringLiteral("/apt.conf")), source(dir + QStringLiteral("/source.list"));
-        if (!conf.open(QIODevice::WriteOnly) || conf.write(vendorAptConfig(dir).toUtf8()) < 0 || !conf.flush()
-            || !source.open(QIODevice::WriteOnly) || source.write(vendorSourceLine(app).toUtf8()) < 0 || !source.flush()) {
-            const QString why = copyFailureMessage(conf.error() == QFileDevice::ResourceError || source.error() == QFileDevice::ResourceError ? ENOSPC : EIO);
+        if (const QString why = makeVendorDir(withItsKey(app)); !why.isEmpty()) {
             // the call that asked is answered with the job's id first
             QTimer::singleShot(0, this, [this, id, why] { finishJob(id, false, why); });
             return;
@@ -1016,8 +1060,20 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
            AptMode::DownloadOnly, [this, id, app, haveLists](bool ok, const QString &output) {
         if (!ok && !m_cancelled) {
             qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
-            QDir(vendorDir()).removeRecursively();
-            finishJob(id, false, vendorFailure(output, app));
+            const auto fail = [this, id, app, output] {
+                QDir(vendorDir()).removeRecursively();
+                finishJob(id, false, m_cancelled ? QString() : m_stop ? QStringLiteral("The PC is shutting down.") : vendorFailure(output, app));
+            };
+            if (haveLists || app.keyUrl.isEmpty() || !signatureRefused(output))
+                return fail();
+            // the maker may sign with another key by now
+            QTimer::singleShot(0, this, [=, this] {
+                renewKey(id, app, [=, this](bool renewed) {
+                    if (!renewed || m_stop || m_cancelled)
+                        return fail();
+                    fetchVendorApp(id, app, true);
+                });
+            });
             return;
         }
         // apt's process is still finishing: go on from the event loop
@@ -1033,6 +1089,55 @@ void HubService::fetchVendorApp(const QString &id, const VendorApp &app, bool ha
             }
         });
     }, dir + QStringLiteral("/get"));
+}
+
+void HubService::renewKey(const QString &id, const VendorApp &app, const std::function<void(bool)> &done)
+{
+    VendorApp candidate = app;
+    candidate.keyring = vendorDir() + QStringLiteral("/key.gpg");
+    if (m_stop || m_cancelled || !makeVendorDir(candidate).isEmpty())
+        return done(false);
+    const QString got = vendorDir() + QStringLiteral("/get/key");
+    m_keyFetch = new QProcess(this);
+    // apt's own downloader, as apt's own user: https is checked, and never left for http
+    connect(m_keyFetch, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            emit m_keyFetch->finished(-1, QProcess::CrashExit);
+    });
+    connect(m_keyFetch, &QProcess::finished, this, [=, this](int code, QProcess::ExitStatus status) {
+        m_keyFetch->deleteLater();
+        m_keyFetch = nullptr;
+        QFile f(got);
+        const QByteArray key = status == QProcess::NormalExit && code == 0 && f.size() < (1 << 18) && f.open(QIODevice::ReadOnly) ? publicKeys(f.readAll()) : QByteArray();
+        QFile::remove(got);
+        if (key.isEmpty() || m_stop || m_cancelled) {
+            qWarning("%s's key couldn't be fetched", qPrintable(app.vendor));
+            return done(false);
+        }
+        writeForApt(candidate.keyring, key);
+        runJob(id, {QStringLiteral("-c"), vendorDir() + QStringLiteral("/apt.conf"), QStringLiteral("update")}, AptMode::DownloadOnly, [=, this](bool ok, const QString &output) {
+            if (ok) {
+                keepKey(app, key);
+                qInfo("%s's source is signed with another key now: RoninHub has it from %s", qPrintable(app.vendor), qPrintable(app.keyUrl));
+            } else {
+                qWarning("the key %s publishes doesn't sign its source either:\n%s", qPrintable(app.vendor), qPrintable(output.right(2000)));
+            }
+            // apt's process is still finishing: go on from the event loop
+            QTimer::singleShot(0, this, [done, ok] { done(ok); });
+        }, vendorDir() + QStringLiteral("/get"));
+    });
+    QTimer::singleShot(60000, m_keyFetch, &QProcess::kill);
+    m_keyFetch->start(qEnvironmentVariable("RONINHUB_APT_HELPER", QStringLiteral("/usr/lib/apt/apt-helper")),
+                      {QStringLiteral("-o"), QStringLiteral("Acquire::https::Timeout=20"), QStringLiteral("download-file"), app.keyUrl, got});
+}
+
+void HubService::renewKeys(const QString &id, const QList<VendorApp> &apps, bool any, const std::function<void(bool)> &done)
+{
+    if (apps.isEmpty()) {
+        QDir(vendorDir()).removeRecursively();
+        return done(any);
+    }
+    renewKey(id, apps.first(), [=, this](bool renewed) { renewKeys(id, apps.mid(1), any || renewed, done); });
 }
 
 // The fetched .deb, checked and installed exactly as a downloaded one.
@@ -1520,8 +1625,17 @@ QString HubService::RemoveDeb(const QString &name)
     QStringList remove{isVendorPackage(name) ? QStringLiteral("purge") : QStringLiteral("remove"), QStringLiteral("--"), name};
     const QStringList sources = sourcesGoneWith(name);   // asked while the package is there
     QStringList gone = sources + keysGoneWith(name, sources);
-    if (const auto app = vendorAppFor(name))
-        gone << sourcesFromBefore(name) << (makersSourceIsShared(name) ? QStringList{} : QStringList{preferencesPath(*app)});
+    if (const auto app = vendorAppFor(name)) {
+        gone << sourcesFromBefore(name);
+        const QSet<QString> here = installedByArch(statusFile());
+        const QList<VendorApp> all = vendorApps();
+        if (!makersSourceIsShared(name)) {
+            gone << preferencesPath(*app);
+            // Microsoft's is Edge's and VS Code's
+            if (std::none_of(all.begin(), all.end(), [&](const VendorApp &v) { return v.package != name && v.keyring == app->keyring && here.contains(v.package); }))
+                gone << keyPath(*app);
+        }
+    }
     QString sim = AptRunner::simulate(remove);
     // what came only for it (brave-keyring) goes with it, when nothing else is lost
     if (const auto app = vendorAppFor(name); app && !app->needs.isEmpty()) {
@@ -1627,35 +1741,63 @@ QString HubService::Refresh()
     bringBackLostSources();
     // A source from outside RoninOS that fails (unreachable, bad signature) is left out of the
     // batch and said plainly; it never fails the check for RoninOS's own updates.
-    return startJob({QStringLiteral("update")}, AptMode::DownloadOnly,
-                    QStringLiteral("Couldn't check for updates. Check your internet connection."), [this] {
-        unpackIcons();
-        m_upgradesStamp.clear();
-        // when the system last checked: what someone who may not refresh reads as their check's time
-        QSaveFile stamp(stateDir() + QStringLiteral("/refreshed"));
-        if (stamp.open(QIODevice::WriteOnly) && stamp.commit())
-            QFile::setPermissions(stateDir() + QStringLiteral("/refreshed"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
-    }, {}, [](bool ok, const QString &output) {
-        const QList<SkippedSource> failed = failedSources(output, allSources());
-        bool onlyExternal = !failed.isEmpty();
-        QHash<QString, QString> skipped;
-        for (const auto &f : failed) {
-            if (QFileInfo(f.file).absolutePath() != QDir(sourcesDir()).absolutePath() || !isExternalSourceFile(QFileInfo(f.file).fileName()))
-                onlyExternal = false;
-            else
-                skipped.insert(f.file, f.reason);
-        }
-        // trixie's apt ends `update` with exit code 0 when indexes couldn't be fetched (no network):
-        // a failure on RoninOS's or Debian's own sources fails the refresh whatever the exit code
-        // (second audit of main 2026-12-16)
-        ok = (ok && failed.isEmpty()) || onlyExternal;
-        if (ok)
-            writeSkipped(skipped);
-        return ok;
-    }, [](const QString &output) {
-        // for want of a network (no DNS, no connection, a captive portal): RoninHub tells it apart
-        return refreshFailedForNetwork(output) ? kRefreshNoNetwork : QString();
+    const QString id = beginJob();
+    refreshLists(id, true);
+    return id;
     });
+}
+
+void HubService::refreshLists(const QString &id, bool mayRenew)
+{
+    runJob(id, {QStringLiteral("update")}, AptMode::DownloadOnly, [this, id, mayRenew](bool ok, const QString &output) {
+        const QList<SkippedSource> failed = failedSources(output, allSources());
+        const auto conclude = [=, this] {
+            bool onlyExternal = !failed.isEmpty();
+            QHash<QString, QString> skipped;
+            for (const auto &f : failed) {
+                if (QFileInfo(f.file).absolutePath() != QDir(sourcesDir()).absolutePath() || !isExternalSourceFile(QFileInfo(f.file).fileName()))
+                    onlyExternal = false;
+                else
+                    skipped.insert(f.file, f.reason);
+            }
+            // trixie's apt ends `update` with exit code 0 when indexes couldn't be fetched (no network):
+            // a failure on RoninOS's or Debian's own sources fails the refresh whatever the exit code
+            // (second audit of main 2026-12-16)
+            if ((ok && failed.isEmpty()) || onlyExternal) {
+                writeSkipped(skipped);
+                unpackIcons();
+                m_upgradesStamp.clear();
+                // when the system last checked: what someone who may not refresh reads as their check's time
+                QSaveFile stamp(stateDir() + QStringLiteral("/refreshed"));
+                if (stamp.open(QIODevice::WriteOnly) && stamp.commit())
+                    QFile::setPermissions(stateDir() + QStringLiteral("/refreshed"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+                return finishJob(id, true, {});
+            }
+            qWarning("apt failed:\n%s", qPrintable(output.right(2000)));
+            // for want of a network (no DNS, no connection, a captive portal): RoninHub tells it apart
+            finishJob(id, false, refreshFailedForNetwork(output) ? kRefreshNoNetwork
+                                 : downloadGoneFromServer(output) ? QStringLiteral("Couldn't check for updates. ") + kPackagesChanged
+                                                                  : QStringLiteral("Couldn't check for updates. Check your internet connection."));
+        };
+        // a maker that signs with another key by now: its app would stay without updates from here on
+        QList<VendorApp> stale;
+        const QSet<QString> here = installedByArch(statusFile());
+        for (const VendorApp &app : mayRenew ? vendorApps() : QList<VendorApp>{}) {
+            const QStringList care = here.contains(app.package) && !app.keyUrl.isEmpty() ? sourcesInCare(app) : QStringList{};
+            if (std::any_of(failed.begin(), failed.end(), [&](const SkippedSource &f) { return f.reason == kBadSignature && care.contains(f.file) && sameSourceUrl(f.url, app.url); }))
+                stale << app;
+        }
+        if (stale.isEmpty())
+            return conclude();
+        // apt's process is still finishing: go on from the event loop
+        QTimer::singleShot(0, this, [=, this] {
+            renewKeys(id, stale, false, [=, this](bool any) {
+                if (any && !m_stop)
+                    refreshLists(id, false);
+                else
+                    conclude();
+            });
+        });
     });
 }
 

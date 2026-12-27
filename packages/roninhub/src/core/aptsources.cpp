@@ -142,7 +142,7 @@ QList<SkippedSource> failedSources(const QString &output, const QList<AptSource>
             for (auto &o : out)
                 if (o.file == s->file) {
                     known = true;
-                    if (reason == QLatin1String("its signature isn't valid"))
+                    if (reason == kBadSignature)
                         o.reason = reason;  // the more telling of the two
                 }
             if (!known)
@@ -161,11 +161,11 @@ QList<SkippedSource> failedSources(const QString &output, const QList<AptSource>
             const bool sig = detail.contains(QLatin1String("signature")) || detail.contains(QLatin1String("NO_PUBKEY"))
                              || detail.contains(QLatin1String("not signed")) || detail.contains(QLatin1String("sqv"))
                              || detail.contains(QLatin1String("Missing key"));
-            add(m.captured(1), sig ? QStringLiteral("its signature isn't valid") : QStringLiteral("couldn't be reached"));
+            add(m.captured(1), sig ? kBadSignature : QStringLiteral("couldn't be reached"));
         } else if (auto m2 = gpg.match(l); m2.hasMatch()) {
-            add(m2.captured(1), QStringLiteral("its signature isn't valid"));
+            add(m2.captured(1), kBadSignature);
         } else if (auto m3 = unsigned_.match(l); m3.hasMatch()) {
-            add(m3.captured(1), QStringLiteral("its signature isn't valid"));
+            add(m3.captured(1), kBadSignature);
         } else if (auto m4 = fetch.match(l); m4.hasMatch()) {
             add(m4.captured(1), QStringLiteral("couldn't be reached"));
         }

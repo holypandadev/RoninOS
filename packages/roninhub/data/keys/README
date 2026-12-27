@@ -25,6 +25,16 @@ microsoft.gpg: Microsoft, for https://packages.microsoft.com/repos/code and .../
   BC52 8686 B50D 79E3 39D3  721C EB3E 94AD BE12 29CF
   From https://packages.microsoft.com/keys/microsoft.asc
 
+opera.gpg: Opera, for https://deb.opera.com/opera-stable
+  sha256 1c5db6a43dad5e1fb60923dbf3175b423cd41c4b7a7182c4e5abd6ff22ee1a11
+  6C86 BE21 4648 3766 80CA  957B 11EE 8C00 B693 A745  until 19 May 2027
+  From https://deb.opera.com/archive.key
+
+vivaldi.gpg: Vivaldi, for https://repo.vivaldi.com/stable/deb
+  sha256 63077a16d31c9acaaf425770ba397f78764089f39dccd1f05504f7af692912b5
+  8D1F A52A EF58 A09D 889D  D422 1256 C347 16BD 9233  until 7 Feb 2027
+  From https://repo.vivaldi.com/archive/linux_signing_key.pub
+
 vscodium.gpg: VSCodium, for https://download.vscodium.com/debs
   sha256 39c23ed70d1fd11b003adca8605ec0fd4bbd8a7991dfc48c186c64a0d0eb4f80
   1302 DE60 2318 89FE 1EBA  CADC 5467 8CF7 5A27 8D9C
@@ -40,6 +50,11 @@ signal.gpg: Signal, for https://updates.signal.org/desktop/apt
   DBA3 6B51 81D0 C816 F630  E889 D980 A174 57F6 FB06
   From https://updates.signal.org/desktop/apt/keys.asc
 
+element.gpg: Element, for https://packages.element.io/debian
+  sha256 c2cb0c6bf269c56158e3c0ae8185cbeee168db5071bef659b97b1a775ebc1955
+  12D4 CD60 0C22 40A9 F4A8  2071 D7B0 B669 41D0 1538  its subkey until 15 Mar 2027
+  From https://packages.element.io/debian/element-io-archive-keyring.gpg
+
 anydesk.gpg: AnyDesk, for https://deb.anydesk.com
   sha256 ab2f74a2d5b6e6084d8d0a6fda99d0b10db871b1cc817753dbe814e8d825f855
   06B5 EA2F AE20 8E7C DA97  61DC A2FB 21D5 A877 2835
@@ -47,6 +62,7 @@ anydesk.gpg: AnyDesk, for https://deb.anydesk.com
 
 The ones from Google on were fetched on 26 Dec 2026, each from its maker's own site over https; each signs
 the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints.
-Only makers whose key lasts for years are here (owner, 26 Dec 2026): Opera's, Vivaldi's, Spotify's and Element's
-end in 2027, and nobody should have to renew one by hand. The first to end: Google's, whose repository is signed
-with subkeys (the ones here last until March 2029), then 1Password's and Brave's, in 2032.
+Nobody has to renew them by hand (owner, 26 Dec 2026). When a maker's source is no longer signed with the key
+RoninHub has, it fetches the one at the maker's own address (keyUrl), and keeps it, in /var/lib/roninhub/keys,
+only if it signs that source. The ones here are the first it tries. Spotify isn't in the list: the address of
+its key has the key's own number, so it changes with it.

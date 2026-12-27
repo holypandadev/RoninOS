@@ -35,7 +35,7 @@ private slots:
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
         const QList<VendorApp> apps = vendorApps();
-        QCOMPARE(apps.size(), 9);
+        QCOMPARE(apps.size(), 12);
         QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
         QCOMPARE(apps[0].name, QStringLiteral("Steam"));
         QStringList needing;
@@ -46,6 +46,7 @@ private slots:
             if (!v.needs.isEmpty())
                 needing << v.package + QLatin1Char(' ') + v.needs.join(QLatin1Char(' '));
             QVERIFY(v.url.startsWith("https://"));
+            QVERIFY2(v.keyUrl.startsWith("https://"), qPrintable(v.package));   // it says who the maker is
             QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty() && !v.component.isEmpty());
             QVERIFY2(v.keyring.startsWith(QStringLiteral(SHIPPED_DATA "/keys/")) && QFileInfo(v.keyring).size() > 0, qPrintable(v.keyring));
         }

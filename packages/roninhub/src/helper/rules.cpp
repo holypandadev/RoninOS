@@ -468,6 +468,43 @@ QString vendorPreferences(const VendorApp &app)
                           "Package: *\nPin: origin \"%2\"\nPin-Priority: 100\n").arg(app.name, QUrl(app.url).host());
 }
 
+bool signatureRefused(const QString &output)
+{
+    static const QRegularExpression refused(QStringLiteral("signature verification failed|GPG error|is not signed"));
+    return !output.contains(QLatin1String("does the network require authentication")) && refused.match(output).hasMatch();
+}
+
+QByteArray publicKeys(const QByteArray &file)
+{
+    QByteArray out;
+    if (!file.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
+        out = file;
+    } else {
+        QByteArray block;
+        enum { Outside, Headers, Data } at = Outside;
+        for (const QByteArray &raw : file.split('\n')) {
+            const QByteArray line = raw.trimmed();
+            if (line == "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+                at = Headers;
+                block.clear();
+            } else if (at == Headers && line.isEmpty()) {
+                at = Data;
+            } else if (at == Data && (line.startsWith('=') || line.startsWith("-----END"))) {   // its checksum, or its end
+                const auto decoded = QByteArray::fromBase64Encoding(block, QByteArray::AbortOnBase64DecodingErrors);
+                if (!decoded)
+                    return {};
+                out += *decoded;
+                at = Outside;
+            } else if (at == Data) {
+                block += line;
+            }
+        }
+    }
+    // an OpenPGP public key packet (tag 6), in the old or the new form
+    const uchar first = out.isEmpty() ? 0 : uchar(out.at(0));
+    return first == 0xc6 || (first & 0xfc) == 0x98 ? out : QByteArray();
+}
+
 QString vendorFailure(const QString &output, const VendorApp &app)
 {
     const auto says = [&output](const char *pattern) { return QRegularExpression(QLatin1String(pattern)).match(output).hasMatch(); };
