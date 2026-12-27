@@ -12,6 +12,11 @@ struct VendorApp {
     QString url, suite, component;
     QString keyring;   // full path
     QString keyUrl = {};       // where its maker publishes the key, for when the one in `keyring` is no longer the one
+    // What its page says, for an app Flathub doesn't have; no summary: Flathub's page is the one.
+    struct Page {
+        QString summary, description, license, desktopId, icon;
+        QStringList categories, keywords;
+    } page = {};
     QStringList needs = {};    // packages it depends on that only its maker's source has (brave-keyring)
 };
 QList<VendorApp> vendorApps();

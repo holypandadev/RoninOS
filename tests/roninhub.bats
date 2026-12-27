@@ -504,7 +504,9 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /etc/apt/sources.list.d/theirs.list /etc/apt/sources.list.d/fake.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib chain-extra breaker solo-tool maker-app >/dev/null 2>&1 || true
+  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib chain-extra breaker solo-tool maker-app maker-two maker-cli maker-key >/dev/null 2>&1 || true
+  # what the makers' tests leave: a source with no server fails every check after it
+  rm -f $(grep -l 'http://127.0.0.4' /etc/apt/sources.list.d/* 2>/dev/null) /etc/apt/preferences.d/roninhub-* /usr/share/keyrings/mine.* /usr/share/keyrings/maker-*
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
   rm -f /etc/apt/apt.conf.d/99loose /usr/share/roninhub/keys/maker.pgp
   cp packages/roninhub/data/vendor-apps.json /usr/share/roninhub/vendor-apps.json
@@ -1928,12 +1930,12 @@ apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run gre
   # someone else's signature, and the maker still publishes its own key: nothing goes in
   other_key someone; vendor_publish
   j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "false "*"isn't signed by Maker"* ]]
-  not_installed maker-app; [ ! -e /var/lib/roninhub/keys/maker.pgp ]; [ ! -e /var/lib/roninhub/vendor ]
+  not_installed maker-app; [ ! -e /var/lib/roninhub/keys/maker-app.gpg ]; [ ! -e /var/lib/roninhub/vendor ]
   # the maker's new key
   publishes
   j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
-  cmp /var/lib/roninhub/keys/maker.pgp <(gpg --dearmor < "$WORK/v/site/key.asc")
-  grep -qx 'Signed-By: /var/lib/roninhub/keys/maker.pgp' /etc/apt/sources.list.d/roninhub-maker-app.sources
+  cmp /var/lib/roninhub/keys/maker-app.gpg <(gpg --dearmor < "$WORK/v/site/key.asc")
+  grep -qx 'Signed-By: /var/lib/roninhub/keys/maker-app.gpg' /etc/apt/sources.list.d/roninhub-maker-app.sources
   apt_content
   # another one, with the app installed: the next check gets it, and finds the update
   other_key third; publishes; tiny_deb maker-app 1.1 '' "$WORK/v/site/pool/maker-app_1.1_amd64.deb"; vendor_publish
@@ -1946,23 +1948,120 @@ apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run gre
   j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   grep -qxP "/etc/apt/sources.list.d/roninhub-maker-app.sources\tits signature isn't valid" /var/lib/roninhub/skipped
   j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
-  [ ! -e /var/lib/roninhub/keys/maker.pgp ]
+  [ ! -e /var/lib/roninhub/keys/maker-app.gpg ]
   apt_content
 }
 
-@test "a key an app's own scripts wrote is renewed too, when the app missed the update that brought it" {
+# new_key <who>: the maker signs with another key from here on, and publishes it
+new_key() {
+  rm -rf "$WORK/v/gpg"; install -d -m 700 "$WORK/v/gpg"
+  GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Maker $1" ed25519 sign 1d
+  GNUPGHOME=$WORK/v/gpg gpg --batch --armor --export > "$WORK/v/site/key.asc"; chmod 644 "$WORK/v/site/key.asc"; vendor_publish
+}
+
+@test "a key an app's own scripts wrote is renewed too, as text or not, when the app missed the update that brought it" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  for ext in gpg asc; do
+    text=; [ $ext = gpg ] || text=--armor
+    GNUPGHOME=$WORK/v/gpg gpg --batch --export > /usr/share/roninhub/keys/maker.pgp
+    GNUPGHOME=$WORK/v/gpg gpg --batch $text --export > "$WORK/first.$ext"; chmod 644 "$WORK/first.$ext"
+    d=$(mktemp -d); mkdir -p "$d/DEBIAN"
+    printf 'Package: maker-app\nVersion: 1\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+    printf '#!/bin/sh\ncp %s /usr/share/keyrings/maker-app.%s\necho "deb [signed-by=/usr/share/keyrings/maker-app.%s] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/maker-app.list\n' "$WORK/first.$ext" $ext $ext > "$d/DEBIAN/postinst"
+    chmod 755 "$d/DEBIAN/postinst"; rm -f "$WORK"/v/site/pool/*; dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_1_all.deb" >/dev/null; vendor_publish
+    j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$ext $r"; [ "$r" = "true " ]
+    apt_content
+    new_key "new $ext"
+    j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$ext $r"; [[ $r == "true "* ]]
+    [ ! -s /var/lib/roninhub/skipped ]
+    ! cmp -s "$WORK/first.$ext" /usr/share/keyrings/maker-app.$ext || false
+    [ "$(head -c 10 /usr/share/keyrings/maker-app.$ext | grep -ac -- '-----BEGIN')" = $([ $ext = asc ] && echo 1 || echo 0) ]
+    apt_content
+    j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$ext $r"; [[ $r == "true "* ]]
+    [ ! -e /usr/share/keyrings/maker-app.$ext ]; [ ! -e /var/lib/roninhub/keys/maker-app.gpg ]
+  done
+}
+
+# Vivaldi's, Element's and Opera's keys end in 2027: they are made longer, and the same key signs.
+@test "a maker's key that ran out and was made longer is renewed, to install its app and to keep updating it" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  rm -rf "$WORK/v/gpg"; install -d -m 700 "$WORK/v/gpg"
+  g() { GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' "$@"; }
+  g --faked-system-time "$(date -u -d '-3 days' +%Y%m%dT%H%M%S)!" --quick-gen-key Maker ed25519 sign 2d
+  g --export > /usr/share/roninhub/keys/maker.pgp
+  g --quick-set-expire "$(g --list-keys --with-colons | awk -F: '$1=="fpr"{print $10;exit}')" 30d
+  g --export > "$WORK/v/longer.gpg"; g --armor --export > "$WORK/v/site/key.asc"; chmod 644 "$WORK/v/site/key.asc"
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 '' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"; vendor_publish
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  cmp /var/lib/roninhub/keys/maker-app.gpg "$WORK/v/longer.gpg"
+  # the PC still has the one that ran out
+  cp /usr/share/roninhub/keys/maker.pgp /var/lib/roninhub/keys/maker-app.gpg
+  run apt-get update; echo "$output"; [[ "$output" == *"Expired on"* ]]
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -s /var/lib/roninhub/skipped ]
+  apt_content
+}
+
+# Edge and VS Code: one maker, one server, one key file.
+@test "two apps of one maker: a new key for one's source leaves the other's alone, and one stays updated without the other" {
+  helper_setup; vendor_repo
+  cat > /usr/share/roninhub/vendor-apps.json <<EOF
+{"apps": [{"app": "org.roninos.TestApp", "name": "Maker App", "vendor": "Maker", "package": "maker-app", "keyUrl": "http://127.0.0.4:8770/key.asc",
+           "url": "http://127.0.0.4:8770", "suite": "stable", "component": "main", "keyring": "maker.pgp"},
+          {"app": "org.roninos.TestTwo", "name": "Maker Two", "vendor": "Maker", "package": "maker-two", "keyUrl": "http://127.0.0.4:8770/key.asc",
+           "url": "http://127.0.0.4:8770/two", "suite": "stable", "component": "main", "keyring": "maker.pgp"}]}
+EOF
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-two 1 '' "$WORK/v/site/pool/maker-two_1_amd64.deb"; vendor_publish
+  mkdir "$WORK/v/site/two"; mv "$WORK/v/site/pool" "$WORK/v/site/dists" "$WORK/v/site/two/"; mkdir "$WORK/v/site/pool"
+  tiny_deb maker-app 1 '' "$WORK/v/site/pool/maker-app_1_amd64.deb"; vendor_publish
+  for p in maker-app maker-two; do j=$(hub InstallDeb s $p | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]; done
+  apt_content
+  tiny_deb maker-app 2 '' "$WORK/v/site/pool/maker-app_2_amd64.deb"; new_key other
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ ! -s /var/lib/roninhub/skipped ]
+  apt_content
+  j=$(hub RemoveDeb s maker-two | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  not_installed maker-two
+  [ "$(ls /var/lib/roninhub/keys)" = maker-app.gpg ]
+  [ "$(cd /etc/apt; ls sources.list.d/roninhub-* preferences.d/roninhub-* | xargs)" = "preferences.d/roninhub-maker-app.pref sources.list.d/roninhub-maker-app.sources" ]
+  apt_content
+  roninhub --cli updates | grep -qP '^maker-app\tdeb\t'
+}
+
+# VS Code's key file may be another Microsoft source's of the person too.
+@test "a key file another source uses too is left as it is, and the app's source gets the new key in its own" {
   helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
   d=$(mktemp -d); mkdir -p "$d/DEBIAN"
   printf 'Package: maker-app\nVersion: 1\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
   printf '#!/bin/sh\ncp /usr/share/roninhub/keys/maker.pgp /usr/share/keyrings/maker-app.gpg; chmod 644 /usr/share/keyrings/maker-app.gpg\necho "deb [signed-by=/usr/share/keyrings/maker-app.gpg] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/maker-app.list\n' > "$d/DEBIAN/postinst"
   chmod 755 "$d/DEBIAN/postinst"; rm -f "$WORK"/v/site/pool/*; dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_1_all.deb" >/dev/null; vendor_publish
   j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
-  rm -rf "$WORK/v/gpg"; install -d -m 700 "$WORK/v/gpg"
-  GNUPGHOME=$WORK/v/gpg gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "Maker new" ed25519 sign 1d
-  GNUPGHOME=$WORK/v/gpg gpg --batch --armor --export > "$WORK/v/site/key.asc"; chmod 644 "$WORK/v/site/key.asc"; vendor_publish
+  mkdir "$WORK/v/site/two"; cp -a "$WORK/v/site/dists" "$WORK/v/site/pool" "$WORK/v/site/two/"
+  echo "deb [signed-by=/usr/share/keyrings/maker-app.gpg] http://127.0.0.4:8770/two stable main" > /etc/apt/sources.list.d/mine-two.list
+  apt_content
+  new_key other
   j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
   [ ! -s /var/lib/roninhub/skipped ]
+  cmp /usr/share/keyrings/maker-app.gpg "$WORK/v/maker.pgp"
+  grep -qx 'deb \[signed-by=/var/lib/roninhub/keys/maker-app.gpg\] http://127.0.0.4:8770 stable main' /etc/apt/sources.list.d/maker-app.list
   apt_content
+  # another app's scripts delete its source and its key (VSCodium's do that to VS Code's)
+  rm /etc/apt/sources.list.d/maker-app.list /etc/apt/sources.list.d/mine-two.list /usr/share/keyrings/maker-app.gpg
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  [ "$(grep -l 127.0.0.4 /etc/apt/sources.list.d/*)" = /etc/apt/sources.list.d/roninhub-maker-app.sources ]
+  apt_content
+}
+
+@test "a source the person had before its app: RoninHub leaves its key alone, and Updates says what to do" {
+  helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 '' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"; vendor_publish
+  cp "$WORK/v/maker.pgp" /usr/share/keyrings/mine.gpg
+  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/mine.gpg] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/mine.list
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  new_key other
+  j=$(hub Refresh | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  cmp /usr/share/keyrings/mine.gpg "$WORK/v/maker.pgp"
+  grep -qxP "/etc/apt/sources.list.d/mine.list\tits signature isn't valid. You added this source, so RoninHub doesn't change its key. Set it up again from its maker's site" /var/lib/roninhub/skipped
 }
 
 # 1Password's scripts write its source and its key, and leave them when it is purged.

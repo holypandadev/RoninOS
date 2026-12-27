@@ -158,7 +158,7 @@ private:
     quint64 m_next = 1;
     QString m_upgradesStamp;
     QList<UpgradeInfo> m_upgrades;
-    QTimer m_idle;
+    QTimer m_idle{this};
     bool m_driverNotBuilt = false;  // the last driver change failed because DKMS built no module
     QSet<QString> m_driverBefore;   // the packages installed when the driver change started
     QSet<QString> m_driverBrings;   // what apt said the driver change's installs bring

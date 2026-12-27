@@ -349,6 +349,34 @@ private slots:
         QVERIFY(!c.find("com.valvesoftware.Steam"));
         QVERIFY(!c.debAppPackages().contains("steam-launcher"));
     }
+    // An app Flathub doesn't have: the list says what its page says.
+    void an_app_flathub_doesnt_have_has_a_page_from_the_makers_list()
+    {
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        QTemporaryDir dir;
+        for (int round = 0; round < 2; ++round) {   // parsed, then from the cache
+            Catalog c;
+            QVERIFY(c.load({QStringLiteral(FIXTURES "/catalog/search")}, {}, dir.filePath("apps.cache")));
+            QCOMPARE(c.loadedFromCache(), round == 1);
+            const AppEntry *e = c.find("com.openai.chatgpt");
+            QVERIFY(e);
+            QCOMPARE(e->name, QStringLiteral("ChatGPT"));
+            QCOMPARE(e->developer, QStringLiteral("OpenAI"));
+            QVERIFY(!e->summary.isEmpty() && e->description.startsWith("<p>") && QFileInfo::exists(e->iconPath));
+            QCOMPARE(e->storeCategories, (QStringList{"Develop", "Utilities"}));
+            QCOMPARE(e->packages.size(), 1);
+            QCOMPARE(e->preferred()->kind, AppPackage::Deb);
+            QCOMPARE(e->preferred()->ref, QStringLiteral("chatgpt"));
+            QCOMPARE(c.search("chatgpt").value(0).id, QStringLiteral("com.openai.chatgpt"));
+            c.markInstalled({}, {"chatgpt"});
+            QVERIFY(c.find("com.openai.chatgpt")->preferred()->installed);
+        }
+        // no catalogue at all: these two alone don't pass for the store
+        Catalog none;
+        QVERIFY(none.load({}, {}));
+        QCOMPARE(none.apps().size(), 0);
+    }
     void addons_are_marked()
     {
         QVERIFY(cat.find("org.localsend.localsend_app")->isAddon);

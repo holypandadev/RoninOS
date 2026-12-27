@@ -60,8 +60,20 @@ anydesk.gpg: AnyDesk, for https://deb.anydesk.com
   06B5 EA2F AE20 8E7C DA97  61DC A2FB 21D5 A877 2835
   From https://keys.anydesk.com/repos/DEB-GPG-KEY
 
-The ones from Google on were fetched on 26 Dec 2026, each from its maker's own site over https; each signs
-the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints.
+chatgpt.gpg: OpenAI, for https://persistent.oaistatic.com/codex-app-prod/linux/deb
+  sha256 e8851412e552bdda220e0c88bbb3e6e2af46d4240b40ed0230cf167e7a60499c
+  3BFA 0E4A E8B8 CC16 A2D9  BA68 4A3B 4A56 6C46 60E4  no expiry
+  From the chatgpt package: OpenAI gives no address for it, so RoninHub can't fetch another. Its fingerprint is the one
+  in https://persistent.oaistatic.com/codex-app-prod/linux/install-arch.sh
+
+claude.gpg: Anthropic, for https://downloads.claude.ai/claude-desktop/apt/stable
+  sha256 0e122272125dd4bed96be0034cd95c84e9db07b4cf9bcddbe7c3ae01f3580646
+  31DD DE24 DDFA B679 F42D  7BD2 BAA9 29FF 1A7E CACE  no expiry
+  From https://downloads.claude.ai/claude-desktop/key.asc
+
+The ones from Google on were fetched on 26 Dec 2026, each from its maker's own site over https but OpenAI's; each
+signs the lists of the source named beside it, and keyserver.ubuntu.com has every key under these fingerprints.
+
 Nobody has to renew them by hand (owner, 26 Dec 2026). When a maker's source is no longer signed with the key
 RoninHub has, it fetches the one at the maker's own address (keyUrl), and keeps it, in /var/lib/roninhub/keys,
 only if it signs that source. The ones here are the first it tries. Spotify isn't in the list: the address of

@@ -35,10 +35,10 @@ private slots:
         qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
         const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
         const QList<VendorApp> apps = vendorApps();
-        QCOMPARE(apps.size(), 12);
+        QCOMPARE(apps.size(), 14);
         QCOMPARE(apps[0].package, QStringLiteral("steam-launcher"));
         QCOMPARE(apps[0].name, QStringLiteral("Steam"));
-        QStringList needing;
+        QStringList needing, withPage, withoutKeyUrl;
         QSet<QString> ids, packages;
         for (const VendorApp &v : apps) {
             ids << v.app;
@@ -46,7 +46,15 @@ private slots:
             if (!v.needs.isEmpty())
                 needing << v.package + QLatin1Char(' ') + v.needs.join(QLatin1Char(' '));
             QVERIFY(v.url.startsWith("https://"));
-            QVERIFY2(v.keyUrl.startsWith("https://"), qPrintable(v.package));   // it says who the maker is
+            if (v.keyUrl.isEmpty())
+                withoutKeyUrl << v.package;
+            else
+                QVERIFY2(v.keyUrl.startsWith("https://"), qPrintable(v.package));   // it says who the maker is
+            if (!v.page.summary.isEmpty()) {
+                withPage << v.package;
+                QVERIFY(!v.page.description.isEmpty() && !v.page.license.isEmpty() && !v.page.categories.isEmpty() && v.page.desktopId.endsWith(".desktop"));
+                QVERIFY2(v.page.icon.startsWith(QStringLiteral(SHIPPED_DATA "/pages/")) && QFileInfo(v.page.icon).size() > 0, qPrintable(v.page.icon));
+            }
             QVERIFY(!v.app.isEmpty() && !v.vendor.isEmpty() && !v.suite.isEmpty() && !v.component.isEmpty());
             QVERIFY2(v.keyring.startsWith(QStringLiteral(SHIPPED_DATA "/keys/")) && QFileInfo(v.keyring).size() > 0, qPrintable(v.keyring));
         }
@@ -54,6 +62,8 @@ private slots:
         QCOMPARE(ids.size(), apps.size());
         QCOMPARE(packages.size(), apps.size());
         QCOMPARE(needing, QStringList{"brave-browser brave-keyring"});
+        QCOMPARE(withPage, (QStringList{"chatgpt", "claude-desktop"}));
+        QCOMPARE(withoutKeyUrl, QStringList{"chatgpt"});   // OpenAI gives no address for it, and it never expires
     }
     // An entry without all it needs is left out: apt must never run with half a source.
     void a_broken_entry_in_the_makers_list_is_left_out()

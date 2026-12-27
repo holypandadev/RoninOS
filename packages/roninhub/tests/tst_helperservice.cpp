@@ -1751,11 +1751,11 @@ private slots:
         QVERIFY2(ok, qPrintable(message));
         const QString own = list.filePath("roninhub-signal-desktop.sources");
         QVERIFY(contents(own).endsWith("Types: deb\nURIs: https://updates.signal.org/desktop/apt\nSuites: xenial\nComponents: main\n"
-                                       "Architectures: amd64\nSigned-By: " + state.path() + "/keys/signal.gpg\n"));
+                                       "Architectures: amd64\nSigned-By: " + state.path() + "/keys/signal-desktop.gpg\n"));
         QVERIFY(QFile::permissions(own) & QFile::ReadOther);   // apt reads it as its own user
         QCOMPARE(contents(record), own + "\n");
         QVERIFY(contents(prefs.filePath("roninhub-signal-desktop.pref")).contains("Pin: origin \"updates.signal.org\""));
-        QFile ourKey(state.path() + "/keys/signal.gpg"), shipped(SHIPPED_DATA "/keys/signal.gpg");
+        QFile ourKey(state.path() + "/keys/signal-desktop.gpg"), shipped(SHIPPED_DATA "/keys/signal.gpg");
         QVERIFY(ourKey.open(QIODevice::ReadOnly) && shipped.open(QIODevice::ReadOnly) && ourKey.readAll() == shipped.readAll());
         QVERIFY(!QFile::exists(state.path() + "/sources-from-before/signal-desktop"));
         // the person has Signal's source already: a second one with another key would stop apt
@@ -1774,7 +1774,7 @@ private slots:
     // Owner, 26 Dec: nobody renews a key by hand. The maker's new one is kept only if it signs its source.
     void a_makers_new_key_is_fetched_when_its_source_is_no_longer_signed_with_the_old()
     {
-        const QString helper = state.path() + "/apt-helper", kept = state.path() + "/keys/steam.gpg", asked = state.path() + "/key-asked";
+        const QString helper = state.path() + "/apt-helper", kept = state.path() + "/keys/steam-launcher.gpg", asked = state.path() + "/key-asked";
         const auto fetcher = [&](const QByteArray &gives) {
             QFile f(helper);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -1810,6 +1810,60 @@ private slots:
             QVERIFY(!QFile::exists(state.path() + "/vendor"));
             QVERIFY(std::none_of(runs.begin(), runs.end(), [](const QString &r) { return r.contains(" download ") || r.contains("-y install"); }));
         }
+    }
+    // Review 26 Dec: while a key is fetched apt doesn't run, but the job does.
+    void while_a_key_is_fetched_data()
+    {
+        QTest::addColumn<bool>("shutdown");
+        QTest::newRow("the helper stays") << false;
+        QTest::newRow("a shutdown isn't held back") << true;
+    }
+    void while_a_key_is_fetched()
+    {
+        QFETCH(bool, shutdown);
+        const QString helper = state.path() + "/apt-helper-slow", fetching = state.path() + "/fetching";
+        const auto put = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size());
+        };
+        put(helper, "#!/bin/sh\n: > " + QFile::encodeName(fetching) + "\nexec sleep 30\n");
+        QVERIFY(QFile::setPermissions(helper, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        put(state.path() + "/status-v", "");
+        aptScript("*' update') echo \"E: The repository 'https://repo.steampowered.com/steam stable InRelease' is not signed.\"; exit 100;;\n");
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(state.path() + "/status-v"));
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        qputenv("RONINHUB_APT_HELPER", QFile::encodeName(helper));
+        auto *idle = service->findChild<QTimer *>("idle");
+        QVERIFY(idle);
+        const int minute = idle->interval();
+        const auto back = qScopeGuard([&] {
+            idle->setInterval(minute);
+            for (const char *v : {"RONINHUB_APT_GET", "RONINHUB_DPKG_STATUS", "RONINHUB_VENDOR_APPS", "RONINHUB_APT_HELPER"})
+                qunsetenv(v);
+        });
+        QSignalSpy finished(service, &HubService::Finished);
+        const auto w = askFor("InstallDeb", "steam-launcher");
+        QVERIFY2(!w->isError(), qPrintable(w->error().message()));
+        QTRY_VERIFY(QFile::exists(fetching));
+        QVERIFY(QFile::remove(fetching));
+        int stopped = 0;
+        if (shutdown) {
+            service->stopWhenIdle([&] { ++stopped; });
+            QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 5000);
+        } else {
+            idle->setInterval(50);
+            QVERIFY(service->Busy());   // any program's question starts the minute again
+            QTest::qWait(400);
+            const bool stays = idle->isActive();   // it looked, and looks again: one that goes stops it for good
+            idle->setInterval(minute);
+            QVERIFY(cancelFrom(QDBusConnection::sessionBus(), QDBusPendingReply<QString>(*w).value()));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+            QVERIFY(stays);
+        }
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.first().at(1).toBool(), false);
+        QVERIFY(!QFile::exists(state.path() + "/vendor"));
+        QVERIFY(!QFile::exists(state.path() + "/keys/steam-launcher.gpg"));
     }
     // Brave's needs a package only Brave has: it is asked for with it, and without it nothing goes in.
     void what_only_the_maker_has_is_fetched_with_the_app()
