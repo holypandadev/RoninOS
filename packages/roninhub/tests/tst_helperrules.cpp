@@ -55,7 +55,36 @@ private slots:
         for (const auto &[output, message] : cases)
             QVERIFY2(vendorFailure(output, steam) == message, qPrintable(output + vendorFailure(output, steam)));
         QCOMPARE(vendorSourceLine(steam), QStringLiteral("deb [arch=amd64 signed-by=/k.gpg] https://repo.steampowered.com/steam stable steam\n"));
+        QVERIFY(signatureRefused("E: The repository 'https://x stable InRelease' is not signed.\n"));
+        QVERIFY(!signatureRefused("E: ... got 'NOSPLIT' (does the network require authentication?)\nE: The repository 'x' is not signed.\n"));
+        QVERIFY(!signatureRefused("E: Failed to fetch https://x/y  Could not resolve 'x'\n"));
         QVERIFY(vendorPreferences(steam).endsWith("Package: *\nPin: origin \"repo.steampowered.com\"\nPin-Priority: 100\n"));
+    }
+
+    // Makers publish their key as text or as it is; several blocks in one file are all of them.
+    void a_makers_key_is_read_as_it_publishes_it()
+    {
+        const QByteArray one = QByteArray::fromHex("99010d04") + QByteArray(80, 'a'), two = QByteArray::fromHex("c60102") + QByteArray(10, 'b');
+        const auto armoured = [](const QByteArray &key, const char *head = "") {
+            QByteArray text = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n" + QByteArray(head) + "\n";
+            const QByteArray b = key.toBase64();
+            for (qsizetype i = 0; i < b.size(); i += 64)
+                text += b.mid(i, 64) + "\n";
+            return text + "=AbCd\n-----END PGP PUBLIC KEY BLOCK-----\n";
+        };
+        QCOMPARE(publicKeys(one), one);
+        QCOMPARE(publicKeys("a note first\n" + armoured(one, "Version: BSN Pgp v1.1.0.0\n") + armoured(two)), one + two);
+        QCOMPARE(publicKeys(armoured(one).replace("\n", "\r\n")), one);
+        QVERIFY(publicKeys("<html>Sign in to the network</html>").isEmpty());
+        QVERIFY(publicKeys(armoured("not a key")).isEmpty());
+        QVERIFY(publicKeys(armoured(QByteArray::fromHex("9501"))).isEmpty());   // a secret key
+        QVERIFY(publicKeys({}).isEmpty());
+        for (const QFileInfo &f : QDir(QStringLiteral(SHIPPED_DATA "/keys")).entryInfoList({"*.gpg"})) {
+            QFile file(f.filePath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray key = file.readAll();
+            QVERIFY2(!key.isEmpty() && publicKeys(key) == key, qPrintable(f.fileName()));
+        }
     }
 
     void greetd_autologin_on_adds_initial_session_for_the_user()

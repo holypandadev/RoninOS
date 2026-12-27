@@ -32,6 +32,7 @@ bool sameSourceUrl(const QString &a, const QString &b);
 // Files present after an install that were not there before.
 QStringList newFiles(const QStringList &before, const QStringList &after);
 
+inline const QString kBadSignature = QStringLiteral("its signature isn't valid");
 struct SkippedSource {
     QString file;
     QString url;

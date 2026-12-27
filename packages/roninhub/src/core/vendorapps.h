@@ -11,6 +11,7 @@ struct VendorApp {
     QString package;
     QString url, suite, component;
     QString keyring;   // full path
+    QString keyUrl = {};       // where its maker publishes the key, for when the one in `keyring` is no longer the one
     QStringList needs = {};    // packages it depends on that only its maker's source has (brave-keyring)
 };
 QList<VendorApp> vendorApps();
