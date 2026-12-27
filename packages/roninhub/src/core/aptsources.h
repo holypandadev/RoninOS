@@ -45,6 +45,9 @@ QList<SkippedSource> failedSources(const QString &aptUpdateOutput, const QList<A
 // be fetched, and every one of them failed on name resolution, a connection, or a captive portal's
 // reply. A signature, a hash or any other reason makes it a real failure.
 bool refreshFailedForNetwork(const QString &aptUpdateOutput);
+// No room to write in one of these folders (one that isn't there says nothing).
+bool folderFull(const QStringList &dirs);
+inline const QString kNoRoom = QStringLiteral("There isn't enough free space. Free up some space and try again.");
 // The helper's message for a refresh that failed that way; RoninHub tells it apart from a real one.
 inline const QString kRefreshNoRoom = QStringLiteral("There isn't enough free space to check for updates. Free up some space and try again.");
 inline const QString kRefreshNoNetwork = QStringLiteral("Couldn't reach the update servers. Check your internet connection.");

@@ -351,6 +351,12 @@ QString nvidiaVersionOf(const QString &candidate)
 
 void Hub::useCatalog(Catalog catalog, bool ok)
 {
+    // Where what the stores publish is kept, the person's folder and the system's: with no room there, nothing can be read
+    const bool full = folderFull({QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation), QDir::homePath(),
+                                  qEnvironmentVariable("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists"))});
+    const QString problem = full ? kNoRoom : QStringLiteral("Check your internet connection.");
+    if (std::exchange(m_loadProblem, problem) != problem)
+        emit loadProblemChanged();
     if (!ok) {
         qWarning("catalogue: %s", qPrintable(catalog.error()));
         if (!m_catalog.apps().isEmpty()) {
@@ -358,7 +364,7 @@ void Hub::useCatalog(Catalog catalog, bool ok)
             return;   // the apps shown stay
         }
         setState(QStringLiteral("error"));
-        setMessage(QStringLiteral("Can't load apps right now. Check your internet connection."));
+        setMessage(QStringLiteral("Can't load apps right now. ") + m_loadProblem);
         return;
     }
     // Read while Flathub's part was being replaced: it is not there for a moment.

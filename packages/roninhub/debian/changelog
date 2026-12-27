@@ -46,8 +46,11 @@ roninhub (0.1.35) trixie; urgency=medium
     instead of blaming the connection or an app's source.
   * The Dock look has its trash right after the apps, as the other looks do:
     the order it had saved still put it before them.
-  * The look in use stays marked after the next login. From Frame to Dock it
-    no longer was.
+  * The look in use stays marked after the next login. Dock, Focus, Modern and
+    Island no longer were.
+  * A full disk no longer makes RoninHub close by itself while it reads the
+    apps. When it can't show them for want of space, it says so; and the same
+    when that is why an app can't be removed.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
 

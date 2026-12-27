@@ -1,6 +1,7 @@
 find_package(AppStreamQt 1.0 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FLATPAK REQUIRED IMPORTED_TARGET flatpak)
+pkg_check_modules(APPSTREAM REQUIRED IMPORTED_TARGET appstream)
 
 add_library(roninhub-core STATIC
     timing.h timing.cpp version.cpp appentry.cpp vendorapps.h vendorapps.cpp packagesize.h packagesize.cpp catalog.cpp categories.cpp sources.cpp dpkgstatus.cpp
@@ -13,4 +14,4 @@ add_library(roninhub-core STATIC
     desktopentries.h desktopentries.cpp pcsettings.h pcsettings.cpp jsonfile.h jsonfile.cpp notifier.h notifier.cpp imagenetwork.h imagenetwork.cpp)
 target_include_directories(roninhub-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(roninhub-core PUBLIC RONINHUB_VERSION="${RONINHUB_VERSION}")
-target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus Qt6::Network AppStreamQt PRIVATE PkgConfig::FLATPAK)
+target_link_libraries(roninhub-core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus Qt6::Network AppStreamQt PRIVATE PkgConfig::FLATPAK PkgConfig::APPSTREAM)

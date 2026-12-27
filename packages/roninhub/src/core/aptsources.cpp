@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QStorageInfo>
 #include <QUrl>
 
 #include <algorithm>
@@ -220,4 +221,12 @@ bool refreshFailedForNetwork(const QString &output)
             return false;
     }
     return failed > 0;
+}
+
+bool folderFull(const QStringList &dirs)
+{
+    return std::any_of(dirs.begin(), dirs.end(), [](const QString &dir) {
+        const qint64 room = QStorageInfo(dir).bytesAvailable();
+        return room >= 0 && room < 4 * 1024 * 1024;
+    });
 }
