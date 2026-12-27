@@ -17,6 +17,7 @@ struct VendorApp {
         QString summary, description, license, desktopId, icon;
         QStringList categories, keywords;
     } page = {};
+    QString notice = {};       // what the person must know first; with one, this .deb isn't the one RoninHub recommends
     QStringList needs = {};    // packages it depends on that only its maker's source has (brave-keyring)
 };
 QList<VendorApp> vendorApps();

@@ -128,13 +128,12 @@ QStringList versionsIn(const QString &path, const QString &package)
     return out;
 }
 
-// a newer than b, as dpkg orders versions
+} // namespace
+
 bool newerVersion(const QString &a, const QString &b)
 {
     return QProcess::execute(QStringLiteral("dpkg"), {QStringLiteral("--compare-versions"), a, QStringLiteral("gt"), b}) == 0;
 }
-
-} // namespace
 
 // A Packages list's text. apt keeps them compressed when told to (Acquire::GzipIndexes, as Debian's
 // container images set it): apt's own apt-helper reads every compression apt writes.

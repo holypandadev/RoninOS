@@ -19,8 +19,9 @@ const AppPackage *AppEntry::preferred() const
         }
     if (installedCount == 1)
         return installed;
-    // its maker's own .deb (Steam from Valve) comes before the Flatpak (owner, 23 Dec)
-    if (auto *deb = package(AppPackage::Deb); deb && !deb->vendor.isEmpty())
+    // its maker's own .deb (Steam from Valve) comes before the Flatpak (owner, 23 Dec), but never one
+    // with something to know first: a click on Discover's Install shows no page (AnyDesk, owner 27 Dec)
+    if (auto *deb = package(AppPackage::Deb); deb && !deb->vendor.isEmpty() && deb->notice.isEmpty())
         return deb;
     if (auto *fp = package(AppPackage::Flatpak))
         return fp;

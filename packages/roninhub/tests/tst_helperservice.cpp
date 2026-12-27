@@ -1673,13 +1673,20 @@ private:
         };
         write(tree + "/DEBIAN/control", "Package: " + brings.toUtf8() + "\nVersion: 1\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: t\n t\n");
         QProcess::execute("dpkg-deb", {"--build", "--root-owner-group", tree, deb});
+        // what Steam needs from Valve comes with it
+        const QString need = package == QLatin1String("steam-launcher") ? QStringLiteral("steam-libs-amd64") : QString();
+        if (!need.isEmpty()) {
+            write(tree + "/DEBIAN/control", "Package: " + need.toUtf8() + "\nVersion: 1\nArchitecture: all\nMaintainer: V <v@example.org>\nDescription: t\n t\n");
+            QProcess::execute("dpkg-deb", {"--build", "--root-owner-group", tree, state.path() + "/need.deb"});
+        }
         write(state.path() + "/apt-v.out", output);
         write(state.path() + "/status-v", "");
         QFile::remove(log);
         write(apt, QStringLiteral("#!/bin/sh\necho \"$*\" >> %1\ncase \"$*\" in -s*) exit 0;; esac\n"
                                   "case \"$*\" in *' update') cp %4/vendor/apt.conf %4/seen.conf; cp %4/vendor/source.list %4/seen.list;; esac\n"
                                   "case \"$*\" in %2) cat %4/apt-v.out; exit 100;; esac\n"
-                                  "case \"$*\" in *' download '*) cp %3 ./got.deb;; esac\nexit 0\n").arg(log, failOn, deb, state.path()).toUtf8());
+                                  "case \"$*\" in *' download '*) cp %3 ./got.deb; %5;; esac\nexit 0\n")
+                       .arg(log, failOn, deb, state.path(), need.isEmpty() ? QStringLiteral(":") : "cp " + state.path() + "/need.deb ./" + need + "_1_all.deb").toUtf8());
         QFile::setPermissions(apt, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("RONINHUB_APT_GET", QFile::encodeName(apt));
         qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(state.path() + "/status-v"));
@@ -1716,15 +1723,18 @@ private slots:
         const QStringList runs = vendorRuns("never", {}, &ok, &message);
         QCOMPARE(polkit.asked, QStringList{"org.roninos.hub.install 1"});   // the store's password, once
         QVERIFY2(ok, qPrintable(message));
-        QVERIFY2(runs.size() == 6, qPrintable(runs.join('\n')));
+        QVERIFY2(runs.size() == 7, qPrintable(runs.join('\n')));
         const QString conf = "-c " + state.path() + "/vendor/apt.conf ";
         QVERIFY2(runs[0].endsWith(conf + "update"), qPrintable(runs[0]));
-        QVERIFY2(runs[1].endsWith(conf + "download steam-launcher"), qPrintable(runs[1]));
+        QVERIFY2(runs[1].endsWith(conf + "download steam-launcher steam-libs-amd64"), qPrintable(runs[1]));
+        // each is looked at first, what it needs and then itself
         QVERIFY2(runs[2].startsWith("-s ") && runs[2].contains(state.path() + "/spool/"), qPrintable(runs[2]));
-        QVERIFY2(runs[3].contains("-y -o Dpkg::Options::=--force-confmiss install --no-remove --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[3]));
+        QVERIFY2(runs[3].startsWith("-s ") && runs[3].contains(state.path() + "/spool/"), qPrintable(runs[3]));
+        QVERIFY2(runs[4].contains("-y -o Dpkg::Options::=--force-confmiss install --no-remove --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[4]));
+        QCOMPARE(runs[4].count(state.path() + "/spool/"), 2);   // what it needs goes in with it, in one go
         // this .deb brings no source, so RoninHub leaves it one: what its maker recommends may be only there
-        QVERIFY2(runs[4].contains(" -c " + state.path() + "/own-sources/apt.conf ") && runs[4].endsWith(" update"), qPrintable(runs[4]));
-        QVERIFY2(runs[5].startsWith("-s ") && runs[5].contains(" install --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[5]));
+        QVERIFY2(runs[5].contains(" -c " + state.path() + "/own-sources/apt.conf ") && runs[5].endsWith(" update"), qPrintable(runs[5]));
+        QVERIFY2(runs[6].startsWith("-s ") && runs[6].contains(" install --install-recommends -- " + state.path() + "/spool/"), qPrintable(runs[6]));
         QFile seen(state.path() + "/seen.list");
         QVERIFY(seen.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(seen.readAll()),

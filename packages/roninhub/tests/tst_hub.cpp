@@ -145,6 +145,91 @@ private slots:
         QCOMPARE(pkg(b, "deb").value("label").toString(), QStringLiteral("RoninOS package (.deb)"));
         QCOMPARE(pkg(b, "flatpak").value("label").toString(), QStringLiteral("Flatpak"));
     }
+    // What a .deb takes is looked up when its page opens, once, and never for one already in.
+    void a_debs_page_says_what_it_takes()
+    {
+        debs->sizes["blender"] = {264000000, 958000000};
+        hub->readDetails("org.blender.Blender");   // opened before the catalogue is in
+        hub->load();
+        QTRY_COMPARE(pkg(hub->app("org.blender.Blender"), "deb").value("download").toLongLong(), qint64(264000000));
+        QCOMPARE(pkg(hub->app("org.blender.Blender"), "deb").value("disk").toLongLong(), qint64(958000000));
+        QCOMPARE(pkg(hub->app("org.blender.Blender"), "flatpak").value("download").toLongLong(), qint64(0));
+        hub->readDetails("org.kde.krita");
+        hub->readDetails("org.blender.Blender");
+        QTest::qWait(50);
+        QCOMPARE(debs->sizesAsked.loadRelaxed(), 2);   // once each
+    }
+    void a_deb_that_is_in_isnt_asked_about()
+    {
+        debs->installedList.insert("blender", "4.3");
+        hub->load();
+        hub->readDetails("org.blender.Blender");
+        QTest::qWait(50);
+        QCOMPARE(debs->sizesAsked.loadRelaxed(), 0);
+    }
+    // A server that doesn't answer holds up nothing else, even where there is one thread for everything.
+    void a_silent_maker_doesnt_hold_up_the_rest()
+    {
+        hub->load();
+        QThreadPool *all = QThreadPool::globalInstance();
+        const int threads = all->maxThreadCount();
+        debs->sizeSlow = true;
+        const auto back = qScopeGuard([&] { debs->sizeSlow = false; all->waitForDone(); all->setMaxThreadCount(threads); });
+        all->waitForDone();
+        all->setMaxThreadCount(1);
+        fp->detailsOf["app/org.kde.krita/x86_64/stable"] = {true, 1, {}};
+        hub->readDetails("org.blender.Blender");
+        QTRY_COMPARE(debs->sizesAsked.loadRelaxed(), 1);
+        hub->readDetails("org.kde.krita");
+        QTRY_VERIFY_WITH_TIMEOUT(hub->details("org.kde.krita").value("known").toBool(), 2000);
+        debs->upgradeList = {{"base-files", "13.8", "13.9", 70000}};
+        hub->refreshUpdateList();
+        QTRY_COMPARE_WITH_TIMEOUT(hub->updateCount(), 1, 2000);
+    }
+    void closing_doesnt_wait_for_a_silent_maker()
+    {
+        hub->load();
+        debs->sizeSlow = true;
+        hub->readDetails("org.blender.Blender");
+        QTRY_COMPARE(debs->sizesAsked.loadRelaxed(), 1);
+        QElapsedTimer t;
+        t.start();
+        delete hub;
+        hub = nullptr;
+        QVERIFY2(t.elapsed() < 1500, qPrintable(QString::number(t.elapsed())));
+    }
+    // AnyDesk's starts with the PC (owner, 27 Dec): offered, said, and never what one click installs.
+    void a_makers_deb_with_something_to_know_first_isnt_recommended()
+    {
+        noticedSteam();
+        const QVariantMap s = hub->app("com.valvesoftware.Steam");
+        QCOMPARE(pkg(s, "deb").value("recommended").toBool(), false);
+        QCOMPARE(pkg(s, "flatpak").value("recommended").toBool(), false);
+        QCOMPARE(pkg(s, "deb").value("notice").toString(), QStringLiteral("It starts with the PC."));
+    }
+    void nor_is_it_what_one_click_installs()
+    {
+        noticedSteam();
+        QCOMPARE(hub->app("com.valvesoftware.Steam").value("preferredKind").toString(), QStringLiteral("flatpak"));
+    }
+private:
+    void noticedSteam()
+    {
+        QTemporaryDir dir;
+        QFile f(dir.filePath("v.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"apps": [{"app": "com.valvesoftware.Steam", "name": "Steam", "vendor": "Valve", "package": "steam-launcher", "url": "u",
+                   "suite": "s", "component": "m", "keyring": "k", "notice": "It starts with the PC."}]})");
+        f.close();
+        qputenv("RONINHUB_VENDOR_APPS", QFile::encodeName(f.fileName()));
+        const auto unset = qScopeGuard([] { qunsetenv("RONINHUB_VENDOR_APPS"); });
+        delete hub;
+        fp = new FakeFlatpak;
+        debs = new FakeDebs;
+        hub = new Hub(fp, debs, [](Catalog &c) { return c.load({FIXTURES "/catalog/search"}, {}); });
+        hub->load();
+    }
+private slots:
     // Steam: Valve's own .deb is the one RoninHub recommends and installs, and says whose it is.
     void steam_is_valves_own_deb_unless_the_flatpak_is_there()
     {

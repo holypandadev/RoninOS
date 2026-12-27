@@ -96,6 +96,16 @@ struct FakeDebs : IDebs {
     QStringList stagedNames;
     QStringList stagedPackages() const override { return stagedNames; }
     QHash<QString, QString> installed() const override { return installedList; }
+    QHash<QString, PackageSize> sizes;
+    mutable QAtomicInt sizesAsked;   // from worker threads
+    std::atomic<bool> sizeSlow{false};   // a server that doesn't answer: 5 s at most
+    PackageSize packageSize(const QString &pkg, const std::atomic<bool> &stop) const override
+    {
+        ++sizesAsked;
+        for (int i = 0; i < 250 && sizeSlow && !stop; ++i)
+            QThread::msleep(20);
+        return sizes.value(pkg);
+    }
     QHash<QString, QStringList> fileList;  // package -> the apt sources it added
     QHash<QString, QStringList> installedFromFiles() const override { return fileList; }
     QHash<QString, QStringList> addedList;
