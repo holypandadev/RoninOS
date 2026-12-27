@@ -18,6 +18,9 @@ static void onTerm(int)
 
 int main(int argc, char *argv[])
 {
+    // apt keeps what it checks a list's signature with, and what is installed, in here: /tmp is in memory, and full it
+    // made every list "not signed" and no app could be removed (27 Dec)
+    qputenv("TMPDIR", "/var/tmp");
     QCoreApplication app(argc, argv);
     auto bus = QDBusConnection::systemBus();
     if (!bus.isConnected()) {
