@@ -127,7 +127,17 @@ void DesktopSettings::applyLook(const QString &id)
             emit failed(QStringLiteral("Your desktop settings file can't be read, so it was left as it is."));
             return;
         }
-        QJsonValue settings = *file;
+        QJsonObject before = *file;
+        // The bar's style from before the frame, which Dux Shell puts back once the frame is gone: over the new
+        // look's. Only of a bar this look sets whole; any other keeps its own.
+        const QString kept = QStringLiteral("connectedFrameBarStyleBackups");
+        QJsonObject styles = before.value(kept).toObject();
+        for (auto it = l.keys.begin(); it != l.keys.end(); ++it)
+            if (it.key().startsWith(QLatin1String("barConfigs/")) && it.key().count(QLatin1Char('/')) == 1)
+                styles.remove(it.key().section(QLatin1Char('/'), 1, 1));
+        if (before.contains(kept))
+            before.insert(kept, styles);
+        QJsonValue settings = before;
         for (auto it = l.keys.begin(); it != l.keys.end(); ++it)
             settings = withJsonValue(settings, it.key().split(QLatin1Char('/')), it.value());
         for (const QString &plugin : pluginsInBar(*file, installedPluginIds(m_home)))   // they stay in the new bar
