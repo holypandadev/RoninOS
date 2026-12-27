@@ -1,0 +1,13 @@
+--- a/Common/SessionData.qml
++++ b/Common/SessionData.qml
+@@ -898,6 +898,10 @@
+             wallpaperPath = roninosKatanaFor(wallpaperPath, lightMode);
+         isLightMode = lightMode;
+         saveSettings();
++        // RoninOS: the title bars take light or dark from what was just saved. Hyprland reads its settings again by
++        // itself when the colours written there change: before this with a wallpaper's mode, never with that template off
++        if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE"))
++            Proc.runCommand("roninosTitleBars", ["hyprctl", "reload"], null);
+         Qt.callLater(() => {
+             isSwitchingMode = false;
+         });

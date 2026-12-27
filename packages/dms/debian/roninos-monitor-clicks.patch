@@ -1,0 +1,62 @@
+Description: a click in the System Monitor is not lost to its own list
+ The list sorts itself again with every sample. When that fell between pressing
+ and releasing a button, the row left from under the pointer, or was gone, and
+ the click was dropped: a right one did not open its menu, and a left one did
+ not open the row. The order now waits while a row is pressed, as it already
+ did with a menu or a row open. A right click held for longer than a tap opens
+ the menu there too.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/DCommon/Widgets/DListItem.qml
++++ b/DCommon/Widgets/DListItem.qml
+@@ -23,6 +23,9 @@
+     }
+ 
+     signal contextMenuRequested(real mouseX, real mouseY)
++    // RoninOS: a button or a finger is down on this row: a list that reorders by itself waits for it
++    readonly property bool held: pressed || menuTap.pressed
++    property alias menuPressLimit: menuTap.longPressThreshold
+     signal pointerMoved
+ 
+     Keys.forwardTo: keyForwardTargets
+@@ -79,6 +82,7 @@
+     }
+ 
+     TapHandler {
++        id: menuTap
+         acceptedButtons: Qt.RightButton
+         onTapped: eventPoint => root.contextMenuRequested(eventPoint.position.x, eventPoint.position.y)
+     }
+--- a/Modules/ProcessList/ProcessesView.qml
++++ b/Modules/ProcessList/ProcessesView.qml
+@@ -33,6 +33,8 @@
+     }
+     onActiveChanged: {
+         if (!active) {
++            // RoninOS: closed with a button down, its release may never come
++            heldRow = null;
+             openGroups = ({});
+             return;
+         }
+@@ -60,7 +62,10 @@
+     property bool keyboardNavigationActive: false
+     property int forceRefreshCount: 0
+ 
+-    readonly property bool holdOrder: (contextMenu?.visible ?? false) || (contextMenu?.confirmationOpen ?? false) || expandedPid.length > 0 || Object.keys(openGroups).length > 0
++    // RoninOS: the order waits while a row is pressed too: one that moved away or went before the release lost the click.
++    // A row that goes away leaves this null.
++    property Item heldRow: null
++    readonly property bool holdOrder: (heldRow?.held ?? false) || (contextMenu?.visible ?? false) || (contextMenu?.confirmationOpen ?? false) || expandedPid.length > 0 || Object.keys(openGroups).length > 0
+     // The order stays put for one more sample after a row or menu closes, so the list does not re-sort under the pointer.
+     readonly property bool pauseUpdates: holdOrder || resumeHold.running
+     readonly property bool shouldUpdate: !pauseUpdates || forceRefreshCount > 0
+@@ -626,6 +631,8 @@
+                         required property var modelData
+                         required property int index
+                         firstInGroup: index === 0
++                        onHeldChanged: if (held) root.heldRow = this
++                        menuPressLimit: 0 // a slow right click opens the menu too
+                         lastInGroup: index === processListView.count - 1
+                         width: processListView.width
+                         rowHeight: root.rowHeight

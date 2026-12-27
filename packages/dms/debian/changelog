@@ -11,15 +11,24 @@ dms (2.2.1+roninos4) trixie; urgency=medium
   * Esc and the arrow keys work in the desktop's menu, and in the menus of the
     System Monitor and the Notepad when the pointer is on their window. "Force
     quit" can be reached with the keyboard alone.
+  * Esc closes the menus of a notification, of the bar's buttons and of the
+    dock: only a click outside did.
   * With the Notepad on the left side, its menu no longer opens partly where
     clicks go to what is behind.
   * The System Monitor opened from the bar can be searched and moved through
     with the keyboard: only Esc worked.
+  * A click on a row of the System Monitor, with either button, is no longer
+    lost when the list sorts itself before the button is released.
   * An administrator's request that is waiting when the session locks is
     cancelled, and new ones are refused until it is unlocked: the finger that
     unlocks the PC cannot answer them.
+  * GTK 3 apps go light and dark with the desktop from the first day: in light
+    mode they stayed dark until "Apply GTK colors" was pressed in Settings.
+    Those already open change too.
+  * With light or dark left to the wallpaper, title bars change with the
+    desktop: they could stay in the mode before.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 11:50:42 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 27 Dec 2026 11:07:26 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 
