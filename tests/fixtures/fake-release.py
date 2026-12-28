@@ -2,15 +2,17 @@
 """One GitHub release and the gh that changes it, call by call, for tests/resign.bats.
 
   fake-release.py serve <port>     what PCs read: .../releases/latest/download/<name>
-  gh ...                           (this file under that name) the calls tools/publish-apt.sh --resign makes
+  gh ...                           (this file under that name) the calls the jobs of resign-apt.yml make
 
-FAKE: the folder it is kept in: assets.json, one file per asset under its number, and calls, a line per call GitHub gets.
-CUT=<n>:before|after|half: GitHub is gone from call n on. before: that call did nothing; after: it was done and its answer
+FAKE (or $STATE/now, in a job of tests/fixtures/run-workflow.py): the folder it is kept in: assets.json, one file per
+asset under its number, latest (the batch that is), and calls, a line per call GitHub gets. In a job, a call that writes
+needs its token to be allowed to. The issues are in $STATE/issues.
+<n>:before|after|half in the file cut: GitHub is gone from call n on. before: that call did nothing; after: it was done and its answer
 lost; half: a file it was taking stays there, empty and not whole ("starter", as GitHub's documentation says).
 As on GitHub: no two assets have one name, neither uploaded nor renamed, and only whole ones are served.
 """
 import fnmatch, http.server, json, os, subprocess, sys
-D = os.environ["FAKE"]
+D = os.environ.get("FAKE") or os.environ["STATE"] + "/now"
 API = "https://api.github.com/repos/o/r/releases/assets/"
 
 
@@ -31,11 +33,16 @@ def fail(why):
 
 
 def call(what, do=lambda how: None):
+    if not what.startswith("GET") and os.environ.get("CONTENTS", "write") != "write":
+        with open(f"{D}/refused", "a") as f:
+            f.write(f"{os.environ['JOB']}: {what}\n")
+        fail("HTTP 403: Resource not accessible by integration")
     with open(f"{D}/calls", "a+") as f:
         f.seek(0)
         n = len(f.readlines()) + 1
         f.write(what + "\n")
-    at, _, how = os.environ.get("CUT", "0:").partition(":")
+    cut = open(f"{D}/cut").read().strip() if os.path.exists(f"{D}/cut") else "0:"
+    at, _, how = cut.partition(":")
     if int(at) and n > int(at):
         fail("HTTP 502: Bad Gateway")
     if n != int(at):
@@ -82,7 +89,7 @@ def gh(args):
         return [args[k + 1] for k, x in enumerate(args) if x == o]
     if args[:2] == ["release", "view"]:
         call("GET release")
-        out = {"tagName": "batch-20261228-1", "assets": [dict(x, apiUrl=API + i) for i, x in load().items()]}
+        out = {"tagName": open(f"{D}/latest").read().strip(), "assets": [dict(x, apiUrl=API + i) for i, x in load().items()]}
         print(subprocess.run(["jq", "-r", opt("-q")[0]], input=json.dumps(out), capture_output=True, text=True, check=True).stdout, end="")
     elif args[:2] == ["release", "download"]:
         call("GET release")
@@ -104,6 +111,16 @@ def gh(args):
                 call(f"DELETE {os.path.basename(f)}", lambda how, f=f: delete(a[os.path.basename(f)]))
         for f in files:
             call(f"POST {os.path.basename(f)}", lambda how, f=f: post(f, how))
+    elif args[0] == "issue":
+        at = os.environ["STATE"] + "/issues"
+        with open(at + ".log", "a") as f:
+            f.write(" ".join(args[:2]) + "\n")
+        if args[1] == "list" and os.path.exists(at):
+            print(1)
+        elif args[1] in ("create", "edit"):
+            subprocess.run(["cp", opt("-F")[0], at], check=True)
+        elif args[1] == "close":
+            os.unlink(at)
     elif args[0] == "api":
         i, method = args[-1] if args[-1].startswith("repos/") else [x for x in args if x.startswith("repos/")][0], opt("-X")[0]
         i = i.rsplit("/", 1)[1]
