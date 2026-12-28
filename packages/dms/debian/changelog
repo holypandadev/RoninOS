@@ -40,6 +40,8 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     the other: with the Frame look it only closed the first.
   * Going from one panel of the bar to another keeps the keyboard in the new
     one: what was typed could go to the app behind.
+  * With a panel of the bar open, a click on the other screen closes it, and
+    one click on the dock closes it and opens what was clicked.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 14:02:32 -0400
 

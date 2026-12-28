@@ -1,0 +1,3 @@
+module qs.Services
+singleton CompositorService 1.0 CompositorService.qml
+singleton BarWidgetService 1.0 BarWidgetService.qml

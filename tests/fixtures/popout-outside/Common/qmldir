@@ -1,0 +1,11 @@
+module qs.Common
+singleton Timing 1.0 Timing.qml
+singleton Log 1.0 Log.qml
+singleton Theme 1.0 Theme.qml
+singleton SettingsData 1.0 SettingsData.qml
+singleton IdleSurfaces 1.0 IdleSurfaces.qml
+singleton ModalManager 1.0 ModalManager.qml
+singleton TrayMenuManager 1.0 TrayMenuManager.qml
+singleton IslandHostRegistry 1.0 IslandHostRegistry.qml
+singleton KeyboardFocus 1.0 KeyboardFocus.qml
+singleton PopoutManager 1.0 PopoutManager.qml

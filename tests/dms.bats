@@ -695,3 +695,34 @@ PY
   grep -A1 'function close()' "$s/Widgets/DPopoutHost.qml" | grep -q 'endHandOver(popoutHandle)'
   grep -A8 'function _finishClose()' "$s/Widgets/DPopoutHost.qml" | grep -q 'if (PopoutManager.handOvers\[_attachedScreenName\])'
 }
+
+# a click on the other screen left the panel of the bar open, and the first one on the dock only closed it (28 Dec)
+@test "a click outside a panel closes it on any screen, and one on the dock does its thing too" {
+  s="$x/usr/share/quickshell/dms"; f="$BATS_TEST_DIRNAME/fixtures/popout-outside"; t="$BATS_TEST_TMPDIR"
+  [ -x /usr/lib/qt6/bin/qmltestrunner ] || { apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools qml6-module-qttest >/dev/null; }
+  mkdir -p "$t/qs" "$t/t"
+  cp -r "$f/Common" "$f/Services" "$f/Widgets" "$t/qs/"
+  cp -r "$f/Quickshell" "$t/"
+  cp "$s/Common/PopoutManager.qml" "$s/Common/KeyboardFocus.qml" "$s/Common/WorkspaceModel.js" "$s/Common/PopoutBounds.js" "$t/qs/Common/"
+  for w in DFocusGrab KeyboardFocusState PopoutHandOver TransientSurfaceTracker DPopout DIdleSurface DPopoutSurface DockHole PanelDismisser; do
+    cp "$s/Widgets/$w.qml" "$t/qs/Widgets/"
+  done
+  # attached properties, which a stand-in written in QML cannot have
+  sed -i '/WlrLayershell\.\|BackgroundEffect\./d' "$t/qs/Widgets/DIdleSurface.qml" "$t/qs/Widgets/DPopoutSurface.qml"
+  cp "$f"/*.qml "$t/t/"
+  run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$t" -input "$t/t/tst_popout_outside.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # twenty-three cases, with the runner's start and end
+  [[ "$output" == *'Totals: 25 passed, 0 failed, 0 skipped'* ]]
+  [[ "$output" != *QWARN* ]]
+  # the test plays the host, the bars and the docks: these lines are what ties the real ones to it
+  grep -q 'readonly property bool sparesDock: shouldBeVisible && backgroundInteractive && !dragPassthrough && !overlayContent' "$s/Widgets/DPopoutHost.qml"
+  grep -q 'readonly property Item contentMaskItem: contentMaskRect' "$s/Widgets/DPopoutHost.qml"
+  grep -q 'KeyboardFocus.registerDock(dock)' "$s/Modules/Dock/DockBody.qml"
+  grep -q 'readonly property rect clickBounds: reveal && hasApps && visible && (usesOverlayLayer || !fullscreenOnScreen) ? surfaceBounds : ' "$s/Modules/Dock/DockBody.qml"
+  grep -A1 'PanelDismisser {' "$s/Modules/Dock/DockBody.qml" | grep -q 'anchors.fill: dockBackground'
+  for w in Dock/Dock DBar/DBarWindow Frame/FrameWindow DIsland/IslandFreeHostWindow; do
+    grep -A1 'PanelDismisser {' "$s/Modules/$w.qml" | grep -q 'screenName: '
+  done
+}

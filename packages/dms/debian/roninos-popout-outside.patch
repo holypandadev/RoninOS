@@ -1,0 +1,387 @@
+Description: A click outside a panel of the bar closes it wherever it lands, and a click on the dock does its thing too
+ On the other screen the panel stayed open: Hyprland ends the keyboard grab for a click there, and nobody listened. It ends
+ it too when another grab takes its place or a window comes up, so the panel closes only if no other grab of the shell is
+ there and the screen in use is not the panel's. The bars and docks of the other screen are let in by the grab: they close
+ the panel themselves. On the dock the first click only closed the panel, whose window took it: now the dock, where it can
+ be seen, is left out of what that window takes.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Common/KeyboardFocus.qml
++++ b/Common/KeyboardFocus.qml
+@@ -63,4 +63,31 @@
+     function unregisterGrabPeerWindow(window) {
+         grabPeerWindows = grabPeerWindows.filter(w => w !== window);
+     }
++
++    // RoninOS: the docks. Only the grab of a panel admits their windows: a click on the dock still closes the other sheets.
++    property list<var> docks: []
++    readonly property var dockWindows: Array.from(docks, dock => dock.hostWindow).filter((window, i, all) => window && all.indexOf(window) === i && barWindows.indexOf(window) === -1)
++
++    function registerDock(dock) {
++        if (dock && docks.indexOf(dock) === -1)
++            docks = docks.concat([dock]);
++    }
++
++    function unregisterDock(dock) {
++        docks = docks.filter(d => d !== dock);
++    }
++
++    // RoninOS: Hyprland drops a grab for a click outside it, but also when another grab of ours takes its place
++    property var _activeGrabs: []
++    signal grabLost
++
++    function noteGrab(grab, active) {
++        _activeGrabs = _activeGrabs.filter(g => g !== grab).concat(active ? [grab] : []);
++    }
++
++    function noteGrabCleared(grab) {
++        noteGrab(grab, false);
++        if (_activeGrabs.length === 0)
++            grabLost();
++    }
+ }
+--- a/Common/PopoutManager.qml
++++ b/Common/PopoutManager.qml
+@@ -205,6 +205,15 @@
+         // Keep map entries until each popout's close animation finishes (hidePopout).
+     }
+ 
++    // RoninOS: the panels of the other screens; of all of them with no name. One waiting for an answer (a password) stays
++    function closePopoutsElsewhere(screenName) {
++        for (const name in currentPopoutsByScreen) {
++            const popout = currentPopoutsByScreen[name];
++            if (name !== screenName && popout && !_isStale(popout) && popout.shouldBeVisible && popout.backgroundInteractive !== false)
++                _closePopout(popout);
++        }
++    }
++
+     function dismissAllForScreen(screenName) {
+         if (!screenName)
+             return;
+--- a/Modules/DBar/DBarWindow.qml
++++ b/Modules/DBar/DBarWindow.qml
+@@ -165,6 +165,10 @@
+         }
+     }
+ 
++    PanelDismisser {
++        screenName: barWindow.screen?.name ?? ""
++    }
++
+     DBarBody {
+         id: body
+         anchors.fill: parent
+--- a/Modules/DIsland/IslandFreeHostWindow.qml
++++ b/Modules/DIsland/IslandFreeHostWindow.qml
+@@ -5,6 +5,7 @@
+ import Quickshell.Wayland
+ import qs.Common
+ import qs.Services
++import qs.Widgets
+ 
+ PanelWindow {
+     id: root
+@@ -177,6 +178,10 @@
+ 
+         item: body.inputSuspended ? null : hitTarget
+     }
++    PanelDismisser {
++        screenName: root.screen?.name ?? ""
++    }
++
+     Item {
+         id: hitTarget
+ 
+--- a/Modules/Dock/DockBody.qml
++++ b/Modules/Dock/DockBody.qml
+@@ -269,6 +269,9 @@
+ 
+     readonly property rect surfaceBounds: Qt.rect(_dockWindowOriginX() + dockBackground.x + dockContainer.x + dockMouseArea.x + dockCore.x + dockSlide.x, _dockWindowOriginY() + dockBackground.y + dockContainer.y + dockMouseArea.y + dockCore.y + dockSlide.y, dockBackground.width, dockBackground.height)
+ 
++    // RoninOS: where a click is the dock's with a panel open: the dock as seen, nothing while hidden or under a fullscreen window
++    readonly property rect clickBounds: reveal && hasApps && visible && (usesOverlayLayer || !fullscreenOnScreen) ? surfaceBounds : Qt.rect(0, 0, 0, 0)
++
+     function _syncDockChromeState() {
+         const currentDockId = dock.config?.id ?? "";
+         if (dockLease.dockId !== currentDockId) {
+@@ -439,8 +442,12 @@
+         }
+     }
+ 
+-    Component.onCompleted: dockChromeSync.schedule()
++    Component.onCompleted: {
++        KeyboardFocus.registerDock(dock);
++        dockChromeSync.schedule();
++    }
+     Component.onDestruction: {
++        KeyboardFocus.unregisterDock(dock);
+         dockChromeSync.cancel();
+         dockLease.release();
+     }
+@@ -845,6 +852,10 @@
+                     onHeightChanged: dockChromeSync.schedule()
+                 }
+ 
++                PanelDismisser {
++                    anchors.fill: dockBackground
++                }
++
+                 Rectangle {
+                     readonly property real borderThickness: Math.max(1, dock.borderThickness)
+                     x: dockBackground.x - borderThickness
+--- a/Modules/Dock/Dock.qml
++++ b/Modules/Dock/Dock.qml
+@@ -109,6 +109,10 @@
+             item: body.inputMaskItem
+         }
+ 
++        PanelDismisser {
++            screenName: dock.identity[0]
++        }
++
+         DockBody {
+             id: body
+             anchors.fill: parent
+--- a/Modules/Frame/FrameWindow.qml
++++ b/Modules/Frame/FrameWindow.qml
+@@ -6,6 +6,7 @@
+ import qs.Common
+ import qs.Modules.DIsland
+ import qs.Services
++import qs.Widgets
+ import "../../Common/ConnectorGeometry.js" as ConnectorGeometry
+ import "../../Common/ConnectedSurfaceGeometry.js" as SurfaceGeometry
+ 
+@@ -1185,6 +1186,10 @@
+         win._teardownBlur();
+     }
+ 
++    PanelDismisser {
++        screenName: win._screenName
++    }
++
+     FrameBorder {
+         anchors.fill: parent
+         visible: win._frameActive && !win._connectedActive
+--- a/Widgets/DFocusGrab.qml
++++ b/Widgets/DFocusGrab.qml
+@@ -38,6 +38,7 @@
+     // stayed out, and a click on another of its buttons only closed the open panel. So it does not read "active" itself.
+     windows: _granted ? _keyboardWindows.concat(peerWindows) : _keyboardWindows
+     onActiveChanged: {
++        KeyboardFocus.noteGrab(root, active);
+         if (!active)
+             _granted = false;
+         else
+@@ -56,6 +57,7 @@
+         _restoreToplevel = null;
+     }
+     Component.onCompleted: _sync()
++    Component.onDestruction: KeyboardFocus.noteGrab(root, false)
+ 
+     function _release() {
+         _held = false;
+@@ -93,5 +95,8 @@
+         active = true;
+     }
+ 
+-    onCleared: _compositorCleared = true
++    onCleared: {
++        _compositorCleared = true;
++        KeyboardFocus.noteGrabCleared(root);
++    }
+ }
+--- a/Widgets/DIdleSurface.qml
++++ b/Widgets/DIdleSurface.qml
+@@ -11,6 +11,7 @@
+     property bool active: false
+     property bool renders: true
+     property Item maskItem: null
++    property list<Region> maskRegions
+     property rect requestedBounds: Qt.rect(0, 0, 0, 0)
+     property rect _envelope: Qt.rect(0, 0, 0, 0)
+     readonly property rect renderBounds: active && boundsSupported ? _envelope : Qt.rect(0, 0, 0, 0)
+@@ -56,6 +57,7 @@
+ 
+     mask: Region {
+         item: root.active ? root.maskItem : null
++        regions: root.maskRegions
+     }
+ 
+     function _boundsFrom(base) {
+--- /dev/null
++++ b/Widgets/DockHole.qml
+@@ -0,0 +1,19 @@
++import QtQuick
++import Quickshell
++import qs.Common
++
++// RoninOS: the dock, cut out of what takes the clicks outside a panel, so that one click closes the panel and reaches the icon
++Region {
++    id: root
++
++    property int index: 0
++    property string screenName: ""
++    property bool open: false
++    readonly property var bounds: open ? (KeyboardFocus.docks.filter(dock => dock.screen?.name === screenName)[index]?.clickBounds ?? null) : null
++
++    intersection: Intersection.Subtract
++    x: bounds?.x ?? 0
++    y: bounds?.y ?? 0
++    width: bounds?.width ?? 0
++    height: bounds?.height ?? 0
++}
+--- a/Widgets/DPopoutHost.qml
++++ b/Widgets/DPopoutHost.qml
+@@ -34,6 +34,9 @@
+             _publishConnectedChromeState(false);
+     }
+     readonly property Item maskItem: dragPassthrough ? null : ((shouldBeVisible && backgroundInteractive) ? backgroundDismissalMask : contentMaskRect)
++    // RoninOS: while the panel takes the clicks outside it, all but the dock's; what the panel itself covers is still its own
++    readonly property bool sparesDock: shouldBeVisible && backgroundInteractive && !dragPassthrough && !overlayContent
++    readonly property Item contentMaskItem: contentMaskRect
+     KeyboardFocusState {
+         id: keyboardFocusState
+         active: !root.dragPassthrough && root.shouldBeVisible && (root._keyboardReady || !root.connected)
+--- a/Widgets/DPopout.qml
++++ b/Widgets/DPopout.qml
+@@ -91,12 +91,33 @@
+             const surfaces = (root.contentWindow?.dismissWindows ?? []).concat(root.transientSurfaceTracker?.focusWindows ?? []);
+             if (!(impl.item?.contentActive ?? false) && !root.transientSurfaceTracker?.active)
+                 return surfaces;
+-            return surfaces.concat(KeyboardFocus.barWindows, KeyboardFocus.grabPeerWindows);
++            return surfaces.concat(KeyboardFocus.barWindows, KeyboardFocus.grabPeerWindows, KeyboardFocus.dockWindows);
+         }
+         wanted: KeyboardFocus.wantsGrab(root.shouldBeVisible && !root.dragPassthrough, root.customKeyboardFocus)
+         handingOver: !!PopoutManager.handOvers[root.screen?.name ?? ""]
+     }
+ 
++    // RoninOS: a click on the other screen reaches no window of the panel; all that comes of it is that Hyprland drops the
++    // grab. On the panel's own screen that is never a click outside, which the panel's window takes.
++    Connections {
++        target: KeyboardFocus
++        enabled: focusGrab.wanted
++        function onGrabLost() {
++            _lostGrabCheck.restart();
++        }
++    }
++
++    // The focused screen comes by another socket, and may come after
++    Timer {
++        id: _lostGrabCheck
++        interval: Timing.slowTick
++        onTriggered: {
++            const focused = CompositorService.getFocusedScreenName();
++            if (focusGrab.wanted && !focusGrab.handingOver && root.backgroundInteractive && focused && root.screen && focused !== root.screen.name)
++                root.backgroundClicked();
++        }
++    }
++
+     Loader {
+         id: _fallbackContentLoader
+         active: false
+--- a/Widgets/DPopoutSurface.qml
++++ b/Widgets/DPopoutSurface.qml
+@@ -35,6 +35,33 @@
+     kind: "popout"
+     active: hostCount > 0
+     maskItem: activeHost?.maskItem ?? null
++    // RoninOS: a screen holds at most one dock per edge
++    readonly property bool sparesDock: !bounded && (activeHost?.sparesDock ?? false)
++    maskRegions: [
++        DockHole {
++            index: 0
++            screenName: root.screen?.name ?? ""
++            open: root.sparesDock
++        },
++        DockHole {
++            index: 1
++            screenName: root.screen?.name ?? ""
++            open: root.sparesDock
++        },
++        DockHole {
++            index: 2
++            screenName: root.screen?.name ?? ""
++            open: root.sparesDock
++        },
++        DockHole {
++            index: 3
++            screenName: root.screen?.name ?? ""
++            open: root.sparesDock
++        },
++        Region {
++            item: root.sparesDock ? root.activeHost.contentMaskItem : null
++        }
++    ]
+ 
+     WlrLayershell.namespace: "dms:popout"
+     WlrLayershell.layer: activeHost?.effectivePopoutLayer ?? WlrLayer.Top
+@@ -63,6 +90,26 @@
+                 y: root.activeHost?.maskY ?? 0
+                 width: dismissal.active ? (root.activeHost?.maskWidth ?? 0) : 0
+                 height: dismissal.active ? (root.activeHost?.maskHeight ?? 0) : 0
++                DockHole {
++                    index: 0
++                    screenName: root.screen?.name ?? ""
++                    open: dismissal.active && root.activeHost.sparesDock
++                }
++                DockHole {
++                    index: 1
++                    screenName: root.screen?.name ?? ""
++                    open: dismissal.active && root.activeHost.sparesDock
++                }
++                DockHole {
++                    index: 2
++                    screenName: root.screen?.name ?? ""
++                    open: dismissal.active && root.activeHost.sparesDock
++                }
++                DockHole {
++                    index: 3
++                    screenName: root.screen?.name ?? ""
++                    open: dismissal.active && root.activeHost.sparesDock
++                }
+                 Region {
+                     x: root.renderBounds.x
+                     y: root.renderBounds.y
+--- /dev/null
++++ b/Widgets/PanelDismisser.qml
+@@ -0,0 +1,38 @@
++import QtQuick
++import qs.Common
++
++// RoninOS: a click on a window the grab of a panel admits (bars, docks) does not end the grab, so it closes the panel from here.
++// It only watches: what was clicked does its own thing first, and if that was opening a panel there is nothing left to close.
++// On top of the rest, for a press that something above takes is not told to what is below.
++Item {
++    id: root
++
++    // The screen whose own panel is left alone, for the bar has its rules for that one; none for the dock
++    property string screenName: ""
++    property bool _panelAsked: false
++
++    anchors.fill: parent
++    z: 1000
++
++    function _settle() {
++        if (!_panelAsked)
++            PopoutManager.closePopoutsElsewhere(screenName);
++    }
++
++    PointHandler {
++        acceptedButtons: Qt.AllButtons
++        onActiveChanged: {
++            if (active)
++                root._panelAsked = false;
++            else
++                Qt.callLater(root._settle);
++        }
++    }
++
++    Connections {
++        target: PopoutManager
++        function onPopoutOpening() {
++            root._panelAsked = true;
++        }
++    }
++}
