@@ -34,6 +34,8 @@ roninos-session (0.1.23) trixie; urgency=medium
     while they are open: they stayed with the colours they started with.
   * The menus of X11 apps open where the mouse is, as tall as the app made
     them: they opened in the middle of the screen, and a tall one was shrunk.
+  * A window taller or wider than the free area when it comes back from
+    maximized is made to fit: Edge's bottom was left under the screen's edge.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 23:20:00 -0400
 
