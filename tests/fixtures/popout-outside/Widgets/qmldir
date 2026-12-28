@@ -1,0 +1,4 @@
+module qs.Widgets
+DPopout 1.0 DPopout.qml
+DFocusGrab 1.0 DFocusGrab.qml
+DPopoutSurface 1.0 DPopoutSurface.qml

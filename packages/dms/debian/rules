@@ -162,6 +162,8 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-grab.patch
 	# From one panel of the bar to another, the keyboard stays with the panels (on top of the one above).
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-handover.patch
+	# A click on the other screen closes the panel, and one on the dock also reaches the icon (on top of the two above).
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-outside.patch
 	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
 	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
 	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'

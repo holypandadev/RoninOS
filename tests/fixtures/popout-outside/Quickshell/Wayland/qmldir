@@ -1,0 +1,4 @@
+module Quickshell.Wayland
+Toplevel 1.0 Toplevel.qml
+singleton ToplevelManager 1.0 ToplevelManager.qml
+WlrKeyboardFocus 1.0 WlrKeyboardFocus.qml
