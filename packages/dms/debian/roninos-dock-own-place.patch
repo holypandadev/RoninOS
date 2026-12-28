@@ -1,0 +1,73 @@
+--- a/Modules/SurfaceWidgets/ApplicationStrip.qml
++++ b/Modules/SurfaceWidgets/ApplicationStrip.qml
+@@ -35,14 +35,17 @@
+         if (!mixedStrip)
+             return;
+         const source = items[draggedIndex]?.folderDropItem;
++        const slot = mixedStrip.appSlot(draggedIndex);
+         const openFolderId = source?.type === "app" ? contextMenu?.updateFolderDrop(item, x, y) : "";
+         let candidate = -1;
+         if (openFolderId) {
+             folderDwell.stop();
+-            folderCandidate = -1;
+             folderDropIndex = items.findIndex(entry => entry.folderDropItem?.id === openFolderId);
++            // RoninOS: the open folder is a candidate too, or it stayed chosen after leaving it
++            folderCandidate = folderDropIndex;
+         } else {
+-            if (source?.type === "app") {
++            // RoninOS: not over its own place, where the neighbour that gave way may still be drawn
++            if (source?.type === "app" && !mixedStrip.overSlot(item, x, y, slot)) {
+                 const center = mixedStrip.centerDropIndex(item, x, y, entry => {
+                     const action = AppFolders.dropAction(source, entry.appData?.folderDropItem);
+                     return action === "add" || action === "create";
+@@ -61,8 +64,8 @@
+         }
+         // Over a pin's center the order holds still, so the pin stays under the pointer.
+         if (folderDropIndex < 0 && candidate < 0)
+-            mixedDropIndex = mixedStrip.dropIndex(item, x, y, entry => DockConfig.isPinnedApp(entry.appData ?? {}));
+-        mixedStrip.draggingIndex = mixedStrip.appSlot(draggedIndex);
++            mixedDropIndex = mixedStrip.dropIndex(item, x, y, slot, entry => DockConfig.isPinnedApp(entry.appData ?? {}));
++        mixedStrip.draggingIndex = slot;
+         mixedStrip.targetIndex = mixedDropIndex;
+     }
+     function finishDrag(from, to) {
+--- a/Modules/SurfaceWidgets/SurfaceStrip.qml
++++ b/Modules/SurfaceWidgets/SurfaceStrip.qml
+@@ -257,19 +257,31 @@
+         return vertical ? point.y : (I18n.isRtl ? scroll.contentWidth - point.x : point.x);
+     }
+ 
+-    function dropIndex(item, x, y, accepts) {
++    // RoninOS: is the pointer where the dragged item started?
++    function overSlot(item, x, y, slot) {
++        if (!participating[slot] || !contains(item.mapToItem(root, x, y)))
++            return false;
++        const position = contentPosition(item, x, y);
++        return position >= positionAt(slot) && position < positionAt(slot) + allocatedSizes[slot];
++    }
++
++    // RoninOS: a neighbour gives way when its own center is passed, on both sides. Forwards it was the center of the
++    // dragged item: put back where it was, it changed places with the next one.
++    function dropIndex(item, x, y, source, accepts) {
+         if (!contains(item.mapToItem(root, x, y)))
+             return -1;
+         const position = contentPosition(item, x, y);
+-        let last = -1;
++        let target = source;
+         for (let i = 0; i < model.length; i++) {
+-            if (!participating[i] || !accepts(model[i]))
++            if (i === source || !participating[i] || !accepts(model[i]))
+                 continue;
+-            if (position < positionAt(i) + allocatedSizes[i] / 2)
++            const center = positionAt(i) + allocatedSizes[i] / 2;
++            if (i < source && position < center)
+                 return i;
+-            last = i;
++            if (i > source && position >= center)
++                target = i;
+         }
+-        return last;
++        return target;
+     }
+ 
+     function centerDropIndex(item, x, y, accepts) {

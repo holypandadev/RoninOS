@@ -1,0 +1,33 @@
+Description: With a panel of the bar open, one click on another button of the bar opens the other
+ With the Frame look it only closed the open one: the bar was not among the windows the keyboard grab admits, and Hyprland spent the
+ click on closing it. The list of those windows read "active", which changes while the list is being set.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Widgets/DFocusGrab.qml
++++ b/Widgets/DFocusGrab.qml
+@@ -15,6 +15,7 @@
+     readonly property list<var> _keyboardWindows: keyboardWindow ? [keyboardWindow] : []
+     property bool _held: false
+     property bool _compositorCleared: false
++    property bool _granted: false
+     property var _restoreToplevel: null
+     property string _restoreWorkspace: ""
+     readonly property Toplevel liveToplevel: ToplevelManager.activeToplevel
+@@ -31,7 +32,15 @@
+     }
+ 
+     // Hyprland may hand the keyboard to any surface in a grab's first commit, so that commit holds only the keyboard window.
+-    windows: active ? _keyboardWindows.concat(peerWindows) : _keyboardWindows
++    // RoninOS: the grab activates while Qt is still working out this list, which then stopped following peerWindows: the bar
++    // stayed out, and a click on another of its buttons only closed the open panel. So it does not read "active" itself.
++    windows: _granted ? _keyboardWindows.concat(peerWindows) : _keyboardWindows
++    onActiveChanged: {
++        if (!active)
++            _granted = false;
++        else
++            Qt.callLater(() => root._granted = root.active);
++    }
+ 
+     onWantedChanged: _sync()
+     // Don't restore a window the user already left while the grab was held

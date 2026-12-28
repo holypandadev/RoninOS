@@ -1,0 +1,193 @@
+Description: Going from one panel of the bar to another keeps the keyboard in the new one
+ All the panels of a screen share one window. The one that closes stops wanting the keyboard before the one that opens
+ wants it, so for a moment the window asked for none: Hyprland then gave the keyboard to the app behind, dropped the new
+ panel's grab, and what was typed went to the app. Now the window keeps the keyboard until the new panel is there.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Common/PopoutManager.qml
++++ b/Common/PopoutManager.qml
+@@ -14,6 +14,9 @@
+     // Set by the screenshot IPC handshake (dms screenshot region select); cleared by end() or any popout/modal open.
+     property bool screenshotActive: false
+ 
++    // RoninOS: by screen, the panel about to take the keyboard over from the one it closes; see PopoutHandOver
++    property var handOvers: ({})
++
+     signal popoutOpening
+     signal popoutChanged
+     signal popoutToggledClosed(string screenName)
+@@ -21,6 +24,30 @@
+     property real hoverCursorGlobalX: 0
+     property real hoverCursorGlobalY: 0
+ 
++    // For a panel that never opens
++    readonly property Timer _handOverLimit: Timer {
++        interval: Timing.settleSlow
++        onTriggered: root.handOvers = {}
++    }
++
++    function _beginHandOver(from, to, screenName) {
++        if (!from.shouldBeVisible && !handOvers[screenName])
++            return;
++        handOvers = Object.assign({}, handOvers, {
++            [screenName]: to
++        });
++        _handOverLimit.restart();
++    }
++
++    function endHandOver(popout) {
++        const name = Object.keys(handOvers).find(name => handOvers[name] === popout);
++        if (name === undefined)
++            return;
++        const rest = Object.assign({}, handOvers);
++        delete rest[name];
++        handOvers = rest;
++    }
++
+     function updateHoverCursor(gx, gy) {
+         hoverCursorGlobalX = gx;
+         hoverCursorGlobalY = gy;
+@@ -146,6 +173,8 @@
+                 currentPopoutsByScreen[otherScreenName] = null;
+                 continue;
+             }
++            if (otherScreenName === screenName)
++                _beginHandOver(otherPopout, popout, screenName);
+             _closePopout(otherPopout);
+         }
+ 
+@@ -155,6 +184,7 @@
+     }
+ 
+     function hidePopout(popout) {
++        endHandOver(popout);
+         if (!popout || !popout.screen)
+             return;
+         const screenName = popout.screen.name;
+@@ -286,6 +316,7 @@
+             } else {
+                 if (hoverRequest && typeof currentPopout.beginSupersededClose === "function")
+                     currentPopout.beginSupersededClose();
++                _beginHandOver(currentPopout, popout, screenName);
+                 _closePopout(currentPopout);
+             }
+         }
+--- a/Widgets/DFocusGrab.qml
++++ b/Widgets/DFocusGrab.qml
+@@ -10,6 +10,8 @@
+     id: root
+ 
+     property bool wanted: false
++    // RoninOS: another panel is taking over; until it has the keyboard, letting go of the grab would give it to the app
++    property bool handingOver: false
+     property var keyboardWindow: null
+     property list<var> peerWindows: []
+     readonly property list<var> _keyboardWindows: keyboardWindow ? [keyboardWindow] : []
+@@ -43,6 +45,10 @@
+     }
+ 
+     onWantedChanged: _sync()
++    onHandingOverChanged: {
++        if (!wanted)
++            _sync();
++    }
+     // Don't restore a window the user already left while the grab was held
+     onLiveToplevelChanged: {
+         if (!_held || !wanted || !liveToplevel || liveToplevel === _restoreToplevel)
+@@ -74,7 +80,7 @@
+ 
+     function _sync() {
+         if (!wanted) {
+-            if (_held)
++            if (_held && !handingOver)
+                 _releaseTimer.restart();
+             return;
+         }
+--- a/Widgets/DPopout.qml
++++ b/Widgets/DPopout.qml
+@@ -94,6 +94,7 @@
+             return surfaces.concat(KeyboardFocus.barWindows, KeyboardFocus.grabPeerWindows);
+         }
+         wanted: KeyboardFocus.wantsGrab(root.shouldBeVisible && !root.dragPassthrough, root.customKeyboardFocus)
++        handingOver: !!PopoutManager.handOvers[root.screen?.name ?? ""]
+     }
+ 
+     Loader {
+--- a/Widgets/DPopoutHost.qml
++++ b/Widgets/DPopoutHost.qml
+@@ -41,6 +41,7 @@
+         windowItem: root.surface?.contentItem ?? null
+     }
+     readonly property int surfaceKeyboardFocus: keyboardFocusState.focus
++    readonly property bool keyboardSettled: shouldBeVisible && (_keyboardReady || !connected)
+     readonly property var blurRegion: dragPassthrough ? null : (chromeLoader.item?.blur?.effectiveRegion ?? null)
+     // The frame blurs what it owns from below; this window's own blur does not show above the frame.
+     readonly property bool frameBlursSide: frameOwnsConnectedChrome && !joinsBar
+@@ -627,6 +628,7 @@
+     }
+ 
+     function close() {
++        PopoutManager.endHandOver(popoutHandle);
+         barRoomWait.stop();
+         showSurfaceAction.cancel();
+         if (!root.attached || _presentPending) {
+@@ -654,6 +656,11 @@
+     function _finishClose() {
+         if (shouldBeVisible || !isClosing)
+             return;
++        // Without a panel in it the window goes away, and the keyboard with it
++        if (PopoutManager.handOvers[_attachedScreenName]) {
++            closeTimer.restart();
++            return;
++        }
+         closeTimer.stop();
+         root._detach();
+         morph.snapTo(0);
+--- a/Widgets/DPopoutSurface.qml
++++ b/Widgets/DPopoutSurface.qml
+@@ -38,9 +38,15 @@
+ 
+     WlrLayershell.namespace: "dms:popout"
+     WlrLayershell.layer: activeHost?.effectivePopoutLayer ?? WlrLayer.Top
+-    WlrLayershell.keyboardFocus: activeHost?.surfaceKeyboardFocus ?? WlrKeyboardFocus.None
++    WlrLayershell.keyboardFocus: handOver.focus
+     BackgroundEffect.blurRegion: activeHost?.blurRegion ?? null
+ 
++    PopoutHandOver {
++        id: handOver
++        activeHost: root.activeHost
++        screenName: root.screen?.name ?? ""
++    }
++
+     Loader {
+         id: dismissalLoader
+         active: root.boundsSupported
+--- /dev/null
++++ b/Widgets/PopoutHandOver.qml
+@@ -0,0 +1,25 @@
++import QtQuick
++import Quickshell.Wayland
++import qs.Common
++
++// RoninOS: what the window shared by the panels of a screen asks of the keyboard. While one panel takes over from another,
++// neither wants it for a moment; asking for none then gives the keyboard to the app, and the new panel never gets it.
++QtObject {
++    id: root
++
++    property var activeHost: null
++    property string screenName: ""
++    readonly property var incoming: PopoutManager.handOvers[screenName] ?? null
++    readonly property bool handingOver: incoming !== null
++    readonly property bool arrived: handingOver && activeHost?.popoutHandle === incoming && activeHost.keyboardSettled
++    readonly property int requested: activeHost?.surfaceKeyboardFocus ?? WlrKeyboardFocus.None
++    readonly property int focus: handingOver && activeHost && requested === WlrKeyboardFocus.None ? _held : requested
++    property int _held: WlrKeyboardFocus.None
++
++    onHandingOverChanged: _held = handingOver ? requested : WlrKeyboardFocus.None
++    // From here on the new panel decides, also when it wants no keyboard. Its own focus may still be settling in this turn.
++    onArrivedChanged: {
++        if (arrived)
++            Qt.callLater(PopoutManager.endHandOver, incoming);
++    }
++}
