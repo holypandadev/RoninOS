@@ -1,0 +1,77 @@
+Description: Esc closes a folder of the dock
+ While a menu or a folder of the dock was open the dock asked for the keyboard itself. With the pointer on it,
+ where the click that opened the folder left it, Hyprland gave it the keyboard and Esc reached nobody. The dock
+ no longer asks for it while one of them is open.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Modules/DBar/Widgets/AppsDock.qml
++++ b/Modules/DBar/Widgets/AppsDock.qml
+@@ -63,7 +63,8 @@
+     function focusFirst() {
+         stripItem?.focusFirst();
+     }
+-    readonly property bool interactionActive: appMenu.visible || trashMenu.visible || (stripItem?.requestDockShow ?? false) || (stripItem?.draggedIndex ?? -1) >= 0
++    readonly property bool menuOpen: appMenu.visible || trashMenu.visible
++    readonly property bool interactionActive: menuOpen || (stripItem?.requestDockShow ?? false) || (stripItem?.draggedIndex ?? -1) >= 0
+     readonly property var hoveredButton: stripItem?.hoveredButton ?? null
+     enableBackgroundHover: false
+     enableCursor: false
+--- a/Modules/Dock/Dock.qml
++++ b/Modules/Dock/Dock.qml
+@@ -64,7 +64,7 @@
+         onMapHeldByFullscreenChanged: if (!mapHeldByFullscreen)
+             fullscreenMapReleased = true
+         visible: !mapHeldByFullscreen && !!resolvedConfig && (resolvedConfig.enabled || (resolvedConfig.openOnOverview && CompositorService.supportsNativeOverview))
+-        WlrLayershell.keyboardFocus: PopoutManager.screenshotActive ? WlrKeyboardFocus.None : body.editMode ? WlrKeyboardFocus.Exclusive : body.interactionActive ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
++        WlrLayershell.keyboardFocus: PopoutManager.screenshotActive ? WlrKeyboardFocus.None : body.editMode ? WlrKeyboardFocus.Exclusive : body.wantsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+ 
+         implicitWidth: body.surfaceImplicitWidth
+         implicitHeight: body.surfaceImplicitHeight
+--- a/Modules/Dock/DockBody.qml
++++ b/Modules/Dock/DockBody.qml
+@@ -79,6 +79,8 @@
+     property var controlCenterButtonRef: null
+     property var systemUpdateButtonRef: null
+     readonly property bool interactionActive: editMode || expansionOwner !== null || widgetStrip.interactionActive || (appProvider.item?.interactionActive ?? false)
++    // RoninOS: an open menu or folder has the keyboard. With the pointer on the dock, the dock took it back and Esc reached nobody.
++    readonly property bool wantsKeyboard: interactionActive && !(appProvider.item?.menuOpen ?? false)
+ 
+     function revealWidgetItem(item) {
+         revealSticky = true;
+--- a/Modules/Frame/FrameDockHost.qml
++++ b/Modules/Frame/FrameDockHost.qml
+@@ -20,6 +20,7 @@
+         return SettingsData.dockConfigsForScreen(targetScreen).filter(config => CompositorService.frameHostsDockForConfig(host.targetScreen, config));
+     }
+     readonly property bool interactionActive: dockRepeater.anyInteraction
++    readonly property bool wantsKeyboard: dockRepeater.anyKeyboard
+     readonly property bool editActive: dockRepeater.anyEdit
+     readonly property var dockBodyItems: dockRepeater.bodies
+     readonly property var dockMaskItems: dockRepeater.masks
+@@ -43,6 +44,14 @@
+             revision;
+             for (let i = 0; i < count; i++) {
+                 if (itemAt(i)?.body?.interactionActive)
++                    return true;
++            }
++            return false;
++        }
++        readonly property bool anyKeyboard: {
++            revision;
++            for (let i = 0; i < count; i++) {
++                if (itemAt(i)?.body?.wantsKeyboard)
+                     return true;
+             }
+             return false;
+--- a/Modules/Frame/FrameWindow.qml
++++ b/Modules/Frame/FrameWindow.qml
+@@ -38,7 +38,7 @@
+     // Top→Overlay→Top round trip re-stacks the frame above its own popout windows, painting their blur in front.
+     readonly property int dBarLayer: win._usesOverlayLayer || win._dockEditActive ? WlrLayer.Overlay : WlrLayer.Top
+     WlrLayershell.layer: win.dBarLayer
+-    WlrLayershell.keyboardFocus: win._dockEditActive ? WlrKeyboardFocus.Exclusive : islandChrome.keyboardFocusPolicy !== WlrKeyboardFocus.None ? islandChrome.keyboardFocusPolicy : frameDockHostLoader.item?.interactionActive ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
++    WlrLayershell.keyboardFocus: win._dockEditActive ? WlrKeyboardFocus.Exclusive : islandChrome.keyboardFocusPolicy !== WlrKeyboardFocus.None ? islandChrome.keyboardFocusPolicy : frameDockHostLoader.item?.wantsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+     WlrLayershell.exclusionMode: ExclusionMode.Ignore
+ 
+     IslandHostChrome {

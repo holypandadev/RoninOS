@@ -1,0 +1,2 @@
+module qs.Services
+singleton CompositorService 1.0 CompositorService.qml

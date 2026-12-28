@@ -600,3 +600,98 @@ PY
   grep -qxF '                        onHeldChanged: if (held) root.heldRow = this' "$v"
   grep -qE '^                        menuPressLimit: 0 ' "$v"
 }
+
+# it went down only if no button was held, and dragging holds one: the icon just moved stayed 8 px up (27 Dec)
+@test "a dock icon comes down when the pointer leaves it, also while it is dragged" {
+  q="$x/usr/share/quickshell/dms/Modules/Dock"; f="$BATS_TEST_DIRNAME/fixtures/dock-hover"; m="$BATS_TEST_TMPDIR/qs/Common"
+  [ -x /usr/lib/qt6/bin/qmltestrunner ] || { apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick-templates >/dev/null; }
+  mkdir -p "$m" "$BATS_TEST_TMPDIR/t"
+  cp "$f"/{Theme,SettingsData}.qml "$m"
+  printf '%s\n' 'module qs.Common' 'singleton Theme 1.0 Theme.qml' 'singleton SettingsData 1.0 SettingsData.qml' > "$m/qmldir"
+  cp "$q/DockHoverBounce.qml" "$f/tst_dock_hover.qml" "$BATS_TEST_TMPDIR/t/"
+  run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$BATS_TEST_TMPDIR" -input "$BATS_TEST_TMPDIR/t/tst_dock_hover.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # five cases, with the runner's start and end
+  [[ "$output" == *'Totals: 7 passed, 0 failed, 0 skipped'* ]]
+  # the three kinds of icon use it
+  [ "$(grep -l 'DockHoverBounce {' "$q"/Dock{App,Trash,Launcher}Button.qml | wc -l)" = 3 ]
+}
+
+# put back where it was, it changed places with the next one, or made a folder with it if held (27 Dec)
+@test "a dock icon put back in its place stays, and a neighbour gives way when its center is passed" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/dock-drag-test.js" "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # every case, in the three directions of a dock
+  [ "$output" = 'dock drags: 183, wrong: 0' ]
+}
+
+# the dock took the keyboard back from a folder it had just opened, and Esc reached nobody (28 Dec)
+@test "the dock does not ask for the keyboard while one of its menus or folders is open" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/dock-keyboard-test.js" "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # every state, in the frame and in its own window
+  [ "$output" = 'dock states: 18, wrong: 0' ]
+}
+
+# Settings listed the whole registry, also what is made only for niri (27 Dec)
+@test "Settings offers no plugin made only for another compositor, and keeps what is installed" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/plugins-here-test.js" "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'in Hyprland: any none both hypr had' <<<"$output"
+  grep -qx 'in niri: any none both niri two had' <<<"$output"
+  grep -qx 'similar: BOTH gone' <<<"$output"
+  grep -qx 'link to niri: NIRI: niri only' <<<"$output"
+  grep -qx "link to both: asks: Install plugin 'BOTH' from the DMS registry?" <<<"$output"
+  grep -qx 'link to nothing: Plugin not found: nothing' <<<"$output"
+}
+
+# with a panel of the bar open, a click on another button only closed it: 24 of 24 (28 Dec)
+@test "the keyboard grab of an open panel lets the bar in, whatever comes first" {
+  s="$x/usr/share/quickshell/dms"; f="$BATS_TEST_DIRNAME/fixtures/focus-grab"; t="$BATS_TEST_TMPDIR"
+  [ -x /usr/lib/qt6/bin/qmltestrunner ] || { apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools qml6-module-qttest >/dev/null; }
+  mkdir -p "$t/qs" "$t/Quickshell" "$t/t/Widgets" "$t/t/Common"
+  cp -r "$f/Common" "$t/qs/"
+  cp -r "$f/Hyprland" "$f/Wayland" "$t/Quickshell/"
+  cp "$s/Common/WorkspaceModel.js" "$t/t/Common/"
+  cp "$s/Widgets/DFocusGrab.qml" "$t/t/Widgets/"
+  cp "$f/tst_focus_grab.qml" "$t/t/"
+  run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$t" -input "$t/t/tst_focus_grab.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # three cases, with the runner's start and end
+  [[ "$output" == *'Totals: 5 passed, 0 failed, 0 skipped'* ]]
+  # Qt stops following the list when it says this
+  [[ "$output" != *'Binding loop'* ]]
+}
+
+# from one panel of the bar to another, what was typed went to the app: 18 of 25 with a shortcut (28 Dec)
+@test "the keyboard stays with the panels while one takes over from another" {
+  s="$x/usr/share/quickshell/dms"; f="$BATS_TEST_DIRNAME/fixtures/popout-handover"; t="$BATS_TEST_TMPDIR"
+  [ -x /usr/lib/qt6/bin/qmltestrunner ] || { apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools qml6-module-qttest >/dev/null; }
+  mkdir -p "$t/qs" "$t/t/Widgets" "$t/t/Common"
+  cp -r "$f/Common" "$f/Services" "$t/qs/"
+  cp -r "$f/Quickshell" "$t/"
+  cp "$s/Common/PopoutManager.qml" "$s/Common/KeyboardFocus.qml" "$t/qs/Common/"
+  cp "$s/Common/WorkspaceModel.js" "$t/t/Common/"
+  cp "$s/Widgets/DFocusGrab.qml" "$s/Widgets/KeyboardFocusState.qml" "$s/Widgets/PopoutHandOver.qml" "$t/t/Widgets/"
+  cp "$f/Popout.qml" "$f/Shared.qml" "$f/tst_popout_handover.qml" "$t/t/"
+  run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$t" -input "$t/t/tst_popout_handover.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  # twelve cases, with the runner's start and end
+  [[ "$output" == *'Totals: 14 passed, 0 failed, 0 skipped'* ]]
+  [[ "$output" != *QWARN* ]]
+  # the test plays the panels: these lines are what ties the real ones to it
+  grep -q 'WlrLayershell.keyboardFocus: handOver.focus' "$s/Widgets/DPopoutSurface.qml"
+  grep -q 'handingOver: !!PopoutManager.handOvers' "$s/Widgets/DPopout.qml"
+  grep -q 'property bool keyboardSettled: shouldBeVisible && (_keyboardReady || !connected)' "$s/Widgets/DPopoutHost.qml"
+  grep -A1 'function close()' "$s/Widgets/DPopoutHost.qml" | grep -q 'endHandOver(popoutHandle)'
+  grep -A8 'function _finishClose()' "$s/Widgets/DPopoutHost.qml" | grep -q 'if (PopoutManager.handOvers\[_attachedScreenName\])'
+}

@@ -1,0 +1,3 @@
+module qs.Common
+singleton Timing 1.0 Timing.qml
+singleton KeyboardFocus 1.0 KeyboardFocus.qml

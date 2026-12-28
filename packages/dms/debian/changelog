@@ -27,8 +27,21 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     Those already open change too.
   * With light or dark left to the wallpaper, title bars change with the
     desktop: they could stay in the mode before.
+  * An icon moved in the dock comes down when the pointer leaves it: it stayed
+    a little higher than the others.
+  * An icon of the dock put back in its place stays there: it changed places
+    with the next one, or made a folder with it. To move an icon forwards, drag
+    it past the middle of the next one, as it was backwards.
+  * Esc closes a folder open in the dock: with the pointer still on the dock,
+    the dock kept the keyboard.
+  * Settings no longer offers plugins that only work in another desktop, such
+    as niri's. One already installed stays there, to be removed.
+  * With a panel of the bar open, one click on another button of the bar opens
+    the other: with the Frame look it only closed the first.
+  * Going from one panel of the bar to another keeps the keyboard in the new
+    one: what was typed could go to the app behind.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sun, 27 Dec 2026 11:07:26 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 14:02:32 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 

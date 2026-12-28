@@ -1,0 +1,12 @@
+--- a/Modules/Dock/DockHoverBounce.qml
++++ b/Modules/Dock/DockHoverBounce.qml
+@@ -14,7 +14,8 @@
+     readonly property real direction: position === SettingsData.Position.Top || position === SettingsData.Position.Left ? 1 : -1
+ 
+     onHoveredChanged: {
+-        if (!enabled || suppressed)
++        // RoninOS: a held button only stops it from going up; the icon just dragged stayed up
++        if (!enabled || (hovered && suppressed))
+             return;
+         if (!hovered) {
+             bounce.stop();

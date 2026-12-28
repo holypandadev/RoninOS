@@ -1,0 +1,67 @@
+--- a/Common/PluginRanking.js
++++ b/Common/PluginRanking.js
+@@ -53,6 +53,11 @@
+     return comps;
+ }
+ 
++// RoninOS: what the browser offers: nothing made only for other compositors, but what is installed stays to be removed.
++function offered(plugins, compositor) {
++    return _list(plugins).filter(p => p.installed || unsupportedOn(p, compositor).length === 0);
++}
++
+ // filters: { usable, fresh, official }, every set one has to match.
+ function matchesFilters(plugin, filters, compositor, now) {
+     if (!filters)
+--- a/Modules/Settings/PluginBrowser.qml
++++ b/Modules/Settings/PluginBrowser.qml
+@@ -16,6 +16,8 @@
+ 
+     readonly property var log: Log.scoped("PluginBrowser")
+     property var allPlugins: []
++    // RoninOS: those of the registry made only for other compositors; they are not offered
++    property var otherDesktopPlugins: []
+     property var filteredPlugins: []
+     property var typeFilters: []
+     property string categoryFilter: "all"
+@@ -281,6 +283,8 @@
+         var related = [];
+         for (var i = 0; i < plugin.similar.length; i++) {
+             var id = plugin.similar[i];
++            if (otherDesktopPlugins.some(p => p.id === id))
++                continue;
+             var key = "";
+             var name = id;
+             for (var j = 0; j < allPlugins.length; j++) {
+@@ -849,7 +853,11 @@
+                 checkPendingInstall();
+                 return;
+             }
+-            allPlugins = response.result || [];
++            const registry = response.result || [];
++            const compositor = rankingCompositor();
++            const offered = PluginRanking.offered(registry, compositor);
++            otherDesktopPlugins = registry.filter(p => !offered.includes(p));
++            allPlugins = offered;
+             updateFilteredPlugins();
+             checkPendingInstall();
+         }, force === true);
+@@ -864,6 +872,11 @@
+         const pluginId = PopoutService.pendingPluginInstall;
+         PopoutService.pendingPluginInstall = "";
+         const plugin = allPlugins.find(p => p.id === pluginId);
++        const other = otherDesktopPlugins.find(p => p.id === pluginId);
++        if (other) {
++            ToastService.showError((other.name || pluginId) + ": " + I18n.tr("%1 only", "lowercase plugin badge, compositors the plugin is limited to").arg(PluginRanking.unsupportedOn(other, rankingCompositor()).join(", ")));
++            return;
++        }
+         if (!plugin) {
+             ToastService.showError(I18n.tr("Plugin not found: %1", "plugin settings page error, %1 is the plugin id").arg(pluginId));
+             return;
+@@ -906,6 +919,7 @@
+ 
+     function resetContent() {
+         allPlugins = [];
++        otherDesktopPlugins = [];
+         filteredPlugins = [];
+         discoverPicks = [];
+         discoverShelves = [];
