@@ -17,7 +17,8 @@
 #
 # apt trusts a batch for 30 days after it was signed (Valid-Until), so a stolen old batch can't be
 # served forever; --resign signs a published batch again with today's date (its packages and
-# indexes stay as they are). The resign-apt workflow does that every week.
+# indexes stay as they are). The resign-apt workflow does that every week. Cut anywhere, it leaves PCs a
+# signature apt takes, and run again it finishes (replace_on_github below).
 #
 # APT_PUBLISH selects the target:
 #   github (default)  new release <batch-tag> in $APT_GITHUB_REPO (default holypandadev/RoninOS),
@@ -122,35 +123,74 @@ sign_batch() {
   return 0
 }
 
+# GitHub changes one file of a release at a time, and none takes a name another has. So the new files go up whole
+# beside the old ones, as <name>.new, and then each takes its name in two short calls: the old one goes, the new one
+# is renamed. Between those two calls that name is missing. apt reads InRelease and, when it is not there, Release
+# with its Release.gpg: so those two change first, while InRelease is there, and InRelease last, once they are a pair
+# again. (gh's --clobber on the names PCs read deletes all three at once before it has sent any.)
+on_github() { gh release view "$tag" -R "$gh_repo" --json assets -q '.assets[] | "\(.name) \(.state) \(.apiUrl)"'; }
+replace_on_github() { # <dir> <name...>: the files of <dir> take the place of the ones out, in this order
+  local d=$1 n have old new up=(); shift
+  mkdir -p "$work/up"
+  for n; do cp "$d/$n" "$work/up/$n.new"; up+=("$work/up/$n.new"); done
+  # (--clobber: what a run that was cut left under these names, which no PC reads)
+  gh release upload "$tag" -R "$gh_repo" --clobber "${up[@]}" && have=$(on_github) \
+    || die "the new signature did not get to GitHub: what PCs read was not touched. Run this again"
+  for n; do
+    new=$(awk -v n="$n.new" '$1 == n && $2 == "uploaded" {print $3}' <<<"$have") old=$(awk -v n="$n" '$1 == n {print $3}' <<<"$have")
+    [ -n "$new" ] || die "GitHub does not have the new $n whole. Run this again"
+    { [ -z "$old" ] || gh api --silent -X DELETE "repos/$gh_repo/releases/assets/${old##*/}"; } \
+      && gh api --silent -X PATCH "repos/$gh_repo/releases/assets/${new##*/}" -f name="$n" \
+      || die "stopped while the new $n took the old one's place: PCs still have a good signature. Run this again to finish"
+  done
+}
+
 if [ -n "$resign" ]; then
   # Only the indexes are fetched (never the packages); the Release made from them is the same
-  # but for its dates, then it replaces the old one in place.
+  # but for its dates, then it replaces the old one.
+  mkdir "$work/old"
   case $target in
     local:*)
       site=${target#local:}
       [ -d "$site/$tag" ] || die "no batch $tag in $site"
       find "$site/$tag" -maxdepth 1 -type f ! -name '*.deb' ! -name 'Release' ! -name 'InRelease' ! -name 'Release.gpg' -exec cp -t "$repo" {} +
-      cp "$site/$tag/InRelease" "$work/InRelease.old" 2>/dev/null || true
+      cp "$site/$tag/InRelease" "$work/old/" 2>/dev/null || true
       ;;
     github)
       gh release download "$tag" -R "$gh_repo" -D "$repo" -p 'Packages*' -p 'Components-*' -p 'icons-*' \
         || die "no batch $tag in $gh_repo"
-      gh release download "$tag" -R "$gh_repo" -D "$work/old" -p InRelease && mv "$work/old/InRelease" "$work/InRelease.old" || true
+      have=$(on_github) || die "GitHub did not say what is in $tag: nothing was signed"
+      signed=(InRelease); grep -q '^InRelease uploaded ' <<<"$have" || signed=(Release Release.gpg)
+      for f in "${signed[@]}"; do
+        ! grep -q "^$f uploaded " <<<"$have" || gh release download "$tag" -R "$gh_repo" -D "$work/old" -p "$f" \
+          || die "$f of $tag could not be read: nothing was signed"
+      done
       ;;
     *) die "unknown APT_PUBLISH target: $target" ;;
   esac
   [ -f "$repo/Packages" ] || die "batch $tag has no package index"
-  [ -f "$work/InRelease.old" ] || die "batch $tag has no InRelease to check against"
+  # a run cut while InRelease was changing left Release and Release.gpg, which PCs read meanwhile
+  [ -f "$work/old/InRelease" ] || { [ -f "$work/old/Release" ] && [ -f "$work/old/Release.gpg" ]; } \
+    || die "batch $tag has no signature to check against"
   sign_batch
   # Only what was signed before is signed again: the old index must carry this key's good signature,
   # and the new one must say the same but for its dates (the same indexes, with the same checksums).
-  gpg --homedir "$gnupg" --batch --quiet --output "$work/Release.old" --decrypt "$work/InRelease.old" 2>/dev/null \
-    || die "the batch's old signature does not check out with the signing key; not re-signing $tag"
+  if [ -f "$work/old/InRelease" ]; then
+    gpg --homedir "$gnupg" --batch --quiet --output "$work/Release.old" --decrypt "$work/old/InRelease" 2>/dev/null
+  else
+    gpg --homedir "$gnupg" --batch --quiet --verify "$work/old/Release.gpg" "$work/old/Release" 2>/dev/null && cp "$work/old/Release" "$work/Release.old"
+  fi || die "the batch's old signature does not check out with the signing key; not re-signing $tag"
   diff <(grep -vE '^(Date|Valid-Until):' "$work/Release.old") <(grep -vE '^(Date|Valid-Until):' "$repo/Release") >&2 \
     || die "the indexes of $tag changed since it was signed; not re-signing it"
   case $target in
     local:*) cp "$repo/Release" "$repo/InRelease" "$repo/Release.gpg" "$site/$tag/" ;;
-    github) gh release upload "$tag" -R "$gh_repo" --clobber "$repo/Release" "$repo/Release.gpg" "$repo/InRelease" ;;
+    github)
+      # first the InRelease a cut run left missing, of the Release that is out: with it back, the other two can change
+      if [ ! -f "$work/old/InRelease" ]; then
+        gpg --homedir "$gnupg" --batch --yes --clearsign -o "$work/old/InRelease" "$work/old/Release"
+        replace_on_github "$work/old" InRelease
+      fi
+      replace_on_github "$repo" Release Release.gpg InRelease ;;
   esac
   echo "re-signed $tag on $target, valid until $(sed -n 's/^Valid-Until: //p' "$repo/Release")"
   exit 0
