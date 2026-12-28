@@ -3,6 +3,17 @@ name: Publish packages
 # after the ISO workflow (packages built, ISO built and booted in a VM) passed on main and CI
 # passed on the same commit, its packages are signed and published. The daily check publishes
 # its candidate's packages the same way, from its own tested run (workflow_call).
+#
+# Only one job, "sign", has the signing key, and it never gets a package: just their index and the app
+# catalogue, two small folders of lists. What opens packages and reads other projects' metadata and icons runs
+# in the other jobs. Each job is a machine of its own:
+#   prepare    the tested packages under their published names, and their index
+#   catalogue  RoninHub's app catalogue, from inside the packages: all it can change is the catalogue
+#   sign       the lists those two made, and no other file, signed
+#   publish    the whole batch, checked against the signature and the key PCs trust, then out
+# Each says in its outputs what it made (one digest of the folder); the next one checks it got just that. An
+# output cannot be changed once its job is over; an artifact of the same run could be.
+# Run again: "Re-run failed jobs" goes on from the job that failed (its folders are kept 7 days).
 on:
   workflow_run:
     workflows: [ISO]
@@ -57,17 +68,18 @@ jobs:
           done
           echo "CI did not finish on $SHA in 2 hours"; exit 1
 
-  publish:
+  prepare:
     needs: gate
     if: >-
       always() && github.repository == 'holypandadev/RoninOS' &&
       (needs.gate.result == 'success' || (github.event_name != 'workflow_run' && needs.gate.result == 'skipped'))
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      contents: write
+      contents: read
       actions: read
-      issues: write
+    outputs:
+      batch: ${{ steps.made.outputs.batch }}
+      index: ${{ steps.made.outputs.index }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,13 +117,161 @@ jobs:
       - name: Every package is the one the tests ran on
         run: tools/same-debs.sh debs ci-debs
       - name: Install apt tooling
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils appstream appstream-compose >/dev/null
-      - name: Sign and publish the batch
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils xz-utils >/dev/null
+      - name: The batch and its index
+        id: made
+        run: |
+          tools/publish-apt.sh --prepare debs batch
+          mkdir batch-index && cp batch/Packages batch/Packages.xz batch-index/
+          batch=$(tools/publish-apt.sh --digest batch)
+          index=$(tools/publish-apt.sh --digest batch-index)
+          printf 'batch=%s\nindex=%s\n' "$batch" "$index" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: batch
+          path: batch/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+          compression-level: 0     # packages are compressed already
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: batch-index
+          path: batch-index/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+
+  # (each `if` names its jobs' results: with the gate skipped, as in the daily check, GitHub would skip
+  # every job after the first)
+  catalogue:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.made.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch
+          path: batch
+      - name: Install the app catalogue's tooling
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq appstream appstream-compose >/dev/null
+      - name: The app catalogue, from inside the packages
+        id: made
+        env:
+          BATCH: ${{ needs.prepare.outputs.batch }}
+        run: |
+          tools/publish-apt.sh --digest batch "$BATCH"
+          tools/publish-apt.sh --catalogue batch batch-catalogue
+          digest=$(tools/publish-apt.sh --digest batch-catalogue)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: batch-catalogue
+          path: batch-catalogue/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+
+  # The only job with the key. It runs main's own tools on lists it only takes checksums of; it cannot write
+  # to the repository, and gets no package.
+  sign:
+    needs: [prepare, catalogue]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.catalogue.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.made.outputs.tag }}
+      digest: ${{ steps.made.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch-index
+          path: batch-index
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch-catalogue
+          path: batch-catalogue
+      - name: The lists are the ones the two jobs before made
+        env:
+          INDEX: ${{ needs.prepare.outputs.index }}
+          CATALOGUE: ${{ needs.catalogue.outputs.digest }}
+        run: |
+          tools/publish-apt.sh --digest batch-index "$INDEX"
+          tools/publish-apt.sh --digest batch-catalogue "$CATALOGUE"
+      - name: Install apt tooling
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils >/dev/null
+      - name: Sign the batch
+        id: made
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          tag="batch-$(date -u +%Y%m%d-%H%M%S)"
+          tools/publish-apt.sh --sign batch-index batch-catalogue batch-signed "$tag"
+          digest=$(tools/publish-apt.sh --digest batch-signed)
+          printf 'tag=%s\ndigest=%s\n' "$tag" "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: batch-signed
+          path: batch-signed/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+
+  publish:
+    needs: [prepare, catalogue, sign]
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch
+          path: batch
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch-catalogue
+          path: batch-catalogue
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: batch-signed
+          path: batch-signed
+      - name: Every file is the one its job made
+        env:
+          BATCH: ${{ needs.prepare.outputs.batch }}
+          CATALOGUE: ${{ needs.catalogue.outputs.digest }}
+          SIGNED: ${{ needs.sign.outputs.digest }}
+        run: |
+          tools/publish-apt.sh --digest batch "$BATCH"
+          tools/publish-apt.sh --digest batch-catalogue "$CATALOGUE"
+          tools/publish-apt.sh --digest batch-signed "$SIGNED"
+      - name: What checks the signature
+        run: command -v gpgv >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gpgv >/dev/null; }
+      - name: Publish the signed batch
+        env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_COMMIT: ${{ inputs.commit || github.event.workflow_run.head_sha }}
-        run: tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"
+          TAG: ${{ needs.sign.outputs.tag }}
+        run: tools/publish-apt.sh --publish batch batch-catalogue batch-signed "$TAG"
       # The batch is out. From here on nothing fails the job, which would say "not published"
       # (audit 9): each step that fails says so in an issue of its own.
       - name: The batch is out, so an earlier failed publish is settled
@@ -174,8 +334,8 @@ jobs:
 
   # main has already moved to what this was publishing: a failure here must not go unseen
   alert:
-    needs: publish
-    if: always() && needs.publish.result == 'failure'
+    needs: [prepare, catalogue, sign, publish]
+    if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
       actions: read
