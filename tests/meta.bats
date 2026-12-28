@@ -472,7 +472,7 @@ teardown() { dpkg --purge --force-depends roninos-desktop >/dev/null 2>&1 || tru
     got="$(readlink "$r/$link" || echo none) $(cat "$r/$chosen")"
   }
   gdm=/lib/systemd/system/gdm3.service; sddm=/usr/lib/systemd/system/sddm.service; ours=/usr/lib/systemd/system/greetd.service
-  # KDE's, chosen, has RoninOS's logo and wallpaper; what somebody chose for it in KDE stays (Javier, 26 Dec: RoninOS is the identity)
+  # KDE's, chosen, has RoninOS's logo and wallpaper; what somebody chose for it in KDE stays
   r=$BATS_TEST_TMPDIR/s; t=$r/usr/share/sddm/themes/debian-breeze; mkdir -p "$t" "$r/run"; touch "$t/theme.conf" "$r/usr/share/keep"
   RONINOS_ROOT=$r "$tool" after
   b=$BATS_TEST_TMPDIR/b; dpkg-deb -x "$DEBS"/roninos-branding_*.deb "$b"
