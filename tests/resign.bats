@@ -223,7 +223,7 @@ SH
   new sign_as "$WORK/bad" now; cp "$WORK/site/latest/Packages" "$WORK/bad/"; refused "must have just these"
   # nor what another job of the run changed on the way
   put_at=$(begin; week; grep -n '^POST' "$FAKE/calls" | head -n1 | cut -d: -f1)
-  begin; CUT=$put_at:before week; sign_as "$S/artifacts/resign-signed" now; week --failed
+  begin; CUT=$put_at:before week; sign_as "$S/artifacts/resign-signed" '1 day ago'; week --failed
   echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"is not what the job before made"* ]]; ! grep -v '^GET' "$FAKE/calls" || false
 }
 
