@@ -12,4 +12,6 @@ Tests that use an installed RoninOS as a person would: mouse, keyboard and scree
 
 `bar_panels` runs on two lists. `packages-published.txt` has the published packages, where one click on the bar never changes the open panel. `packages-fixed.txt` has the same ones, with `roninos-popout-grab.patch` in `dms`, which the workflow builds. `expected.sh` passes only when each gives just what it is known to give, so a green job means "as expected". It looks at which panel opens and at nothing else: it does not say where the keyboard goes when the panel changes.
 
+After a change, the open panel sometimes ignores Esc, a fault that is still open. The test then takes a screenshot (`esc-ignored-<change>`), closes the panel with a click on an empty spot of the bar and goes on. `ESC ignored=<n>` says how many times; `expected.sh` prints it and does not judge it. With no change before, Esc alone has to close each panel.
+
 This branch is for running tests. It is not merged and publishes nothing.

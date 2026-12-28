@@ -46,12 +46,24 @@ def test(d):
         d.click()
         time.sleep(1.6)
 
-    def close():
+    ignored = []
+
+    def close(after=None):
+        """Esc closes the panel. After a change, one that ignores Esc is counted, with a screenshot, and a click on
+        an empty spot of the bar closes it: where the keyboard goes when the panel changes is a fault still open."""
         for _ in range(4):
             if not layer():
                 return True
             d.key("esc")
             time.sleep(1.5)
+        if layer() and after:
+            ignored.append(after)
+            d.shot(f"esc-ignored-{after}")
+            print(f"   {after}: Esc did not close the panel; a click on the bar", flush=True)
+            d.move(600, 20)
+            time.sleep(0.5)
+            d.click()
+            time.sleep(1.6)
         return not layer()
 
     # the panel's log to a file, the CPU widget on the bar, and a still white window behind the panels
@@ -96,11 +108,12 @@ def test(d):
         raise common.Stop(f"these panels cannot be told apart: {unclear}")
 
     warned = failed = doubtful = total = 0
+    last = None  # the change just made
     for first in BUTTONS:
         for second in BUTTONS:
             if first == second:
                 continue
-            if not d.check(close(), f"{first} to {second}: starts with no panel"):
+            if not d.check(close(last), f"{first} to {second}: starts with no panel"):
                 continue
             loops = count("Binding loop detected for property")
             press(first)
@@ -114,7 +127,9 @@ def test(d):
             doubtful += "?" in (before, after)
             print(f"   {first} to {second}: before {before}, after {after}; {'with' if loop else 'no'} binding loop when the first opened", flush=True)
             d.check(before == first, f"{first} to {second}: the first one was open")
-    close()
+            last = f"{first}-{second}"
+    d.check(close(last), "the last panel closes")
+    print(f"ESC ignored={len(ignored)}", flush=True)
     print(f"PANELS changes={total} failed={failed} with-loop={warned} doubtful={doubtful}", flush=True)
     if total != 12 or doubtful:
         raise common.Stop(f"{total} changes measured of 12, {doubtful} doubtful")
