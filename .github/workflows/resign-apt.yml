@@ -1,7 +1,8 @@
 name: Re-sign packages
 # apt trusts a package batch for 30 days after it was signed (Valid-Until). Every week the latest
 # batch is signed again with today's date, so people keep getting updates between batches; its
-# packages and indexes stay exactly as they were tested and published.
+# packages and indexes stay exactly as they were tested and published. Cut anywhere, it leaves PCs a good
+# signature, and the next try finishes it (tools/publish-apt.sh, replace_on_github).
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -29,4 +30,36 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
-        run: tools/publish-apt.sh --resign latest
+        run: |
+          for wait in 60 300 0; do
+            if tools/publish-apt.sh --resign latest; then exit 0; fi
+            sleep "$wait"
+          done
+          exit 1
+
+  say:
+    needs: [resign]
+    if: always() && needs.resign.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: One issue while the packages are not signed again, closed once they are
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.resign.result }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          t="Signing the packages again failed"
+          if [ "$RESULT" = success ]; then
+            tools/issue.sh close "$t" "Signed again: $run"
+          else
+            echo "The published packages were not signed again (Re-sign packages, $RESULT). People keep getting updates with the signature before, which apt takes for 30 days from its date. Run its failed jobs again: it goes on from wherever it stopped. Run: $run" > "$RUNNER_TEMP/issue.md"
+            tools/issue.sh open "$t" "$RUNNER_TEMP/issue.md"
+          fi

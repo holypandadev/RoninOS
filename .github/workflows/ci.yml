@@ -47,6 +47,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ufw >/dev/null
           sudo tests/firewall-netns.sh packages/roninos-desktop/files/firewall-setup
+      - name: The weekly signature, cut at every step
+        run: tools/build/run.sh bats tests/resign.bats
 
   build:
     runs-on: ubuntu-latest
