@@ -49,7 +49,7 @@ card() { d=$(mktemp -d); touch "$d/card0"; echo "$d"; }   # a /dev/dri with a gr
   [ "$output" = "$(printf 'opened\ndesktop\nsaid by the desktop')" ]
   grep -q eglInitialize "$run_dir/roninos-installer/screen.log"
   # a file that cannot be written never keeps the installer from opening
-  printf '#!/bin/sh\nmkdir -p "$4/screen.log"; exec /bin/mkdir "$@"\n' > "$bin/mkdir"; chmod +x "$bin/mkdir"
+  printf '#!/bin/sh\n/bin/mkdir -p "$4/screen.log"; exec /bin/mkdir "$@"\n' > "$bin/mkdir"; chmod +x "$bin/mkdir"
   run env PATH="$bin:$PATH" XDG_RUNTIME_DIR="$(mktemp -d)" RONINOS_SESSION="$bin/session" RONINOS_CMDLINE="boot=live quiet" RONINOS_DRI="$(card)" sh "$s"
   [ "${lines[-3]}" = opened ]
 }
