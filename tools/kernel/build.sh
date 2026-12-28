@@ -23,8 +23,8 @@ fi
 k=/src/kernel
 # a value of kernel.toml (python3 is not in the base image yet: awk, for its plain key = value lines)
 toml() { awk -v t="[$1]" -v k="$2" '$0==t{s=1;next} /^\[/{s=0} s && $1==k {sub(/^[^=]*= */,""); gsub(/^"|"$/,""); print; exit}' "$k/kernel.toml"; }
-ver=$(toml linux version); rev=$(toml package revision); snap=$(toml package snapshot)
-[ -n "$ver" ] && [ -n "$rev" ] && [ -n "$snap" ] || die "kernel.toml lacks a version, revision or snapshot"
+ver=$(toml linux version); base=$(toml base version); rev=$(toml package revision); snap=$(toml package snapshot)
+[ -n "$ver" ] && [ -n "$base" ] && [ -n "$rev" ] && [ -n "$snap" ] || die "kernel.toml lacks a version, revision or snapshot"
 
 # the compilers and tools as Debian had them on that date
 rm -f /etc/apt/sources.list.d/*
@@ -49,6 +49,10 @@ ring() { cat "$k"/keys/"$1"-*.asc | gpg --dearmor > "$w/$1.gpg"; }
 get "$(toml linux url)" linux.tar.xz "$(toml linux sha256)"
 ring kernel; xz -dc "$w/linux.tar.xz" | gpgv --keyring "$w/kernel.gpg" "$k/signatures/linux-$ver.tar.sign" - || die "the kernel's signature does not verify"
 get "$(toml cachyos url)" cachyos.tar.gz "$(toml cachyos sha256)"
+if [ "$base" != "$ver" ]; then
+  get "$(toml base url)" base.tar.xz "$(toml base sha256)"
+  xz -dc "$w/base.tar.xz" | gpgv --keyring "$w/kernel.gpg" "$k/signatures/linux-$base.tar.sign" - || die "the signature of Linux $base does not verify"
+fi
 ring cachyos; gpgv --keyring "$w/cachyos.gpg" "$k/signatures/$(toml cachyos tag).tar.gz.asc" "$w/cachyos.tar.gz" || die "CachyOS's signature does not verify"
 get "$(toml config url)" config.deb "$(toml config sha256)"
 
@@ -57,8 +61,10 @@ b=/build; mkdir -p "$b"; find "$b" -mindepth 1 -delete; mkdir -p "$b/cachy" "$b/
 tar -C "$b" -xf "$w/linux.tar.xz"; tar -C "$b/cachy" -xzf "$w/cachyos.tar.gz" --strip-components=1
 src="$b/linux-$ver"; [ -d "$src" ] || die "the tarball has no linux-$ver"
 # CachyOS's changes: the difference between its tree and kernel.org's, applied without fuzz
-(cd "$b" && diff -urN --no-dereference "linux-$ver" cachy > cachy.patch) || [ $? -eq 1 ] || die "cannot compare with CachyOS's tree"
-(cd "$src" && patch -p1 -s -F0 < ../cachy.patch) || die "CachyOS's changes do not apply"
+[ "$base" = "$ver" ] || tar -C "$b" -xf "$w/base.tar.xz"
+[ -d "$b/linux-$base" ] || die "the tarball has no linux-$base"
+(cd "$b" && python3 -I "$k/changes.py" "linux-$base" cachy "linux-$ver" "$ver") || die "CachyOS's changes do not apply"
+[ "$base" = "$ver" ] || rm -rf "$b/linux-$base"
 rm -rf "$b/cachy"
 # RoninOS's own changes, few and small, each with its reason at the top of its file
 for f in "$k"/patches/*.patch; do (cd "$src" && patch -p1 -s -F0 < "$f") || die "${f##*/} does not apply"; done

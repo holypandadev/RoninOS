@@ -1,7 +1,7 @@
 # The RoninOS kernel.
 # Everything tools/kernel/build.sh downloads is pinned here by sha256, and the two signatures are checked
 # against the keys in keys/ (kernel.org's release signers; CachyOS's, as their PKGBUILD lists them). The
-# signatures themselves are in signatures/: linux-<version>.tar.sign and <tag>.tar.gz.asc.
+# signatures themselves are in signatures/: linux-<version>.tar.sign (of [linux] and [base]) and <tag>.tar.gz.asc.
 [linux]
 version = "7.3.10"
 url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"
@@ -14,6 +14,13 @@ date = "Sat, 19 Dec 2026 13:51:56 +0100"
 tag = "cachyos-7.3.10-1"
 url = "https://github.com/CachyOS/linux/releases/download/cachyos-7.3.10-1/cachyos-7.3.10-1.tar.gz"
 sha256 = "b894c1f27a8698f5679a2e2b92f5cba5474be528d4511257f7e09dbef83d978a"
+
+# the kernel.org release that tag was made on: CachyOS's changes are the difference between the two
+# (kernel/changes.py). Newer than CachyOS's last tag, [linux] gets those of this pair
+[base]
+version = "7.3.10"
+url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"
+sha256 = "42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1"
 
 [config]
 # Debian's config of the newest kernel of the series (proposal 3b), from its package
