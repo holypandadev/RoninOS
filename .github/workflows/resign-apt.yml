@@ -3,6 +3,14 @@ name: Re-sign packages
 # batch is signed again with today's date, so people keep getting updates between batches; its
 # packages and indexes stay exactly as they were tested and published. Cut anywhere, it leaves PCs a good
 # signature, and the next try finishes it (tools/publish-apt.sh, replace_on_github).
+#
+# Only "sign" has the key, and it cannot write to the repository; only "put" can, and it has no key (publish.yml says
+# why they are apart). Each job is a machine of its own, says in its outputs what it made, and the next checks it got that:
+#   fetch   the lists of the batch that is out and what signs them, checked with the key PCs trust
+#   sign    the same lists, if this key signed them before, signed today
+#   put     that signature, checked again with the key PCs trust and against what is out by then
+# Run again: "Re-run failed jobs" goes on from the job that failed (its folders are kept 7 days). Days later too: a
+# signature never goes over a later one, nor on another batch.
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -13,10 +21,88 @@ concurrency:
   group: publish
   cancel-in-progress: false
 jobs:
-  resign:
+  fetch:
     if: github.repository == 'holypandadev/RoninOS'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.made.outputs.tag }}
+      digest: ${{ steps.made.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: What checks the signature
+        run: command -v gpgv >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gpgv >/dev/null; }
+      - name: The lists of the latest batch, and what signs them
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wait in 60 300 0; do
+            rm -rf resign-lists
+            if tag=$(tools/publish-apt.sh --resign-fetch latest resign-lists); then
+              digest=$(tools/publish-apt.sh --digest resign-lists)
+              printf 'tag=%s\ndigest=%s\n' "$tag" "$digest" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$wait"
+          done
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resign-lists
+          path: resign-lists/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+
+  # The only job with the key. It runs main's own tools on lists it only takes checksums of, and asks GitHub nothing.
+  sign:
+    needs: fetch
+    runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.made.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: resign-lists
+          path: resign-lists
+      - name: Install apt tooling
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils >/dev/null
+      - name: The lists are the ones the job before read
+        env:
+          LISTS: ${{ needs.fetch.outputs.digest }}
+        run: tools/publish-apt.sh --digest resign-lists "$LISTS"
+      - name: Sign them again
+        id: made
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          TAG: ${{ needs.fetch.outputs.tag }}
+        run: |
+          tools/publish-apt.sh --resign-sign resign-lists resign-signed "$TAG"
+          digest=$(tools/publish-apt.sh --digest resign-signed)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resign-signed
+          path: resign-signed/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true     # a job run again puts its own in place
+
+  put:
+    needs: [fetch, sign]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -24,22 +110,28 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Install apt tooling
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils >/dev/null
-      - name: Sign the latest batch again
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: resign-signed
+          path: resign-signed
+      - name: What checks the signature
+        run: command -v gpgv >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gpgv >/dev/null; }
+      - name: Put the new signature where PCs read it
         env:
-          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.fetch.outputs.tag }}
+          SIGNED: ${{ needs.sign.outputs.digest }}
         run: |
+          tools/publish-apt.sh --digest resign-signed "$SIGNED"
           for wait in 60 300 0; do
-            if tools/publish-apt.sh --resign latest; then exit 0; fi
+            if tools/publish-apt.sh --resign-put resign-signed "$TAG"; then exit 0; fi
             sleep "$wait"
           done
           exit 1
 
   say:
-    needs: [resign]
-    if: always() && needs.resign.result != 'skipped'
+    needs: [fetch, sign, put]
+    if: always() && needs.fetch.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,13 +145,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RESULT: ${{ needs.resign.result }}
+          PUT: ${{ needs.put.result }}
+          RESULTS: "reading what is out: ${{ needs.fetch.result }}, signing: ${{ needs.sign.result }}, putting it there: ${{ needs.put.result }}"
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           t="Signing the packages again failed"
-          if [ "$RESULT" = success ]; then
+          if [ "$PUT" = success ]; then
             tools/issue.sh close "$t" "Signed again: $run"
           else
-            echo "The published packages were not signed again (Re-sign packages, $RESULT). People keep getting updates with the signature before, which apt takes for 30 days from its date. Run its failed jobs again: it goes on from wherever it stopped. Run: $run" > "$RUNNER_TEMP/issue.md"
+            echo "The published packages were not signed again (Re-sign packages. $RESULTS). People keep getting updates with the signature before, which apt takes for 30 days from its date. Run its failed jobs again: it goes on from wherever it stopped; after 7 days, run the whole workflow. Run: $run" > "$RUNNER_TEMP/issue.md"
             tools/issue.sh open "$t" "$RUNNER_TEMP/issue.md"
           fi

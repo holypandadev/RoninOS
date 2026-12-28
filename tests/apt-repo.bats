@@ -81,7 +81,7 @@ teardown_file() {
 @test "a workflow re-signs the latest batch every week with the key from the secrets" {
   w=.github/workflows/resign-apt.yml
   grep -qE "cron: '[^']+'" "$w"
-  grep -q 'tools/publish-apt.sh --resign latest' "$w"
+  grep -q 'tools/publish-apt.sh --resign-fetch latest' "$w"
   grep -q 'secrets.APT_SIGNING_KEY' "$w"
 }
 
