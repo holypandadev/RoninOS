@@ -150,6 +150,18 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-mode-saved.patch
 	# The System Monitor's list waits while a row is pressed: it sorted itself and the click was lost.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-monitor-clicks.patch
+	# A dock icon comes down when the pointer leaves it with a button held: the one just dragged stayed up.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-hover.patch
+	# A dock icon put back where it was stays there, and does not make a folder with its neighbour.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-own-place.patch
+	# The plugin browser in Settings does not offer plugins made only for other compositors (31 of 463 on 27 Dec).
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-plugins-here.patch
+	# Esc closes a folder of the dock: with the pointer on it, the dock took the keyboard from the folder
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-folder-esc.patch
+	# The bar is let in by the keyboard grab of an open panel from the start: a click on another button only closed the panel.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-grab.patch
+	# From one panel of the bar to another, the keyboard stays with the panels (on top of the one above).
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-handover.patch
 	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
 	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
 	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'

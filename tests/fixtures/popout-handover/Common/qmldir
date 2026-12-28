@@ -1,0 +1,7 @@
+module qs.Common
+singleton Timing 1.0 Timing.qml
+singleton ModalManager 1.0 ModalManager.qml
+singleton TrayMenuManager 1.0 TrayMenuManager.qml
+singleton IslandHostRegistry 1.0 IslandHostRegistry.qml
+singleton KeyboardFocus 1.0 KeyboardFocus.qml
+singleton PopoutManager 1.0 PopoutManager.qml
