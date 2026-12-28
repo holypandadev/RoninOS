@@ -166,7 +166,9 @@ end)
 
 -- A window restored from maximized can come back at the screen's corner, under the top bar (an app
 -- that opened maximized has no earlier place to return to). Put it back inside the free area, and
--- give one that still fills the screen 90% of it, centred.
+-- give one that still fills the screen 90% of it, centred. One too tall or too wide (Edge is given the
+-- whole screen's height, 28 Dec: its bottom was 50 pixels under the edge) gets 90% of that side only; a
+-- game keeps the size it had.
 hl.on("window.fullscreen", function(w)
     if not (w and w.floating and w.fullscreen == 0 and w.monitor and w.at and w.size) then return end
     local m, r = w.monitor, w.monitor.reserved or {}
@@ -175,8 +177,10 @@ hl.on("window.fullscreen", function(w)
     local free_w = math.floor(m.width / scale - (r.left or 0) - (r.right or 0))
     local free_h = math.floor(m.height / scale - (r.top or 0) - (r.bottom or 0) - TITLE_BAR)
     local width, height = w.size.x, w.size.y
-    if width >= free_w and height >= free_h then
-        width, height = math.floor(free_w * 0.9), math.floor(free_h * 0.9)
+    local full = width >= free_w and height >= free_h
+    if full or (not is_game(w) and (width > free_w or height > free_h)) then
+        if full or width > free_w then width = math.floor(free_w * 0.9) end
+        if full or height > free_h then height = math.floor(free_h * 0.9) end
         hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
         hl.dispatch(hl.dsp.window.move({
             x = math.floor(left + (free_w - width) / 2), y = math.floor(top + TITLE_BAR + (free_h - height) / 2), window = w,

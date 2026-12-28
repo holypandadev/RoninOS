@@ -306,6 +306,27 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   grep -q 'move to 0 0$' <<<"$f"
 }
 
+@test "a window restored from maximized fits the free area (28 Dec: Edge, 50 pixels under the bottom)" {
+  setup_home
+  screen="{ x = 0, y = 0, width = 1920, height = 1080, scale = 1, reserved = { top = 40, bottom = 3, left = 3, right = 3 } }"   # free: 1914x1007
+  back() { HL_SHOW_ARGS=1 HL_RUN=window.fullscreen HL_ARG="{ class = '${5:-app}', floating = true, fullscreen = 0, monitor = $screen, at = { x = $1, y = $2 }, size = { x = $3, y = $4 } }" hyprdump; }
+  f=$(back 10 70 1900 1060); echo "$f"      # too tall: only its height changes
+  grep -qx 'resize 1900 906' <<<"$f"
+  grep -qx 'move to 10 120' <<<"$f"
+  f=$(back 3 70 1920 500); echo "$f"        # too wide and low: only its width
+  grep -qx 'resize 1722 500' <<<"$f"
+  f=$(back 3 70 1914 1007); echo "$f"       # it fills the free area: 90% of both, as before
+  grep -qx 'resize 1722 906' <<<"$f"
+  for g in "3 70 957 1007" "300 200 900 600"; do    # half the screen, and an ordinary one: as they were
+    f=$(back $g); echo "$f"
+    grep -q '^resize_on_border=' <<<"$f"
+    ! grep -q '^dispatch' <<<"$f" || false
+  done
+  f=$(back 3 70 1280 1060 steam_app_1); echo "$f"    # a game keeps the size it had
+  grep -q '^resize_on_border=' <<<"$f"
+  ! grep -q '^dispatch' <<<"$f" || false
+}
+
 @test "Firefox opens big, not at 296 pixels (owner 19 Dec: Firefox opens small)" {
   # Hyprland tells every app it is maximized (so GTK draws no borders of its own): Firefox believes it,
   # saves "maximized" and takes the size it is given, which for a floating window is its smallest
