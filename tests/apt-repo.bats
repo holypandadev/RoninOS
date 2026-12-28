@@ -360,17 +360,19 @@ PY
 
 # --- every RoninOS PC asks .../releases/latest/download/ for updates: "latest" must stay a package batch
 
-fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
+fake_gh() { # <tag GitHub calls latest> <tags, newest first...>   (DRAFT: one of them, still going up; DOWN: what does not answer)
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   local latest=$1; shift
-  {
-    echo '#!/bin/sh'
-    echo "echo \"\$*\" >> \"$BATS_TEST_TMPDIR/calls\""
-    echo 'case "$*" in'
-    echo "  *'release view'*) echo '$latest' ;;"
-    echo "  *'release list'*) printf '%s\n' $* ;;"
-    echo 'esac'
-  } > "$BATS_TEST_TMPDIR/bin/gh"
+  printf '%s\n' "$@" | jq -R --arg l "$latest" --arg d "${DRAFT:-}" '{tagName: ., isLatest: (. == $l), isDraft: (. == $d)}' | jq -s . > "$BATS_TEST_TMPDIR/releases"
+  cat > "$BATS_TEST_TMPDIR/bin/gh" <<SH
+#!/bin/bash
+echo "\$*" >> "$BATS_TEST_TMPDIR/calls"
+[ -z "\${DOWN:-}" ] || [[ " \$* " != *" \$DOWN "* ]] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+case "\$1 \$2" in
+  "release view") echo '$latest' ;;
+  "release list") while [ "\$1" != -q ]; do shift; done; jq -r "\$2" "$BATS_TEST_TMPDIR/releases" ;;
+esac
+SH
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
 }
 
@@ -386,6 +388,21 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
   PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/keep-batch-latest.sh holypandadev/RoninOS
   [ "$status" -eq 0 ]
   ! grep -q 'release edit' "$BATS_TEST_TMPDIR/calls" || false
+}
+
+@test "GitHub not answering is not \"no batch is latest\": nothing changes, and it is an error" {
+  # the latest is not the newest by name: one that was published and never marked, and one still going up
+  DRAFT=batch-20261212-15 fake_gh batch-20261212-13 batch-20261212-15 batch-20261212-14 batch-20261212-13
+  for d in "" view list; do
+    DOWN=$d PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/keep-batch-latest.sh holypandadev/RoninOS
+    echo "${d:-up}: $output"
+    ! grep 'release edit' "$BATS_TEST_TMPDIR/calls" || false
+    if [ "$d" = list ]; then [ "$status" -ne 0 ]; [[ $output == *"GitHub did not say what is out"* ]]; else [ "$status" -eq 0 ]; fi
+  done
+  # and a batch still going up is never given it
+  DRAFT=batch-20261212-15 fake_gh roninos-1.0-iso roninos-1.0-iso batch-20261212-15 batch-20261212-14
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/keep-batch-latest.sh holypandadev/RoninOS
+  [ "$status" -eq 0 ]; grep -qx 'release edit batch-20261212-14 -R holypandadev/RoninOS --latest' "$BATS_TEST_TMPDIR/calls"
 }
 
 @test "pruning old batches never deletes the one just published, whatever its number" {
@@ -421,6 +438,8 @@ fake_gh() { # <tag GitHub calls latest> <tags, newest first...>
 echo "\$*" >> "$BATS_TEST_TMPDIR/calls"
 case "\$*" in
   *'release view'*) echo roninos-1.0-iso ;;
+  *'release list'*isLatest*) printf '%s false false\n' sources \$FULL batch-20261228-1 batch-20261227-1
+                             echo batch-20261229-3 false true; echo roninos-1.0-iso true false ;;
   *'release list'*) case "\$*" in *--exclude-drafts*) ;; *) echo batch-20261229-3 ;; esac
                     printf '%s\n' sources \$FULL batch-20261228-1 batch-20261227-1 ;;
 esac
@@ -795,20 +814,34 @@ echo "$JOB $me $key" >> "$STATE/who"
 echo "$JOB: $*" >> "$STATE/gh.log"
 write() { [ "$CONTENTS" = write ] || { echo "HTTP 403: $JOB may not write" >&2; exit 1; }; }
 rel=$STATE/rel tag=${3:-}
+# GitHub not answering: "<command>", or "<command> <n>" from its nth time on
+# ("release list": neither way of asking what is out)
+if [ -e "$STATE/down" ] && read -r c1 c2 n < "$STATE/down" && { [ "$1 $2" = "$c1 $c2" ] || [ "$c2 $2" = "list view" ]; }; then
+  echo x >> "$STATE/asked"; [ "$(wc -l < "$STATE/asked")" -lt "${n:-1}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+fi
 case "$1 $2" in
   "api "*/commits/main) echo abc ;;
   "api "*/ci.yml/runs*) echo "completed success 3" ;;
   "release view") [ -s "$rel/latest" ] || exit 1; cat "$rel/latest" ;;
-  "release list") ls "$rel" | grep -v '^latest$' ;;
-  "release delete") write; rm -r "${rel:?}/$tag" ;;
+  "release list")
+    whole=; [[ " $* " != *" --exclude-drafts "* ]] || whole=1
+    while [ $# -gt 0 ] && [ "$1" != -q ]; do shift; done
+    for t in "$rel"/*/; do
+      t=${t%/}; t=${t##*/}; [ "$t" != '*' ] || continue; d=false; [ ! -e "$rel/$t.draft" ] || d=true
+      [ -z "$whole" ] || [ $d = false ] || continue
+      jq -n --arg t "$t" --arg l "$(cat "$rel/latest" 2>/dev/null)" --argjson d $d '{tagName: $t, isLatest: ($t == $l), isDraft: $d}'
+    done | jq -s . | jq -r "$2" ;;
+  # (gh deletes the release and then its git tag; a draft has none, and gh fails saying so)
+  "release delete") write; [ -d "$rel/$tag" ] || { echo "release not found" >&2; exit 1; }
+    rm -r "${rel:?}/${tag:?}"; [ ! -e "$rel/$tag.draft" ] || { rm "${rel:?}/${tag:?}.draft"; [[ " $* " == *" --cleanup-tag "* ]] || exit 0; echo "HTTP 422: Reference does not exist" >&2; exit 1; } ;;
   "release edit") write; [ -d "$rel/$tag" ]; echo "$tag" > "$rel/latest" ;;
   "release create")
-    write; mkdir "$rel/$tag" || exit 1; n=0
+    write; mkdir "$rel/$tag" || exit 1; n=0; : > "$rel/$tag.draft"
     for f in "${@:4}"; do
       [ -f "$f" ] || continue
       [ ! -e "$STATE/github-fails" ] || [ "$n" -lt 3 ] || exit 1
       cp "$f" "$rel/$tag/"; n=$((n + 1))
-    done ;;
+    done; rm "${rel:?}/${tag:?}.draft" ;;
   "release download")
     shift 3; dir=. got=1
     while [ $# -gt 0 ]; do case $1 in -p) pat=$2; shift 2 ;; -D) dir=$2; shift 2 ;; *) shift ;; esac; done
@@ -929,7 +962,7 @@ jobs_run() { # <event> [--failed]: $output is each job's result and what their s
   jobs_setup; touch "$S/github-fails"
   jobs_run schedule
   [[ $output == *"sign=success publish=failure alert=success"* ]]
-  [ ! -e "$S/rel/latest" ]; tag=$(ls "$S/rel"); [ "$(ls "$S/rel/$tag" | wc -l)" -eq 3 ]
+  [ ! -e "$S/rel/latest" ]; tag=$(basename "$S"/rel/*/); [ -e "$S/rel/$tag.draft" ]; [ "$(ls "$S/rel/$tag" | wc -l)" -eq 3 ]
   # "Re-run failed jobs": nothing is made or signed again
   rm "$S/github-fails"; : > "$S/who"
   jobs_run schedule --failed
@@ -957,4 +990,76 @@ jobs_run() { # <event> [--failed]: $output is each job's result and what their s
   jobs_run schedule --failed
   [[ $output == *"sign=success publish=success"* ]]; ! grep -qE '^(prepare|catalogue) ' "$S/who" || false
   [ -s "$S/rel/latest" ]
+}
+
+@test "GitHub not answering while a publish is run again stops it, changes nothing PCs read and is said; the next time goes on" {
+  # found in the PC's simulator (28 Dec): no answer was read as "nothing is out", so the batch that was out was
+  # deleted and sent again, or an older one put over a newer
+  jobs_setup; base=$S o=batch-20000101-1 z=batch-20991231-1 n=0
+  mkdir "$S/rel/$o"; echo $o > "$S/rel/latest"; printf 'Package: old\nFilename: ./old.deb\nSHA256: 0\n' > "$S/rel/$o/Packages"
+  echo "release create" > "$S/down"
+  jobs_run schedule                                   # all made and signed, and GitHub gone when it was to go out
+  [[ $output == *"sign=success publish=failure alert=success"* ]]; rm "${S:?}/down" "${S:?}/asked"
+  tag=$(sed -n 's/^Description: RoninOS packages, //p' "$S/artifacts/batch-signed/Release"); [ -n "$tag" ]
+  others() { (cd "$S/rel" && find . -type f -not -path "./$tag*" -exec sha256sum {} + | sort); }
+  try() { # <what is out> <what does not answer> <the latest meanwhile> <the latest once it answers>
+    n=$((n + 1)); S=$base.$n; cp -r "$base" "$S"; : > "$S/gh.log"; new=$S/rel/$tag
+    whole() { mkdir "$new"; cp "$S"/artifacts/{batch,batch-catalogue,batch-signed}/* "$new/"; }
+    case $1 in
+      out) whole; echo "$tag" > "$S/rel/latest" ;;
+      older) mkdir "$S/rel/$z"; echo $z > "$S/rel/latest" ;;
+      half) mkdir "$new"; echo cut > "$new/Packages"; : > "$new.draft" ;;
+      unmarked) whole ;;                                # it went up whole and was never marked latest
+      first) rm -r "${S:?}/rel/$o" "${S:?}/rel/latest" ;;
+    esac
+    echo "$2" > "$S/down"; was=$(others); echo "--- $1, no answer to: $2"
+    jobs_run schedule --failed
+    [[ $output == *"publish=failure alert=success"* ]]; grep -q '^alert: issue create -t Publishing the packages failed' "$S/gh.log"
+    [ "$(cat "$S/rel/latest" 2>/dev/null)" = "$3" ]; [ "$(others)" = "$was" ]
+    if [ "$2" = "release list" ]; then ! grep -E ' release (create|delete|edit|upload) ' "$S/gh.log" || false; [[ $output == *"GitHub did not say what is out"* ]]; fi
+    # nor is it sent again while what was left half way may still be there
+    [[ $2 != "release list 2" && $2 != "release delete" ]] || { ! grep ' release create ' "$S/gh.log" || false; }
+    rm "${S:?}/down"
+    jobs_run schedule --failed
+    [[ $output == *"publish=success"* ]]; [ "$(cat "$S/rel/latest")" = "$4" ]; [ ! -e "$new.draft" ]
+    # what is out is whole
+    if [ "$4" = "$tag" ]; then for f in "$S"/artifacts/{batch,batch-catalogue,batch-signed}/*; do cmp "$f" "$new/${f##*/}"; done; else [ ! -e "$new" ]; fi
+  }
+  # what is out, asked before anything
+  try out "release list" $tag $tag; try older "release list" $z $z; try half "release list" $o $tag; try unmarked "release list" $o $tag; try first "release list" "" $tag
+  # what was left half way, taken away, and whether it went
+  try half "release list 2" $o $tag; try half "release delete" $o $tag; try unmarked "release delete" $o $tag
+  # the batch sent, and marked latest
+  try half "release create" $o $tag; try half "release edit" $o $tag; try first "release create" "" $tag; try first "release edit" "" $tag
+}
+
+@test "a repository with no release at all takes its first batch, and one whose latest is not a batch takes the next, never an older one" {
+  jobs_setup
+  jobs_run schedule
+  [[ $output == *"publish=success"* ]]; [[ $output != *"could not tell which batch"* ]]; [ "$(ls -d "$S"/rel/batch-*/ | wc -l)" -eq 1 ]; [ -s "$S/rel/latest" ]
+  # (a newer one that is still going up is not out)
+  jobs_setup; mkdir "$S/rel/roninos-1.0-iso" "$S/rel/batch-20991230-1"; echo roninos-1.0-iso > "$S/rel/latest"; : > "$S/rel/batch-20991230-1.draft"
+  jobs_run schedule
+  [[ $output == *"publish=success"* ]]; tag=$(cat "$S/rel/latest"); [[ $tag == batch-* ]]
+  echo roninos-1.0-iso > "$S/rel/latest"; mv "$S/rel/$tag" "$S/rel/batch-20991231-1"
+  jq '.publish.result = "failure"' "$S/results.json" > "$S/r"; mv "$S/r" "$S/results.json"
+  jobs_run schedule --failed
+  [[ $output == *"batch-20991231-1 is out already"* ]]; [ ! -e "$S/rel/$tag" ]
+}
+
+@test "a publish through the jobs keeps the batch people had, and clears what earlier ones left half way" {
+  jobs_setup; had=batch-20000101-1
+  for b in $had batch-20000102-1 batch-20000103-1 batch-19991231-1; do mkdir "$S/rel/$b"; echo "$b" > "$S/rel/$b/Packages"; done
+  : > "$S/rel/batch-20000103-1.draft"; echo $had > "$S/rel/latest"       # (the 2nd went up whole and was never marked)
+  jobs_run schedule
+  [[ $output == *"publish=success"* ]]; [[ $output != *"could not remove the older batches"* ]]
+  tag=$(cat "$S/rel/latest"); [ "$tag" != $had ]
+  [ "$(cd "$S/rel" && ls -d batch-* | sort | xargs)" = "$had $tag" ]
+}
+
+@test "signing the latest batch again signs nothing, and says why, when GitHub does not say which one it is" {
+  fake_gh batch-20261212-13 batch-20261212-13
+  DOWN=view APT_PUBLISH=github PATH="$BATS_TEST_TMPDIR/bin:$PATH" run tools/publish-apt.sh --resign latest
+  echo "$output"; [ "$status" -ne 0 ]; [[ $output == *"GitHub did not say which batch is the latest: nothing was signed"* ]]
+  ! grep -E 'release (upload|download)' "$BATS_TEST_TMPDIR/calls" || false
 }
