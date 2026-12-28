@@ -163,6 +163,8 @@ class Desktop:
                           "\"$(sha256sum < /usr/bin/Hyprland)\" ] || echo Hyprland-file", 90)
         if wrong:
             raise Stop(f"not the packages under test: {wrong}")
+        print(self.root("cd /var/tmp; for d in *.deb; do p=$(dpkg-deb -f $d Package); "
+                        "echo PACKAGE $p $(dpkg-query -W -f='${Version}' $p) $(sha256sum < $d | cut -d' ' -f1); done", 90), flush=True)
         self.shell.run("systemctl reboot", 5, again=False)
         time.sleep(5)
         self.connect()
