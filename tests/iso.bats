@@ -501,14 +501,20 @@ undecided() { # <dpkg status>
       installed() { awk '/^Package: /{p=$2} /^Status: install ok installed$/{print p}' "$1" | sort -u; }
       gone=$(comm -23 <(installed "$LIVE/var/lib/dpkg/status") <(installed "$st") | xargs)
       want=$(printf '%s\n' cage foot fonts-jetbrains-mono gdisk libfcft4t64 libliftoff0 libraqm0 libutf8proc3 libwlroots-0.18 \
-        libxcb-ewmh2 live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools ncurses-term \
+        libxcb-ewmh2 live-boot live-boot-initramfs-tools live-config live-config-systemd ncurses-term \
         python3-linkify-it python3-markdown-it python3-mdurl python3-pil python3-platformdirs python3-pygments python3-rich \
         python3-textual python3-textual-image python3-typing-extensions python3-uc-micro roninos-installer user-setup wlr-randr | sort | xargs)
       [ "$gone" = "$want" ] || { diff <(tr ' ' '\n' <<< "$want") <(tr ' ' '\n' <<< "$gone"); false; }
     fi
     grep -qx 'Package: grub-efi-amd64' "$st"
     undecided "$st"
-    takes_recommended "$d"
+    if [ "$f" = open ]; then
+      takes_recommended "$d"
+    else   # only what the driver changes is here: apt's settings stay the shared system's
+      [ ! -e "$d/etc/apt/apt.conf" ]
+      [ ! -e "$d/etc/apt/apt.conf.d" ]
+      ! grep -qE '^(\./)?etc/apt(/apt\.conf.*)?$' "$W/r/$f.gone" || false
+    fi
     lsinitramfs "$W/initrd" > "$W/initrd.list"
     [ "$(grep -cx 'etc/modprobe.d/roninos-nvidia.conf' "$W/initrd.list")" -eq "$([ "$f" = open ] && echo 0 || echo 1)" ]
     ! grep -q 'scripts/live$' "$W/initrd.list" || false
