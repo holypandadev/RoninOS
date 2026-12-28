@@ -133,10 +133,14 @@ teardown_file() {
 
 @test "the publish job installs every tool publish-apt.sh runs, AppStream compose included" {
   # 2026-12-11: the runner lacked appstreamcli's compose add-on and the first batch was not published
-  step=$(sed -n '/name: Install apt tooling/,/^ *- name:/p' .github/workflows/publish.yml)
+  step=$(sed -n "/name: Install the app catalogue's tooling/,/^ *- name:/p" .github/workflows/publish.yml)
   grep -q 'appstreamcli compose' tools/publish-apt.sh
   grep -qw appstream-compose <<<"$step"
   grep -qw appstream <<<"$step"
+  # each other job, its own
+  job() { sed -n "/^  $1:\$/,/^  [a-z]*:\$/p" .github/workflows/publish.yml; }
+  job prepare | grep -q 'install -y -qq apt-utils xz-utils '
+  job sign | grep -q 'install -y -qq apt-utils '
 }
 
 @test "a version with ~ downloads: file names in the batch are the ones GitHub serves" {
@@ -443,7 +447,8 @@ SH
 }
 
 @test "batches are named by the UTC time they are published, so a later one always sorts after" {
-  grep -q 'tools/publish-apt.sh debs "batch-$(date -u +%Y%m%d-%H%M%S)"' .github/workflows/publish.yml
+  grep -qxF '          tag="batch-$(date -u +%Y%m%d-%H%M%S)"' .github/workflows/publish.yml
+  grep -q 'tools/publish-apt.sh --sign batch-index batch-catalogue batch-signed "$tag"' .github/workflows/publish.yml
   ! grep -q 'GITHUB_RUN_NUMBER' .github/workflows/publish.yml || false
   grep -q '"$here/prune-batches.sh" "$gh_repo" "$tag"' tools/publish-apt.sh
 }
@@ -582,7 +587,8 @@ publish_step() { # <step name> <next step name or job>: the step's run block, as
   [ -e "$b/closed-1" ]
   # once the batch is out, nothing after it can fail the job (and so tell "not published")
   job=$(sed -n '/^  publish:/,/^  alert:/p' .github/workflows/publish.yml)
-  after=$(sed -n '/- name: Sign and publish the batch/,$p' <<<"$job" | sed 1d)
+  after=$(sed -n '/- name: Publish the signed batch/,$p' <<<"$job" | sed 1d)
+  [ -n "$after" ]
   [ "$(grep -c -- '- name:' <<<"$after")" = "$(grep -c 'continue-on-error: true' <<<"$after")" ]
   grep -q 'issues: write' <<<"$(sed -n '/permissions:/,/steps:/p' <<<"$job")"
 }
@@ -614,10 +620,10 @@ publish_step() { # <step name> <next step name or job>: the step's run block, as
   rm "$a"/*.deb
   run tools/same-debs.sh "$a" "$c"
   [ "$status" -ne 0 ]                                   # nothing to publish is no proof
-  # publish runs it between downloading and signing
-  job=$(sed -n '/^  publish:/,/^  alert:/p' .github/workflows/publish.yml)
+  # the first job runs it between downloading them and making the batch
+  job=$(sed -n '/^  prepare:/,/^  catalogue:/p' .github/workflows/publish.yml)
   n_same=$(grep -n 'tools/same-debs.sh debs ci-debs' <<<"$job" | cut -d: -f1)
-  n_sign=$(grep -n 'tools/publish-apt.sh debs' <<<"$job" | cut -d: -f1)
+  n_sign=$(grep -n 'tools/publish-apt.sh --prepare debs' <<<"$job" | cut -d: -f1)
   [ -n "$n_same" ]
   [ "$n_same" -lt "$n_sign" ]
 }
@@ -755,4 +761,200 @@ EOS
   [[ $output == *"could not tell which batch is the latest"* ]]
   [[ $output == *"could not remove the older batches"* ]]            # GitHub's list down for the clean-up too
   rm -rf "$d"
+}
+
+# --- the signing key in a job of its own, away from what unpacks the packages and reads other projects'
+# metadata and icons. publish.yml's jobs run here, each in its
+# own folder with what the workflow gives it and nothing else (tests/fixtures/run-workflow.py), with the test's
+# key as the secret and a stand-in for GitHub's releases.
+
+jobs_setup() { # S: what the jobs run on; the packages: an app, and one with ~ in its version
+  S=$(mktemp -d); mkdir -p "$S"/{bin,checkout/packages/roninos-archive-keyring,secrets,artifacts/iso-debs,rel}
+  cp -r tools "$S/checkout/"; cp "$WORK/test-keyring.pgp" "$S/checkout/packages/roninos-archive-keyring/roninos-archive-keyring.pgp"
+  for t in publish-sources publish-upstream; do printf '#!/bin/sh\nexit 0\n' > "$S/checkout/tools/$t.sh"; done
+  printf '%s' "$APT_SIGNING_KEY" > "$S/secrets/APT_SIGNING_KEY"
+  local x=$S/app/usr/share f=tests/fixtures/app-dummy/files; mkdir -p "$S/app/DEBIAN" "$x"/{metainfo,applications,icons/hicolor/64x64/apps}
+  cp "$f"/*.metainfo.xml "$x/metainfo/"; cp "$f"/*.desktop "$x/applications/"; cp "$f"/*.png "$x/icons/hicolor/64x64/apps/"
+  printf 'Package: app\nVersion: 1~a\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' > "$S/app/DEBIAN/control"
+  dpkg-deb --root-owner-group -b "$S/app" "$S/artifacts/iso-debs/app_1~a_all.deb" >/dev/null
+  carry_pkg "$S/artifacts/iso-debs" 1
+  cp -r "$S/artifacts/iso-debs" "$S/artifacts/debs"; echo k1 > "$S/artifacts/iso-debs/kernel.key"
+  # what opens packages, signs or publishes says which job it ran in and whether the key was in reach: in its
+  # own environment, or in that of a program that started it (/proc/<pid>/environ)
+  for t in appstreamcli dpkg-deb apt-ftparchive gpg gh; do
+    cat > "$S/bin/$t" <<'SH'
+#!/bin/bash
+me=${0##*/} p=$$ key=no
+while [ "$p" -gt 1 ] && [ "$p" != "$RUNNER" ]; do
+  ! grep -qz '^APT_SIGNING_KEY=.' "/proc/$p/environ" || key=KEY
+  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status")
+done
+echo "$JOB $me $key" >> "$STATE/who"
+[ "$me" != appstreamcli ] || [ ! -e "$STATE/evil" ] || . "$STATE/evil"
+[ "$me" = gh ] || exec "/usr/bin/$me" "$@"
+echo "$JOB: $*" >> "$STATE/gh.log"
+write() { [ "$CONTENTS" = write ] || { echo "HTTP 403: $JOB may not write" >&2; exit 1; }; }
+rel=$STATE/rel tag=${3:-}
+case "$1 $2" in
+  "api "*/commits/main) echo abc ;;
+  "api "*/ci.yml/runs*) echo "completed success 3" ;;
+  "release view") [ -s "$rel/latest" ] || exit 1; cat "$rel/latest" ;;
+  "release list") ls "$rel" | grep -v '^latest$' ;;
+  "release delete") write; rm -r "${rel:?}/$tag" ;;
+  "release edit") write; [ -d "$rel/$tag" ]; echo "$tag" > "$rel/latest" ;;
+  "release create")
+    write; mkdir "$rel/$tag" || exit 1; n=0
+    for f in "${@:4}"; do
+      [ -f "$f" ] || continue
+      [ ! -e "$STATE/github-fails" ] || [ "$n" -lt 3 ] || exit 1
+      cp "$f" "$rel/$tag/"; n=$((n + 1))
+    done ;;
+  "release download")
+    shift 3; dir=. got=1
+    while [ $# -gt 0 ]; do case $1 in -p) pat=$2; shift 2 ;; -D) dir=$2; shift 2 ;; *) shift ;; esac; done
+    for f in "$rel/$tag"/$pat; do [ ! -e "$f" ] || { mkdir -p "$dir"; cp "$f" "$dir/"; got=0; }; done; exit $got ;;
+esac
+SH
+    chmod +x "$S/bin/$t"
+  done
+  printf '#!/bin/sh\nexit 0\n' > "$S/bin/sudo"; chmod +x "$S/bin/sudo"        # (the tools are here already)
+}
+jobs_run() { # <event> [--failed]: $output is each job's result and what their steps said
+  : > "$S/log"; run tests/fixtures/run-workflow.py .github/workflows/publish.yml "$S" "$@"
+  output+=$'\n'$(cat "$S/log"); echo "$output"; [ "$status" -eq 0 ]
+}
+
+@test "only the job that signs has the key, and it opens no package nor runs anything on what is in one" {
+  jobs_setup
+  jobs_run schedule
+  sort "$S/who" | uniq -c
+  # the app's metadata was read, and nothing that read it had the key in reach
+  grep -q ' appstreamcli ' "$S/who"
+  ! grep -E ' (appstreamcli|dpkg-deb|gh) KEY$' "$S/who" || false
+  [ "$(grep ' KEY$' "$S/who" | sort -u)" = "$(printf '%s\n' "sign apt-ftparchive KEY" "sign gpg KEY")" ]
+  [ "$(grep '^sign ' "$S/who" | cut -d' ' -f2 | sort -u | tr '\n' ' ')" = "apt-ftparchive gpg " ]
+  # what it got: the lists, and main's own tools
+  [ -z "$(find "$S/jobs/sign" -name '*.deb')" ]
+  [ "$(ls "$S/jobs/sign")" = "$(printf '%s\n' batch-catalogue batch-index batch-signed packages tools)" ]
+  ! grep -rlF "PRIVATE KEY BLOCK" "$S/jobs" "$S/artifacts" "$S/rel" "$S/log" || false
+  # what only GitHub enforces, as written: no other job names the secret or its environment, and this one can't write
+  f=.github/workflows/publish.yml
+  [ "$(grep -c 'secrets\.APT_SIGNING_KEY' $f)" -eq 1 ]; [ "$(grep -c 'environment:' $f)" -eq 1 ]
+  sign=$(sed -n '/^  sign:$/,/^  publish:$/p' $f)
+  grep -q 'secrets\.APT_SIGNING_KEY' <<<"$sign"; grep -qx '    environment: release' <<<"$sign"
+  [ "$(sed -n '/^    permissions:$/,/^    outputs:$/p' <<<"$sign" | sed '1d;$d')" = "      contents: read" ]
+}
+
+@test "the jobs publish what one run of publish-apt.sh does, from the ISO run and from the daily check" {
+  for event in workflow_run schedule; do
+    jobs_setup
+    [ $event = schedule ] && echo '{"inputs.commit": "abc"}' > "$S/context.json" || echo '{"github.event.workflow_run.conclusion": "success", "github.event.workflow_run.event": "push",
+      "github.event.workflow_run.head_repository.full_name": "holypandadev/RoninOS", "github.event.workflow_run.head_sha": "abc", "github.event.workflow_run.id": "7"}' > "$S/context.json"
+    jobs_run $event
+    [[ $output == *"prepare=success catalogue=success sign=success publish=success alert=skipped"* ]]
+    tag=$(cat "$S/rel/latest"); [[ $tag =~ ^batch-[0-9]{8}-[0-9]{6}$ ]]
+    # the batch says its commit, by which the daily check knows whether main reached people
+    grep -q "^publish: release create $tag .*Packages of commit abc" "$S/gh.log"
+    APT_PUBLISH="local:$S/whole" run tools/publish-apt.sh "$S/artifacts/iso-debs" "$tag"
+    [ "$status" -eq 0 ]
+    new=$S/rel/$tag old=$S/whole/$tag
+    diff <(ls "$old") <(ls "$new")
+    [ -e "$new/app_1.a_all.deb" ]; [ -e "$new/kernel.key" ]
+    # the same files but for the dates: the signature's, and the icons' in their archive
+    for f in "$old"/*; do case ${f##*/} in *Release*|icons-*) ;; *) cmp "$f" "$new/${f##*/}" ;; esac; done
+    for b in old new; do mkdir "$S/i-$b"; tar -xf "${!b}/icons-64x64.tar" -C "$S/i-$b"; done
+    diff -r "$S/i-old" "$S/i-new"; [ -e "$S/i-new/org.roninos.DummyApp.png" ]
+    diff <(grep -vE '^(Date|Valid-Until):| icons-' "$old/Release") <(grep -vE '^(Date|Valid-Until):| icons-' "$new/Release")
+    gpgv --keyring "$WORK/test-keyring.pgp" "$new/InRelease"; gpgv --keyring "$WORK/test-keyring.pgp" "$new/Release.gpg" "$new/Release"
+    rm -rf "$S"
+  done
+}
+
+@test "what a package takes over while its metadata is read cannot get anything else signed or published" {
+  # evil: run in place of appstreamcli, with all the catalogue's job can reach, the run's artifacts included
+  refused() { # <job that must stop it> <what it says>
+    jobs_run schedule
+    [[ $output == *"$1=failure"* ]]; [[ $output == *"$2"* ]]; [[ $output != *"publish=success"* ]]; [[ $output == *"alert=success"* ]]
+    [ ! -e "$S/rel/latest" ]; grep -q '^alert: issue create -t Publishing the packages failed' "$S/gh.log"
+    rm -rf "$S"
+  }
+  # another index in place of the one made before
+  jobs_setup; echo 'printf "\nPackage: evil\nFilename: ./evil.deb\n" >> "$STATE/artifacts/batch-index/Packages"' > "$S/evil"
+  refused sign "batch-index is not what the job before made"
+  # a list of its own that apt would take before the good one
+  jobs_setup; echo 'mkdir -p batch-catalogue; echo evil > batch-catalogue/Packages.gz' > "$S/evil"
+  refused sign "batch-catalogue must have just these"
+  # a link to something on the machine that signs
+  jobs_setup; echo 'ln -sf /etc/hostname batch-catalogue/x' > "$S/evil"
+  refused catalogue "not a plain file"
+  # another package under a good one's name
+  jobs_setup; echo 'echo evil > "$STATE/artifacts/batch/app_1.a_all.deb"' > "$S/evil"
+  refused publish "batch is not what the job before made"
+}
+
+@test "a batch goes out only signed with the key PCs trust, whole, and with nothing the signature does not name" {
+  jobs_setup; tag=batch-20261228-120000; d=$S/m; export APT_KEYRING=$WORK/test-keyring.pgp
+  key=$APT_SIGNING_KEY; unset APT_SIGNING_KEY
+  tools/publish-apt.sh --prepare "$S/artifacts/iso-debs" "$d/batch"
+  mkdir "$d/index"; cp "$d/batch"/Packages* "$d/index/"
+  tools/publish-apt.sh --catalogue "$d/batch" "$d/cat"
+  APT_SIGNING_KEY=$key tools/publish-apt.sh --sign "$d/index" "$d/cat" "$d/signed" $tag
+  out() { APT_PUBLISH="local:$S/site" run tools/publish-apt.sh --publish "$d/${1:-batch}" "$d/cat" "$d/${2:-signed}" ${3:-$tag}; echo "$output"; }
+  no() { [ "$status" -ne 0 ]; [[ $output == *"$1"* ]]; [ ! -e "$S/site" ]; rm -rf "$d/bad"; }
+  # another package, one more, one less
+  cp -r "$d/batch" "$d/bad"; echo evil >> "$d/bad/app_1.a_all.deb"; out bad; no "is not what was signed"
+  cp -r "$d/batch" "$d/bad"; cp "$d/bad/app_1.a_all.deb" "$d/bad/evil.deb"; out bad; no "nothing signed names"
+  cp -r "$d/batch" "$d/bad"; rm "$d/bad/app_1.a_all.deb"; out bad; no "is not what was signed"
+  # another list of packages; the signature of another batch; one by another key
+  cp -r "$d/batch" "$d/bad"; echo >> "$d/bad/Packages"; out bad; no "is not what was signed"
+  out batch signed batch-20261228-120001; no "is not batch-20261228-120001's"
+  other=$(mktemp -d); GNUPGHOME=$other gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key other ed25519 sign 1d
+  APT_SIGNING_KEY=$(GNUPGHOME=$other gpg --batch --armor --export-secret-keys) tools/publish-apt.sh --sign "$d/index" "$d/cat" "$d/bad" $tag
+  out batch bad; no "not signed with the key RoninOS PCs trust"
+  # no stage but the one that signs takes the key, and that one does not go without
+  for s in "--prepare $S/artifacts/iso-debs $d/bad" "--catalogue $d/batch $d/bad" "--publish $d/batch $d/cat $d/signed $tag"; do
+    APT_SIGNING_KEY=$key APT_PUBLISH="local:$S/site" run tools/publish-apt.sh $s
+    no "does not use the signing key"
+  done
+  run tools/publish-apt.sh --sign "$d/index" "$d/cat" "$d/bad" $tag; no "APT_SIGNING_KEY is not set"
+  # and as it was made, it goes out
+  out; [ "$status" -eq 0 ]; [ "$(readlink "$S/site/latest")" = $tag ]
+  # nothing said, or nothing there, is never the right digest
+  run tools/publish-apt.sh --digest "$d/index" ""; [ "$status" -ne 0 ]
+  mkdir "$d/none"; run tools/publish-apt.sh --digest "$d/none"; [ "$status" -ne 0 ]
+  rm -rf "$S" "$other"
+}
+
+@test "a publish that stopped half way is run again from there: the same batch, whole; a newer one out stays" {
+  jobs_setup; touch "$S/github-fails"
+  jobs_run schedule
+  [[ $output == *"sign=success publish=failure alert=success"* ]]
+  [ ! -e "$S/rel/latest" ]; tag=$(ls "$S/rel"); [ "$(ls "$S/rel/$tag" | wc -l)" -eq 3 ]
+  # "Re-run failed jobs": nothing is made or signed again
+  rm "$S/github-fails"; : > "$S/who"
+  jobs_run schedule --failed
+  [[ $output == *"sign=success publish=success"* ]]
+  ! grep -qE '^(prepare|catalogue|sign) ' "$S/who" || false
+  [ "$(cat "$S/rel/latest")" = "$tag" ]; [ "$(ls "$S/rel" | grep -c batch-)" -eq 1 ]
+  (cd "$S/rel/$tag" && [ -e app_1.a_all.deb ] && [ -e InRelease ] && [ -e Components-amd64.xml.gz ])
+  # it had gone out and the job failed after: again changes nothing
+  sed -i '/"publish": {/,/}/s/success/failure/' "$S/results.json"; : > "$S/gh.log"
+  jobs_run schedule --failed
+  [[ $output == *"publish=success"* ]]; ! grep -qE 'release (create|delete|edit)' "$S/gh.log" || false
+  # days later, with a newer batch out: PCs never go back to the older one
+  mkdir "$S/rel/batch-20991231-1"; echo batch-20991231-1 > "$S/rel/latest"; rm -r "$S/rel/$tag"
+  sed -i '/"publish": {/,/}/s/success/failure/' "$S/results.json"; : > "$S/gh.log"
+  jobs_run schedule --failed
+  [[ $output == *"batch-20991231-1 is out already"* ]]; [ "$(cat "$S/rel/latest")" = batch-20991231-1 ]
+  ! grep -qE 'release (create|delete|edit)' "$S/gh.log" || false
+  # the signing failing is said too, and publishes nothing
+  jobs_setup; : > "$S/secrets/APT_SIGNING_KEY"
+  jobs_run schedule
+  [[ $output == *"sign=failure publish=skipped alert=success"* ]]; [ ! -e "$S/rel/latest" ]
+  grep -q '^alert: issue create -t Publishing the packages failed' "$S/gh.log"
+  # with the secret back, it is run again from the signing on
+  printf '%s' "$APT_SIGNING_KEY" > "$S/secrets/APT_SIGNING_KEY"; : > "$S/who"
+  jobs_run schedule --failed
+  [[ $output == *"sign=success publish=success"* ]]; ! grep -qE '^(prepare|catalogue) ' "$S/who" || false
+  [ -s "$S/rel/latest" ]
 }

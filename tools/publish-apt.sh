@@ -4,6 +4,17 @@
 #   APT_SIGNING_KEY=<armored secret key> tools/publish-apt.sh <debs-dir> <batch-tag>
 #   APT_SIGNING_KEY=<armored secret key> tools/publish-apt.sh --resign <batch-tag>|latest
 #
+# The same in stages, each in a job of its own when GitHub publishes (.github/workflows/publish.yml), so
+# that nothing that opens a package or reads what is in it ever runs where the key is:
+#   tools/publish-apt.sh --prepare <debs-dir> <new dir>          the packages under their published names, and their index
+#   tools/publish-apt.sh --catalogue <batch dir> <new dir>       RoninHub's app catalogue and icons, from inside the packages
+#   APT_SIGNING_KEY=... tools/publish-apt.sh --sign <index dir> <catalogue dir> <new dir> <batch-tag>
+#                                                                the signature: only checksums, no package is there
+#   tools/publish-apt.sh --publish <batch dir> <catalogue dir> <signed dir> <batch-tag>
+#                                                                checked against the key PCs trust, then uploaded
+#   tools/publish-apt.sh --digest <dir> [<digest>]               one sha256 of all the files in a folder: how a job
+#                                                                knows it got what another made (fails when it is not <digest>)
+#
 # apt trusts a batch for 30 days after it was signed (Valid-Until), so a stolen old batch can't be
 # served forever; --resign signs a published batch again with today's date (its packages and
 # indexes stay as they are). The resign-apt workflow does that every week.
@@ -22,7 +33,23 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
 die() { echo "publish-apt: $*" >&2; exit 1; }
-[ $# -eq 2 ] || { echo "usage: $0 <debs-dir> <batch-tag> | --resign <batch-tag>|latest" >&2; exit 64; }
+stage=all nargs=2
+case ${1:-} in
+  --prepare|--catalogue) stage=${1#--}; shift ;;
+  --sign|--publish) stage=${1#--} nargs=4; shift ;;
+  --digest) stage=digest nargs=$(($# == 2 ? 1 : 2)); shift ;;
+esac
+[ $# -eq "$nargs" ] || { echo "usage: $0 <debs-dir> <batch-tag> | --resign <batch-tag>|latest | a stage (see its first lines)" >&2; exit 64; }
+if [ "$stage" = digest ]; then
+  [ -d "$1" ] || die "no folder $1"
+  odd=$(find "$1" -mindepth 1 ! -type f -print -quit); [ -z "$odd" ] || die "not a plain file: $odd"
+  [ -n "$(ls -A "$1")" ] || die "nothing in $1"
+  digest=$(cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  [ $# -eq 1 ] || [ "$digest" = "$2" ] || die "$1 is not what the job before made (${2:-it said nothing}): it is $digest"
+  echo "$digest"; exit 0
+fi
+# the programs this starts never get the key in their environment
+export -n APT_SIGNING_KEY
 VALID_SECONDS=$((30 * 86400))
 target=${APT_PUBLISH:-github}
 gh_repo=${APT_GITHUB_REPO:-holypandadev/RoninOS}
@@ -35,12 +62,23 @@ if [ "$1" = --resign ]; then
       github) tag=$(gh release view -R "$gh_repo" --json tagName -q .tagName || true) ;;
     esac
   fi
+elif [ "$stage" = sign ]; then
+  tag=$4
 else
   debs=$1 tag=$2
   compgen -G "$debs/*.deb" >/dev/null || die "no .deb files in $debs"
 fi
+new_dir() { mkdir -p "$1"; [ -z "$(ls -A "$1")" ] || die "$1 is not empty"; out=$(cd "$1" && pwd); }
+case $stage in
+  prepare|catalogue) new_dir "$2"; tag=batch-00000000-0 ;;   # (it gets its name when it is signed)
+  sign) new_dir "$3" ;;
+  publish) tag=$4 ;;
+esac
 [[ $tag =~ ^batch-[0-9]{8}-[0-9]+$ ]] || die "batch tag must look like batch-YYYYMMDD-N (got '$tag')"
-[ -n "${APT_SIGNING_KEY:-}" ] || die "APT_SIGNING_KEY is not set"
+case $stage in
+  all|sign) [ -n "${APT_SIGNING_KEY:-}" ] || die "APT_SIGNING_KEY is not set" ;;
+  *) [ -z "${APT_SIGNING_KEY:-}" ] || die "--$stage does not use the signing key: run it where the key is not" ;;
+esac
 
 tmpbase=/dev/shm; [ -w $tmpbase ] || tmpbase=${TMPDIR:-/tmp}
 # the packages are unpacked on disk (they outgrow a container's 64 MB /dev/shm); only the key stays in memory
@@ -49,6 +87,15 @@ gnupg=$(mktemp -d "$tmpbase/roninos-gnupg.XXXXXX"); chmod 700 "$gnupg"
 trap 'gpgconf --homedir "$gnupg" --kill all 2>/dev/null || true; rm -rf "$work" "$gnupg"' EXIT
 
 repo="$work/$tag"; mkdir "$repo"
+# the lists of a batch, the only files the signature names: what is signed is these and no other (apt would
+# take a Packages.gz or a Sources that came along with them)
+arch=$(dpkg --print-architecture)
+index=(Packages Packages.xz) catalogue=("Components-$arch.xml" "Components-$arch.xml.gz" icons-64x64.tar icons-64x64.tar.gz)
+only() { # <dir> <name...>: just these plain files are in it
+  local d=$1 n; shift
+  [ "$(ls -A "$d" 2>/dev/null | LC_ALL=C sort)" = "$(printf '%s\n' "$@" | LC_ALL=C sort)" ] || die "$d must have just these: $*"
+  for n; do [ -f "$d/$n" ] && [ ! -L "$d/$n" ] || die "not a plain file: $d/$n"; done
+}
 
 # The Release file lists the indexes with their checksums and the dates apt checks; signed twice
 # (InRelease, and Release + Release.gpg for older clients).
@@ -107,17 +154,29 @@ if [ -n "$resign" ]; then
   echo "re-signed $tag on $target, valid until $(sed -n 's/^Valid-Until: //p' "$repo/Release")"
   exit 0
 fi
-# Each file under the name GitHub keeps for a release asset (it turns ~ and % into .); the index is
-# written from these names, so apt asks for what GitHub serves. Versions inside stay as they are.
-for deb in "$debs"/*.deb; do
-  n=$(basename "$deb"); n=$(printf '%b' "${n//%/\\x}")   # mirrored files: %7e, %2b as in the URL
-  n=${n//\~/.}
-  [[ $n =~ ^[A-Za-z0-9._+-]+$ ]] || die "file name GitHub would change: $n"
-  cp "$deb" "$repo/$n"
-done
-# the key the RoninOS kernel's packages were built under: CI and the ISO take them from here instead of
-# building them again while it stays the same (tools/kernel/fetch.sh)
-[ ! -f "$debs/kernel.key" ] || cp "$debs/kernel.key" "$repo/kernel.key"
+if [ "$stage" = sign ]; then
+  only "$1" "${index[@]}"; only "$2" "${catalogue[@]}"
+  cp "$1"/* "$2"/* "$repo/"
+  sign_batch
+  cp "$repo/Release" "$repo/InRelease" "$repo/Release.gpg" "$out/"
+  echo "signed $tag, valid until $(sed -n 's/^Valid-Until: //p' "$out/Release")"
+  exit 0
+fi
+if [ "$stage" = catalogue ]; then rmdir "$repo"; repo=$(cd "$debs" && pwd); fi
+
+if [ "$stage" = all ] || [ "$stage" = prepare ]; then
+  # Each file under the name GitHub keeps for a release asset (it turns ~ and % into .); the index is
+  # written from these names, so apt asks for what GitHub serves. Versions inside stay as they are.
+  for deb in "$debs"/*.deb; do
+    n=$(basename "$deb"); n=$(printf '%b' "${n//%/\\x}")   # mirrored files: %7e, %2b as in the URL
+    n=${n//\~/.}
+    [[ $n =~ ^[A-Za-z0-9._+-]+$ ]] || die "file name GitHub would change: $n"
+    cp "$deb" "$repo/$n"
+  done
+  # the key the RoninOS kernel's packages were built under: CI and the ISO take them from here instead of
+  # building them again while it stays the same (tools/kernel/fetch.sh)
+  [ ! -f "$debs/kernel.key" ] || cp "$debs/kernel.key" "$repo/kernel.key"
+fi
 
 # App catalogue for RoninHub: one AppStream XML catalogue (with each component's <pkgname>)
 # and one tarball of 64x64 icons, built from the packages that ship metainfo.
@@ -148,13 +207,21 @@ compose_catalogue() {
   # Both forms, like Packages and Packages.xz: apt only fetches a file whose uncompressed name the Release lists.
   gzip -9nk "$out/Components-$(dpkg --print-architecture).xml" "$out/icons-64x64.tar"
 }
-compose_catalogue "$repo"
-(
-  cd "$repo"
-  apt-ftparchive packages . > Packages
-  xz -k -9 Packages
-)
-sign_batch
+case $stage in
+  all) compose_catalogue "$repo" ;;
+  catalogue) compose_catalogue "$out"; exit 0 ;;
+esac
+if [ "$stage" != publish ]; then
+  (
+    cd "$repo"
+    apt-ftparchive packages . > Packages
+    xz -k -9 Packages
+  )
+fi
+case $stage in
+  prepare) mv "$repo"/* "$out/"; exit 0 ;;
+  all) sign_batch ;;
+esac
 
 # A PC whose package list was read before this batch asks .../latest/download/ for the files that
 # list names, and "latest" is this batch alone (21 Dec: a 404 on the replaced roninos-nvidia during an
@@ -217,6 +284,37 @@ carry_replaced() {
   [ -n "$(ls -A "$carry")" ] || carry=""
   return 0
 }
+# What goes up is checked as a PC checks it: the signature by the key PCs trust, this batch's lists by the
+# signature, each package by its list. Nothing else goes with them but kernel.key, which no PC reads.
+check_signed() {
+  local keyring=${APT_KEYRING:-$here/../packages/roninos-archive-keyring/roninos-archive-keyring.pgp}
+  gpgv -q --keyring "$keyring" --output "$work/Release" "$repo/InRelease" 2>/dev/null \
+    && gpgv -q --keyring "$keyring" "$repo/Release.gpg" "$repo/Release" 2>/dev/null \
+    || die "$tag is not signed with the key RoninOS PCs trust"
+  cmp -s "$work/Release" "$repo/Release" || die "the two signatures of $tag are not of the same lists"
+  grep -qxF "Description: RoninOS packages, $tag" "$repo/Release" || die "the signature is not $tag's"
+  sed -n '/^SHA256:/,/^[^ ]/s/^ \([0-9a-f]\{64\}\) *[0-9]* \(.*\)$/\1  \2/p' "$repo/Release" > "$work/sums"
+  index_files "$repo/Packages" | awk '{print $2 "  " $1}' >> "$work/sums"
+  (cd "$repo" && sha256sum --quiet --strict -c "$work/sums") >&2 || die "$tag is not what was signed"
+  diff <(cut -c67- "$work/sums" | LC_ALL=C sort) \
+    <(find "$repo" -mindepth 1 ! -name Release ! -name InRelease ! -name Release.gpg ! -name kernel.key -printf '%P\n' | LC_ALL=C sort) >&2 || die "$tag has files nothing signed names"
+}
+if [ "$stage" = publish ]; then
+  only "$2" "${catalogue[@]}"; only "$3" Release InRelease Release.gpg
+  cp -l "$debs"/* "$repo/" 2>/dev/null || cp "$debs"/* "$repo/"
+  cp "$2"/* "$3"/* "$repo/"
+  check_signed
+  if [ "$target" = github ]; then
+    # Run again after it failed, maybe days later: its name was signed, so it is the same batch again. One that
+    # is out, or older than the one out, changes nothing; one that stopped half way is made again whole.
+    out_now=$(gh release view -R "$gh_repo" --json tagName -q .tagName 2>/dev/null || true)
+    if [[ $out_now =~ ^batch-[0-9]{8}-[0-9]+$ ]] && [ "$(printf '%s\n' "$tag" "$out_now" | sort -t- -k2,2n -k3,3n | tail -n 1)" = "$out_now" ]; then
+      echo "$out_now is out already: nothing to publish for $tag"; exit 0
+    fi
+    gh release delete "$tag" -R "$gh_repo" --yes --cleanup-tag >/dev/null 2>&1 || true
+  fi
+fi
+
 carry="" before=""   # before: the batch people had until this one
 carry_replaced
 

@@ -514,7 +514,9 @@ fake_gh_issues() { # <open issue number or empty>
 
 @test "a failed publish opens an issue, since main has already moved" {
   f=.github/workflows/publish.yml
-  grep -q "needs.publish.result == 'failure'" "$f"
+  # whichever of its jobs it was
+  sed -n '/^  alert:/,$p' "$f" | grep -qx '    needs: \[prepare, catalogue, sign, publish\]'
+  sed -n '/^  alert:/,$p' "$f" | grep -qF "contains(needs.*.result, 'failure')"
   grep -q 'issues: write' "$f"
   # what the step says, run as written: apt-repo.bats "a failed publish says it once, truly"
 }
