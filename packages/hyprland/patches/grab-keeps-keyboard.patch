@@ -1,0 +1,31 @@
+Description: a layer that closes does not take the keyboard from an open panel
+ A panel of the bar holds the keyboard with a focus grab. When another layer closed (the label of a bar's button), the keyboard was given
+ to the last focused window, outside the grab: the keys and Esc went to the app under the panel. With the pointer on the bar the grab
+ could end there, and the panel stayed open without the keyboard.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/desktop/view/LayerSurface.cpp
++++ b/src/desktop/view/LayerSurface.cpp
+@@ -292,13 +292,19 @@
+     if (!PMONITOR)
+         return;
+ 
++    // RoninOS: a grab has the keyboard on one of its own surfaces, and this layer had neither it nor the pointer: nothing to give back.
++    // The last focus may be a window outside the grab, which got the keys, and a refocus could end the grab.
++    const auto GRAB          = g_pSeatManager->m_seatGrab;
++    const auto KEYSON        = g_pSeatManager->m_state.keyboardFocus.lock();
++    const bool GRABKEEPSKEYS = !WASLASTFOCUS && GRAB && GRAB->m_keyboard && KEYSON && GRAB->accepts(KEYSON);
++
+     // refocus if needed
+     //                                vvvvvvvvvvvvv if there is a last focus and the last focus is not keyboard focusable, fallback to window
+     if (WASLASTFOCUS ||
+-        (Desktop::focusState()->surface() && Desktop::focusState()->surface()->m_hlSurface && !Desktop::focusState()->surface()->m_hlSurface->keyboardFocusable())) {
++        (!GRABKEEPSKEYS && Desktop::focusState()->surface() && Desktop::focusState()->surface()->m_hlSurface && !Desktop::focusState()->surface()->m_hlSurface->keyboardFocusable())) {
+         if (!g_pInputManager->refocusLastWindow(PMONITOR))
+             g_pInputManager->refocus();
+-    } else if (Desktop::focusState()->surface() && Desktop::focusState()->surface() != m_wlSurface->resource())
++    } else if (!GRABKEEPSKEYS && Desktop::focusState()->surface() && Desktop::focusState()->surface() != m_wlSurface->resource())
+         g_pSeatManager->setKeyboardFocus(Desktop::focusState()->surface());
+ 
+     CBox geomFixed = {m_geometry.x + PMONITOR->m_position.x, m_geometry.y + PMONITOR->m_position.y, m_geometry.width, m_geometry.height};

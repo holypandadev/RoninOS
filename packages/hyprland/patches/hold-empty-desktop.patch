@@ -1,0 +1,36 @@
+Description: keep a drag on the panel when no window is open
+ While a mouse button is held the pointer stays with what was pressed, but only if something had the keyboard. On an
+ empty desktop nothing has it: a drag that left the panel faster than it could follow ended there and then. A
+ floating island thrown down stayed where it was 4 times in 9; with a window open, never in 19.
+ When the button is released the pointer is placed again, as for input method popups: without it the wheel, used before
+ moving the mouse, would go to the panel the drag came from.
+ The rule for when something has the keyboard is unchanged.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+
+--- a/src/managers/input/InputManager.cpp
++++ b/src/managers/input/InputManager.cpp
+@@ -401,8 +401,11 @@
+ 
+     // if we are holding a pointer button,
+     // and we're not dnd-ing, don't refocus. Keep focus on last surface.
+-    if (!overridePos.has_value() && !PROTO::data->dndActive() && !m_currentlyHeldButtons.empty() && Desktop::focusState()->surface() &&
+-        Desktop::focusState()->surface()->m_mapped && g_pSeatManager->m_state.pointerFocus && !m_hardInput) {
++    // RoninOS: also when nothing has the keyboard, as on an empty desktop: the pointer left the panel in the middle of a drag
++    const auto POINTERSURFACE = g_pSeatManager->m_state.pointerFocus.lock();
++    const bool ANYFOCUS       = Desktop::focusState()->surface() && Desktop::focusState()->surface()->m_mapped;
++    if (!overridePos.has_value() && !PROTO::data->dndActive() && !m_currentlyHeldButtons.empty() && POINTERSURFACE && (ANYFOCUS || POINTERSURFACE->m_mapped) &&
++        !m_hardInput) {
+         foundSurface = g_pSeatManager->m_state.pointerFocus.lock();
+ 
+         // IME popups aren't desktop-like elements
+@@ -423,6 +426,10 @@
+                     const auto LS      = Desktop::View::CLayerSurface::fromView(HLSurface->view());
+                     surfacePos         = BOX->pos();
+ 
++                    // RoninOS: once released, look again at what is under the pointer: the wheel went on to the panel dragged from
++                    if (!ANYFOCUS)
++                        m_focusHeldByButtons = true;
++
+                     if (PWINDOW && PWINDOW->acceptsInput())
+                         pFoundWindow = PWINDOW;
+                     else if (LS)
