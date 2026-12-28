@@ -59,7 +59,8 @@ if [ "$1" = --resign ]; then
   if [ "$tag" = latest ]; then
     case $target in
       local:*) tag=$(readlink "${target#local:}/latest" || true) ;;
-      github) tag=$(gh release view -R "$gh_repo" --json tagName -q .tagName || true) ;;
+      github) tag=$(gh release view -R "$gh_repo" --json tagName -q .tagName) \
+                || die "GitHub did not say which batch is the latest: nothing was signed" ;;
     esac
   fi
 elif [ "$stage" = sign ]; then
@@ -244,7 +245,8 @@ carry_replaced() {
              [ -z "$prev" ] || { cp "${target#local:}/$prev/Packages" "$p/" 2>/dev/null || true; cp "${target#local:}/$prev/carried.txt" "$p/" 2>/dev/null || true; } ;;
     # the batch PCs read now: the one marked latest (not the newest by name: a publish that stopped
     # before marking its batch leaves a newer one no PC has read)
-    github)  prev=$(gh release view -R "$gh_repo" --json tagName -q .tagName 2>/dev/null) \
+    # (when it was asked already, before anything was touched, that is the one)
+    github)  prev=${out_now-$(gh release view -R "$gh_repo" --json tagName -q .tagName 2>/dev/null)} \
                || { warn "could not tell which batch is the latest: this batch carries nothing"; return 0; }
              [[ $prev =~ ^batch-[0-9]{8}-[0-9]+$ ]] && [ "$prev" != "$tag" ] || prev=""
              # (the batches before this change have no carried.txt)
@@ -307,11 +309,25 @@ if [ "$stage" = publish ]; then
   if [ "$target" = github ]; then
     # Run again after it failed, maybe days later: its name was signed, so it is the same batch again. One that
     # is out, or older than the one out, changes nothing; one that stopped half way is made again whole.
-    out_now=$(gh release view -R "$gh_repo" --json tagName -q .tagName 2>/dev/null || true)
-    if [[ $out_now =~ ^batch-[0-9]{8}-[0-9]+$ ]] && [ "$(printf '%s\n' "$tag" "$out_now" | sort -t- -k2,2n -k3,3n | tail -n 1)" = "$out_now" ]; then
+    # GitHub not answering is not "nothing is out": taken for that, this would delete the batch PCs read, or put
+    # an older one over it. The list of a repository with no release is empty, and gh says it went well; when it
+    # does not, this stops here, with nothing touched
+    ask() { gh release list -R "$gh_repo" --limit 200 --json tagName,isLatest,isDraft -q '.[] | "\(.tagName) \(.isLatest) \(.isDraft)"' \
+              || die "GitHub did not say what is out: what PCs read was not touched. Run this job again"; }
+    there=$(ask)
+    out_now=$(awk '$2 == "true" {print $1}' <<<"$there")
+    # "latest" in other hands, or in none: the newest other batch that went up whole
+    [[ $out_now =~ ^batch-[0-9]{8}-[0-9]+$ ]] \
+      || out_now=$(awk -v t="$tag" '$1 ~ /^batch-[0-9]+-[0-9]+$/ && $1 != t && $3 == "false" {print $1}' <<<"$there" | sort -t- -k2,2n -k3,3n | tail -n 1)
+    if [ -n "$out_now" ] && [ "$(printf '%s\n' "$tag" "$out_now" | sort -t- -k2,2n -k3,3n | tail -n 1)" = "$out_now" ]; then
       echo "$out_now is out already: nothing to publish for $tag"; exit 0
     fi
-    gh release delete "$tag" -R "$gh_repo" --yes --cleanup-tag >/dev/null 2>&1 || true
+    there_is() { awk -v t="$1" '$1 == t {found = 1} END {exit !found}' <<<"$there"; }
+    if there_is "$tag" && ! gh release delete "$tag" -R "$gh_repo" --yes --cleanup-tag; then
+      # gh fails as well when the release went and there was no git tag to clean up, as with a draft
+      there=$(ask)
+      ! there_is "$tag" || die "what $tag left half way could not be deleted: what PCs read was not touched. Run this job again"
+    fi
   fi
 fi
 
