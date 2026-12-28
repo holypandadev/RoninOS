@@ -50,6 +50,7 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 versions=${VERSIONS_FILE:-$root/versions.toml}
 name=$(basename "$dir")
 mkdir -p "$out"; out=$(realpath "$out"); dir=$(realpath "$dir")
+logs=$(dirname "$out")/build-logs; rm -f "$logs/$name.log"
 # Always the same folder (this runs only in the build container, one build at a time): a package
 # that keeps the folder it was built in (quickshell, in its compiler flags) is then the same file
 # in every build, CI's and the ISO's alike (16 Dec: CI's and the ISO's quickshell differed).
@@ -254,7 +255,14 @@ else
   esac
   [ -n "$repro" ] && { cp -a "$src" "$work/.again" || die "cannot copy the source of $name"; }
   build() {
-    DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || { grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true; tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"; }
+    DEB_BUILD_OPTIONS="$opts" dpkg-buildpackage -us -uc -b >"$work/build.log" 2>&1 || {
+      # the whole log beside the output directory (the workflows keep it), and here the errors, each failed test
+      # of Qt's with its values and place, and the end
+      mkdir -p "$logs" && cp "$work/build.log" "$logs/$name.log" || true
+      grep -m 8 -B 3 -A 6 ' error: ' "$work/build.log" >&2 || true
+      grep -m 20 -A 4 '^FAIL!' "$work/build.log" >&2 || true
+      tail -n 25 "$work/build.log" >&2; die "dpkg-buildpackage failed for $name"
+    }
   }
   build
   if [ -n "$repro" ]; then

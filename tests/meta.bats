@@ -160,6 +160,9 @@
 }
 
 # The rest needs every built package: DEBS=<dir>, run as root in the build container.
+# Its list goes away with it: with one left, apt takes the same version built again for a downgrade, and the
+# next file in the same container (tuning.bats) could not install its own package twice.
+teardown_file() { rm -f /etc/apt/sources.list.d/roninos-test.list; }
 repo_setup() {
   [ -n "${DEBS:-}" ] || skip "set DEBS to a directory of built packages"
   R=$(mktemp -d); chmod 755 "$R"; cp "$DEBS"/*.deb "$R"/

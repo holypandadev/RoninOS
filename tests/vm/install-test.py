@@ -200,10 +200,14 @@ class Shell:
 
     def up(self, tries=150):
         for _ in range(tries):
-            if "UP" in self.run("echo U''P", 4):
+            said = self.run("echo U''P", 4)
+            if "UP" in said:
                 # No echo of the typed command, no wrapping at 80 columns: only the output comes back.
                 self.run("stty -echo cols 4000", 4)
                 return True
+            # What is typed while the PC wakes up can arrive in part. With one quote lost, the shell took every
+            # later command as more of the same text and the PC looked as if it had not started.
+            if said.endswith(">"): self.s.sendall(b"\x03")
             time.sleep(2)
         return False
 
@@ -292,6 +296,10 @@ q = qemu("live", f"{OVMF}/OVMF_CODE_4M.secboot.fd", vars1, ["-cdrom", ISO, "-ker
          "-append", "boot=live components username=ronin hostname=roninos console=ttyS0 systemd.debug_shell=ttyS1"])
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the live system starts")
+# The debug shell answers before /tmp is mounted. Mounted while a disk was being prepared below, it hid the file being
+# copied to it: the command failed, the shell ended (set -e) and the test waited 15 minutes for it (CI, 21 Dec).
+# Broadcom's service, looked at further down, runs before sysinit.target too.
+sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep 1; done'", 320)
 LIVE_SETUP = os.environ.get("INSTALL_TEST_LIVE_SETUP")
 if LIVE_SETUP:
     sh.run("mkdir -p /mnt/x; mount -t 9p -o trans=virtio xfer /mnt/x 2>/dev/null; true")
@@ -356,10 +364,7 @@ if FREE:
 check('"broadcomWl": false' in probe, "the installer sees no Broadcom WiFi card needing wl here")
 # Broadcom's wl driver: off on a PC without one of its cards, built for this kernel, loaded for one.
 if not LIVE_SETUP:   # an older ISO's live system set up for a backend test has no wl yet
-    # the debug shell answers early in boot (CI 2026-12-14: checked 7 s in, before the service ran);
-    # the service runs before sysinit.target, so wait for that first
     # /proc/modules, not lsmod: that one complains on the console about a module gone meanwhile (22 Dec)
-    sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep 1; done'", 320)
     check(sh.run("systemctl is-active roninos-broadcom-wifi.service") == "active" and
           sh.run("awk '$1 == \"wl\"' /proc/modules | wc -l") == "0", "Broadcom's wl driver stays off on a PC without its card")
     wl = sh.run("f=/tmp/bcm; mkdir -p $f/sys/bus/pci/devices/0000:09:00.0 && echo 0x14e4 > $f/sys/bus/pci/devices/0000:09:00.0/vendor && "
@@ -753,6 +758,9 @@ if MODE != "whole":
     grub_done(f"{OUT}/serial-installed.log")
 sh = Shell(f"{OUT}/shell.sock")
 check(sh.up(), "the installed system starts from its disk")
+# The debug shell answers before /tmp is mounted. On a slow machine it was mounted while GRUB's update below
+# ran, hid the file GRUB's package keeps there, and the update failed (29 Dec). sysinit.target comes after it.
+sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep 1; done'", 320)
 check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}'") in ("0", ""),
       "Secure Boot is off")
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")

@@ -71,6 +71,7 @@ libosmesa6:i386	OpenGL without a graphics card, for very old Windows programs
 libpam-cap	rights per person nobody sets
 libpaper-utils	commands
 libpipewire-0.3-common	translations
+libpipewire-0.3-common:i386	translations
 libqca-qt6-plugins	the apps that use it bring it
 libqmi-utils	commands; ModemManager speaks to modems itself
 libsasl2-modules	the mail apps that use it bring it

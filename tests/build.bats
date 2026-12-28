@@ -212,6 +212,29 @@ account_picture() { # <account>
   ! grep -q '^DeviceTimeout=0.5$' /etc/plymouth/plymouthd.conf || false
 }
 
+# RoninHub's build failed in CI and its log, cut to the last 25 lines, did not say which test it was (28 Dec).
+@test "a package whose own test fails says which one, and its whole build log is kept" {
+  p="$BATS_TEST_TMPDIR/app-dummy"; cp -r tests/fixtures/app-dummy "$p"
+  printf '#!/usr/bin/make -f\n%%:\n\tdh $@\noverride_dh_auto_test:\n\tsh -e ./broken\n' > "$p/debian/rules"
+  { printf 'printf "%%s\\n" "first line of the tests" "FAIL!  : TestHub::one_case() Compared values are not the same" "   Actual   (count): 1" "   Expected (2)    : 2" "   Loc: [tst_hub.cpp(42)]"\n'
+    echo 'for i in $(seq 100); do echo "PASS   : TestHub::case_$i()"; done'; echo 'exit 1'; } > "$p/broken"
+  run tools/build-package.sh "$p" --out "$OUT/debs"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  for l in 'FAIL!  : TestHub::one_case() Compared values are not the same' '   Actual   (count): 1' '   Expected (2)    : 2' '   Loc: [tst_hub.cpp(42)]'; do grep -qxF -- "$l" <<<"$output"; done
+  grep -qx 'first line of the tests' "$OUT/build-logs/app-dummy.log"
+  grep -qxF 'PASS   : TestHub::case_1()' "$OUT/build-logs/app-dummy.log"
+  # one that builds leaves none
+  cp tests/fixtures/app-dummy/debian/rules "$p/debian/rules"
+  tools/build-package.sh "$p" --out "$OUT/debs"
+  [ ! -e "$OUT/build-logs/app-dummy.log" ]
+  # both workflows that build the packages keep them when they fail
+  for w in ci iso; do
+    grep -A 12 'tools/build-all.sh$' ".github/workflows/$w.yml" | grep -q 'if: failure()' || { echo "$w"; false; }
+    grep -qF 'path: out/build-logs/*.log' ".github/workflows/$w.yml"
+  done
+}
+
 @test "a source whose sha256 does not match is refused" {
   src=$(mktemp -d); echo hello > "$src/f"; tar -C "$src" -czf "$src/dummy-1.0.tar.gz" f
   printf '[pkg.pkg-dummy]\nversion = "1.0"\nurl = "file://%s/dummy-1.0.tar.gz"\nsha256 = "%064d"\n' "$src" 0 > "$OUT/versions.toml"

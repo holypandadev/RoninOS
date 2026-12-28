@@ -56,6 +56,14 @@ jobs:
         env:
           RONINOS_DEB_CACHE: out/deb-cache
         run: tools/build-all.sh
+      - name: Keep the build log of a package that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iso-build-logs
+          path: out/build-logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: iso-debs

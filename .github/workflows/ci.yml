@@ -95,6 +95,14 @@ jobs:
           # must be the same files (tools/build-package.sh; the cache hid one that was not, audit 18 Dec)
           RONINOS_REPRO_CHECK: ${{ steps.changed.outputs.list }}
         run: mkdir -p out && touch out/build-start && tools/build-all.sh
+      - name: Keep the build log of a package that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-logs
+          path: out/build-logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep in the build cache only what this build used
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
