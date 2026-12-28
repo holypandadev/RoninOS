@@ -83,7 +83,7 @@ val() { sed -n "s/^-\{0,1\}$1 *= *//p" "$X/usr/lib/sysctl.d/70-roninos.conf"; }
 
 @test "open-file limit, THP defrag, journal cap, weekly TRIM and gamemode" {
   grep -qx 'DefaultLimitNOFILE=2048:2097152' "$X/usr/lib/systemd/system.conf.d/10-roninos-limits.conf"
-  grep -qx 'w! /sys/kernel/mm/transparent_hugepage/defrag - - - - defer+madvise' "$X/usr/lib/tmpfiles.d/roninos-thp.conf"
+  grep -qx 'w! /sys/kernel/mm/transparent_hugepage/defrag - - - - madvise' "$X/usr/lib/tmpfiles.d/roninos-thp.conf"
   grep -qx 'SystemMaxUse=200M' "$X/usr/lib/systemd/journald.conf.d/roninos.conf"
   dpkg-deb -f "$deb" Depends | grep -q gamemode
   dpkg-deb -e "$deb" "$X/ctl"; grep -q 'fstrim.timer' "$X/ctl/postinst"
