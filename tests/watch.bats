@@ -614,6 +614,19 @@ PY
   echo "$output"; [ "$status" -eq 0 ]
 }
 
+@test "a release tag that is not a plain version is no news: it would go into versions.toml and a changelog" {
+  python3 -I -c "
+import sys, json; sys.path.insert(0, 'tools/watch'); import upstream as u
+def latest(tag):
+    u.get = lambda *a, **k: json.dumps({'tag_name': tag})
+    return u.github_latest('https://github.com/a/b/releases/download/v1.2.3/z.deb')
+for tag, want in (('v1.3.0', '1.3.0'), ('0.14.0', '0.14.0'), ('v6', '6')):
+    assert latest(tag) == want, (tag, latest(tag))
+# git takes each of these as a tag; the first three are newer than 1.2.3 for the daily check
+for tag in ('1.3.0\"', '1.3.0\$(id)', 'v1.3.0/x', '1.3.0-rc1', 'V4.4', 'v'):
+    assert latest(tag) is None, (tag, latest(tag))"
+}
+
 @test "a checksum mismatch holds the program back and is reported, not skipped quietly" {
   grep -q 'except ChecksumMismatch' tools/watch/upstream.py
   grep -q 'NOT moved' tools/watch/upstream.py

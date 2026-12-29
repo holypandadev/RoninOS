@@ -57,12 +57,19 @@ def newer(a, b):
         return False
 
 
+def tag_version(tag):
+    """The version a release tag names (v1.2.3 is 1.2.3), or None. It ends in versions.toml and a
+    changelog: a tag that is anything else goes no further."""
+    v = tag.removeprefix("v")
+    return v if re.fullmatch(r"[0-9]+(\.[0-9]+)*", v) else None
+
+
 def github_latest(url):
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/", url)
     if not m:
         return None
     rel = json.loads(get(f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/releases/latest", "application/vnd.github+json"))
-    return rel["tag_name"].removeprefix("v")
+    return tag_version(rel["tag_name"])
 
 
 def codeberg_latest(url):
@@ -520,7 +527,7 @@ def desktop_wants(part, data):
         return {}
     named = json.loads(get(f"https://api.github.com/repos/duxlabs-dev/dux-shell/contents/dux-qt-runtime?ref=v{want}", "application/vnd.github+json"))["sha"]
     tags = json.loads(get("https://api.github.com/repos/duxlabs-dev/dux-qt-runtime/tags?per_page=100", "application/vnd.github+json"))
-    runtime = [t["name"].removeprefix("v") for t in tags if t["commit"]["sha"] == named]
+    runtime = [v for t in tags if t["commit"]["sha"] == named and (v := tag_version(t["name"]))]
     if not runtime:
         raise ValueError(f"DMS {want} names a dux-qt-runtime with no version ({named})")
     out = {"files.dms": want, "files.dms-greeter": want}
