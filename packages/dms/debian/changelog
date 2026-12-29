@@ -25,6 +25,7 @@ dms (2.2.1+roninos4) trixie; urgency=medium
   * GTK 3 apps go light and dark with the desktop from the first day: in light
     mode they stayed dark until "Apply GTK colors" was pressed in Settings.
     Those already open change too.
+  * So do the Qt 5 apps that are open.
   * With light or dark left to the wallpaper, title bars change with the
     desktop: they could stay in the mode before.
   * An icon moved in the dock comes down when the pointer leaves it: it stayed
@@ -59,7 +60,7 @@ dms (2.2.1+roninos4) trixie; urgency=medium
   * A notice that waits for an answer shows its whole text. It was cut after
     two lines.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 00:39:27 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 06:53:11 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 

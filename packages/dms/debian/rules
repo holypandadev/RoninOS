@@ -177,6 +177,8 @@ override_dh_auto_install:
 	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
 	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
 	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'
+	# Open Qt 5 apps go light and dark with the shell, as Qt 6 ones do.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-qt5-open-apps.patch
 	# The Material Symbols font DMS ships, for fontconfig (the title bars' icons).
 	mkdir -p debian/dms/usr/share/fonts/truetype/material-symbols
 	ln -s '/usr/share/quickshell/dms/DCommon/assets/fonts/material-design-icons/variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf' \

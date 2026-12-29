@@ -1,0 +1,2 @@
+# RoninOS: the theme Qt apps had before Debian's 99qt5ct, for 99roninos-qt5ct
+roninos_qt_theme=${QT_QPA_PLATFORMTHEME-}

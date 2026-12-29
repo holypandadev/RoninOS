@@ -1,0 +1,9 @@
+qt5ct reads its colours again only when something in its settings folder changes, and DMS touches qt6ct's file alone
+(refreshQt6ct): open Qt 5 apps kept the old mode until they were opened again.
+--- a/matugen/configs/qt5ct.toml
++++ b/matugen/configs/qt5ct.toml
+@@ -1,3 +1,4 @@
+ [templates.dmsqt5ct]
+ input_path = 'SHELL_DIR/matugen/templates/qtct-colors.conf'
+ output_path = 'CONFIG_DIR/qt5ct/colors/matugen.conf'
++post_hook = 'touch -c "${XDG_CONFIG_HOME:-$HOME/.config}/qt5ct/qt5ct.conf"'

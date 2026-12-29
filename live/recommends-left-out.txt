@@ -100,6 +100,7 @@ publicsuffix	curl has the list inside
 publicsuffix:i386	curl has the list inside
 python3-dev	for C extensions built by hand; pip and uv get them built
 python3-olefile	old Office pictures in Python
+qt5-gtk-platformtheme	RoninOS uses qt5ct
 qt6-gtk-platformtheme	RoninOS uses qt6ct
 qt6-qpa-plugins	Qt without a desktop
 qt6-translations-l10n	Qt's own few texts; apps bring theirs

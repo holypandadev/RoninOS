@@ -1744,6 +1744,59 @@ PY
   ! grep -q '@HOME@' "$c" || false
 }
 
+@test "Qt 5 apps use DMS's colours too: Qt 6's theme is not theirs, and they were light in dark mode" {
+  # 28 Dec: with QT_QPA_PLATFORMTHEME=qt6ct and no theme of that name for Qt 5, Qt 5 takes its own colours, which are light
+  dpkg-deb -f "$DEBS"/roninos-session_*_all.deb Depends | tr ',' '\n' | tr -d ' ' > "$BATS_TEST_TMPDIR/needs"
+  grep -qx qt5ct "$BATS_TEST_TMPDIR/needs"
+  # without it they go through Xwayland, which Hyprland stretches on a scaled screen: letters came out broken at 1.25, 1.5 and 2
+  grep -qx qtwayland5 "$BATS_TEST_TMPDIR/needs"
+  grep -qx qttranslations5-l10n "$BATS_TEST_TMPDIR/needs"   # Open, Cancel... in the person's language
+  setup_home
+  c="$home/.config/qt5ct/qt5ct.conf"
+  grep -qx "color_scheme_path=$home/.config/qt5ct/colors/matugen.conf" "$c"
+  grep -qx 'style=Fusion' "$c"   # Darkly is built for Qt 6 only
+  python3 -c 'import PyQt5.QtWidgets' 2>/dev/null && [ -e /usr/bin/qt5ct ] \
+    || { apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-pyqt5 qt5ct >/dev/null; }
+  theme=$(sed -n 's/^hl.env("QT_QPA_PLATFORMTHEME", "\(.*\)")$/\1/p' "$home/.config/hypr/roninos/env.lua"); [ -n "$theme" ]
+  # Qt goes to Wayland by itself. Told to, SMPlayer cannot choose X11, the only place it can show a video in its window
+  ! grep -q '"QT_QPA_PLATFORM"' "$home/.config/hypr/roninos/env.lua" || false
+  mkdir -p "$home/.config/qt5ct/colors" "$home/run"; chmod 700 "$home/run"
+  app() {   # the colours DMS writes, 21 each: the text's, and a window's in the 11th place
+    l=$(python3 -c 'import sys; f, b = sys.argv[1:]; print(", ".join([f] + [b] * 5 + [f] * 3 + [b] * 3 + [f] * 2 + [b] * 5 + [f] * 2))' "$1" "$2")
+    printf '[ColorScheme]\nactive_colors=%s\ndisabled_colors=%s\ninactive_colors=%s\n' "$l" "$l" "$l" > "$home/.config/qt5ct/colors/matugen.conf"
+    env -u XDG_CONFIG_HOME HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CURRENT_DESKTOP=Hyprland QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME="$theme" python3 - <<'PY'
+from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtGui import QPalette
+a = QApplication(["app"]); w = QWidget(); w.show(); a.processEvents(); p = w.palette()
+print(p.color(QPalette.WindowText).name(), p.color(QPalette.Window).name(), a.style().objectName(), a.font().family(), a.font().pointSize())
+PY
+  }
+  run app '#ececee' '#070708'; echo "$output"
+  [ "${lines[-1]}" = '#ececee #070708 qt5ct-style Sans Serif 9' ]   # with no font given it takes its own, a third bigger
+  run app '#18181a' '#e8e8ea'; echo "$output"
+  [ "${lines[-1]}" = '#18181a #e8e8ea qt5ct-style Sans Serif 9' ]
+}
+
+@test "qt5ct is RoninOS's only: it does not stay on in another desktop's X11 session" {
+  # Debian's 99qt5ct, as its package has it, among RoninOS's two
+  d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; cp "$x"/etc/X11/Xsession.d/*roninos-qt5ct "$d/"
+  cat > "$d/99qt5ct" <<'SH'
+if [ -z "$QT_QPA_PLATFORMTHEME" ] && [ "$XDG_CURRENT_DESKTOP" != "KDE" ]
+then
+        export QT_QPA_PLATFORMTHEME=qt5ct
+fi
+SH
+  [ "$(run-parts --list "$d" | xargs -n1 basename | tr '\n' ' ')" = "99a-roninos-qt5ct 99qt5ct 99roninos-qt5ct " ]
+  sed -i "s|/usr/bin/roninos-session|$d/session|" "$d/99roninos-qt5ct"
+  after() { env -u QT_QPA_PLATFORMTHEME "$@" sh -ec 'for f in $(run-parts --list "$0"); do . "$f"; done; echo "${QT_QPA_PLATFORMTHEME-none} ${roninos_qt_theme-none}"' "$d"; }
+  [ "$(after XDG_CURRENT_DESKTOP=GNOME)" = "qt5ct none" ]   # roninos-session removed, its /etc still there
+  touch "$d/session"; chmod 755 "$d/session"
+  [ "$(after XDG_CURRENT_DESKTOP=GNOME)" = "none none" ]
+  [ "$(after XDG_CURRENT_DESKTOP=KDE)" = "none none" ]
+  [ "$(after XDG_CURRENT_DESKTOP=GNOME QT_QPA_PLATFORMTHEME=qt5ct)" = "qt5ct none" ]   # the person's
+  [ "$(after XDG_CURRENT_DESKTOP=GNOME QT_QPA_PLATFORMTHEME=gtk3)" = "gtk3 none" ]
+}
+
 @test "the desktop types in the keyboard chosen when installing (/etc/default/keyboard)" {
   bin=$(mktemp -d)
   printf '#!/bin/sh\necho "layout=$XKB_DEFAULT_LAYOUT variant=$XKB_DEFAULT_VARIANT"\n' > "$bin/start-hyprland"
@@ -2237,6 +2290,13 @@ S
   # one that says yes and never moves it: half a second, not for ever
   printf '#!/bin/sh\nexit 0\n' > "$b/busctl"; chmod +x "$b/busctl"
   [[ "$(PATH="$b:$PATH" RONINOS_CGROUP_FILE=/dev/null timeout 5 "$r" "$b/app" three)" == *'|three|' ]]
+  # an app from Flathub takes KDE's theme, the one there is inside: with qt6ct those of Qt 5 were light in dark mode (29 Dec)
+  rm "$b/busctl"; printf '#!/bin/sh\necho "$QT_QPA_PLATFORMTHEME$PLASMA_INTEGRATION_USE_PORTAL"\n' | tee "$b/flatpak" > "$b/other"; chmod +x "$b/flatpak" "$b/other"
+  theme() { env PATH="$b:$PATH" DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere XDG_RUNTIME_DIR=/nowhere QT_QPA_PLATFORMTHEME="$@"; }
+  [ "$(theme qt6ct "$r" "$b/flatpak" run --branch=stable org.app)" = kde1 ]   # 1: its files, by the portal
+  [ "$(theme qt6ct "$r" sh -c "$b/flatpak run org.app 'a b'")" = kde1 ]
+  [ "$(theme qt6ct "$r" "$b/other" run)" = qt6ct ]
+  [ "$(theme gtk3 "$r" "$b/flatpak" run org.app)" = gtk3 ]   # the person's
 }
 
 @test "the menu, the dock and the keys open apps through run-app; the desktop's own commands don't" {
