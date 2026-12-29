@@ -1,0 +1,171 @@
+Session lock: a lock screen that goes before the compositor has answered it does not take the shell with it.
+Its surface belongs to Qt's window from the first answer on, and until then to nobody. Opened again at once, or on a
+screen unplugged just then, the window went and its surface stayed: the compositor closed the connection over it, or the
+shell crashed on it a moment later. Either way every bar went, as the PC was being locked.
+Locked once more in that moment, it is the same lock, which had yet to be opened. A new one was refused, as the first was
+still there, and what was asked for last was lost.
+--- a/src/wayland/session_lock.cpp
++++ b/src/wayland/session_lock.cpp
+@@ -175,6 +175,7 @@ void WlSessionLock::unlock() {
+ 	this->lockTarget = false;
+ 
+ 	for (auto* surface: this->surfaces) {
++		surface->dropUnshown(); // now: the same lock can be asked for again before they are deleted
+ 		surface->deleteLater();
+ 	}
+ 
+@@ -233,7 +234,12 @@ WlSessionLockSurface::WlSessionLockSurface(QObject* parent)
+ 	// clang-format on
+ }
+ 
++void WlSessionLockSurface::dropUnshown() {
++	if (this->window != nullptr) this->ext->dropUnshown();
++}
++
+ WlSessionLockSurface::~WlSessionLockSurface() {
++	this->dropUnshown();
+ 	if (this->window != nullptr) {
+ 		this->window->destroy();
+ 		this->window->deleteLater();
+--- a/src/wayland/session_lock.hpp
++++ b/src/wayland/session_lock.hpp
+@@ -155,6 +155,7 @@ public:
+ 
+ 	void attach();
+ 	void show();
++	void dropUnshown();
+ 
+ 	[[nodiscard]] QQuickItem* contentItem() const;
+ 
+--- a/src/wayland/session_lock/lock.cpp
++++ b/src/wayland/session_lock/lock.cpp
+@@ -43,8 +43,11 @@ void QSWaylandSessionLock::release() {
+ 
+ 	// unlock_and_destroy is a protocol error before the locked event, and destroy is one after it.
+ 	this->deferredUnlock = true;
++	this->manager->leaving = this;
+ }
+ 
++void QSWaylandSessionLock::keep() { this->deferredUnlock = false; }
++
+ bool QSWaylandSessionLock::active() const { return this->isInitialized(); }
+ 
+ bool QSWaylandSessionLock::hasCompositorLock() const { return this->secure; }
+@@ -53,6 +56,7 @@ bool QSWaylandSessionLock::unlockDeferred() const { return this->deferredUnlock;
+ 
+ void QSWaylandSessionLock::ext_session_lock_v1_locked() {
+ 	if (this->deferredUnlock) {
++		this->manager->leaving = nullptr;
+ 		this->unlock_and_destroy();
+ 		this->deleteLater();
+ 		return;
+@@ -64,6 +68,7 @@ void QSWaylandSessionLock::ext_session_lock_v1_locked() {
+ 
+ void QSWaylandSessionLock::ext_session_lock_v1_finished() {
+ 	if (this->deferredUnlock) {
++		this->manager->leaving = nullptr;
+ 		this->destroy();
+ 		this->deleteLater();
+ 		return;
+--- a/src/wayland/session_lock/lock.hpp
++++ b/src/wayland/session_lock/lock.hpp
+@@ -24,6 +24,8 @@ public:
+ 	[[nodiscard]] bool hasCompositorLock() const;
+ 	// Returns true if unlock() is waiting for the compositor to answer the lock request.
+ 	[[nodiscard]] bool unlockDeferred() const;
++	// Locked again while the unlock was waiting: the lock is kept.
++	void keep();
+ 
+ signals:
+ 	void compositorLocked();
+--- a/src/wayland/session_lock/manager.cpp
++++ b/src/wayland/session_lock/manager.cpp
+@@ -1,4 +1,5 @@
+ #include "manager.hpp"
++#include <utility>
+ 
+ #include <qwaylandclientextension.h>
+ 
+@@ -13,6 +14,12 @@ QSWaylandSessionLockManager::~QSWaylandSessionLockManager() { this->destroy(); }
+ 
+ QSWaylandSessionLock* QSWaylandSessionLockManager::acquireLock() {
+ 	if (this->isLocked()) return nullptr;
++	if (this->leaving != nullptr) {
++		this->active = std::exchange(this->leaving, nullptr);
++		this->active->keep();
++		return this->active;
++	}
++
+ 	this->active = new QSWaylandSessionLock(this, this->lock());
+ 	return this->active;
+ }
+--- a/src/wayland/session_lock/manager.hpp
++++ b/src/wayland/session_lock/manager.hpp
+@@ -23,6 +23,8 @@ public:
+ 
+ private:
+ 	QSWaylandSessionLock* active = nullptr;
++	// Unlocked before the compositor had answered: it is still locked until it does, and refuses any other lock.
++	QSWaylandSessionLock* leaving = nullptr;
+ 
+ 	friend class QSWaylandSessionLock;
+ };
+--- a/src/wayland/session_lock/session_lock.cpp
++++ b/src/wayland/session_lock/session_lock.cpp
+@@ -45,6 +45,7 @@ bool SessionLockManager::unlock() {
+ 	lock->unlock();
+ 
+ 	if (lock->unlockDeferred()) {
++		QObject::disconnect(lock, nullptr, this, nullptr); // lock() connects it again if it takes it back
+ 		lock->setParent(nullptr);
+ 		return true;
+ 	}
+@@ -121,6 +122,10 @@ bool LockWindowExtension::attach(QWindow* window, SessionLockManager* manager) {
+ 	return true;
+ }
+ 
++void LockWindowExtension::dropUnshown() {
++	if (this->surface != nullptr && !this->surface->ownedByWindow()) delete this->surface;
++}
++
+ void LockWindowExtension::setVisible() {
+ 	if (this->surface == nullptr) this->immediatelyVisible = true;
+ 	else this->surface->setVisible();
+--- a/src/wayland/session_lock/session_lock.hpp
++++ b/src/wayland/session_lock/session_lock.hpp
+@@ -74,6 +74,10 @@ public:
+ 	// To make a window invisible, destroy it as it cannot be recovered.
+ 	void setVisible();
+ 
++	// To be called before the window is destroyed. A surface that was never shown is not the window's yet, and nobody
++	// else deletes it: it outlived the window, and the shell crashed on it.
++	void dropUnshown();
++
+ 	static LockWindowExtension* get(QWindow* window);
+ 
+ signals:
+--- a/src/wayland/session_lock/surface.cpp
++++ b/src/wayland/session_lock/surface.cpp
+@@ -43,6 +43,10 @@ QSWaylandSessionLockSurface::~QSWaylandSessionLockSurface() {
+ 	this->destroy();
+ }
+ 
++bool QSWaylandSessionLockSurface::ownedByWindow() {
++	return this->window()->shellSurface() == this;
++}
++
+ bool QSWaylandSessionLockSurface::isExposed() const { return this->configured; }
+ 
+ void QSWaylandSessionLockSurface::applyConfigure() {
+--- a/src/wayland/session_lock/surface.hpp
++++ b/src/wayland/session_lock/surface.hpp
+@@ -31,6 +31,9 @@ public:
+ 	void setExtension(LockWindowExtension* ext);
+ 	void setVisible();
+ 
++	// Qt's window takes the surface, and deletes it with itself, only once it is shown: at the first configure.
++	[[nodiscard]] bool ownedByWindow();
++
+ private:
+ 	void
+ 	ext_session_lock_surface_v1_configure(quint32 serial, quint32 width, quint32 height) override;

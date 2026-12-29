@@ -1,0 +1,13 @@
+--- a/Modules/Lock/Lock.qml
++++ b/Modules/Lock/Lock.qml
+@@ -24,6 +24,10 @@
+     }
+ 
+     onShouldLockChanged: {
++        // RoninOS: a shell that starts again locks if the session was locked, and goes by this mark. It was only made once
++        // the lock screen was drawn: one that died between asking for it and then came back with no lock screen, and the
++        // compositor kept the session closed with nowhere to type the password.
++        notifyLockedHint(shouldLock);
+         sharedPasswordBuffer = "";
+         inputRevealed = false;
+         IdleService.isShellLocked = shouldLock;

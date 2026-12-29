@@ -59,8 +59,18 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     lost. Nor does Enter in the notification centre.
   * A notice that waits for an answer shows its whole text. It was cut after
     two lines.
+  * The lock screen always has its wallpaper: after some logins it stayed black
+    behind the clock and the password until the next login.
+  * A clock of the lock screen that finds its own place goes by the whole
+    wallpaper: it could go by a black one, or by a corner of it. It looks for
+    its place once more after this update.
+  * The keyboard chosen in Settings types whatever the one chosen when
+    installing was. After Catalan, for one, Latin American typed in English,
+    with an error across the top of the screen.
+  * If the shell fails just as the PC is being locked, the lock screen comes
+    back with it. The PC stayed locked with nowhere to type the password.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 06:53:11 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 13:29:31 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 

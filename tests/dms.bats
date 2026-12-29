@@ -470,6 +470,47 @@ JS
   [ "$output" = "$(printf '%s\n' 'covered: loginctl.lockerReady' 'waking up: nothing' 'not covered yet: nothing' 'being opened: nothing' 'open: nothing')" ]
 }
 
+@test "a shell that dies while it is locking knows that it has to lock when it starts again" {
+  # the mark it goes by came once the lock screen was drawn: the PC stayed closed, with nowhere to type the password (29 Dec)
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-died-test.js" "$x/usr/share/quickshell/dms/Modules/Lock/Lock.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'asked for: locked' 'given up: open' 'logind is left out: nothing')" ]
+  # and it is what the shell looks at as it starts
+  grep -A1 'if (SessionService.locked || SessionService.lockedHint)' "$x/usr/share/quickshell/dms/Modules/Lock/Lock.qml" | grep -q 'followLoginctlLock();'
+}
+
+@test "the copy of the wallpaper that the lock screen shows is taken again if the screen changes meanwhile" {
+  # its window gets the screen's size late: the copy was black, and so was every lock of that session (29 Dec)
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-copy-test.js" copy "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'nothing changes: kept' 'the wallpaper is loaded again: kept' 'twice: kept' \
+    'another wallpaper: kept' 'it never loads again: nothing kept')" ]
+}
+
+@test "nothing is taken of the lock screen's wallpaper until its window is as big as the screen" {
+  # one of another shape is shown stretched. At 1.25, 1.5 and 1.6 the window and the screen can be rounded apart
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-copy-test.js" size "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'copy: 500x500 waits, 1600x900 waits, 900x1600 waits, 2560x1440 taken, 1.25 taken, 1.5 taken, 1.6 taken, locked waits' \
+    'sample: 500x500 waits, 1600x900 waits, 900x1600 waits, 2560x1440 taken, 1.25 taken, 1.5 taken, 1.6 taken, locked waits')" ]
+}
+
+@test "the sample that the lock screen's clock is placed by is taken again if the screen changes meanwhile" {
+  # it is kept from one session to the next, so those of before are not used either
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-copy-test.js" sample "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'nothing changes: kept' 'the wallpaper is loaded again: kept' 'loaded again before it is read: kept' \
+    'another scale before it is read: kept' 'another wallpaper: kept' 'it never loads again: nothing kept' 'one of before: not used')" ]
+}
+
 @test "the lock screen says that the password is wrong, also after it said which apps stay open" {
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
   run node "$BATS_TEST_DIRNAME/fixtures/lock-message-test.js" "$x/usr/share/quickshell/dms/Modules/Lock/Widgets/LockAuthWidget.qml"

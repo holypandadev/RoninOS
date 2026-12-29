@@ -1,0 +1,146 @@
+--- a/Modules/Lock/LockBackgroundBaker.qml
++++ b/Modules/Lock/LockBackgroundBaker.qml
+@@ -13,15 +13,25 @@
+     signal baked(string key)
+     signal failed(string key)
+ 
++    // RoninOS: the copy is taken a frame after it is asked for. If the wallpaper was loaded again in between, for a
++    // screen that had just got its size, the copy came out black, and every lock of that session showed it. One during
++    // which it stopped being ready is taken again.
++    property int roninosLapses: 0
++    onReadyChanged: {
++        if (!ready)
++            roninosLapses++;
++    }
++
+     onWantedChanged: bake()
+ 
+     function bake() {
+         if (!wanted || busy)
+             return;
+         const key = renderKey;
++        const lapses = roninosLapses;
+         busy = sourceItem.grabToImage(result => {
+             busy = false;
+-            if (key !== renderKey) {
++            if (key !== renderKey || lapses !== roninosLapses) {
+                 bake();
+                 return;
+             }
+--- a/Modules/Lock/LockBackgroundSampler.qml
++++ b/Modules/Lock/LockBackgroundSampler.qml
+@@ -1,5 +1,6 @@
+ import QtQuick
+ import QtQuick.Window
++import Quickshell
+ import qs.Services
+ import "../../Common/WidgetPlacement.js" as Placement
+ 
+@@ -11,6 +12,16 @@
+     property bool ready: false
+     property bool busy: false
+     property string capturedKey: ""
++    // RoninOS: as in LockBackgroundBaker, one taken while the wallpaper was loaded again is taken again. So is one asked for
++    // at one scale of the screen and read at another: part of it was missing. This one is kept from one session to the next.
++    property int roninosLapses: 0
++    property int roninosCapturedLapses: 0
++    readonly property real roninosPixelRatio: QsWindow.window?.devicePixelRatio ?? 1
++    onRoninosPixelRatioChanged: {
++        roninosLapses++;
++        schedule.restart();
++    }
++    readonly property bool roninosStale: capturedKey !== renderKey || roninosCapturedLapses !== roninosLapses
+     property string captureUrl: ""
+     readonly property size sourceSize: Qt.size(sourceItem.width, sourceItem.height)
+     readonly property real sampleScale: LockPlacementService.sampleSize / Math.max(1, sourceItem.width, sourceItem.height)
+@@ -22,7 +33,11 @@
+     signal failed
+ 
+     onRenderKeyChanged: schedule.restart()
+-    onReadyChanged: schedule.restart()
++    onReadyChanged: {
++        if (!ready)
++            roninosLapses++;
++        schedule.restart();
++    }
+     onSourceVisibleChanged: schedule.restart()
+     onSourceSizeChanged: schedule.restart()
+     Component.onCompleted: schedule.restart()
+@@ -32,7 +47,7 @@
+             canvas.unloadImage(captureUrl);
+         captureUrl = "";
+         busy = false;
+-        if (capturedKey !== renderKey)
++        if (roninosStale)
+             schedule.restart();
+     }
+ 
+@@ -43,9 +58,10 @@
+             if (!root.ready || !root.sourceVisible || root.busy || !canvas.available || root.sourceItem.width <= 0 || root.sourceItem.height <= 0)
+                 return;
+             root.capturedKey = root.renderKey;
++            root.roninosCapturedLapses = root.roninosLapses;
+             root.busy = true;
+             const started = root.sourceItem.grabToImage(result => {
+-                if (!root.ready || root.capturedKey !== root.renderKey) {
++                if (!root.ready || root.roninosStale) {
+                     root.finish();
+                     return;
+                 }
+@@ -76,7 +92,7 @@
+                 root.failed();
+                 return;
+             }
+-            if (!root.ready || root.capturedKey !== root.renderKey) {
++            if (!root.ready || root.roninosStale) {
+                 root.finish();
+                 return;
+             }
+--- a/Modules/Lock/LockPlacementPreparer.qml
++++ b/Modules/Lock/LockPlacementPreparer.qml
+@@ -40,9 +40,15 @@
+                 mask: Region {}
+ 
+                 Item {
++                    id: roninosScene
+                     anchors.fill: parent
+                     opacity: 0
+ 
++                    // RoninOS: the window starts at 500x500, and follows a screen that changes a little after it: nothing is
++                    // taken until it is as big as the screen. Two points of margin, as a scale can round one of them up and
++                    // the other down.
++                    readonly property bool roninosSized: Math.abs(background.width - scope.modelData.width) <= 2 && Math.abs(background.height - scope.modelData.height) <= 2
++
+                     LockScreenBackground {
+                         id: background
+                         anchors.fill: parent
+@@ -53,7 +59,7 @@
+                     LockBackgroundSampler {
+                         id: sampler
+                         sourceItem: background
+-                        ready: background.ready && !IdleService.isShellLocked && scope.sampleWanted
++                        ready: background.ready && roninosScene.roninosSized && !IdleService.isShellLocked && scope.sampleWanted
+                         renderKey: scope.backgroundKey
+                         onBusyChanged: scope.sampling = busy
+                         onFailed: scope.failedKey = scope.backgroundKey
+@@ -62,7 +68,7 @@
+ 
+                     LockBackgroundBaker {
+                         sourceItem: background
+-                        ready: background.ready && !IdleService.isShellLocked && scope.bakeWanted
++                        ready: background.ready && roninosScene.roninosSized && !IdleService.isShellLocked && scope.bakeWanted
+                         renderKey: scope.backgroundKey
+                         path: LockPlacementService.bakedBackgroundPath(scope.modelData.name)
+                         onBaked: key => LockPlacementService.storeBakedBackground(scope.modelData.name, key)
+--- a/Services/LockPlacementService.qml
++++ b/Services/LockPlacementService.qml
+@@ -60,7 +60,8 @@
+         const source = custom ? SettingsData.lockScreenWallpaperPath : SessionData.getMonitorWallpaperImage(screenName);
+         const backdrop = !source || source.startsWith("#");
+         const fill = SettingsData.lockScreenWallpaperFillMode || (custom ? "Fill" : SessionData.getMonitorWallpaperFillMode(screenName));
+-        return JSON.stringify([1, source, width, height, fill, fill === "Scrolling" ? SessionData.getMonitorScrollPosition(screenName) : null, backdrop ? SessionData.getMonitorMaterialWallpaper(screenName) : null, backdrop ? Theme.wallpaperPalette() : null, Theme.lockScreenBlur, Theme.lockScreenBlurMax, Theme.lockScreenScrimAlpha, Theme.screenOffColor.toString(), SettingsData.effectiveWallpaperBackgroundColor.toString()]);
++        // RoninOS: 2, not 1: the samples kept before could be black or of another screen's shape, and are taken again
++        return JSON.stringify([2, source, width, height, fill, fill === "Scrolling" ? SessionData.getMonitorScrollPosition(screenName) : null, backdrop ? SessionData.getMonitorMaterialWallpaper(screenName) : null, backdrop ? Theme.wallpaperPalette() : null, Theme.lockScreenBlur, Theme.lockScreenBlurMax, Theme.lockScreenScrimAlpha, Theme.screenOffColor.toString(), SettingsData.effectiveWallpaperBackgroundColor.toString()]);
+     }
+ 
+     function sampleFor(screenName, key) {
