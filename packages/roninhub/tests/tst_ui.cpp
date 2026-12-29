@@ -49,8 +49,11 @@ class TstUi : public QObject
     QString welcomeFile;   // set before open() to have a first run with the welcome
     QTemporaryDir welcomeDir;
 
+    QByteArray session = "Hyprland";   // the desktop RoninHub is opened in; set before open()
+
     void open(bool emptyCatalogue, const QString &lspci = {})
     {
+        qputenv("XDG_CURRENT_DESKTOP", session);
         debs = new FakeDebs;
         fp = new FakeFlatpak;
         hub = new Hub(fp, debs, [emptyCatalogue, addons = withAddons, steam = withSteam](Catalog &c) {
@@ -210,6 +213,7 @@ private slots:
     void cleanup()
     {
         welcomeFile.clear();
+        session = "Hyprland";
         withAddons = withSteam = false;
         delete engine;
         delete hub;
@@ -1594,6 +1598,98 @@ private slots:
         QVERIFY(shownTexts().contains("This PC"));
         QVERIFY(QMetaObject::invokeMethod(find("nav-settings"), "clicked"));
         QCOMPARE(window->property("page").toString(), QStringLiteral("settings"));
+    }
+    // Owner, 29 Dec: in KDE, GNOME or with another shell, what is only for RoninOS's desktop isn't offered.
+    void another_desktop_has_no_desktop_page_and_no_plugins()
+    {
+        session = "KDE";
+        open(false);
+        for (const char *n : {"nav-discover", "nav-library", "nav-updates", "nav-drivers", "nav-disks", "nav-settings", "nav-about"})
+            QVERIFY2(shown(find(n)), n);
+        for (const char *n : {"nav-desktop", "nav-extras"})
+            QVERIFY2(!find(n), n);
+        for (const char *page : {"desktop", "extras"}) {   // roninhub --page desktop
+            window->setProperty("page", QStringLiteral("library"));
+            window->setProperty("page", QString::fromLatin1(page));
+            QCOMPARE(window->property("page").toString(), QStringLiteral("discover"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(find("searchButton"), "clicked"));
+        QTRY_VERIFY(find("searchPage-settings"));
+        for (const char *word : {"", "desktop", "plugins", "theme", "wallpaper"}) {
+            find("searchField")->setProperty("text", QString::fromLatin1(word));
+            QCoreApplication::processEvents();
+            QVERIFY2(!find("searchPage-desktop") && !find("searchPage-extras"), word);
+        }
+    }
+    void another_desktop_has_no_setting_of_the_shell()
+    {
+        for (const QByteArray &where : {QByteArray("KDE"), QByteArray("Hyprland")}) {
+            session = where;
+            open(false);
+            window->setProperty("page", QStringLiteral("settings"));
+            QTRY_VERIFY(shown(find("switch-autologin")));
+            for (const char *n : {"switch-notifyUpdates", "lockTime", "systemSettings"})
+                QCOMPARE(shown(find(n)), where == "Hyprland");
+            for (const char *t : {"Notify me about updates", "Lock the screen after", "Mouse, keyboard, screens, sound and network are in the Settings app."})
+                QCOMPARE(shownTexts().contains(QString::fromUtf8(t)), where == "Hyprland");
+        }
+    }
+    void the_desktop_page_goes_and_comes_with_the_shell()
+    {
+        open(false);
+        window->setProperty("page", QStringLiteral("desktop"));
+        QVERIFY(shown(find("nav-desktop")) && shown(find("nav-extras")));
+        cmd->exitCode = 1;
+        desktop->lookForShell();
+        desktop->lookForShell();   // asked twice at once is one silence
+        QCOMPARE(window->property("page").toString(), QStringLiteral("desktop"));
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toString(), QStringLiteral("discover"), 8000);
+        QTRY_VERIFY(!find("nav-desktop") && !find("nav-extras"));
+        cmd->exitCode = 0;
+        desktop->lookForShell();
+        QTRY_VERIFY(shown(find("nav-desktop")) && shown(find("nav-extras")));
+    }
+    // The shell slow, or starting again, with the person on one of its pages: they stay, and nothing goes from the side.
+    // Gone for longer, the options go; they come back by themselves when it answers.
+    void a_slow_or_restarting_shell_sends_nobody_away_data()
+    {
+        QTest::addColumn<QString>("page");
+        QTest::newRow("Desktop") << QStringLiteral("desktop");
+        QTest::newRow("Plugins & Themes") << QStringLiteral("extras");
+    }
+    void a_slow_or_restarting_shell_sends_nobody_away()
+    {
+        QFETCH(QString, page);
+        open(false);
+        window->setProperty("page", page);
+        QSignalSpy moved(window, SIGNAL(pageChanged()));
+        QSignalSpy here(desktop, &DesktopSettings::hereChanged);
+        const auto stays = [&] { return desktop->here() && moved.isEmpty() && here.isEmpty() && shown(find("nav-desktop")) && shown(find("nav-extras")); };
+        cmd->answersIn = 3000;   // slow, and answers
+        desktop->lookForShell();
+        QTest::qWait(3500);
+        QVERIFY(stays());
+        cmd->answersIn = 9000;   // one answer too late
+        desktop->lookForShell();
+        QTest::qWait(5500);
+        QVERIFY(stays());
+        cmd->answersIn = 0;
+        QTest::qWait(5500);      // asked again by itself
+        QVERIFY(stays());
+        cmd->exitCode = 1;       // starting again: nobody there for 3 s
+        desktop->lookForShell();
+        QTest::qWait(3000);
+        QVERIFY(stays());
+        cmd->exitCode = 0;
+        QTest::qWait(3500);
+        QVERIFY(stays());
+        cmd->exitCode = 1;       // gone
+        desktop->lookForShell();
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toString(), QStringLiteral("discover"), 8000);
+        QTRY_VERIFY(!find("nav-desktop") && !find("nav-extras"));
+        cmd->exitCode = 0;       // back, and nobody touches the window
+        QTRY_VERIFY_WITH_TIMEOUT(shown(find("nav-desktop")) && shown(find("nav-extras")), 13000);
+        QCOMPARE(window->property("page").toString(), QStringLiteral("discover"));
     }
     // "About this System": the logo centred on top, then software, then hardware.
     static SystemReading laptop()

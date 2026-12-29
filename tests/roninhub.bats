@@ -225,10 +225,18 @@ user_flatpak() {
 }
 in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user "$@"; }
 
+# A made-up dms, the command RoninHub asks whether the RoninOS shell is running: "answers", or "silent" (not running).
+desktop_with_shell() {
+  SHELL_BIN=$(mktemp -d)
+  printf '#!/bin/sh\n[ "$*" = "ipc call theme getMode" ] && [ %s = answers ] && echo dark\n' "$1" > "$SHELL_BIN/dms"
+  chmod +x "$SHELL_BIN/dms"
+}
+
 @test "roninhub --page opens a page, in the window already open when there is one" {
   apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
   flatpak_setup
-  dbus-run-session -- bash -c '
+  desktop_with_shell answers
+  XDG_CURRENT_DESKTOP=Hyprland PATH=$SHELL_BIN:$PATH dbus-run-session -- bash -c '
     set -e
     export QT_QPA_PLATFORM=offscreen
     count() { pgrep -xc roninhub || true; }
@@ -246,8 +254,8 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     # pages that do not exist are ignored
     timeout 20 /usr/bin/roninhub --page nowhere
     [ "$(page)" = "s \"updates\"" ]
-    # the This PC pages open too
-    for p in desktop drivers disks settings about; do
+    # the others open too: in the RoninOS desktop, all of them
+    for p in extras desktop drivers disks settings about; do
       timeout 20 /usr/bin/roninhub --page $p
       [ "$(page)" = "s \"$p\"" ]
     done
@@ -258,6 +266,32 @@ in_user() { FLATPAK_USER_DIR=$RONINHUB_FLATPAK_USER_INSTALLATION flatpak --user 
     [ "$(count)" = 1 ]
     kill $first; wait $first || true
   '
+}
+
+# Desktop and Plugins & Themes change the RoninOS shell: with another desktop, or without that shell, Discover opens.
+@test "roninhub --page desktop opens Discover outside the RoninOS desktop, or without its shell" {
+  apt-get install -y -qq "$(readlink -f "$DEBS"/roninhub_*_amd64.deb)" dbus-daemon >/dev/null
+  flatpak_setup
+  for where in "KDE answers" "Hyprland silent"; do
+    echo "in $where"
+    desktop_with_shell "${where#* }"
+    XDG_CURRENT_DESKTOP=${where% *} PATH=$SHELL_BIN:$PATH dbus-run-session -- bash -c '
+      set -e
+      export QT_QPA_PLATFORM=offscreen
+      page() { busctl --user get-property org.roninos.Hub /org/roninos/Hub org.roninos.Hub Page; }
+      /usr/bin/roninhub --page desktop & first=$!
+      trap "kill $first 2>/dev/null || true" EXIT
+      for _ in $(seq 100); do page >/dev/null 2>&1 && break; sleep 0.1; done
+      [ "$(page)" = "s \"discover\"" ]
+      for p in desktop extras; do
+        timeout 20 /usr/bin/roninhub --page library
+        [ "$(page)" = "s \"library\"" ]
+        timeout 20 /usr/bin/roninhub --page $p
+        [ "$(page)" = "s \"discover\"" ]
+      done
+      kill $first; wait $first || true
+    '
+  done
 }
 
 @test "a Flatpak bundle shows its permissions, installs for the user and is removed" {

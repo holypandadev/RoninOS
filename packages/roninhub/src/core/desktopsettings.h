@@ -10,6 +10,8 @@ struct ICommands;
 class DesktopSettings : public QObject
 {
     Q_OBJECT
+    // RoninOS's own desktop, with its shell running: what these settings (and plugins and themes) are for.
+    Q_PROPERTY(bool here READ here NOTIFY hereChanged)
     Q_PROPERTY(QVariantList looks READ looks NOTIFY changed)
     Q_PROPERTY(QVariantList themes READ themes NOTIFY changed)
     Q_PROPERTY(QString mode READ mode NOTIFY changed)
@@ -21,6 +23,7 @@ class DesktopSettings : public QObject
 public:
     DesktopSettings(ICommands *cmd, const QString &looksDir, const QString &home, QObject *parent = nullptr);
 
+    bool here() const { return m_here; }
     QVariantList looks() const;
     QVariantList themes() const;
     void setThemesDir(const QString &dir);
@@ -40,11 +43,13 @@ public:
     Q_INVOKABLE void setMode(const QString &mode);
     Q_INVOKABLE void openAdvanced();
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void lookForShell();   // is it still there? doesn't wait for the answer
     Q_INVOKABLE void resetToDefault();
 
 signals:
     void failed(const QString &message);
     void changed();
+    void hereChanged();
 
 private:
     struct Look { QString id, name, summary; QJsonObject keys; int order = 100; };
@@ -59,6 +64,7 @@ private:
     QString flagPath(const QString &name) const;
     QString userLuaPath() const;
     void setGtkMode();
+    void shellAnswered(bool yes);
     void writeUserLua(bool seeThrough, bool animations);
     void followSessionMode();   // light/dark as the shell saved it
     void followSettings();      // a look or a theme changed in the shell's own Settings
@@ -66,6 +72,10 @@ private:
     ICommands *m_cmd;
     QList<Look> m_looks;
     QString m_looksDir, m_home, m_mode;
+    const bool m_ours;          // the session is RoninOS's: another desktop's is never asked for the shell
+    bool m_here = false;
+    int m_silent = 0;           // times in a row the shell didn't answer
+    QTimer m_again;             // asks again while it is silent: one that is starting again is back in a few seconds
     QTimer m_switching;         // runs after a switch asked for here, until the shell has surely saved it
     QVariantList m_cards;       // the looks and themes last shown
 };

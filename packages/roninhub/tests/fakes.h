@@ -7,6 +7,7 @@
 #include <QSet>
 #include "job.h"
 #include <QThread>
+#include <QTimer>
 #include <atomic>
 
 // Fakes: jobs finish only when the test says so.
@@ -196,6 +197,16 @@ struct FakeCommands : ICommands {
     QHash<QString, QString> outputs;
     QHash<QString, std::function<void()>> leaves;   // what a command does to the disk
     int exitCode = 0;
+    int answersIn = 0;   // ms ask() takes to answer; past its time limit it is a -1, as with a program that hangs
+    void ask(const QString &program, const QStringList &args, int timeoutMs, std::function<void(int, const QString &)> done) override
+    {
+        if (!answersIn)
+            return ICommands::ask(program, args, timeoutMs, std::move(done));
+        QString out;
+        const int code = run(program, args, &out);
+        const bool late = answersIn > timeoutMs;
+        QTimer::singleShot(qMin(answersIn, timeoutMs), [late, code, out, done = std::move(done)] { done(late ? -1 : code, late ? QString() : out); });
+    }
     int run(const QString &program, const QStringList &args, QString *out = nullptr) override
     {
         const QString call = program + QLatin1Char(' ') + args.join(QLatin1Char(' '));

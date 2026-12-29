@@ -159,9 +159,12 @@ Plymouth.SetDisplayNormalFunction(display_normal_callback);
 // ---------------- messages (e.g. disk checks) ----------------
 message_sprite = Sprite();
 message_sprite.SetZ(10);
+// Plymouth draws a font at the same number of pixels on every screen: on a 4K one the line was too small to read.
+// 12 points up to 1080 lines and in proportion above; by the width on a screen that is taller than wide.
+message_font = "Sans " + Math.Int(Math.Max(12, 12 * Math.Min(SH, SW * 9 / 16) / 1080));
 
 fun message_callback(text) {
-    img = Image.Text(text, 0.55, 0.55, 0.55, 1, "Sans 12");
+    img = Image.Text(text, 0.55, 0.55, 0.55, 1, global.message_font);
     global.message_sprite.SetImage(img);
     global.message_sprite.SetPosition(global.WX + Math.Int((global.SW - img.GetWidth()) / 2),
                                       global.WY + Math.Int(global.SH * 0.90), 10);

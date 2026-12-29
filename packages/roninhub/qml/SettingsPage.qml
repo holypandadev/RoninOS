@@ -103,6 +103,7 @@ Flickable {
                             }
                         }
                         SettingsRow {
+                            visible: DesktopSettings.here   // a note in Dux Shell's bar
                             title: "Notify me about updates"
                             subtitle: "A note in the bar when app or RoninOS updates are ready"
                             Toggle { objectName: "switch-notifyUpdates"; checked: PcSettings.notifyUpdates; onSwitched: (on) => PcSettings.notifyUpdates = on }
@@ -121,6 +122,7 @@ Flickable {
                             Toggle { objectName: "switch-autologin"; checked: PcSettings.autologin; onSwitched: (on) => PcSettings.autologin = on }
                         }
                         SettingsRow {
+                            visible: DesktopSettings.here   // Dux Shell locks it
                             title: "Lock the screen after"
                             subtitle: "When the PC has not been used"
                             SelectBox {
@@ -173,6 +175,7 @@ Flickable {
             }
         }
         Item {
+            visible: DesktopSettings.here   // Dux Shell's settings window
             width: page.width
             height: Math.max(footnote.implicitHeight, systemSettings.height)
             Text {

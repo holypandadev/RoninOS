@@ -3,11 +3,12 @@ import QtQuick
 import RoninHub.Core
 
 // RoninHub's palette and type, from the approved mockups (frames, 2026-12-23): dark, or light when the desktop is in
-// light mode (DesktopSettings.mode, followed live). Every colour the pages use is here.
+// light mode (DesktopSettings.mode, or what another desktop says; followed live). Every colour the pages use is here.
 // Contrast, both palettes: body and small text >= 4.5:1 on bg, card and inner; the red accent
 // >= 3:1 on them; white on the accent, and a main button's label, >= 4.5:1 (tst_ui checks it).
 QtObject {
-    readonly property bool light: DesktopSettings.mode === "light"
+    readonly property bool light: DesktopSettings.here ? DesktopSettings.mode === "light"
+                                                        : Application.styleHints.colorScheme === Qt.ColorScheme.Light
 
     readonly property color side: light ? "#efeff1" : "#0c0c0c"
     readonly property color bg: light ? "#f7f7f8" : "#111111"
