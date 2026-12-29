@@ -9,8 +9,15 @@ for a in $(cat /proc/cmdline); do
     esac
 done
 [ -n "$n" ] || exit 0
-nice=$(date -d "$when" '+%-d %b %Y, %-I:%M %p' 2>/dev/null || true)
+nice=$(LC_ALL=C date -d "$when" '+%-d %b %Y, %-I:%M %p' 2>/dev/null || true)
 body="This is RoninOS as it was before the update${nice:+ of $nice}. Your home folder is as you left it; changes made to the system since then are undone. Keep this version? RoninOS will restart into it."
+# The shell shows it, and on a slow PC it is still starting: asked with nobody to show it, the question was lost
+i=0
+until busctl --user status org.freedesktop.Notifications >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 300 ] || break
+    sleep 1
+done
 sleep 3
 answer=$(notify-send -u critical -a RoninOS -i system-software-update -w \
     -A keep="Keep this version" -A later="Not now" \

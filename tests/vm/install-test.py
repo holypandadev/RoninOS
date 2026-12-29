@@ -152,6 +152,12 @@ def settles(cmd, want, t=90):
         time.sleep(3)
 
 
+def on_screen(layer, t=60):
+    """Whether Hyprland shows a panel's layer of that name in the person's desktop."""
+    return settles(f"d=$(ls -t /run/user/1000/hypr | head -n 1); runuser -u {USER} -- env XDG_RUNTIME_DIR=/run/user/1000 "
+                   f"HYPRLAND_INSTANCE_SIGNATURE=$d hyprctl layers | grep -q 'namespace: {layer},' && echo Y''ES || echo NO", "YES", t)
+
+
 class Shell:
     def __init__(self, path):
         self.s = socket.socket(socket.AF_UNIX)
@@ -946,10 +952,10 @@ if MODE == "whole" and NVIDIA in ("", "offline"):
     boot_id = sh.run("cat /proc/sys/kernel/random/boot_id")
     sh.run("systemctl reboot", 5)
     serial = f"{OUT}/serial-installed.log"
-    def next_boot(old):
+    def next_boot(old, seen=None):
         # Type nothing into the shell's serial port before the new kernel is up: while the firmware
         # and GRUB are on screen the typed bytes reach GRUB's menu as keys (2026-12-12: "e", "c").
-        grub_done(serial, os.path.getsize(serial))
+        grub_done(serial, os.path.getsize(serial) if seen is None else seen)
         for _ in range(90):
             time.sleep(4)
             try:
@@ -979,8 +985,9 @@ if MODE == "whole" and NVIDIA in ("", "offline"):
     time.sleep(1); qmp.shot("15-boot-menu-after-failed-start")
     for k in ("down", "down", "ret"):
         qmp.key(k); time.sleep(0.6)
-    time.sleep(1); qmp.shot("16-earlier-versions"); qmp.key("ret")
-    boot_id = next_boot(boot_id)
+    time.sleep(1); qmp.shot("16-earlier-versions")
+    seen = os.path.getsize(serial)      # before the key: GRUB answers it at once, and that was missed (120 s)
+    qmp.key("ret"); boot_id = next_boot(boot_id, seen)
     cmdline = sh.run("cat /proc/cmdline")
     check(f"roninos.snapshot={n} " in cmdline + " ", "the earlier version starts")
     check(sh.run("findmnt -no FSTYPE /") == "overlay", "it runs on a RAM overlay over the read-only snapshot")
@@ -996,7 +1003,11 @@ if MODE == "whole" and NVIDIA in ("", "offline"):
     if not check(settles(f"systemctl --user -M {USER}@ is-active roninos-snapshot-notice.service 2>&1", "active", 150),
                  "the notice asks whether to keep this version"):
         screen_logs("no notice after logging in")
-    qmp.shot("18-keep-this-version")
+    # the service asks 3 s after it starts: what the person has to see is the question, on the screen (29 Dec)
+    if not check(settles("pgrep -f '^notify-send .*keep=Keep this versio[n]' >/dev/null && echo Y''ES || echo NO", "YES", 60)
+                 and on_screen("dms:notification-popup"), "the question whether to keep this version is on the screen"):
+        screen_logs("the notice is not on the screen")
+    time.sleep(1); qmp.shot("18-keep-this-version")
     # Keep this version (what the notice's button runs, after the password).
     sh.run(f"roninos-restore {n}", 20)
     boot_id = next_boot(boot_id)
@@ -1044,7 +1055,9 @@ if MODE == "whole" and NVIDIA in ("", "580"):
     sh.run("echo still-here > /dev/shm/hibernate-test")       # RAM only: back only if the PC resumed
     env_list = "grub-editenv /boot/efi/EFI/RoninOS/roninos.env list | grep roninos_boot"
     check(settles(env_list, "roninos_boot=ok"), "this start is marked good before hibernating")
-    qmp.shot("20-before-hibernate")
+    # with the Frame, the look RoninOS comes with, the bar is drawn in its layer and there is no dms:bar
+    check(on_screen("dms:frame"), "the panel is on the screen before hibernating")
+    time.sleep(1); qmp.shot("20-before-hibernate")
     sh.run("systemctl hibernate", 5)
     try:
         q.wait(300); off = True

@@ -320,6 +320,18 @@ SH
 @test "the notice says what Keep this version keeps: the home folder, not the system's later changes" {
   grep -q 'Your home folder is as you left it; changes made to the system since then are undone.' packages/roninos-snapshots/files/notice
   ! grep -q 'Your files are as you left them' packages/roninos-snapshots/files/notice || false
+  grep -q '^nice=$(LC_ALL=C date ' packages/roninos-snapshots/files/notice   # its text is English, and so is its date
+}
+
+@test "on a slow PC the question waits until the desktop can show it (29 Dec: it was asked too soon and lost)" {
+  t=$W; echo "roninos.snapshot=7 roninos.when=2026-12-29T01:00" > "$t/cmdline"
+  sed "s|/proc/cmdline|$t/cmdline|; s|exec pkexec /usr/sbin/roninos-restore|echo keeps|" packages/roninos-snapshots/files/notice > "$t/notice"
+  # the shell takes the name at the third look; with nobody there notify-send shows nothing
+  printf '#!/bin/sh\necho x >> "%s/looks"; [ "$(wc -l < "%s/looks")" -ge 3 ]\n' "$t" "$t" > "$t/busctl"
+  printf '#!/bin/sh\n[ "$(cat "%s/looks" 2>/dev/null | wc -l)" -ge 3 ] || exit 1\necho keep\n' "$t" > "$t/notify-send"
+  printf '#!/bin/sh\n:\n' > "$t/sleep"; chmod +x "$t"/{busctl,notify-send,sleep}
+  PATH="$t:$PATH" run sh "$t/notice"
+  echo "$output"; [ "$output" = "keeps 7" ]
 }
 
 @test "the notice only runs after starting an earlier version, and keeping asks for the password" {
