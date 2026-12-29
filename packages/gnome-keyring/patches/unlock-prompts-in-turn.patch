@@ -1,0 +1,283 @@
+Several apps that ask for the passwords' keyring at once are each answered, whatever the others do.
+
+The queue of gkd-secret-unlock.c was moved both when an app took back its question and when its window ended:
+- with three apps asking, the second and the third never got an answer (upstream issue 160);
+- an app that took back its question while it waited for another one's window stopped the service;
+- the window of an app that took back its question, or was closed, stayed open. It took what the person typed for the
+  next one, and the app waiting behind it could be lost.
+Now there is one open window and a line behind it, and only the end of that window's call opens the next one. The
+window belongs to its question: it closes when the app takes it back or goes away. Not in upstream; its merge request
+92 proposes a similar line, without closing the window.
+
+--- a/daemon/dbus/gkd-secret-unlock.c
++++ b/daemon/dbus/gkd-secret-unlock.c
+@@ -76,12 +76,14 @@
+ 
+ /* Forward declarations */
+ static void gkd_secret_dispatch_iface (GkdSecretDispatchIface *iface);
+-static void perform_next_unlock (GkdSecretUnlock *self);
+ 
+ G_DEFINE_TYPE_WITH_CODE (GkdSecretUnlock, gkd_secret_unlock, G_TYPE_OBJECT,
+ 			 G_IMPLEMENT_INTERFACE (GKD_SECRET_TYPE_DISPATCH, gkd_secret_dispatch_iface));
+ 
+ static guint unique_prompt_number = 0;
++
++/* The prompt whose window is open, until its call ends, and the ones that wait for it. Both hold a reference */
++static GkdSecretUnlock *unlock_prompt_current = NULL;
+ static GQueue unlock_prompt_queue = G_QUEUE_INIT;
+ 
+ EGG_SECURE_DECLARE (secret_unlock);
+@@ -145,7 +147,6 @@
+ static gboolean
+ mark_as_complete (GkdSecretUnlock *self, gboolean dismissed)
+ {
+-	GkdSecretUnlock *other;
+ 	const char *value;
+ 	gint i;
+ 	GVariantBuilder builder;
+@@ -173,71 +174,19 @@
+ 				       g_variant_new ("(b@v)", dismissed, variant),
+ 				       NULL);
+ 
+-	/* Fire off the next item in the unlock prompt queue */
+-	other = g_queue_pop_head (&unlock_prompt_queue);
+-	if (other != NULL) {
+-		perform_next_unlock (other);
+-		g_object_unref (other);
+-	}
+-
+ 	return TRUE;
+ }
+ 
+-static void
+-on_unlock_complete (GObject *object, GAsyncResult *res, gpointer user_data)
+-{
+-	GkdSecretUnlock *self = GKD_SECRET_UNLOCK (user_data);
+-	GkdSecretUnlock *other;
+-	GckObject *cred;
+-	GError *error = NULL;
+-
+-	/* We should be at the front of the unlock queue, pop ourselves */
+-	other = g_queue_pop_head (&unlock_prompt_queue);
+-	if (other == self)
+-		g_object_unref (other);
+-	else
+-		g_warning ("unlock prompt queue is out of sync with prompts");
+-
+-	/* Now process the results */
+-	cred = gck_session_create_object_finish (GCK_SESSION (object), res, &error);
++static void on_unlock_complete (GObject *object, GAsyncResult *res, gpointer user_data);
+ 
+-	/* Successfully authentication */
+-	if (cred) {
+-		g_object_unref (cred);
+-		emit_collection_unlocked (self, self->current);
+-		g_array_append_val (self->results, self->current);
+-		self->current = NULL;
+-		perform_next_unlock (self);
+-
+-	/* The user cancelled the protected auth prompt */
+-	} else if (g_error_matches (error, GCK_ERROR, CKR_PIN_INCORRECT)) {
+-		mark_as_complete (self, TRUE);
+-
+-	/* The operation was cancelled via Dismiss call */
+-	} else if (g_error_matches (error, GCK_ERROR, CKR_CANCEL)) {
+-		/* Should have been the result of a dismiss */
+-		g_return_if_fail (self->completed);
+-
+-	/* Another error, something's broken */
+-	} else {
+-		g_warning ("couldn't create credential for collection: %s",
+-			   egg_error_message (error));
+-	}
+-
+-	g_clear_error (&error);
+-
+-	/* refed for async call */
+-	g_object_unref (self);
+-}
+-
+-static void
++/* Returns TRUE when it asked for a password: on_unlock_complete() follows. Otherwise the prompt is complete */
++static gboolean
+ perform_next_unlock (GkdSecretUnlock *self)
+ {
+ 	GckBuilder builder = GCK_BUILDER_INIT;
+ 	GckObject *collection;
+ 	GckSession *session;
+ 	gboolean locked;
+-	gboolean proceed;
+ 	gchar *objpath;
+ 
+ 	for (;;) {
+@@ -247,7 +196,7 @@
+ 		/* Nothing more to prompt for? */
+ 		if (!objpath) {
+ 			mark_as_complete (self, FALSE);
+-			break;
++			return FALSE;
+ 		}
+ 
+ 		/* Find the collection, make sure it's still around */
+@@ -268,40 +217,83 @@
+ 			continue;
+ 		}
+ 
+-		/* Add ourselves to the unlock prompt queue */
+-		proceed = g_queue_is_empty (&unlock_prompt_queue);
+-		g_queue_push_tail (&unlock_prompt_queue, g_object_ref (self));
+-
+-		/*
+-		 * Proceed with this unlock request. The on_unlock_complete callback
+-		 * pops us back off the unlock prompt queue
+-		 */
+-		if (proceed) {
+-			common_unlock_attributes (&builder, collection);
+-			gck_builder_add_boolean (&builder, CKA_GNOME_TRANSIENT, TRUE);
+-			gck_builder_add_data (&builder, CKA_VALUE, NULL, 0);
+-
+-			session = gkd_secret_service_get_pkcs11_session (self->service, self->caller);
+-			gck_session_create_object_async (session, gck_builder_end (&builder),
+-							 self->cancellable, on_unlock_complete,
+-							 g_object_ref (self));
+-			self->current = objpath;
+-			break;
+-		}
+-
++		common_unlock_attributes (&builder, collection);
++		gck_builder_add_boolean (&builder, CKA_GNOME_TRANSIENT, TRUE);
++		gck_builder_add_data (&builder, CKA_VALUE, NULL, 0);
+ 		g_object_unref (collection);
+ 
+-		/*
+-		 * Already have one unlock request going on. Just wait around
+-		 * and this function will be called again later.
+-		 */
+-		if (!proceed) {
+-			g_queue_push_head (self->queued, objpath);
+-			break;
+-		}
++		session = gkd_secret_service_get_pkcs11_session (self->service, self->caller);
++		gck_session_create_object_async (session, gck_builder_end (&builder),
++						 self->cancellable, on_unlock_complete,
++						 g_object_ref (self));
++		self->current = objpath;
++		return TRUE;
+ 	}
+ }
+ 
++/* One window at a time: open the next one if there is none */
++static void
++start_next_prompt (void)
++{
++	while (unlock_prompt_current == NULL) {
++		unlock_prompt_current = g_queue_pop_head (&unlock_prompt_queue);
++		if (unlock_prompt_current == NULL)
++			return;
++
++		/* Taken back while it waited, or nothing left to ask */
++		if (unlock_prompt_current->completed ||
++		    !perform_next_unlock (unlock_prompt_current))
++			g_clear_object (&unlock_prompt_current);
++	}
++}
++
++static void
++on_unlock_complete (GObject *object, GAsyncResult *res, gpointer user_data)
++{
++	GkdSecretUnlock *self = GKD_SECRET_UNLOCK (user_data);
++	GckObject *cred;
++	GError *error = NULL;
++	gboolean again = FALSE;
++
++	/* Now process the results */
++	cred = gck_session_create_object_finish (GCK_SESSION (object), res, &error);
++
++	/* Taken back with its window open: its app was told then, or is gone */
++	if (self->completed) {
++		g_clear_object (&cred);
++
++	/* Successfully authentication */
++	} else if (cred) {
++		g_object_unref (cred);
++		emit_collection_unlocked (self, self->current);
++		g_array_append_val (self->results, self->current);
++		self->current = NULL;
++		again = perform_next_unlock (self);
++
++	/* The user cancelled the protected auth prompt */
++	} else if (g_error_matches (error, GCK_ERROR, CKR_PIN_INCORRECT)) {
++		mark_as_complete (self, TRUE);
++
++	/* Another error, something's broken: the app is not left waiting */
++	} else {
++		g_warning ("couldn't create credential for collection: %s",
++			   egg_error_message (error));
++		mark_as_complete (self, TRUE);
++	}
++
++	g_clear_error (&error);
++
++	/* Its window is closed: now the next one */
++	if (!again) {
++		if (unlock_prompt_current == self)
++			g_clear_object (&unlock_prompt_current);
++		start_next_prompt ();
++	}
++
++	/* refed for async call */
++	g_object_unref (self);
++}
++
+ /* -----------------------------------------------------------------------------
+  * DBUS
+  */
+@@ -402,6 +394,10 @@
+ {
+ 	GkdSecretUnlock *self = GKD_SECRET_UNLOCK (obj);
+ 
++	/* The app is gone: close its window, or do not open it. There is nobody to tell */
++	self->completed = TRUE;
++	g_cancellable_cancel (self->cancellable);
++
+ 	if (self->skeleton) {
+ 		g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (self->skeleton));
+ 		g_clear_object (&self->skeleton);
+@@ -620,7 +616,8 @@
+ 	self->window_id = g_strdup (window_id);
+ 
+ 	self->prompted = TRUE;
+-	perform_next_unlock (self);
++	g_queue_push_tail (&unlock_prompt_queue, g_object_ref (self));
++	start_next_prompt ();
+ }
+ 
+ gboolean
+--- a/pkcs11/wrap-layer/gkm-wrap-prompt.c
++++ b/pkcs11/wrap-layer/gkm-wrap-prompt.c
+@@ -785,8 +785,9 @@
+ 	GError *error = NULL;
+ 
+ 	if (!self->initialized) {
+-		if (!g_initable_init (G_INITABLE (self), NULL, &error)) {
+-			g_warning ("couldn't create system prompt: %s", egg_error_message (error));
++		if (!g_initable_init (G_INITABLE (self), g_cancellable_get_current (), &error)) {
++			if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++				g_warning ("couldn't create system prompt: %s", egg_error_message (error));
+ 			g_error_free (error);
+ 			return FALSE;
+ 		}
+@@ -807,9 +808,11 @@
+ 	if (!gkm_wrap_prompt_prepare (self))
+ 		return NULL;
+ 
+-	password = gcr_prompt_password (GCR_PROMPT (self), NULL, &error);
++	/* The caller's: an app that takes back its question closes the window */
++	password = gcr_prompt_password (GCR_PROMPT (self), g_cancellable_get_current (), &error);
+ 	if (error != NULL) {
+-		g_warning ("couldn't prompt for password: %s", egg_error_message (error));
++		if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++			g_warning ("couldn't prompt for password: %s", egg_error_message (error));
+ 		g_error_free (error);
+ 	}
+ 

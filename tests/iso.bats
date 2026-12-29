@@ -342,6 +342,13 @@ undecided() { # <dpkg status>
   [ "$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' <<<"$none$other" | awk '{ if (length > n) n = length } END { print n }')" -le 80 ]
 }
 
+@test "the passwords' keyring is the one that works in a new user's first session (26 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/klist" >/dev/null 2>&1
+  for p in gnome-keyring libpam-gnome-keyring; do
+    grep -qE "^$p(:amd64)?[[:space:]].*\+roninos13\+" "$W/klist" || { grep gnome-keyring "$W/klist"; false; }
+  done
+}
+
 @test "the icons are drawn by the Qt SVG that does not paint a clipPath (26 Dec: black squares)" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/qlist" >/dev/null 2>&1
   grep -qE "^libqt6svg6(:amd64)?[[:space:]].*\+roninos13\+" "$W/qlist" || { grep qt6svg "$W/qlist"; false; }

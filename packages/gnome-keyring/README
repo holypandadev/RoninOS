@@ -1,0 +1,5 @@
+Debian 13's own gnome-keyring source package, rebuilt by tools/build-package.sh with three of upstream's fixes
+and one of ours (patches/).
+The exact .dsc and its sha256 are pinned in versions.toml under [deb.gnome-keyring].
+Its own tests do not run in the build, as for every Debian package built here (nocheck). They were run
+apart, as a normal user: root can use a folder without permissions, and the test "startup" fails for that.

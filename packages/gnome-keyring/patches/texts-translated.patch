@@ -1,0 +1,20 @@
+The keyring's own texts are in the user's language: its window for the password was half in English.
+
+Since its build moved to Meson (48), HAVE_GETTEXT was not defined, and the daemon never loaded its translations.
+Upstream's fix, in gnome-keyring 51: commit f698337be12b018ba95818c6c6dbca1ef9680841, build: Restore gettext i18n
+init broken during meson port. The keyring of a new account gets its name in that language too, as there.
+
+diff --git a/meson.build b/meson.build
+index 001ed812..b273becd 100644
+--- a/meson.build
++++ b/meson.build
+@@ -90,6 +90,9 @@ conf = configuration_data()
+ 
+ conf.set_quoted('GETTEXT_PACKAGE', meson.project_name())
+ conf.set_quoted('LOCALE_DIR', gkr_prefix / get_option('localedir'))
++conf.set('HAVE_GETTEXT', true)
++conf.set('ENABLE_NLS', true)
++conf.set_quoted('GNOMELOCALEDIR', gkr_prefix / get_option('localedir'))
+ conf.set_quoted('VERSION', meson.project_version())
+ conf.set_quoted('LIBGCRYPT_VERSION', libgcrypt_dep.version())
+ conf.set('HAVE_LIBCAPNG', libcap_ng_dep.found())
