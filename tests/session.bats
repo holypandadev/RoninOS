@@ -134,7 +134,7 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
 # Logged into KDE 3 s after RoninOS's session was cut, systemd had started the panel again and it came up there (25 Dec).
 @test "what belongs to the session goes when its Hyprland goes, and is not started again without it" {
   p="$x/usr/libexec/roninos/hyprland-session"; r=$(mktemp -d); mkdir -p "$r/bin" "$r/hypr/one"
-  printf '#!/bin/sh\n[ "$2" = show-environment ] && exec cat "%s/env"\necho "$@" >> "%s/log"\n' "$r" "$r" >"$r/bin/systemctl"; chmod +x "$r/bin/systemctl"
+  printf '#!/bin/sh\n[ "$2" = show-environment ] && exec cat "%s/env"\necho "$@" >> "%s/log"\n[ "$3" != xdg-desktop-portal-gtk.service ] || [ "$(grep -c gtk "%s/log")" -gt 1 ]\n' "$r" "$r" "$r" >"$r/bin/systemctl"; chmod +x "$r/bin/systemctl"
   hs() { XDG_RUNTIME_DIR="$r" PATH="$r/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE="${sig-one}" "$p" "$@"; }
   printf 'PATH=/bin\nLANG=C\n' >"$r/roninos-environment"
   printf 'PATH=/bin\nLANG=C\nQT_QPA_PLATFORMTHEME=qt6ct\nHYPRLAND_INSTANCE_SIGNATURE=one\nSSH_AUTH_SOCK=/s\nMINE=$'"'"'a b'"'"'\n' >"$r/env"
@@ -151,8 +151,9 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   [ ! -e "$r/log" ]
   kill -9 $h; wait $e
   run hs alive; [ "$status" -eq 1 ]
-  grep -q '^--user --no-block stop hyprland-session.target graphical-session.target dms.service roninos-snap.service' "$r/log"
-  grep -qx -- '--user unset-environment QT_QPA_PLATFORMTHEME HYPRLAND_INSTANCE_SIGNATURE MINE' "$r/log"
+  grep -q '^--user --no-block .*stop hyprland-session.target' "$r/log"
+  grep -q '^--user --no-block stop dms.service roninos-snap.service' "$r/log"
+  grep -qx -- '--user unset-environment HYPRLAND_INSTANCE_SIGNATURE MINE QT_QPA_PLATFORMTHEME' "$r/log"
   # Hyprland drops whoever reads its events too slowly, and lives on: nothing is stopped until it is gone
   rm "$r/log" "$r"/hypr/one/.s* "$r/hypr/one/read"
   perl -MIO::Socket::UNIX -e '$d=shift; $a=IO::Socket::UNIX->new(Local=>"$d/.socket.sock",Listen=>50); $b=IO::Socket::UNIX->new(Local=>"$d/.socket2.sock",Listen=>5); for (1,2) { $c=$b->accept; close $c } unlink "$d/.socket2.sock"; close $b; open F,">$d/read"; close F; sleep 60' "$r/hypr/one" 3>&- & h=$!
@@ -179,9 +180,14 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   printf '5\n' > "$r/hypr/two/hyprland.lock"; sleep .7
   [ ! -e "$r/log" ]
   printf '5\nwayland-7\n' > "$r/hypr/two/hyprland.lock"
-  for i in $(seq 50); do [ "$(wc -l < "$r/log" 2>/dev/null)" = 2 ] && break; sleep .1; done
+  # GTK's portal fails while there is no display, and every app then waits two minutes for it (28 Dec): it is started
+  # again, twice if the first one only joins a start that was already failing
+  for i in $(seq 50); do [ "$(wc -l < "$r/log" 2>/dev/null)" = 4 ] && break; sleep .1; done
+  sleep .5
   [ "$(cat "$r/log")" = "--user set-environment HYPRLAND_INSTANCE_SIGNATURE=two WAYLAND_DISPLAY=wayland-7
---user --no-block start dms.service roninos-snap.service roninos-power-key.service" ]
+--user --no-block start dms.service roninos-snap.service roninos-power-key.service
+--user start xdg-desktop-portal-gtk.service
+--user start xdg-desktop-portal-gtk.service" ]
   sed -i 's/SIGNATURE=one/SIGNATURE=two/' "$r/env"
   kill -0 $e
   kill -9 $w $h; wait $e
@@ -199,6 +205,126 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   ! grep -q '^PartOf' "$x/usr/lib/systemd/user/roninos-session-end.service" || false
   # noted before Hyprland adds its own
   awk '/roninos-environment/ { a = NR } /^exec systemd-cat/ { b = NR } END { exit !(a && a < b) }' "$x/usr/bin/roninos-session"
+}
+
+# KDE and GNOME run under the same graphical-session.target: stopped with RoninOS's, the one open on another console
+# closed, with what was not saved in it, and one signed into right after RoninOS fell back to the login screen (28 Dec).
+@test "leaving RoninOS, and signing in to it, leaves another desktop of the same person running" {
+  p="$x/usr/libexec/roninos/hyprland-session"; r=$(mktemp -d); mkdir -p "$r/bin" "$r/hypr/one"
+  cat > "$r/bin/systemctl" <<EOL
+#!/bin/sh
+case "\$*" in
+  *show-environment) exec cat "$r/env";;
+  *list-jobs*) echo x >> "$r/jobs"; [ "\$(wc -l < "$r/jobs")" -gt "\${JOBS:-0}" ] || echo "12 graphical-session.target stop waiting";;
+  *) echo "\$@" >> "$r/log";;
+esac
+EOL
+  chmod +x "$r/bin/systemctl"
+  hs() { : > "$r/log"; : > "$r/jobs"; env XDG_RUNTIME_DIR="$r" PATH="$r/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE=one WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=Hyprland QT_QPA_PLATFORMTHEME=qt6ct "$@"; cat "$r/log"; }
+  # what it had before: a GNOME open on another console
+  printf 'PATH=/bin\nWAYLAND_DISPLAY=wayland-0\nXDG_CURRENT_DESKTOP=GNOME\nNOTE=$'"'"'it\\'"'"'s a\\tb'"'"'\n' >"$r/roninos-environment"
+  printf 'PATH=/bin\nHYPRLAND_INSTANCE_SIGNATURE=one\nWAYLAND_DISPLAY=wayland-1\nXDG_CURRENT_DESKTOP=Hyprland\nQT_QPA_PLATFORMTHEME=qt6ct\nMINE=1\nNOTE=2\n' >"$r/env"
+  for step in end clear; do
+    hs "$p" $step
+    ! grep -q 'graphical-session.target' "$r/log" || false
+    grep -q -- '--job-mode=ignore-dependencies stop hyprland-session.target$' "$r/log"
+    # it does not stop while one of these that requires it runs; the portal and the apps opened here would stay with the other desktop
+    for u in dms roninos-snap roninos-power-key roninos-first-login roninos-early-wallpaper xdg-desktop-portal-hyprland; do
+      grep -q "stop .*\b$u.service" "$r/log" || { echo "$u"; false; }
+    done
+    grep -qx -- '--user --no-block stop roninos-app-\*.scope' "$r/log"
+  done
+  # leaving does not wait; before the shell starts, or Plasma, what is on its way down is
+  hs "$p" end; ! grep 'stop' "$r/log" | grep -v -- '--no-block' || false
+  hs JOBS=3 "$p" clear; [ "$(wc -l < "$r/jobs")" -eq 4 ]
+  # the variables go back to that GNOME's
+  hs "$p" end
+  grep -qx -- '--user unset-environment HYPRLAND_INSTANCE_SIGNATURE MINE QT_QPA_PLATFORMTHEME' "$r/log"
+  grep -qx -- "--user set-environment NOTE=it's a	b WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=GNOME" "$r/log"
+  # a desktop that started later put its own: they are left, and only what is still this session's goes
+  sed -i 's/^WAYLAND_DISPLAY=.*/WAYLAND_DISPLAY=wayland-2/; s/^XDG_CURRENT_DESKTOP=.*/XDG_CURRENT_DESKTOP=KDE/' "$r/env"
+  hs "$p" end
+  grep -qx -- '--user unset-environment HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORMTHEME' "$r/log"
+  ! grep -q ' set-environment' "$r/log" || false
+}
+
+@test "Hyprland itself does not stop the desktop's target on its way out, and the shell starts all the same (28 Dec)" {
+  # Hyprland 0.57 stops graphical-session.target as it exits, when it was the one to start ours: the GNOME open on
+  # another console closed. Its own switch turns both off: hyprland.lua starts the target, hyprland-session stops it.
+  bin=$(mktemp -d); mkdir -p "$bin/h/.config/hypr"
+  printf '#!/bin/sh\necho "target=$HYPRLAND_NO_SD_TARGET"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' | tee "$bin/roninos-session-setup" > "$bin/systemctl"
+  chmod +x "$bin"/*
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  enter() { env -u HYPRLAND_NO_SD_TARGET -u XDG_CONFIG_HOME HOME="$bin/h" XDG_RUNTIME_DIR="$bin" PATH="$bin:/usr/bin:/bin" RONINOS_IM_CONFIG=/nonexistent "$@" sh "$bin/session"; }
+  # a hyprland.lua somebody changed and that is still the old one: there Hyprland has to start the target, or no shell
+  setup_home
+  cp "$home/.config/hypr/hyprland.lua" "$bin/new.lua"
+  sed 's,/usr/libexec/roninos/hyprland-session clear,true,' "$bin/new.lua" > "$bin/h/.config/hypr/hyprland.lua"
+  [ "$(enter)" = "target=" ]
+  rm "$bin/h/.config/hypr/hyprland.lua"
+  [ "$(enter)" = "target=" ]
+  cp "$bin/new.lua" "$bin/h/.config/hypr/hyprland.lua"
+  [ "$(enter)" = "target=1" ]
+  # with it set, hyprland.lua still starts the target
+  HOME="$home" HYPRLAND_NO_SD_TARGET=1 HL_RUN=hyprland.start hyprdump | grep -q 'systemctl --user start hyprland-session.target'
+}
+
+@test "Hyprland does not open a window of its own in the KDE of another console (28 Dec)" {
+  # It draws on the graphics card and looks for a Wayland desktop to open in besides; with no name given libwayland tries
+  # wayland-0, KDE's. A black window covered the document open there, and RoninOS had a screen too many.
+  bin=$(mktemp -d)
+  printf '#!/bin/sh\necho "display=${WAYLAND_DISPLAY-unset}"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' | tee "$bin/roninos-session-setup" > "$bin/systemctl"
+  chmod +x "$bin"/*
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  enter() { env -u WAYLAND_DISPLAY HOME="$bin/h" XDG_RUNTIME_DIR="$bin" PATH="$bin:/usr/bin:/bin" RONINOS_IM_CONFIG=/nonexistent "$@" sh "$bin/session"; }
+  [ "$(enter)" = "display=roninos-none" ]
+  [ "$(enter WAYLAND_DISPLAY=wayland-0)" = "display=roninos-none" ]
+}
+
+# With Hyprland's switch only hyprland.lua starts the shell: one with a mistake in it, or safe mode after a crash before
+# there was a desktop, which reads another file, left a screen with no panel, just when it is needed (28 Dec).
+@test "a session whose hyprland.lua does not get to start the shell has its panel all the same" {
+  p="$x/usr/libexec/roninos/hyprland-session"; r=$(mktemp -d); mkdir -p "$r/bin" "$r/hypr/other" "$r/hypr/one"
+  cat > "$r/bin/systemctl" <<EOL
+#!/bin/sh
+case "\$*" in
+  *list-jobs*) cat "$r/jobs";;
+  *"is-active "*) cat "$r/target"; [ "\$(cat "$r/target")" = active ];;
+  *) echo "\$@" >> "$r/log";;
+esac
+EOL
+  printf '#!/bin/sh\necho "dbus $*" >> "%s/log"\n' "$r" > "$r/bin/dbus-update-activation-environment"; chmod +x "$r"/bin/*
+  : > "$r/jobs"; : > "$r/log"; echo inactive > "$r/target"
+  # the session, and its Hyprland under it; another person's desktop answers too, and it is not this session's
+  bash -c 'perl -MIO::Socket::UNIX -e "\$d=shift; @s=map { IO::Socket::UNIX->new(Local=>\"\$d/\$_/.socket.sock\",Listen=>500) } qw(one other); sleep 90" "$0" & echo $! > "$0/pid"; wait' "$r/hypr" 3>&- & w=$!
+  for i in $(seq 50); do [ -S "$r/hypr/other/.socket.sock" ] && break; sleep .1; done
+  printf '1\nwayland-9\n' > "$r/hypr/other/hyprland.lock"
+  ensure() { env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR="$r" PATH="$r/bin:$PATH" RONINOS_SHELL_WAIT=2 "$p" ensure $w; }
+  ensure 3>&- & e=$!
+  sleep 4; [ ! -s "$r/log" ]
+  printf '%s\nwayland-1\n' "$(cat "$r/hypr/pid")" > "$r/hypr/one/hyprland.lock"
+  wait $e
+  [ "$(cat "$r/log")" = "dbus --systemd HYPRLAND_INSTANCE_SIGNATURE=one WAYLAND_DISPLAY=wayland-1
+--user --no-block start hyprland-session.target" ]
+  # hyprland.lua started it, or is about to: nothing to do
+  : > "$r/log"; echo active > "$r/target"; ensure; [ ! -s "$r/log" ]
+  echo inactive > "$r/target"; echo '7 hyprland-session.target start waiting' > "$r/jobs"
+  ensure 3>&- & e=$!
+  sleep 4; [ ! -s "$r/log" ]
+  # hyprland.lua's clear, still waiting for what the last desktop left
+  flock "$r/roninos-clear.lock" sleep 60 3>&- & c=$!
+  for i in $(seq 50); do flock -n "$r/roninos-clear.lock" true || break; sleep .1; done
+  sleep 1; : > "$r/jobs"
+  sleep 4; [ ! -s "$r/log" ]
+  # the session ended before
+  kill -9 "$(cat "$r/hypr/pid")" $w; wait $e; [ ! -s "$r/log" ]
+  pkill -P $c || true; kill $c 2>/dev/null || true
+  # the session has it watching from before Hyprland, only where Hyprland does not start the shell itself
+  grep -A2 '^    export HYPRLAND_NO_SD_TARGET=1$' "$x/usr/bin/roninos-session" | grep -qx '    /usr/libexec/roninos/hyprland-session ensure $$ >/dev/null 2>&1 &'
 }
 
 @test "Hyprland starts the session target that starts DMS, with Hatter icons and the Bibata cursor" {
@@ -427,10 +553,13 @@ setup_home() { HOME="$home" RONINOS_SESSION_DIR="$x/usr/share/roninos/session" "
   c=$(HOME="$home" HL_RUN=hyprland.start hyprdump | sed -n 's/^exec //p' | grep dbus-update)
   w=$(mktemp -d); mkdir "$w/bin"
   for p in dbus-update-activation-environment systemctl; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$p" "$w" > "$w/bin/$p"; chmod +x "$w/bin/$p"; done
-  PATH="$w/bin:$PATH" sh -c "$c"; cat "$w/log"
+  # the step that stops what is left of the last session, run here with the package's own program
+  grep -q ' /usr/libexec/roninos/hyprland-session clear;' <<<"$c"
+  export XDG_RUNTIME_DIR="$w"
+  PATH="$w/bin:$PATH" sh -c "${c//\/usr\/libexec/$x/usr/libexec}"; cat "$w/log"
   [ "$(sed -n 1p "$w/log")" = "dbus-update-activation-environment --systemd --all" ]
-  sed -n 2p "$w/log" | grep -q '^systemctl --user stop .*dms.service'
-  [ "$(sed -n 3p "$w/log")" = "systemctl --user start hyprland-session.target" ]
+  sed 1d "$w/log" | grep -q '^systemctl --user stop dms.service'
+  [ "$(tail -n 1 "$w/log")" = "systemctl --user start hyprland-session.target" ]
 }
 
 @test "a maximized window picked up by its title bar keeps the bar under the pointer (owner 23 Dec: RoninHub's went over the screen)" {
@@ -1977,7 +2106,9 @@ S
   pid=$(cut -d'|' -f2 <<<"$out")
   [ "$out" = "env|$pid|a b|c'd|" ]
   grep -q "PIDs au 1 $pid Slice s app-graphical.slice" "$b/call"
-  grep -q 'PartOf as 1 graphical-session.target' "$b/call"
+  # GNOME stops graphical-session.target as it ends, on another console too: hyprland-session stops these by name
+  grep -q ' fail 5 ' "$b/call"
+  ! grep -q 'PartOf' "$b/call" || false
   # one that refuses, and none at all
   printf '#!/bin/sh\nexit 1\n' > "$b/busctl"
   [[ "$(PATH="$b:$PATH" "$r" "$b/app" one)" == *'|one|' ]]
@@ -2342,6 +2473,40 @@ kde_writes() {
   [ ! -e "$c/gtk-3.0/gtk.css" ]   # roninos-session-setup, right after, puts RoninOS's
 }
 
+# 29 Dec, the owner: GNOME had to start dark. Entered for the first time after KDE, it kept the light mode KDE had written.
+@test "a desktop used for the first time takes RoninOS's look, not the one another desktop left" {
+  look_setup; look plasma; kde_writes; sets interface/color-scheme "'prefer-light'"
+  look gnome
+  [ -z "$(chosen_here interface/color-scheme)$(chosen_here interface/font-name)" ]
+  [ "$(is interface/icon-theme)" = "'Hatter'" ]
+  [ ! -e "$c/gtk-3.0/settings.ini" ]
+  look plasma; [ "$(is interface/color-scheme)$(is interface/icon-theme)" = "'prefer-light''breeze'" ]
+  # light chosen in RoninOS: light there too
+  find "$t" -mindepth 1 -delete; look_setup; sets interface/color-scheme "'default'"
+  look plasma; kde_writes; sets interface/color-scheme "'prefer-dark'"
+  look gnome; [ "$(is interface/color-scheme)" = "'default'" ]
+}
+
+# 29 Dec: KDE's first time after RoninOS in light mode had dark windows and light GTK 3 apps
+@test "GTK 3 apps follow KDE's colours from its first time, with KDE's own theme, unless somebody chose another" {
+  for had in "'adw-gtk3'" "'adw-gtk3-dark'"; do
+    look_setup; mkdir -p "$t/themes/Breeze"; L+=("RONINOS_THEMES=$t/themes"); sets interface/gtk-theme "$had"
+    look plasma; [ "$(is interface/gtk-theme)" = "'Breeze'" ]
+    # one chosen in KDE stays, and RoninOS has its own back
+    sets interface/gtk-theme "'Mine'"; look roninos; [ "$(is interface/gtk-theme)" = "$had" ]
+    look plasma; [ "$(is interface/gtk-theme)" = "'Mine'" ]
+    find "$t" -mindepth 1 -delete
+  done
+  look_setup; mkdir -p "$t/themes/Breeze"; L+=("RONINOS_THEMES=$t/themes"); sets interface/gtk-theme "'Chosen'"
+  look plasma; [ "$(is interface/gtk-theme)" = "'Chosen'" ]
+  # GNOME keeps RoninOS's: its extension changes one for the other
+  find "$t" -mindepth 1 -delete; look_setup; mkdir -p "$t/themes/Breeze"; L+=("RONINOS_THEMES=$t/themes"); sets interface/gtk-theme "'adw-gtk3'"
+  look gnome; [ "$(is interface/gtk-theme)" = "'adw-gtk3'" ]
+  # without KDE's theme there is nothing to give
+  find "$t" -mindepth 1 -delete; look_setup; L+=("RONINOS_THEMES=$t/themes"); sets interface/gtk-theme "'adw-gtk3'"
+  look plasma; [ "$(is interface/gtk-theme)" = "'adw-gtk3'" ]
+}
+
 @test "RoninOS, GNOME, KDE, RoninOS, GNOME: each finds its own look" {
   look_setup; sets interface/icon-theme "'Mine'"
   look gnome; [ "$(is interface/icon-theme)" = "'Mine'" ]   # its first time: as it was until now
@@ -2439,6 +2604,50 @@ kde_writes() {
   sleep 0.2; look roninos
   kill -0 "$p"
   kill "$p" "$w"
+}
+
+@test "Plasma starts after the RoninOS session before it has ended, and never ends one that is in use" {
+  # its last step (roninos-session-end) stops the desktop's targets: that late, it took KWin down (VM 28 Dec)
+  t="$BATS_TEST_TMPDIR"; e="$x/etc/xdg/plasma-workspace/env/roninos-colors.sh"; mkdir "$t/bin"
+  # roninos-session-end runs for the first $LEFT questions; $OURS: hyprland-session.target is still up; $JOB: what
+  # systemd has yet to do with graphical-session.target
+  cat > "$t/bin/systemctl" <<EOL
+#!/bin/sh
+echo "\$*" >> "$t/asked"
+case "\$*" in
+  *is-active*roninos-session-end.service) [ "\$(grep -c 'is-active roninos-session-end' "$t/asked")" -le "\$LEFT" ];;
+  *is-active*hyprland-session.target) [ "\$OURS" = 1 ];;
+  *list-jobs*graphical-session.target) [ -z "\$JOB" ] || echo "123 graphical-session.target \$JOB waiting";;
+esac
+EOL
+  # is a RoninOS session there? It must be asked for any of them, not for the one a left over variable names
+  printf '#!/bin/sh\necho "session $* [$HYPRLAND_INSTANCE_SIGNATURE]" >> "%s/asked"\n[ "$THERE" = 1 ]\n' "$t" > "$t/bin/hyprland-session"
+  printf '#!/bin/sh\n' > "$t/bin/sleep"; chmod 755 "$t"/bin/*
+  grep -q '/usr/libexec/roninos/hyprland-session alive' "$e"
+  sed "s,/usr/libexec/roninos/hyprland-session,$t/bin/hyprland-session,g" "$e" > "$t/colors.sh"
+  start() { rm -f "$t/asked"; env HOME="$t" LEFT=0 OURS=0 THERE=0 JOB= HYPRLAND_INSTANCE_SIGNATURE=gone PATH="$t/bin:$PATH" "$@" sh "$t/colors.sh"; cat "$t/asked"; }
+  stop='session clear [gone]'
+  # still ending: asked until it is over, and only then what is left of it is stopped
+  start LEFT=3 OURS=1
+  [ "$(grep -c 'is-active roninos-session-end.service' "$t/asked")" = 4 ]
+  [ "$(tail -n 1 "$t/asked")" = "$stop" ]
+  # its own target is gone and the desktop's is about to be stopped: Plasma waits for that too
+  start JOB=stop
+  [ "$(tail -n 1 "$t/asked")" = "$stop" ]
+  # nothing of RoninOS's is left: asked once, no wait. A GNOME of the same account on another console keeps its target
+  start
+  [ "$(grep -c 'is-active roninos-session-end.service' "$t/asked")" = 1 ]
+  ! grep -q '^session clear' "$t/asked" || false
+  start JOB=start
+  ! grep -q '^session clear' "$t/asked" || false
+  # one in use on another console stays: Plasma waits 5 s at most and stops nothing
+  start LEFT=1000 OURS=1
+  [ "$(grep -c 'is-active roninos-session-end.service' "$t/asked")" = 50 ]
+  ! grep -q '^session clear' "$t/asked" || false
+  # and so does one whose last step is not running, however that came about
+  start OURS=1 THERE=1
+  grep -qx 'session alive \[\]' "$t/asked"
+  ! grep -q '^session clear' "$t/asked" || false
 }
 
 @test "with no other desktop used the look is not touched, and a step that fails never stops the login" {

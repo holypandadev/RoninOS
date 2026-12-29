@@ -5,6 +5,12 @@ files/dconf/20-roninos-dark etc/dconf/db/local.d/
 files/dconf/20-roninos-background etc/dconf/db/local.d/
 files/wallpaper/metadata.json usr/share/wallpapers/RoninOS/
 files/kdeglobals etc/xdg/
+files/plasma/dev.holypanda.roninos.desktop usr/share/plasma/look-and-feel/
+files/plasma/dev.holypanda.roninos.light.desktop usr/share/plasma/look-and-feel/
+files/gnome/light-style@roninos.holypanda.dev usr/share/gnome-shell/extensions/
+files/dconf/20-roninos-gnome etc/dconf/db/local.d/
+files/plasma/roninos-menu-logo.js usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/
+files/plasma/roninos-pinned-apps.js usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/
 files/dconf/10-roninos-windows etc/dconf/db/local.d/
 files/mimeapps.list etc/xdg/
 files/xdg-terminals.list etc/xdg/

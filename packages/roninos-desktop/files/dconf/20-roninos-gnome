@@ -1,0 +1,7 @@
+# GNOME, installed beside RoninOS's desktop: in light mode its panel and overview are light as well, not only its apps.
+# It is GNOME's Light Style extension (gnome-shell-extensions), here so that GNOME alone brings it, with light colours for
+# the overview, which GNOME 48 keeps dark. What a person turns on or off in Extensions wins.
+[org/gnome/shell]
+enabled-extensions=['light-style@roninos.holypanda.dev']
+# The apps of RoninOS's Dock, in its order, and GNOME's own settings.
+favorite-apps=['firefox.desktop', 'org.roninos.Hub.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Settings.desktop']

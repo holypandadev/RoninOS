@@ -4,7 +4,7 @@
 # its icons from it. Plasma writes its own over it each time it starts, so after one visit RoninOS's icons and font
 # were KDE's, for good, also the ones the person had chosen (26 Dec).
 # "owner" says whose look is there now; with no such file it is RoninOS's. When another desktop starts, what is there is
-# kept as the owner's, on the disk, and what the new one had is put back, if it has been here before. A cut in the
+# kept as the owner's, on the disk, and what the new one had is put back (RoninOS's, its first time). A cut in the
 # middle leaves "<owner> <new one>": the next start finishes putting that one back, and keeps nothing first, since what
 # is there is a mix. A step of it that fails is the same: the rest goes on, and it is not said to be done. The login
 # never waits for this, nor ends for it.
@@ -60,8 +60,18 @@ same() { if [ -L "$1" ] || [ -L "$2" ]; then [ -L "$1" ] && [ -L "$2" ] && [ "$(
 # back <desktop>: all that can be put back is, and it fails if something could not
 back() {
   from=$state/$1 bad=0
-  [ -d "$from" ] || return 0   # its first time: it starts with what there is
+  # its first time: RoninOS's look (the person's in it), not what another desktop left, such as KDE's light mode
+  first=''
+  [ -d "$from" ] || { from=$state/roninos first=yes; }
+  [ -d "$from" ] || return 0
   had=$(cat "$from/settings") && now=$(settings) || return 1   # not taken for "nothing chosen"
+  # GTK 3 apps know no light or dark mode, only the name of a theme, and RoninOS has one for each. KDE's own follows
+  # KDE's colours, both ways. Another theme is one the person chose.
+  if [ "$first $1" = "yes plasma" ] && [ -d "${RONINOS_THEMES:-/usr/share/themes}/Breeze" ]; then
+    case "$(printf '%s\n' "$had" | sed -n 's|^interface/gtk-theme ||p')" in "" | "'adw-gtk3'" | "'adw-gtk3-dark'")
+      had=$(printf '%s\n' "$had" | sed '/^interface\/gtk-theme /d'; echo "interface/gtk-theme 'Breeze'") ;;
+    esac
+  fi
   for f in $files; do
     at=$(place "$f")
     [ ! -d "$at" ] || [ -L "$at" ] || continue

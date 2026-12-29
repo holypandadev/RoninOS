@@ -1,0 +1,9 @@
+{
+  "uuid": "light-style@roninos.holypanda.dev",
+  "name": "Light panel in light mode",
+  "description": "GNOME's own Light Style extension: the panel and the overview follow light mode too",
+  "shell-version": [
+    "48"
+  ],
+  "url": "https://gitlab.gnome.org/GNOME/gnome-shell-extensions"
+}

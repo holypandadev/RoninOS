@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "holypanda.dev"
+            }
+        ],
+        "Category": "",
+        "Description": "RoninOS's look for KDE: light, with its wallpaper",
+        "Id": "dev.holypanda.roninos.light.desktop",
+        "License": "GPL-3.0-or-later",
+        "Name": "RoninOS Light"
+    }
+}

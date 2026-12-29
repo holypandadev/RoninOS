@@ -103,6 +103,125 @@
   dpkg-deb --ctrl-tarfile "$DEBS"/roninos-desktop_*.deb | tar -xO ./prerm | grep -qF "update-alternatives --remove desktop-plasma5-wallpaper $w"
 }
 
+# 29 Dec, the owner: KDE starts dark. Debian's look for it (org.debian.desktop, set in desktop-base's kdeglobals, which
+# is read after /etc/xdg) has light windows, and Plasma puts a look's colours over the ones in /etc/xdg/kdeglobals.
+@test "KDE starts with RoninOS's own look, dark, and its light one is as near" {
+  f=packages/roninos-desktop/files
+  kde() { awk -v k="$1=" '/^\[/ { g = $0 } g == "[KDE]" && index($0, k) == 1 { print substr($0, length(k) + 1) }' $f/kdeglobals; }
+  dark=$(kde LookAndFeelPackage); light=$(kde DefaultLightLookAndFeel)
+  [ -n "$dark" ]
+  [ -n "$light" ]
+  [ "$light" != "$dark" ]
+  [ "$(kde DefaultDarkLookAndFeel)" = "$dark" ]
+  [ -z "${DEBS:-}" ] || dpkg-deb -x "$DEBS"/roninos-desktop_*.deb "$BATS_TEST_TMPDIR/d"
+  for i in "$dark BreezeDark breeze-dark" "$light BreezeLight breeze"; do
+    read -r id scheme icons <<<"$i"; d=$f/plasma/$id
+    python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); assert (k["KPackageStructure"], k["KPlugin"]["Id"]) == ("Plasma/LookAndFeel", sys.argv[2])' "$d/metadata.json" "$id"
+    value() { awk -F= -v g="$1" -v k="$2" '/^\[/ { on = $0 == g } on && $1 == k { print $2 }' "$d/contents/defaults"; }
+    [ "$(value '[kdeglobals][General]' ColorScheme)" = "$scheme" ]
+    [ "$(value '[kdeglobals][Icons]' Theme)" = "$icons" ]
+    # the panel follows the colours, and the wallpaper is RoninOS's: KDE's own looks bring theirs
+    [ "$(value '[plasmarc][Theme]' name)" = default ]
+    [ "$(value '[Wallpaper]' Image)" = RoninOS ]
+    grep -q 'loadTemplate("org.kde.plasma.desktop.defaultPanel")' "$d/contents/layouts/org.kde.plasma.desktop-layout.js"
+    [ -z "${DEBS:-}" ] || diff -r "$d" "$BATS_TEST_TMPDIR/d/usr/share/plasma/look-and-feel/$id"
+  done
+  [ -n "${DEBS:-}" ] || skip "DEBS not set"
+  [ -d "$BATS_TEST_TMPDIR/d/usr/share/wallpapers/RoninOS" ]
+}
+
+# 29 Dec, the owner's pictures of light mode: the panel and the overview are light too. GNOME alone leaves them dark.
+@test "GNOME's light mode reaches its panel and its overview: the extension that does it is on" {
+  f=packages/roninos-desktop/files
+  id=$(sed -n "s/^enabled-extensions=\['\(.*\)'\]$/\1/p" $f/dconf/20-roninos-gnome)
+  [ -n "$id" ]
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["uuid"] == sys.argv[2] and m["shell-version"] == ["48"]' "$f/gnome/$id/metadata.json" "$id"
+  grep -q "'prefer-light'" "$f/gnome/$id/extension.js"
+  # GTK 3 apps too: they only know the name of a theme
+  grep -q "connect('changed::color-scheme', () => this._updateGtk3())" "$f/gnome/$id/extension.js"
+  # GNOME 48's own light style leaves these dark, and it reads the light file on a change only if the dark one is there
+  light=$f/gnome/$id/stylesheet-light.css
+  [ -s "$f/gnome/$id/stylesheet-dark.css" ]
+  grep -A1 '^#overviewGroup {' "$light" | grep -q 'background-color: #e4e4e6;'
+  # no text is left light: that is what the overview's dark style writes with
+  ! grep -Ei '^  (color|selected-color): (#fafafb|rgba\(250)' "$light" || false
+  [ -n "${DEBS:-}" ] || skip "DEBS not set"
+  dpkg-deb -x "$DEBS"/roninos-desktop_*.deb "$BATS_TEST_TMPDIR/d"
+  diff -r "$f/gnome/$id" "$BATS_TEST_TMPDIR/d/usr/share/gnome-shell/extensions/$id"
+  cmp $f/dconf/20-roninos-gnome "$BATS_TEST_TMPDIR/d/etc/dconf/db/local.d/20-roninos-gnome"
+}
+
+# The light overview was drawn over high contrast's black one, and its small text lost most of its contrast
+@test "GNOME's light panel gives way to high contrast, and comes back after it" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  e=$(echo packages/roninos-desktop/files/gnome/light-style@*/extension.js)
+  cat > "$BATS_TEST_TMPDIR/t.js" <<'JS'
+// GNOME Shell, only what the extension uses
+const src = require("fs").readFileSync(process.argv[2], "utf8").replace(/^import .*$/gm, "").replace("export default class", "return class");
+const on = {}, settings = { high_contrast: false, connect(s, f) { on[s] = f; return s; }, disconnect(s) { delete on[s]; }, notify() {} };
+const Main = { sessionMode: { colorScheme: "force-dark" } }, St = { Settings: { get: () => settings } };
+const Gio = { Settings: class { connect() { return 1; } disconnect() {} get_string() { return ""; } set_string() {} } };
+const x = new (new Function("Gio", "St", "Main", src)(Gio, St, Main))(), seen = [];
+const contrast = is => { settings.high_contrast = is; on["notify::high-contrast"]?.(); seen.push(Main.sessionMode.colorScheme); };
+x.enable(); seen.push(Main.sessionMode.colorScheme); contrast(true); contrast(false);
+contrast(true); x.disable(); x.enable(); seen.push(Main.sessionMode.colorScheme); x.disable();
+seen.push(Main.sessionMode.colorScheme, Object.keys(on).length);
+console.log(seen.join(" "));
+JS
+  run node "$BATS_TEST_TMPDIR/t.js" "$e"
+  echo "$output"; [ "$output" = "prefer-light force-dark prefer-light force-dark force-dark force-dark 0" ]
+}
+
+# 29 Dec, the owner: the wallpaper was RoninOS's and the menu's button still KDE's.
+@test "the menu of KDE's panel has RoninOS's logo, and one somebody chose stays" {
+  f=packages/roninos-desktop/files/plasma/roninos-menu-logo.js
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  cat > "$BATS_TEST_TMPDIR/t.js" <<'JS'
+// Plasma's scripting, only what the file uses: widgets with their type and the icon they have
+const w = (type, icon) => ({ type, icon, currentConfigGroup: [],
+    readConfig(k, d) { return this.currentConfigGroup[0] === "General" && k === "icon" && this.icon !== undefined ? this.icon : d; },
+    writeConfig(k, v) { if (this.currentConfigGroup[0] === "General" && k === "icon") this.icon = v; } });
+// "" is a button somebody left with no icon, for a text of theirs
+const all = [w("org.kde.plasma.kickoff"), w("org.kde.plasma.kickoff", "start-here-kde-symbolic"), w("org.kde.plasma.kicker", ""),
+    w("org.kde.plasma.kickoff", "face-cool"), w("org.kde.plasma.icontasks")], onDesktop = w("org.kde.plasma.kickerdash");
+const src = require("fs").readFileSync(process.argv[2], "utf8");
+new Function("panels", "desktops", src)(() => [{ widgets: () => all }], () => [{ widgets: () => [onDesktop] }]);
+console.log(all.concat(onDesktop).map(x => x.icon || "-").join(" "));
+JS
+  [ "$(node "$BATS_TEST_TMPDIR/t.js" "$f")" = "roninos-logo roninos-logo - face-cool - roninos-logo" ]
+  [ -n "${DEBS:-}" ] || skip "DEBS not set"
+  d="$BATS_TEST_TMPDIR/d"; for p in roninos-desktop roninos-branding; do dpkg-deb -x "$DEBS"/${p}_*.deb "$d"; done
+  cmp "$f" "$d/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/roninos-menu-logo.js"
+  icon=$(sed -n 's/.*writeConfig("icon", "\([^"]*\)").*/\1/p' "$f")
+  [ -s "$d/usr/share/icons/hicolor/scalable/apps/$icon.svg" ]
+}
+
+# 29 Dec, the owner: KDE and GNOME had other apps pinned
+@test "KDE and GNOME start with the apps of RoninOS's Dock, and a list somebody changed stays" {
+  f=packages/roninos-desktop/files
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  # the Dock's, with each desktop's own settings for RoninOS's
+  dock=$(python3 -c 'import json; print(" ".join(json.load(open("packages/roninos-session/files/home/.local/state/dms/session.json"))["dockPins"]["dock"]))')
+  [ -n "$dock" ]
+  gnome=$(sed -n 's/^favorite-apps=//p' $f/dconf/20-roninos-gnome | python3 -c 'import ast; print(" ".join(a.removesuffix(".desktop") for a in ast.literal_eval(input())))')
+  [ "$gnome" = "${dock/dms_settings/org.gnome.Settings}" ]
+  cat > "$BATS_TEST_TMPDIR/t.js" <<'JS'
+const w = (type, launchers) => ({ type, launchers, currentConfigGroup: [],
+    readConfig(k, d) { return this.currentConfigGroup[0] === "General" && k === "launchers" && this.launchers !== undefined ? this.launchers : d; },
+    writeConfig(k, v) { if (this.currentConfigGroup[0] === "General" && k === "launchers") this.launchers = v; } });
+const all = [w("org.kde.plasma.icontasks"), w("org.kde.plasma.icontasks", "applications:mine.desktop"), w("org.kde.plasma.kickoff"), w("org.kde.plasma.icontasks", "")];
+const src = require("fs").readFileSync(process.argv[2], "utf8");
+new Function("panels", src)(() => [{ widgets: () => all }]);
+console.log([].concat(all[0].launchers).map(a => a.replace(/^applications:|[.]desktop$/g, "")).join(" "));
+console.log(all[1].launchers, all[2].launchers, JSON.stringify(all[3].launchers));   // "": every pin taken off
+JS
+  [ "$(node "$BATS_TEST_TMPDIR/t.js" $f/plasma/roninos-pinned-apps.js)" = "${dock/dms_settings/systemsettings}
+applications:mine.desktop undefined \"\"" ]
+  [ -n "${DEBS:-}" ] || skip "DEBS not set"
+  dpkg-deb -x "$DEBS"/roninos-desktop_*.deb "$BATS_TEST_TMPDIR/d"
+  cmp $f/plasma/roninos-pinned-apps.js "$BATS_TEST_TMPDIR/d/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/roninos-pinned-apps.js"
+}
+
 @test "the pieces Debian only recommends and something in RoninOS does not work without come with it" {
   # ssh: git and Files' sftp folders; fwupd's EFI part: UEFI updates; the rest: hardware nobody could use
   for p in systemd-cryptsetup libkf6iconthemes-bin openssh-client fwupd-amd64-signed usbmuxd libcamera-ipa ppp firmware-carl9170 libgtk-4-media-gstreamer; do

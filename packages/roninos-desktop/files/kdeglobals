@@ -8,3 +8,9 @@ Theme=Hatter-kde-dark
 
 [KDE]
 widgetStyle=Darkly
+# Plasma, installed beside RoninOS's desktop: its look sets its colours, over the ones above, and Debian's has light
+# windows. This one is dark; the look a person picks in KDE's settings wins.
+LookAndFeelPackage=dev.holypanda.roninos.desktop
+# the two its settings offer first; KDE's own bring their wallpaper with them
+DefaultLightLookAndFeel=dev.holypanda.roninos.light.desktop
+DefaultDarkLookAndFeel=dev.holypanda.roninos.desktop

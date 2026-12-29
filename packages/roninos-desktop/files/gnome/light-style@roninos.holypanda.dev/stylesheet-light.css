@@ -1,0 +1,538 @@
+/* GNOME Shell 48 keeps its overview dark in light mode. These are the rules of its own light style (gnome-shell-light.css)
+ * that paint it, with dark text on light greys instead of the other way round.
+ * Copyright 2009, 2015 Red Hat, Inc. Portions copyright 2009 Intel Corporation. Changes: 2026 holypanda.dev.
+ * GNU Lesser General Public License, version 2.1. */
+#dash .dash-item-container .show-apps,
+#dash .dash-item-container .overview-tile,
+#dash .dash-item-container .grid-search-result {
+  box-shadow: none;
+}
+.app-folder-dialog .folder-name-container .folder-name-entry,
+.search-entry {
+  selected-color: #e4e4e6;
+}
+.app-folder-dialog .folder-name-container .folder-name-entry,
+.search-entry {
+  background-color: #d0d0d3;
+  color: rgba(34, 34, 38, 0.7);
+}
+.app-folder-dialog .folder-name-container .folder-name-entry:hover,
+.search-entry:hover {
+  background-color: #c6c6c9;
+  color: #222226;
+}
+.app-folder-dialog .folder-name-container .folder-name-entry:focus,
+.search-entry:focus {
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, #d0d0d3, 5%);
+  color: #222226;
+}
+.app-folder-dialog .folder-name-container .folder-name-entry:insensitive,
+.search-entry:insensitive {
+  background-color: #dadadc;
+  color: rgba(34, 34, 38, 0.5);
+}
+.app-folder-dialog .folder-name-container .folder-name-entry StLabel.hint-text,
+.search-entry StLabel.hint-text {
+  color: rgba(34, 34, 38, 0.7);
+}
+#panel:overview {
+  background-color: transparent;
+}
+#panel:overview .panel-button {
+  background-color: transparent;
+  color: #222226;
+  box-shadow: inset 0 0 0 100px transparent;
+}
+#panel:overview .panel-button:focus,
+#panel:overview .panel-button:hover {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.17);
+}
+#panel:overview .panel-button:active,
+#panel:overview .panel-button:checked {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.28);
+}
+#panel:overview .panel-button:active:hover,
+#panel:overview .panel-button:checked:hover {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.32);
+}
+#panel:overview .panel-button#panelActivities .workspace-dot {
+  background-color: #222226;
+}
+#panel:overview .panel-button.clock-display {
+  background-color: transparent;
+  color: #222226;
+  box-shadow: inset 0 0 0 100px transparent;
+  box-shadow: none !important;
+}
+#panel:overview .panel-button.clock-display:focus,
+#panel:overview .panel-button.clock-display:hover {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.17);
+}
+#panel:overview .panel-button.clock-display:active,
+#panel:overview .panel-button.clock-display:checked {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.28);
+}
+#panel:overview .panel-button.clock-display:active:hover,
+#panel:overview .panel-button.clock-display:checked:hover {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.32);
+}
+#panel:overview .panel-button.clock-display:focus .clock,
+#panel:overview .panel-button.clock-display:hover .clock {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.17);
+}
+#panel:overview .panel-button.clock-display:active .clock,
+#panel:overview .panel-button.clock-display:checked .clock {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.28);
+}
+#panel:overview .panel-button.clock-display:active .clock:hover,
+#panel:overview .panel-button.clock-display:checked .clock:hover {
+  box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.32);
+}
+#overviewGroup {
+  background-color: #e4e4e6;
+}
+.search-section-content {
+  background-color: #d0d0d3;
+  color: #222226;
+}
+.list-search-result,
+.search-provider-icon {
+  color: #222226;
+  background-color: #d0d0d3;
+  background-color: transparent;
+}
+.list-search-result:focus,
+.search-provider-icon:focus {
+  color: #222226;
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, rgba(208, 208, 211, 0.25), 5%);
+}
+.list-search-result:focus:hover,
+.search-provider-icon:focus:hover {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 7%), 5%);
+}
+.list-search-result:hover,
+.search-provider-icon:hover {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 7%);
+}
+.list-search-result:active,
+.search-provider-icon:active {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 9%);
+}
+.list-search-result:active:hover,
+.search-provider-icon:active:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 9%), 7%);
+}
+.list-search-result:active:focus,
+.search-provider-icon:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 9%), 5%);
+}
+.list-search-result:highlighted,
+.search-provider-icon:highlighted,
+.list-search-result:selected,
+.search-provider-icon:selected,
+.list-search-result:checked,
+.search-provider-icon:checked {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 8%);
+}
+.list-search-result:highlighted:hover,
+.search-provider-icon:highlighted:hover,
+.list-search-result:selected:hover,
+.search-provider-icon:selected:hover,
+.list-search-result:checked:hover,
+.search-provider-icon:checked:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 7%);
+}
+.list-search-result:highlighted:active,
+.search-provider-icon:highlighted:active,
+.list-search-result:selected:active,
+.search-provider-icon:selected:active,
+.list-search-result:checked:active,
+.search-provider-icon:checked:active {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 9%);
+}
+.list-search-result:insensitive,
+.search-provider-icon:insensitive {
+  color: st-transparentize(#222226, 0.6);
+  background-color: #d0d0d3;
+}
+.list-search-result:drop,
+.search-provider-icon:drop {
+  background-color: st-transparentize(-st-accent-color, 0.8);
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+}
+.search-statustext {
+  color: rgba(34, 34, 38, 0.8);
+}
+.search-provider-icon .list-search-provider-content .list-search-provider-details {
+  color: #222226;
+}
+.list-search-result .list-search-result-description {
+  color: #68686c;
+}
+#dash .dash-background {
+  background-color: #d0d0d3;
+}
+#dash .dash-item-container .show-apps .overview-icon,
+#dash .dash-item-container .overview-tile .overview-icon,
+#dash .dash-item-container .grid-search-result .overview-icon {
+  color: #222226;
+  background-color: #d0d0d3;
+}
+#dash .dash-item-container .show-apps:focus .overview-icon,
+#dash .dash-item-container .overview-tile:focus .overview-icon,
+#dash .dash-item-container .grid-search-result:focus .overview-icon {
+  color: #222226;
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, rgba(208, 208, 211, 0.25), 5%);
+}
+#dash .dash-item-container .show-apps:focus .overview-icon:hover,
+#dash .dash-item-container .overview-tile:focus .overview-icon:hover,
+#dash .dash-item-container .grid-search-result:focus .overview-icon:hover {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 7%), 5%);
+}
+#dash .dash-item-container .show-apps:hover .overview-icon,
+#dash .dash-item-container .overview-tile:hover .overview-icon,
+#dash .dash-item-container .grid-search-result:hover .overview-icon {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 7%);
+}
+#dash .dash-item-container .show-apps:active .overview-icon,
+#dash .dash-item-container .overview-tile:active .overview-icon,
+#dash .dash-item-container .grid-search-result:active .overview-icon {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 9%);
+}
+#dash .dash-item-container .show-apps:active .overview-icon:hover,
+#dash .dash-item-container .overview-tile:active .overview-icon:hover,
+#dash .dash-item-container .grid-search-result:active .overview-icon:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 9%), 7%);
+}
+#dash .dash-item-container .show-apps:active .overview-icon:focus,
+#dash .dash-item-container .overview-tile:active .overview-icon:focus,
+#dash .dash-item-container .grid-search-result:active .overview-icon:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 9%), 5%);
+}
+#dash .dash-item-container .show-apps:checked .overview-icon,
+#dash .dash-item-container .overview-tile:checked .overview-icon,
+#dash .dash-item-container .grid-search-result:checked .overview-icon {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 8%);
+}
+#dash .dash-item-container .show-apps:checked .overview-icon:hover,
+#dash .dash-item-container .overview-tile:checked .overview-icon:hover,
+#dash .dash-item-container .grid-search-result:checked .overview-icon:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 7%);
+}
+#dash .dash-item-container .show-apps:checked .overview-icon:active,
+#dash .dash-item-container .overview-tile:checked .overview-icon:active,
+#dash .dash-item-container .grid-search-result:checked .overview-icon:active {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 9%);
+}
+#dash .dash-separator {
+  background-color: rgba(34, 34, 38, 0.1);
+}
+.overview-tile,
+.grid-search-result {
+  color: #222226;
+  background-color: #e4e4e6;
+  background-color: transparent;
+}
+.overview-tile:focus,
+.grid-search-result:focus {
+  color: #222226;
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, rgba(228, 228, 230, 0.25), 5%);
+}
+.overview-tile:focus:hover,
+.grid-search-result:focus:hover {
+  background-color: st-mix(-st-accent-color, st-lighten(#e4e4e6, 7%), 5%);
+}
+.overview-tile:hover,
+.grid-search-result:hover {
+  color: #222226;
+  background-color: st-lighten(#e4e4e6, 7%);
+}
+.overview-tile:active,
+.grid-search-result:active {
+  color: #222226;
+  background-color: st-lighten(#e4e4e6, 9%);
+}
+.overview-tile:active:hover,
+.grid-search-result:active:hover {
+  background-color: st-lighten(st-lighten(#e4e4e6, 9%), 7%);
+}
+.overview-tile:active:focus,
+.grid-search-result:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#e4e4e6, 9%), 5%);
+}
+.overview-tile:highlighted,
+.grid-search-result:highlighted,
+.overview-tile:selected,
+.grid-search-result:selected,
+.overview-tile:checked,
+.grid-search-result:checked {
+  color: #222226;
+  background-color: st-lighten(#e4e4e6, 8%);
+}
+.overview-tile:highlighted:hover,
+.grid-search-result:highlighted:hover,
+.overview-tile:selected:hover,
+.grid-search-result:selected:hover,
+.overview-tile:checked:hover,
+.grid-search-result:checked:hover {
+  background-color: st-lighten(st-lighten(#e4e4e6, 8%), 7%);
+}
+.overview-tile:highlighted:active,
+.grid-search-result:highlighted:active,
+.overview-tile:selected:active,
+.grid-search-result:selected:active,
+.overview-tile:checked:active,
+.grid-search-result:checked:active {
+  background-color: st-lighten(st-lighten(#e4e4e6, 8%), 9%);
+}
+.overview-tile:insensitive,
+.grid-search-result:insensitive {
+  color: st-transparentize(#222226, 0.6);
+  background-color: #e4e4e6;
+}
+.overview-tile:drop,
+.grid-search-result:drop {
+  background-color: st-transparentize(-st-accent-color, 0.8);
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+}
+.app-folder {
+  color: #222226;
+  background-color: st-mix(#222226, #e4e4e6, 12%);
+}
+.app-folder:focus {
+  color: #222226;
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, st-mix(#222226, #e4e4e6, 12%), 5%);
+}
+.app-folder:focus:hover {
+  background-color: st-mix(-st-accent-color, st-lighten(st-mix(#222226, #e4e4e6, 12%), 4%), 5%);
+}
+.app-folder:hover {
+  color: #222226;
+  background-color: st-lighten(st-mix(#222226, #e4e4e6, 12%), 4%);
+}
+.app-folder:active {
+  color: #222226;
+  background-color: st-lighten(st-mix(#222226, #e4e4e6, 12%), 9%);
+}
+.app-folder:active:hover {
+  background-color: st-lighten(st-lighten(st-mix(#222226, #e4e4e6, 12%), 9%), 4%);
+}
+.app-folder:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(st-mix(#222226, #e4e4e6, 12%), 9%), 5%);
+}
+.app-folder:highlighted,
+.app-folder:selected,
+.app-folder:checked {
+  color: #222226;
+  background-color: st-lighten(st-mix(#222226, #e4e4e6, 12%), 8%);
+}
+.app-folder:highlighted:hover,
+.app-folder:selected:hover,
+.app-folder:checked:hover {
+  background-color: st-lighten(st-lighten(st-mix(#222226, #e4e4e6, 12%), 8%), 4%);
+}
+.app-folder:highlighted:active,
+.app-folder:selected:active,
+.app-folder:checked:active {
+  background-color: st-lighten(st-lighten(st-mix(#222226, #e4e4e6, 12%), 8%), 9%);
+}
+.app-folder:insensitive {
+  color: st-transparentize(#222226, 0.6);
+  background-color: st-darken(st-mix(#222226, #e4e4e6, 12%), 3%);
+}
+.app-folder:drop {
+  background-color: st-transparentize(-st-accent-color, 0.8);
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+}
+.app-grid-running-dot {
+  background-color: #222226;
+}
+.app-folder-dialog {
+  background-color: #d0d0d3;
+  color: #222226;
+  box-shadow: inset 0 0 0 1px rgba(34, 34, 38, 0.1);
+}
+.app-folder-dialog .icon-button,
+.app-folder-dialog .login-dialog-button.cancel-button,
+.app-folder-dialog .login-dialog-button.switch-user-button,
+.app-folder-dialog .login-dialog-button.login-dialog-session-list-button,
+.app-folder-dialog .calendar .calendar-month-header .pager-button,
+.app-folder-dialog .message-notification-group .message-collapse-button,
+.app-folder-dialog .message .message-header .message-expand-button,
+.app-folder-dialog .message .message-header .message-close-button,
+.app-folder-dialog .screenshot-ui-show-pointer-button {
+  color: #222226;
+  background-color: st-mix(#222226, #d0d0d3, 12%);
+}
+.app-folder-dialog .icon-button:hover,
+.app-folder-dialog .login-dialog-button.cancel-button:hover,
+.app-folder-dialog .login-dialog-button.switch-user-button:hover,
+.app-folder-dialog .login-dialog-button.login-dialog-session-list-button:hover,
+.app-folder-dialog .calendar .calendar-month-header .pager-button:hover,
+.app-folder-dialog .message-notification-group .message-collapse-button:hover,
+.app-folder-dialog .message .message-header .message-expand-button:hover,
+.app-folder-dialog .message .message-header .message-close-button:hover,
+.app-folder-dialog .screenshot-ui-show-pointer-button:hover {
+  color: #222226;
+  background-color: st-lighten(st-mix(#222226, #d0d0d3, 12%), 4%);
+}
+.app-folder-dialog .icon-button:active,
+.app-folder-dialog .login-dialog-button.cancel-button:active,
+.app-folder-dialog .login-dialog-button.switch-user-button:active,
+.app-folder-dialog .login-dialog-button.login-dialog-session-list-button:active,
+.app-folder-dialog .calendar .calendar-month-header .pager-button:active,
+.app-folder-dialog .message-notification-group .message-collapse-button:active,
+.app-folder-dialog .message .message-header .message-expand-button:active,
+.app-folder-dialog .message .message-header .message-close-button:active,
+.app-folder-dialog .screenshot-ui-show-pointer-button:active {
+  color: #222226;
+  background-color: st-lighten(st-mix(#222226, #d0d0d3, 12%), 9%);
+}
+.app-folder-dialog .icon-button:active:hover,
+.app-folder-dialog .login-dialog-button.cancel-button:active:hover,
+.app-folder-dialog .login-dialog-button.switch-user-button:active:hover,
+.app-folder-dialog .login-dialog-button.login-dialog-session-list-button:active:hover,
+.app-folder-dialog .calendar .calendar-month-header .pager-button:active:hover,
+.app-folder-dialog .message-notification-group .message-collapse-button:active:hover,
+.app-folder-dialog .message .message-header .message-expand-button:active:hover,
+.app-folder-dialog .message .message-header .message-close-button:active:hover,
+.app-folder-dialog .screenshot-ui-show-pointer-button:active:hover {
+  background-color: st-lighten(st-lighten(st-mix(#222226, #d0d0d3, 12%), 9%), 4%);
+}
+.app-folder-dialog .icon-button:active:focus,
+.app-folder-dialog .login-dialog-button.cancel-button:active:focus,
+.app-folder-dialog .login-dialog-button.switch-user-button:active:focus,
+.app-folder-dialog .login-dialog-button.login-dialog-session-list-button:active:focus,
+.app-folder-dialog .calendar .calendar-month-header .pager-button:active:focus,
+.app-folder-dialog .message-notification-group .message-collapse-button:active:focus,
+.app-folder-dialog .message .message-header .message-expand-button:active:focus,
+.app-folder-dialog .message .message-header .message-close-button:active:focus,
+.app-folder-dialog .screenshot-ui-show-pointer-button:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(st-mix(#222226, #d0d0d3, 12%), 9%), 5%);
+}
+.app-folder-dialog .page-navigation-arrow {
+  color: #222226;
+  background-color: #d0d0d3;
+}
+.app-folder-dialog .page-navigation-arrow:hover {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 7%);
+}
+.app-folder-dialog .page-navigation-arrow:active {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 9%);
+}
+.app-folder-dialog .page-navigation-arrow:active:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 9%), 7%);
+}
+.app-folder-dialog .page-navigation-arrow:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 9%), 5%);
+}
+.app-folder-dialog .overview-tile,
+.app-folder-dialog .grid-search-result {
+  color: #222226;
+  background-color: #d0d0d3;
+  background-color: transparent;
+}
+.app-folder-dialog .overview-tile:focus,
+.app-folder-dialog .grid-search-result:focus {
+  color: #222226;
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2) !important;
+  background-color: st-mix(-st-accent-color, rgba(208, 208, 211, 0.25), 5%);
+}
+.app-folder-dialog .overview-tile:focus:hover,
+.app-folder-dialog .grid-search-result:focus:hover {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 7%), 5%);
+}
+.app-folder-dialog .overview-tile:hover,
+.app-folder-dialog .grid-search-result:hover {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 7%);
+}
+.app-folder-dialog .overview-tile:active,
+.app-folder-dialog .grid-search-result:active {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 9%);
+}
+.app-folder-dialog .overview-tile:active:hover,
+.app-folder-dialog .grid-search-result:active:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 9%), 7%);
+}
+.app-folder-dialog .overview-tile:active:focus,
+.app-folder-dialog .grid-search-result:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#d0d0d3, 9%), 5%);
+}
+.app-folder-dialog .overview-tile:highlighted,
+.app-folder-dialog .grid-search-result:highlighted,
+.app-folder-dialog .overview-tile:selected,
+.app-folder-dialog .grid-search-result:selected,
+.app-folder-dialog .overview-tile:checked,
+.app-folder-dialog .grid-search-result:checked {
+  color: #222226;
+  background-color: st-lighten(#d0d0d3, 8%);
+}
+.app-folder-dialog .overview-tile:highlighted:hover,
+.app-folder-dialog .grid-search-result:highlighted:hover,
+.app-folder-dialog .overview-tile:selected:hover,
+.app-folder-dialog .grid-search-result:selected:hover,
+.app-folder-dialog .overview-tile:checked:hover,
+.app-folder-dialog .grid-search-result:checked:hover {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 7%);
+}
+.app-folder-dialog .overview-tile:highlighted:active,
+.app-folder-dialog .grid-search-result:highlighted:active,
+.app-folder-dialog .overview-tile:selected:active,
+.app-folder-dialog .grid-search-result:selected:active,
+.app-folder-dialog .overview-tile:checked:active,
+.app-folder-dialog .grid-search-result:checked:active {
+  background-color: st-lighten(st-lighten(#d0d0d3, 8%), 9%);
+}
+.app-folder-dialog .overview-tile:insensitive,
+.app-folder-dialog .grid-search-result:insensitive {
+  color: st-transparentize(#222226, 0.6);
+  background-color: #d0d0d3;
+}
+.app-folder-dialog .overview-tile:drop,
+.app-folder-dialog .grid-search-result:drop {
+  background-color: st-transparentize(-st-accent-color, 0.8);
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+}
+.page-indicator .page-indicator-icon {
+  background-color: #222226;
+}
+.page-navigation-arrow {
+  color: #222226;
+  background-color: #e4e4e6;
+}
+.page-navigation-arrow > StIcon {
+  color: #222226;
+}
+.page-navigation-arrow:hover {
+  color: #222226;
+  background-color: st-lighten(#e4e4e6, 7%);
+}
+.page-navigation-arrow:active {
+  color: #222226;
+  background-color: st-lighten(#e4e4e6, 9%);
+}
+.page-navigation-arrow:active:hover {
+  background-color: st-lighten(st-lighten(#e4e4e6, 9%), 7%);
+}
+.page-navigation-arrow:active:focus {
+  background-color: st-mix(-st-accent-color, st-lighten(#e4e4e6, 9%), 5%);
+}
+.workspace-thumbnails .workspace-thumbnail {
+  color: #222226;
+  background-color: #d0d0d3;
+}
