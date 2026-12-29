@@ -1,0 +1,21 @@
+--- a/Modules/Notifications/Popup/NotificationPopupManager.qml
++++ b/Modules/Notifications/Popup/NotificationPopupManager.qml
+@@ -2,6 +2,7 @@
+ 
+ import QtQuick
+ import Quickshell
++import Quickshell.Services.Notifications
+ import Quickshell.Wayland
+ import qs.Common
+ import qs.Modules.Notifications
+@@ -195,7 +196,9 @@
+                     toRemove.push(p);
+                     continue;
+                 }
+-                const neverMapped = !p._entryStarted && !p.surfaceReady && ++p.unmappedSweeps > 1;
++                // RoninOS: an urgent notice waits as long as its window takes to be drawn. On a PC still busy starting that was
++                // more than these two turns: it was taken for lost, and a question to the person was only in the bell's list.
++                const neverMapped = !p._entryStarted && !p.surfaceReady && p.notificationData?.urgency !== NotificationUrgency.Critical && ++p.unmappedSweeps > 1;
+                 const isZombie = p.status === Component.Null || (!p.visible && !p.exiting) || (!p.notificationData && !p._isDestroying) || (!p.hasValidData && !p._isDestroying) || neverMapped;
+                 if (isZombie) {
+                     toRemove.push(p);

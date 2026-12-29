@@ -1,0 +1,26 @@
+Polkit agent: a shell that loads again asks for the request it finds.
+The shell loads again by itself when its files change (an update of dms). A request that was on the screen then lost its
+dialog, and nobody was told that it was still there. With one request at a time the ones that came after waited behind it
+for ever: no app got its password asked for until the screen was locked or the session ended.
+--- a/src/services/polkit/agentimpl.cpp
++++ b/src/services/polkit/agentimpl.cpp
+@@ -75,6 +75,19 @@
+ 	instance->qmlAgent = agent;
+ 	instance->setPath(agent->path());
+ 
++	// A request that was on the screen went with the old shell's dialog, and holds up the ones behind it: the new
++	// shell is told of it once it has loaded.
++	if (instance->bActiveFlow.value()) {
++		QMetaObject::invokeMethod(
++		    agent,
++		    [agent]() {
++			    auto* impl = PolkitAgentImpl::tryGet(agent);
++			    if (impl && impl->bActiveFlow.value()) emit agent->authenticationRequestStarted();
++		    },
++		    Qt::QueuedConnection
++		);
++	}
++
+ 	return instance;
+ }
+ 

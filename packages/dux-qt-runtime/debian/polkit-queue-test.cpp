@@ -14,7 +14,8 @@ using namespace qs::service::polkit;
 
 // what the agent needs of the rest of the runtime
 void qs::log::initLogCategoryLevel(const char* /*name*/, QtMsgType /*level*/) {}
-EngineGeneration* EngineGeneration::findObjectGeneration(const QObject* /*object*/) { return nullptr; }
+static std::map<const QObject*, EngineGeneration*> shells; // each load of the shell is a generation of its own
+EngineGeneration* EngineGeneration::findObjectGeneration(const QObject* object) { return shells[object]; }
 QsPolkitAgent* qs_polkit_agent_new(ListenerCb* /*cb*/) { return reinterpret_cast<QsPolkitAgent*>(g_object_new(G_TYPE_OBJECT, nullptr)); }
 void qs_polkit_agent_register(QsPolkitAgent* /*agent*/, const char* /*path*/) {}
 void qs_polkit_agent_unregister(QsPolkitAgent* /*agent*/) {}
@@ -124,5 +125,23 @@ int main(int argc, char** argv) {
 	is("after one nobody can answer, the next is asked for", answered() + "| " + take() + "| " + readers(), "h=yes i=no | h j | j ");
 	finger("j");
 	is("and answered", answered() + "| " + (agent.isActive().value() ? "active" : "idle"), "j=yes | idle");
+
+	// the shell loaded again (its files changed: an update) with a request on the screen; the dialog went with the old one
+	request("m"); take();
+	PolkitAgent again;
+	shells[&again] = reinterpret_cast<EngineGeneration*>(&again);
+	QObject::connect(&again, &PolkitAgent::authenticationRequestStarted, [&] {
+		started += "again:" + (again.flow().value() ? again.flow().value()->cookie().toStdString() : "-") + " ";
+	});
+	again.componentComplete();
+	settle();
+	is("the shell is loaded again: the new one is told of the request it finds", take() + "| " + readers(), "again:m | m ");
+	request("n");
+	is("and asks for one at a time too", take() + "| " + readers(), "| m ");
+	if (auto* flow = again.flow().value()) flow->cancelAuthenticationRequest();
+	settle();
+	is("the next one is asked for by the new shell", answered() + "| " + take() + "| " + readers(), "m=no | again:n | n ");
+	finger("n");
+	is("and answered there", answered() + "| " + (again.isActive().value() ? "active" : "idle"), "n=yes | idle");
 	return bad != 0;
 }

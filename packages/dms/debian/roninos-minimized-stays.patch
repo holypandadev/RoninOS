@@ -1,0 +1,48 @@
+Description: a window minimized from a menu of the dock or of the bar stays minimized
+ A menu or a panel that closes gives the keyboard back to the window that had it before, when no other window has it. The only
+ window of the desktop, minimized from its menu in the dock or with a click on its icon while a panel was open, is that window:
+ it was asked for, and RoninOS brings a minimized window back when it is. It is left alone now if it is no longer where it was.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/Widgets/DFocusGrab.qml
++++ b/Widgets/DFocusGrab.qml
+@@ -20,6 +20,9 @@
+     property bool _granted: false
+     property var _restoreToplevel: null
+     property string _restoreWorkspace: ""
++    // RoninOS: where that window was. Minimized or sent to another desktop meanwhile, it stays there: with no other window to take
++    // the keyboard it was given it back, and came up again by itself.
++    property string _restoreDesktop: ""
+     readonly property Toplevel liveToplevel: ToplevelManager.activeToplevel
+ 
+     property Timer _releaseTimer: Timer {
+@@ -30,7 +33,7 @@
+     // Hyprland refocuses on its own once the grab is gone; activating over a window it picked bounces focus and warps the cursor (#4699)
+     property Timer _restoreTimer: Timer {
+         interval: Timing.settleShort
+-        onTriggered: root._restoreToplevel = root.liveToplevel ? null : KeyboardFocus.restoreToplevel(root._restoreToplevel)
++        onTriggered: root._restoreToplevel = root.liveToplevel || root._desktopOf(root._restoreToplevel) !== root._restoreDesktop ? null : KeyboardFocus.restoreToplevel(root._restoreToplevel)
+     }
+ 
+     // Hyprland may hand the keyboard to any surface in a grab's first commit, so that commit holds only the keyboard window.
+@@ -59,6 +62,11 @@
+     Component.onCompleted: _sync()
+     Component.onDestruction: KeyboardFocus.noteGrab(root, false)
+ 
++    function _desktopOf(toplevel) {
++        const window = toplevel ? Hyprland.toplevels?.values?.find(t => t.wayland === toplevel) : null;
++        return window?.workspace ? String(WorkspaceModel.hyprlandKey(window.workspace)) : "";
++    }
++
+     function _release() {
+         _held = false;
+         active = false;
+@@ -92,6 +100,7 @@
+         _compositorCleared = false;
+         _restoreToplevel = KeyboardFocus.captureActiveToplevel();
+         _restoreWorkspace = String(WorkspaceModel.hyprlandKey(Hyprland.focusedWorkspace));
++        _restoreDesktop = _desktopOf(_restoreToplevel);
+         active = true;
+     }
+ 

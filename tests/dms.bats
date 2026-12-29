@@ -435,6 +435,15 @@ JS
   [ "$status" -eq 1 ]
 }
 
+@test "\"Reboot to Windows\" asks the open apps first: whoever stays does not find Windows at the next restart" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/boot-next-test.js" "$x/usr/share/quickshell/dms/Services"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'Stay: stays' 'nothing unsaved: apps closed, efibootmgr --bootnext 0003, apps closed, systemctl reboot' \
+    'an entry that changed: error Boot entry changed. Remove it and add it again. Ubuntu')" ]
+}
+
 @test "a PC that goes to sleep while the shell starts is locked by it at once, not after the 30 s the system waits" {
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
   run node "$BATS_TEST_DIRNAME/fixtures/sleep-lock-test.js" "$x/usr/share/quickshell/dms/Services/SessionService.qml"
@@ -444,12 +453,35 @@ JS
     'the setting comes while it goes to sleep: loginctl.lock' 'the setting turned on in use: nothing')" ]
 }
 
+@test "the power button with the screen locked opens its menu where the lock screen is drawn" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-power-menu-test.js" "$x/usr/share/quickshell/dms"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'one screen: eDP-1' 'on both, the second in use: HDMI-A-1' 'on the main one, in use: DP-1' \
+    'on the main one, the other in use: DP-1')" ]
+}
+
 @test "a PC that goes to sleep again while still locked does not stay awake for 30 s" {
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
   run node "$BATS_TEST_DIRNAME/fixtures/sleep-ready-test.js" "$x/usr/share/quickshell/dms/Modules/Lock/Lock.qml"
   echo "$output"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' 'covered: loginctl.lockerReady' 'waking up: nothing' 'not covered yet: nothing' 'being opened: nothing' 'open: nothing')" ]
+}
+
+@test "the lock screen says that the password is wrong, also after it said which apps stay open" {
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/lock-message-test.js" "$x/usr/share/quickshell/dms/Modules/Lock/Widgets/LockAuthWidget.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'nothing: ' <<<"$output"
+  grep -q '^an app stays open: Still open: Writer\.' <<<"$output"
+  grep -qx 'wrong password: Incorrect password - try again' <<<"$output"
+  grep -qx 'wrong password, an app stays open: Incorrect password - try again' <<<"$output"
+  grep -qx 'too many, an app stays open: Too many attempts - locked out' <<<"$output"
+  # both: which apps would lose something has to be read before leaving is chosen again
+  grep -A1 '^the account is locked, an app stays open: The account is locked due to 3 failed logins\.$' <<<"$output" | grep -q '^Still open: Writer\.'
 }
 
 @test "the colours made for KDE apps are handed to them, and only the scheme in use" {
@@ -696,6 +728,25 @@ PY
   grep -A8 'function _finishClose()' "$s/Widgets/DPopoutHost.qml" | grep -q 'if (PopoutManager.handOvers\[_attachedScreenName\])'
 }
 
+# a click beside the buttons of "Text Editor is still open" was "Log out anyway": what was not saved was lost (29 Dec)
+@test "a click on a notice does not press its buttons, and one that waits for an answer shows its whole text" {
+  s="$x/usr/share/quickshell/dms"
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/notice-click-test.js" "$s/Modules/Notifications/NotificationActions.qml" \
+    "$s/Modules/Notifications/Popup/NotificationPopup.qml" "$s/Services/NotificationService.qml" \
+    "$s/Modules/Notifications/Center/NotificationKeyboardController.qml" "$s/Modules/Notifications/Center/NotificationCard.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'log out anyway, stay: nothing' 'one button: nothing' 'its own answer to a click: default gone' \
+    'no buttons: closed' 'a cut text: opened' 'by keyboard, log out anyway, stay: nothing' 'by keyboard, its own answer: default' \
+    'Enter, log out anyway, stay: nothing' 'Enter, its own answer: default' \
+    'in the centre, log out anyway, stay: nothing' 'in the centre, its own answer: default')" ]
+  # the ones inside a group of notices, by the same rule
+  grep -q 'onBodyClicked: root.invokeAction(contextActions.defaultAction(notificationData))' "$s/Modules/Notifications/Center/NotificationCard.qml"
+  grep -q 'collapsedLines: win.notificationData?.urgency === NotificationUrgency.Critical ? 8 : NotificationMetrics.collapsedLines' "$s/Modules/Notifications/Popup/NotificationPopup.qml"
+  grep -q 'maximumLineCount: root.descriptionExpanded ? -1 : root.collapsedLines$' "$s/Modules/Notifications/NotificationCard.qml"
+}
+
 # a click on the other screen left the panel of the bar open, and the first one on the dock only closed it (28 Dec)
 @test "a click outside a panel closes it on any screen, and one on the dock does its thing too" {
   s="$x/usr/share/quickshell/dms"; f="$BATS_TEST_DIRNAME/fixtures/popout-outside"; t="$BATS_TEST_TMPDIR"
@@ -713,8 +764,8 @@ PY
   run env QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import "$t" -input "$t/t/tst_popout_outside.qml"
   echo "$output"
   [ "$status" -eq 0 ]
-  # twenty-three cases, with the runner's start and end
-  [[ "$output" == *'Totals: 25 passed, 0 failed, 0 skipped'* ]]
+  # twenty-six cases, with the runner's start and end
+  [[ "$output" == *'Totals: 28 passed, 0 failed, 0 skipped'* ]]
   [[ "$output" != *QWARN* ]]
   # the test plays the host, the bars and the docks: these lines are what ties the real ones to it
   grep -q 'readonly property bool sparesDock: shouldBeVisible && backgroundInteractive && !dragPassthrough && !overlayContent' "$s/Widgets/DPopoutHost.qml"
@@ -725,4 +776,47 @@ PY
   for w in Dock/Dock DBar/DBarWindow Frame/FrameWindow DIsland/IslandFreeHostWindow; do
     grep -A1 'PanelDismisser {' "$s/Modules/$w.qml" | grep -q 'screenName: '
   done
+}
+
+@test "the label of an item in the bar never covers an open panel, its own or another (28 Dec)" {
+  # "CPU · Load 12%" stayed over the control centre and covered its Settings button
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  q="$x/usr/share/quickshell/dms"
+  run node "$BATS_TEST_DIRNAME/fixtures/bar-label-test.js" "$q/Modules/DBar/Widgets/PillTooltip.qml"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -qx 'no panel: shown' <<<"$output"
+  grep -qx 'its own panel: held' <<<"$output"
+  grep -qx 'another panel: held' <<<"$output"
+  grep -qx 'a panel closing: shown' <<<"$output"
+  grep -qx 'a panel on another screen: shown' <<<"$output"
+  grep -qx 'panels that open by hovering: held' <<<"$output"
+  # it looks again when a panel opens or closes: DMS tells it with this signal, not with a property
+  grep -A4 '^        target: PopoutManager$' "$q/Modules/DBar/Widgets/PillTooltip.qml" | grep -q 'function onPopoutChanged()'
+  grep -q '^    signal popoutChanged$' "$q/Common/PopoutManager.qml"
+}
+
+@test "the keyboard chosen in Settings does not keep the variant of the one chosen when installing (29 Dec)" {
+  # installed in Catalan, "latam" in Settings: latam has no "cat", and Hyprland typed in English
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  run node "$BATS_TEST_DIRNAME/fixtures/keyboard-variant-test.js" "$x/usr/share/quickshell/dms/Services/HyprlandService.qml"
+  [ "$status" -eq 0 ]
+  grep -qx 'layout: kb_layout = "latam", kb_variant = "",' <<<"$output"
+  grep -qx 'both: kb_layout = "es", kb_variant = "cat",' <<<"$output"
+  grep -qx 'variant: kb_variant = "cat",' <<<"$output"
+  # nothing chosen: the one chosen when installing, whole
+  grep -qx 'none: ' <<<"$output"
+  grep -qx 'model: ' <<<"$output"
+}
+
+@test "an urgent notice is not dropped while its window takes long to be drawn (29 Dec)" {
+  # the question whether to keep an earlier version was taken for lost after a second, and nobody saw it
+  command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }
+  m="$x/usr/share/quickshell/dms/Modules/Notifications/Popup/NotificationPopupManager.qml"
+  run node "$BATS_TEST_DIRNAME/fixtures/notice-late-test.js" "$m"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' 'urgent, not drawn yet: stays' 'another, not drawn: gone at turn 2' 'drawn: stays' \
+    'urgent, answered before it was drawn: gone at turn 1' 'urgent, closed: gone at turn 1')" ]
+  grep -qx 'import Quickshell.Services.Notifications' "$m"   # where the urgencies are named
 }

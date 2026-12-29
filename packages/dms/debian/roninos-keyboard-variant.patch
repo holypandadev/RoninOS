@@ -1,0 +1,13 @@
+--- a/Services/HyprlandService.qml
++++ b/Services/HyprlandService.qml
+@@ -994,7 +994,9 @@
+         } else {
+             if (s.keyboardLayouts)
+                 add("input:kb_layout", `kb_layout = ${luaString(s.keyboardLayouts)},`);
+-            if (s.keyboardVariants)
++            // RoninOS: a keyboard without a variant says so, or it got the one of the keyboard chosen when installing.
++            // Together they may not exist, and Hyprland then types in English
++            if (s.keyboardVariants || s.keyboardLayouts)
+                 add("input:kb_variant", `kb_variant = ${luaString(s.keyboardVariants)},`);
+             if (s.keyboardModel)
+                 add("input:kb_model", `kb_model = ${luaString(s.keyboardModel)},`);
