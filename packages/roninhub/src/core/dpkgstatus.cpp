@@ -40,7 +40,15 @@ void readStanzas(const QString &statusFile, const std::function<void(const Stanz
         each(s);
 }
 
-bool isInstalled(const Stanza &s) { return s.value(QStringLiteral("Status")) == QLatin1String("install ok installed"); }
+// the first word is what is wanted of it: "hold ok installed", kept at its version (apt-mark hold), is installed too
+bool isInstalled(const Stanza &s) { return s.value(QStringLiteral("Status")).endsWith(QLatin1String(" ok installed")); }
+
+// "vkbasalt" the PC's own, "vkbasalt:i386" another, as apt says them
+QString nameByArch(const Stanza &s)
+{
+    const QString package = s.value(QStringLiteral("Package")), arch = s.value(QStringLiteral("Architecture"));
+    return arch.isEmpty() || arch == QLatin1String("amd64") || arch == QLatin1String("all") ? package : package + QLatin1Char(':') + arch;
+}
 
 
 // One name per line, # comments.
@@ -84,9 +92,18 @@ QSet<QString> installedByArch(const QString &statusFile)
 {
     QSet<QString> out;
     readStanzas(statusFile, [&](const Stanza &s) {
-        const QString package = s.value(QStringLiteral("Package")), arch = s.value(QStringLiteral("Architecture"));
-        if (isInstalled(s) && !package.isEmpty())
-            out.insert(arch.isEmpty() || arch == QLatin1String("amd64") || arch == QLatin1String("all") ? package : package + QLatin1Char(':') + arch);
+        if (isInstalled(s) && !s.value(QStringLiteral("Package")).isEmpty())
+            out.insert(nameByArch(s));
+    });
+    return out;
+}
+
+QSet<QString> heldByArch(const QString &statusFile)
+{
+    QSet<QString> out;
+    readStanzas(statusFile, [&](const Stanza &s) {
+        if (isInstalled(s) && s.value(QStringLiteral("Status")).startsWith(QLatin1String("hold ")) && !s.value(QStringLiteral("Package")).isEmpty())
+            out.insert(nameByArch(s));
     });
     return out;
 }

@@ -1,5 +1,6 @@
 #include <QQmlComponent>
 #include <QQmlApplicationEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
@@ -510,7 +511,10 @@ private slots:
             QVERIFY(picture.save(file));
             shots << QVariantMap{{"large", QUrl::fromLocalFile(file).toString()}, {"small", QString()}, {"caption", QString()}};
         }
-        find("screenshotGallery")->setProperty("shots", shots);
+        // Written over what the page gives it: the hub reads the app again a moment later, and with setProperty() the
+        // app's own pictures came back then (29 Dec: up to 1 run in 9 on a busy machine).
+        QVERIFY(QQmlProperty::write(find("screenshotGallery"), QStringLiteral("shots"), shots));
+        emit hub->revisionChanged();
         QQuickItem *strip = find("screenshotStrip");
         for (int i = 0; i < sizes.size(); ++i) {
             QQuickItem *tile = nullptr;

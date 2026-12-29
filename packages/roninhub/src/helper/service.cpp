@@ -51,6 +51,15 @@ const QString errorPrefix = QStringLiteral("org.roninos.Hub1.Error.");
 
 QString stateDir() { return qEnvironmentVariable("RONINHUB_STATE_DIR", QStringLiteral("/var/lib/roninhub")); }
 QString listsDir() { return qEnvironmentVariable("RONINHUB_APT_LISTS", QStringLiteral("/var/lib/apt/lists")); }
+// What was taken out of a folder is out of it after a power cut too.
+void syncFolder(const QString &path)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    ::fsync(fd);
+    ::close(fd);
+}
 // No room where apt writes: its temporary files (main.cpp: /var/tmp) and its lists.
 bool diskFull() { return folderFull({QDir::tempPath(), listsDir()}); }
 QString statusFile() { return qEnvironmentVariable("RONINHUB_DPKG_STATUS", QStringLiteral("/var/lib/dpkg/status")); }
@@ -62,6 +71,8 @@ QString sourcesDir() { return qEnvironmentVariable("RONINHUB_SOURCES_DIR", QStri
 // for the batch (every source file but those), as links.
 QString skippedFile() { return stateDir() + QStringLiteral("/skipped"); }
 QString sourcesOkDir() { return stateDir() + QStringLiteral("/sources-ok.d"); }
+// apt-get's "yes" to taking out a package the person keeps at its version (apt-mark hold)
+const QStringList removeHeld{QStringLiteral("-y"), QStringLiteral("--allow-change-held-packages")};
 const QString conflictReason = QStringLiteral("its updates conflict with the rest of the system");
 
 QStringList sourceFiles()
@@ -157,13 +168,13 @@ QStringList addedWith(const QString &package)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.read(1 << 12)).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList{};
 }
 
-// "The following packages have been kept back:" and the names after it.
-QStringList keptBack(const QString &simulation)
+// The names apt lists under one of its titles ("The following packages have been kept back:").
+QStringList namesUnder(QLatin1String title, const QString &simulation)
 {
     QStringList out;
     bool in = false;
     for (const QString &line : simulation.split(QLatin1Char('\n'))) {
-        if (line.startsWith(QLatin1String("The following packages have been kept back"))) {
+        if (line.startsWith(title)) {
             in = true;
             continue;
         }
@@ -173,6 +184,33 @@ QStringList keptBack(const QString &simulation)
             in = false;
     }
     return out;
+}
+
+QStringList keptBack(const QString &simulation) { return namesUnder(QLatin1String("The following packages have been kept back"), simulation); }
+// Kept at their version (apt-mark hold), and changed all the same: apt does that only when it is told to.
+QStringList heldChanged(const QString &simulation) { return namesUnder(QLatin1String("The following held packages will be changed"), simulation); }
+
+// The packages kept at their version, other than `mine`, that `remove` would take out too. apt refuses that without
+// a name ("generated breaks, this may be caused by held packages"): it is asked again as if none were kept.
+QStringList othersHeld(const QString &simulation, int rc, const QStringList &remove, const QStringList &mine)
+{
+    QStringList out = heldChanged(rc == 0 ? simulation : AptRunner::simulate(QStringList{QStringLiteral("-o"), QStringLiteral("APT::Ignore-Hold=true")} + remove));
+    out.removeIf([&mine](const QString &p) { return mine.contains(p); });
+    return out;
+}
+// Which packages kept at their version stop an apt run that can't even be planned; none when it can. apt names
+// them only when asked as if none were kept, and only its classic solver does that.
+QStringList heldInTheWay(const QStringList &args)
+{
+    int rc = 0;
+    const QStringList held = heldChanged(AptRunner::simulate(args, &rc));
+    return rc == 0 || !held.isEmpty() ? held
+                                      : heldChanged(AptRunner::simulate(QStringList{QStringLiteral("-o"), QStringLiteral("APT::Ignore-Hold=true"),
+                                                                                    QStringLiteral("-o"), QStringLiteral("APT::Solver=internal")} + args));
+}
+QString wouldRemoveHeld(const QString &shown, const QStringList &held)
+{
+    return QStringLiteral("Removing %1 would also remove %2, which must stay at the installed version (apt-mark hold), so RoninHub won't.").arg(shown, nameList(held));
 }
 
 // "Inst name [old] (new suite [arch])"; a package new to the system has no [old].
@@ -357,7 +395,7 @@ struct DebFile {
     QStringList install;
     bool withRecommended = false;
     QStringList withIt = {};      // copies of the packages it needs that only its maker's source has
-    QStringList bringsAuto = {};  // the ones of them that weren't there: they go when nothing needs them
+    QStringList bringsAuto = {};  // the ones of them nobody asked for by name: they go when nothing needs them
     bool ofTheList = false;       // from RoninHub's list of makers
 };
 
@@ -428,6 +466,9 @@ DebFile prepareDeb(int fd, quint64 n, const QStringList &withIt = {})
     rc = plan.rc;
     if (!lost.isEmpty())
         return refused(QStringLiteral("WouldRemove"), QStringLiteral("Installing this would remove %1, so RoninHub won't.").arg(nameList(lost)));
+    // apt says that it can't only when it installs, and the reason given was the connection
+    if (const QStringList held = rc == 0 ? heldChanged(sim) : QStringList{}; !held.isEmpty())
+        return refused(QStringLiteral("Held"), QStringLiteral("%1 must stay at the installed version (apt-mark hold), so RoninHub won't change it.").arg(nameList(held)));
     if (rc != 0) {
         const QStringList missing = missingFromSimulation(sim);
         if (!missing.isEmpty())
@@ -1010,7 +1051,10 @@ QString HubService::removeExtra(const ExtraPackage &extra)
         if (mine.isEmpty())
             return reject(QStringLiteral("NotAnApp"), QStringLiteral("RoninHub didn't install %1, so it stays.").arg(shown)), QString();
         const QStringList remove = QStringList{QStringLiteral("remove"), QStringLiteral("--")} + mine;
-        const QString sim = AptRunner::simulate(remove);
+        int simRc = 0;
+        const QString sim = AptRunner::simulate(remove, &simRc);
+        if (const QStringList held = othersHeld(sim, simRc, remove, mine); !held.isEmpty())
+            return reject(QStringLiteral("WouldRemove"), wouldRemoveHeld(shown, held)), QString();
         const RemovalVerdict verdict = checkRemoval(sim, protectedPackages(), importantInstalledPackages(statusFile()));
         if (!verdict.allowed)
             return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
@@ -1021,7 +1065,8 @@ QString HubService::removeExtra(const ExtraPackage &extra)
         }
         if (!others.isEmpty())
             return reject(QStringLiteral("WouldRemove"), QStringLiteral("Removing %1 would also remove %2, so RoninHub won't.").arg(shown, nameList(others))), QString();
-        return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove, QStringLiteral("Couldn't remove %1. Try again later.").arg(shown),
+        const QStringList yes = heldChanged(sim).isEmpty() ? QStringList{QStringLiteral("-y")} : removeHeld;
+        return startJob(yes + remove, AptMode::Remove, QStringLiteral("Couldn't remove %1. Try again later.").arg(shown),
                         [extra] { QFile::remove(addedDir() + QLatin1Char('/') + extra.package); });
     });
 }
@@ -1215,17 +1260,22 @@ void HubService::installVendorApp(const QString &id, const VendorApp &app)
     }
     file.ofTheList = true;
     const QSet<QString> here = installedByArch(statusFile());
-    if (!here.contains(app.package)) {   // the maker's sources there are now, the person put there
+    // The maker's sources there are now, the person put there; but not what the app itself left: a try that failed
+    // halfway, or the app taken out in a terminal.
+    if (!presentDebs(statusFile()).contains(app.package)) {
+        const QStringList care = sourcesInCare(app);
         QStringList theirs;
         for (const AptSource &s : allSources())
-            if (sameSourceUrl(s.url, app.url) && s.file != ownSourcePath(app))
+            if (sameSourceUrl(s.url, app.url) && s.file != ownSourcePath(app) && !care.contains(s.file))
                 theirs << s.file;
         QFile::remove(sourcesFromBefore(app.package));
         if (!theirs.isEmpty())
             writeLines(sourcesFromBefore(app.package), theirs);
     }
+    // nor is one apt had brought already asked for by name (the app taken out in a terminal, and put in again)
+    const QStringList automatic = app.needs.isEmpty() ? QStringList{} : run(QStringLiteral("/usr/bin/apt-mark"), {QStringLiteral("showauto")}).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString &need : app.needs)
-        if (!here.contains(need))
+        if (!here.contains(need) || automatic.contains(need))
             file.bringsAuto << need;
     m_progressFrom = 50;
     m_progressTo = 100;
@@ -1317,7 +1367,7 @@ void HubService::installPrepared(const QString &id, const DebFile &file, const Q
             sources << other;
             writeRecord(file.package, sources);
         }
-        if (ok && !file.bringsAuto.isEmpty())
+        if (!file.bringsAuto.isEmpty())   // when it failed too: they may be in, for the next try
             run(QStringLiteral("/usr/bin/apt-mark"), QStringList{QStringLiteral("auto"), QStringLiteral("--")} + file.bringsAuto);
         const bool again = !ok && file.withRecommended && downloadFailed(output);
         if (!again)
@@ -1446,6 +1496,17 @@ QString HubService::InstallDriver(const QString &driver)
     return authorize(QStringLiteral("org.roninos.hub.driver"), true, [=, this] {
     if (Busy())
         return reject(QStringLiteral("Busy"), QStringLiteral("RoninHub is busy with another task.")), QString();
+    // A driver kept at its version (apt-mark hold): apt refuses halfway, and the reason given was the connection.
+    QStringList kept;
+    const QSet<QString> held = heldByArch(statusFile());
+    for (const QStringList &step : steps)
+        for (const QString &p : step.contains(QLatin1String("purge")) ? step.mid(step.indexOf(QLatin1String("--")) + 1) : QStringList{})
+            if (held.contains(p))
+                kept << p;
+    if (kept.isEmpty() && !held.isEmpty())   // the same branch again, with a newer one there
+        kept = heldChanged(AptRunner::simulate(steps.last()));
+    if (!kept.isEmpty())
+        return reject(QStringLiteral("Held"), QStringLiteral("The NVIDIA driver must stay at the installed version (apt-mark hold on %1), so RoninHub won't change it.").arg(nameList(kept))), QString();
     if (!preferencesWithout580Pin(qEnvironmentVariable("RONINHUB_APT_PREFERENCES", QStringLiteral("/etc/apt/preferences.d")), prefsWithout580Dir()))
         return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't install the NVIDIA driver. Try again later.")), QString();
     const QString id = beginJob();
@@ -1454,6 +1515,7 @@ QString HubService::InstallDriver(const QString &driver)
     m_driverBefore = presentDebs(statusFile());
     m_driverBrings.clear();
     m_driverGone = m_driverNoRoom = false;
+    m_driverHeld.clear();
     m_driverJobPackage = driver == QLatin1String("nvidia") ? QStringLiteral("roninos-nvidia") : QStringLiteral("roninos-nvidia-legacy");
     runDriverStep(id, driver, steps, 0, false, installedDebs(statusFile()).contains(had));
     return id;
@@ -1473,6 +1535,10 @@ void HubService::runDriverStep(const QString &id, const QString &driver, const Q
             m_driverGone = true;
         if (!aptOk && noRoomLeft(output, false))
             m_driverNoRoom = true;
+        // another piece of the driver is kept (its X driver, a library): the download can't be planned, and nothing
+        // was changed yet. Asked only once it failed, so what goes through is never refused.
+        if (!aptOk && !puttingBack && step < driverFirstChangeStep(driver))
+            m_driverHeld = heldInTheWay(steps.at(step));
         if (ok && step + 1 < steps.size()) {
             // apt's process is still finishing: start the next run from the event loop.
             QTimer::singleShot(0, this, [=, this] { runDriverStep(id, driver, steps, step + 1, puttingBack, canPutBack); });
@@ -1612,7 +1678,10 @@ void HubService::finishDriverJob(const QString &id, bool ok, const QString &mess
     // a download its server no longer had: the packages changed, not the connection (21 Dec)
     static const QRegularExpression network(QStringLiteral("Check your internet connection and try (?:the change )?again\\."));
     const bool gone = std::exchange(m_driverGone, false), noRoom = std::exchange(m_driverNoRoom, false);
-    if (!ok && (gone || noRoom))
+    const QStringList held = std::exchange(m_driverHeld, {});
+    if (!ok && !held.isEmpty())
+        said.replace(network, QStringLiteral("%1 must stay at the installed version (apt-mark hold), so RoninHub won't change it.").arg(nameList(held)));
+    else if (!ok && (gone || noRoom))
         said.replace(network, gone ? kPackagesChanged : kNoRoom);
     finishJob(id, ok, said);
 }
@@ -1667,7 +1736,9 @@ QString HubService::RemoveDeb(const QString &name)
     // Only a maker's package of RoninHub's list is purged: another's purge may delete data without a word
     QStringList remove{isVendorPackage(name) ? QStringLiteral("purge") : QStringLiteral("remove"), QStringLiteral("--"), name};
     bool needsStay = false;
-    QString sim = AptRunner::simulate(remove);
+    QStringList cameWithIt;
+    int simRc = 0;
+    QString sim = AptRunner::simulate(remove, &simRc);
     // what came only for it (brave-keyring) goes with it, when nothing else is lost
     if (const auto app = vendorAppFor(name); app && !app->needs.isEmpty()) {
         QStringList came;
@@ -1682,7 +1753,9 @@ QString HubService::RemoveDeb(const QString &name)
         others.removeIf([&](const QString &p) { return came.contains(p) || alone.contains(p); });
         if (!came.isEmpty() && rc == 0 && others.isEmpty()) {
             remove += came;
+            cameWithIt = came;
             sim = withThem;
+            simRc = 0;
         } else {
             needsStay = !came.isEmpty();
         }
@@ -1708,9 +1781,12 @@ QString HubService::RemoveDeb(const QString &name)
             putsBack = verdict.allowed;
         }
     }
+    // The app itself may be kept at its version, or what came with it: the person asked for it to go. Not another one.
+    if (const QStringList others = othersHeld(sim, simRc, remove, QStringList{name} + cameWithIt); !others.isEmpty())
+        return reject(QStringLiteral("WouldRemove"), wouldRemoveHeld(appName(name), others)), QString();
     if (!verdict.allowed)
         return reject(QStringLiteral("WouldRemoveSystem"), verdict.message), QString();
-    return startJob(QStringList{QStringLiteral("-y")} + remove, AptMode::Remove,
+    return startJob((heldChanged(sim).isEmpty() ? QStringList{QStringLiteral("-y")} : removeHeld) + remove, AptMode::Remove,
                     (putsBack ? QStringLiteral("Couldn't remove %1. Check your internet connection and try again.")
                               : QStringLiteral("Couldn't remove %1. Try again later.")).arg(appName(name)), [name, gone, maker, shared] {
         QFile::remove(filesDir() + QLatin1Char('/') + name);
@@ -1949,8 +2025,10 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
     const QStringList everything{QStringLiteral("full-upgrade")};
     UpdatePlan whole = planFor(everything);
     bool changed = false;
+    // one the person keeps at its version stays behind by itself, with no conflict: the rest of its source goes on
+    const QSet<QString> held = heldByArch(statusFile());
     for (const QString &pkg : keptBack(whole.simulation))
-        for (const QString &file : records.value(pkg))
+        for (const QString &file : held.contains(pkg) ? QStringList{} : records.value(pkg))
             if (!skipped.contains(file)) {
                 skipped.insert(file, conflictReason);
                 changed = true;
@@ -2014,70 +2092,93 @@ QString HubService::DownloadUpgrades(const QStringList &packages)
             return reject(QStringLiteral("Failed"), QStringLiteral("Couldn't get the update ready. Make some space on the disk, then try again.")), QString();
         }
     }
-    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + command, AptMode::DownloadOnly,
-                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), [batch, options, mode, parts, newSources] {
-        // What roninhub-offline-update installs at the restart: the batch, its download size, the
-        // apt options, and the package lists as they are now, so a refresh can't change the batch.
+    // What roninhub-offline-update installs at the restart: the batch, its download size, the
+    // apt options, and the package lists as they are now, so a refresh can't change the batch.
+    // False when any of it can't be written (the download may have filled the disk).
+    const auto stage = [batch, options, mode, parts] {
+        const auto write = [](const char *name, const QByteArray &text) {
+            QSaveFile f(stateDir() + QLatin1String(name));
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.commit();
+        };
         QDir().mkpath(stateDir());
         const QString lists = stateDir() + QStringLiteral("/staged-lists");
         QDir(lists).removeRecursively();
         if (QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-al"), listsDir(), lists}) != 0) {
             QDir(lists).removeRecursively();
-            QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-a"), listsDir(), lists});
+            if (QProcess::execute(QStringLiteral("/usr/bin/cp"), {QStringLiteral("-a"), listsDir(), lists}) != 0)
+                return false;
         }
         QFile::remove(lists + QStringLiteral("/lock"));
         // and the sources the batch was planned with, kept apart: a refresh before the restart
         // writes sources-ok.d again, without the skip for a conflict (independent audit of main
         // 2026-12-16), so the restart reads its own copy
         QStringList staged = options;
-        const QString sources = stateDir() + QStringLiteral("/staged-sources.d");
         if (const qsizetype at = staged.indexOf(parts); at >= 0)
-            staged[at] = QStringLiteral("Dir::Etc::SourceParts=") + sources;   // moved in place by the verdict
-        QSaveFile o(stateDir() + QStringLiteral("/staged-options"));
-        if (o.open(QIODevice::WriteOnly)) {
-            for (const QString &opt : staged + QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists,
-                                                            QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="),
-                                                            QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")})
-                o.write((opt + QLatin1Char('\n')).toUtf8());
-            o.commit();
-        }
+            staged[at] = QStringLiteral("Dir::Etc::SourceParts=") + stateDir() + QStringLiteral("/staged-sources.d");   // moved in place before this
+        staged += QStringList{QStringLiteral("-o"), QStringLiteral("Dir::State::Lists=") + lists, QStringLiteral("-o"), QStringLiteral("Dir::Cache::pkgcache="),
+                              QStringLiteral("-o"), QStringLiteral("Dir::Cache::srcpkgcache=")};
         qint64 size = 0;
-        for (const auto &u : batch)
+        QByteArray packages;
+        for (const auto &u : batch) {
             size += u.size;
-        QSaveFile z(stateDir() + QStringLiteral("/staged-size"));
-        if (z.open(QIODevice::WriteOnly)) {
-            z.write(QByteArray::number(size) + '\n');
-            z.commit();
+            packages += (u.name + QLatin1Char(' ') + u.to + QLatin1Char('\n')).toUtf8();
         }
         // How the restart installs it: "full-upgrade", or "install" of exactly the staged packages.
-        QSaveFile c(stateDir() + QStringLiteral("/staged-command"));
-        if (c.open(QIODevice::WriteOnly)) {
-            c.write(mode.toUtf8() + '\n');
-            c.commit();
+        return write("/staged-options", staged.join(QLatin1Char('\n')).toUtf8() + '\n') && write("/staged-size", QByteArray::number(size) + '\n')
+            && write("/staged-command", mode.toUtf8() + '\n') && write("/staged", packages);
+    };
+    const auto notStaged = std::make_shared<bool>(false);
+    return startJob(QStringList{QStringLiteral("-y"), QStringLiteral("-d"), QStringLiteral("--no-remove")} + options + command, AptMode::DownloadOnly,
+                    QStringLiteral("Couldn't download the RoninOS update. Check your internet connection."), {}, {},
+                    [options, parts, newSources, stage, notStaged](bool ok, const QString &) {
+        if (!ok)
+            return false;
+        // The update staged before is none from here on, until this one is whole: a power cut halfway would leave its
+        // list with this one's options, and the restart would install that. Gone from the disk before the rest changes.
+        const QString list = stateDir() + QStringLiteral("/staged"), aside = list + QStringLiteral(".old");
+        QFile::remove(aside);
+        const bool listed = QFileInfo::exists(list);
+        if (listed && !QFile::rename(list, aside)) {
+            qWarning("couldn't move %s to %s", qPrintable(list), qPrintable(aside));
+            return false;
         }
-        QFile f(stateDir() + QStringLiteral("/staged"));
-        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            for (const auto &u : batch)
-                f.write((u.name + QLatin1Char(' ') + u.to + QLatin1Char('\n')).toUtf8());
-    }, {}, [options, parts, newSources](bool ok, const QString &) {
+        if (listed)
+            syncFolder(stateDir());
+        const auto keepEarlier = [&] {
+            if (listed)
+                QFile::rename(aside, list);
+        };
         // the sources copied before the download go in place now, before anything is staged; a
         // move that fails is a failed download, never a staged update without its sources
-        if (!ok || !options.contains(parts))
-            return ok;
-        // and the ones of the update staged before, which stays, go back (review of #52)
-        const QString sources = stateDir() + QStringLiteral("/staged-sources.d"), old = sources + QStringLiteral(".old");
-        QDir(old).removeRecursively();
-        const bool earlier = QFileInfo::exists(sources);
-        if (!earlier || QDir().rename(sources, old)) {
-            if (QDir().rename(newSources, sources)) {
-                QDir(old).removeRecursively();
-                return true;
+        if (options.contains(parts)) {
+            // and the ones of the update staged before, which stays, go back (review of #52)
+            const QString sources = stateDir() + QStringLiteral("/staged-sources.d"), old = sources + QStringLiteral(".old");
+            QDir(old).removeRecursively();
+            const bool earlier = QFileInfo::exists(sources);
+            if (earlier && !QDir().rename(sources, old)) {
+                keepEarlier();
+                qWarning("couldn't move %s to %s", qPrintable(newSources), qPrintable(sources));
+                return false;
             }
-            if (earlier)
-                QDir().rename(old, sources);
+            if (!QDir().rename(newSources, sources)) {
+                if (earlier)
+                    QDir().rename(old, sources);
+                keepEarlier();
+                qWarning("couldn't move %s to %s", qPrintable(newSources), qPrintable(sources));
+                return false;
+            }
+            QDir(old).removeRecursively();
         }
-        qWarning("couldn't move %s to %s", qPrintable(newSources), qPrintable(sources));
+        const bool whole = stage();
+        QFile::remove(aside);
+        if (whole)
+            return true;
+        // half of it is no update to restart for, nor is the one staged before with this one's half
+        qWarning("the update couldn't be staged in %s", qPrintable(stateDir()));
+        *notStaged = true;
         return false;
+    }, [notStaged](const QString &) {
+        return *notStaged ? QStringLiteral("Couldn't get the update ready. Make some space on the disk, then try again.") : QString();
     });
     });
 }

@@ -504,7 +504,7 @@ helper_teardown() {
   for _ in $(seq 60); do kill_matching /usr/bin/apt-get; ls /proc/[0-9]*/exe -l 2>/dev/null | grep -q 'apt-get$' || break; sleep 1; done
   for f in "$WORK"/*.pid; do kill "$(cat "$f")" 2>/dev/null || true; done
   rm -f /etc/apt/sources.list.d/roninos-test.list /etc/apt/sources.list.d/bad.list /etc/apt/sources.list.d/other.list /etc/apt/sources.list.d/theirs.list /etc/apt/sources.list.d/fake.list /run/dbus/pid
-  dpkg --purge roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib chain-extra breaker solo-tool maker-app maker-two maker-cli maker-key >/dev/null 2>&1 || true
+  dpkg --purge --force-hold roninos-desktop thirdparty-app ext-app app-dummy chain-app chain-lib chain-extra breaker solo-tool maker-app maker-two maker-cli maker-key >/dev/null 2>&1 || true
   # what the makers' tests leave: a source with no server fails every check after it
   rm -f $(grep -l 'http://127.0.0.4' /etc/apt/sources.list.d/* 2>/dev/null) /etc/apt/preferences.d/roninhub-* /usr/share/keyrings/mine.* /usr/share/keyrings/maker-*
   rm -f /etc/apt/sources.list.d/ext-app.list /etc/apt/keyrings/other.pgp
@@ -1954,6 +1954,160 @@ apt_content() { run apt-get update; echo "$output"; [ "$status" -eq 0 ]; run gre
   dpkg --purge key-user maker-key >/dev/null
 }
 
+# What apt brought for the app and is still there (the app taken out in a terminal, a first try that failed halfway)
+# counted as asked for by name once the app went in again, and stayed for good with the maker's source and key.
+@test "a maker's app put in again still takes what it needs with it when it is removed" {
+  helper_setup; vendor_repo; maker_list ', "needs": ["maker-key"]'
+  d=$(mktemp -d); mkdir -p "$d/DEBIAN"; rm -f "$WORK"/v/site/pool/*
+  printf 'Package: maker-app\nVersion: 1\nArchitecture: all\nDepends: maker-key\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  printf '#!/bin/sh\n[ ! -e /var/tmp/maker-app-fails ]\n' > "$d/DEBIAN/postinst"; chmod 755 "$d/DEBIAN/postinst"
+  dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_1_all.deb" >/dev/null
+  tiny_deb maker-key 1 '' "$WORK/v/site/pool/maker-key_1_amd64.deb"; vendor_publish
+  for before in "the app taken out in a terminal" "a try that failed halfway"; do
+    echo "== $before"
+    if [ "$before" = "a try that failed halfway" ]; then
+      touch /var/tmp/maker-app-fails
+      j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; rm /var/tmp/maker-app-fails; [[ $r == "false "* ]]
+    else
+      j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+      apt-get remove -y -qq maker-app >/dev/null
+    fi
+    dpkg -s maker-key | grep -q '^Status: install ok installed'
+    j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+    [ "$(apt-mark showauto maker-key)" = maker-key ]
+    j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+    not_installed maker-app; not_installed maker-key
+    [ -z "$(ls /etc/apt/sources.list.d/roninhub-maker-app.sources /etc/apt/preferences.d/roninhub-maker-app.pref /var/lib/roninhub/keys/maker-app.gpg 2>/dev/null)" ]
+  done
+  # one the person asked for by name stays theirs
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  apt-mark manual maker-key; apt-get remove -y -qq maker-app >/dev/null
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+  [ -z "$(apt-mark showauto maker-key)" ]
+  dpkg --purge maker-app maker-key >/dev/null
+}
+
+# is_there <package>: installed, kept at its version (apt-mark hold) or not
+is_there() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+# maker_with_key: maker-app, which needs maker-key, from its maker's server, in
+maker_with_key() {
+  helper_setup; vendor_repo; maker_list ', "needs": ["maker-key"]'
+  rm -f "$WORK"/v/site/pool/*; tiny_deb maker-app 1.0 'Depends: maker-key\n' "$WORK/v/site/pool/maker-app_1.0_amd64.deb"
+  tiny_deb maker-key 1 '' "$WORK/v/site/pool/maker-key_1_amd64.deb"; vendor_publish
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+}
+# apt refuses to take out a package kept at its version (apt-mark hold) unless it is told to, and says so only when
+# it is done, not when it is asked what it would do: "Couldn't remove Maker App. Try again later.", every time.
+@test "an app kept at its version is removed when the person asks, with what came with it" {
+  maker_with_key
+  apt-mark hold maker-app maker-key
+  j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+  ! is_there maker-app || false
+  ! is_there maker-key || false
+  apt_content
+}
+@test "a program a plugin brought, kept at its version, is removed when the person asks" {
+  helper_setup
+  apt-get remove -y -qq socat >/dev/null 2>&1 || true
+  j=$(hub InstallDeb s socat | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-mark hold socat
+  chain_deb "$WORK" solo-tool 1 socat; dpkg -i "$WORK/solo-tool_1_all.deb" >/dev/null; apt-mark hold solo-tool
+  run hub RemoveDeb s socat
+  echo "$output"; dpkg --purge --force-hold solo-tool >/dev/null
+  [ "$status" -ne 0 ]; [[ "$output" == *"Removing socat would also remove solo-tool, which must stay at the installed version"* ]]
+  j=$(hub RemoveDeb s socat | jobid); r=$(wait_job "$j"); apt-mark unhold socat; echo "$r"; [[ $r == "true "* ]]
+  ! is_there socat || false
+}
+@test "removing an app never takes another one the person keeps at its version, and names it" {
+  maker_with_key
+  tiny_deb solo-tool 1 'Depends: maker-app\n' "$WORK/solo.deb"; dpkg -i "$WORK/solo.deb" >/dev/null
+  apt-mark hold solo-tool
+  for app in unhold hold; do   # the app itself kept or not
+    apt-mark $app maker-app
+    run hub RemoveDeb s maker-app
+    echo "$output"; [ "$status" -ne 0 ]
+    [[ "$output" == *"Removing Maker App would also remove solo-tool, which must stay at the installed version (apt-mark hold), so RoninHub won't."* ]]
+    is_there maker-app; is_there solo-tool; is_there maker-key
+  done
+}
+@test "a graphics driver kept at its version is not changed for the other one, and RoninHub says why" {
+  helper_setup; n="$WORK/nv"; mkdir "$n"
+  chain_deb "$n" nvidia-kernel-open-dkms 620
+  chain_deb "$n" roninos-nvidia 620 nvidia-kernel-open-dkms "Conflicts: roninos-nvidia-legacy"
+  chain_deb "$n" nvidia-kernel-dkms 580; chain_deb "$n" roninos-nvidia-legacy-pin 1
+  chain_deb "$n" roninos-nvidia-legacy 580 "nvidia-kernel-dkms, roninos-nvidia-legacy-pin" "Conflicts: roninos-nvidia"
+  (cd "$n" && apt-ftparchive packages . > Packages); chmod -R a+rX "$WORK"
+  echo "deb [trusted=yes] file:$n ./" > /etc/apt/sources.list.d/fake.list; apt-get update -qq 2>/dev/null
+  apt-get install -y -qq roninos-nvidia >/dev/null; apt-mark hold roninos-nvidia
+  run hub InstallDriver s nvidia-legacy
+  if [ "$status" -eq 0 ]; then wait_job "$(jobid <<<"$output")"; fi   # what it said before
+  echo "$output"; apt-mark unhold roninos-nvidia; dpkg --purge roninos-nvidia nvidia-kernel-open-dkms >/dev/null
+  [ "$status" -ne 0 ]; [[ "$output" == *"The NVIDIA driver must stay at the installed version (apt-mark hold on roninos-nvidia), so RoninHub won't change it."* ]]
+}
+@test "a graphics driver whose X driver is kept at its version is not changed, and RoninHub names it" {
+  helper_setup; n="$WORK/nv"; mkdir "$n"
+  chain_deb "$n" xserver-xorg-video-nvidia 620; chain_deb "$n" xserver-xorg-video-nvidia 580
+  chain_deb "$n" nvidia-kernel-open-dkms 620; chain_deb "$n" nvidia-kernel-dkms 580
+  chain_deb "$n" roninos-nvidia 620 "nvidia-kernel-open-dkms, xserver-xorg-video-nvidia (= 620)" "Conflicts: roninos-nvidia-legacy"
+  chain_deb "$n" roninos-nvidia-legacy-pin 1; chain_deb "$n" nvidia-container-toolkit 1
+  chain_deb "$n" roninos-nvidia-legacy 580 "nvidia-kernel-dkms, roninos-nvidia-legacy-pin, xserver-xorg-video-nvidia (= 580)" "Conflicts: roninos-nvidia"
+  (cd "$n" && apt-ftparchive packages . > Packages); chmod -R a+rX "$WORK"
+  echo "deb [trusted=yes] file:$n ./" > /etc/apt/sources.list.d/fake.list; apt-get update -qq 2>/dev/null
+  apt-get install -y -qq roninos-nvidia nvidia-container-toolkit >/dev/null
+  apt-mark hold xserver-xorg-video-nvidia nvidia-container-toolkit
+  # the 580 pin's preferences, as its package has them
+  printf 'Package: xserver-xorg-video-nvidia\nPin: version 580*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/held-test
+  j=$(hub InstallDriver s nvidia-legacy | jobid); r=$(wait_job "$j"); echo "$r"
+  # another failure, with only a package kept that isn't in the way: it isn't blamed
+  apt-mark unhold xserver-xorg-video-nvidia; mv "$n"/nvidia-kernel-dkms_580_all.deb "$WORK/"
+  j=$(hub InstallDriver s nvidia-legacy | jobid); r2=$(wait_job "$j"); echo "$r2"
+  there=$(dpkg-query -W -f '${Package} ${Version} ${db:Status-Status}\n' roninos-nvidia xserver-xorg-video-nvidia nvidia-kernel-open-dkms)
+  pin=$(dpkg-query -W -f '${db:Status-Status}' roninos-nvidia-legacy-pin 2>/dev/null || true)
+  rm -f /etc/apt/preferences.d/held-test; apt-mark unhold nvidia-container-toolkit
+  dpkg --purge roninos-nvidia nvidia-kernel-open-dkms xserver-xorg-video-nvidia nvidia-container-toolkit >/dev/null
+  echo "$there"; echo "pin: $pin"
+  [ "$r" = "false Couldn't install the NVIDIA driver. xserver-xorg-video-nvidia must stay at the installed version (apt-mark hold), so RoninHub won't change it." ]
+  [[ "$r2" == "false "* ]]; [[ "$r2" != *"apt-mark hold"* ]]
+  # what the PC had is as it was, both times, and the 580 pin came out again
+  [ "$(grep -c ' 620 installed$' <<<"$there")" -eq 3 ]; [[ "$pin" != installed ]]
+}
+# It was taken for a conflict: its whole source was left out, with the updates of the other apps it has.
+@test "an app kept at its version stays behind alone: the others of its source are updated" {
+  helper_setup; ext_repo
+  chain_deb "$WORK" solo-tool 1; dpkg -i "$WORK/solo-tool_1_all.deb" >/dev/null
+  chain_deb "$WORK/ext/repo" solo-tool 2
+  APT_PUBLISH="local:$WORK/ext/site" tools/publish-apt.sh "$WORK/ext/repo" batch-20261229-1 >/dev/null
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-mark hold ext-app
+  j=$(hub Refresh | jobid); [[ $(wait_job "$j") == "true "* ]]
+  apt-get -s full-upgrade | grep -A1 'kept back' | grep -qw ext-app   # there is a new one, and apt leaves it
+  j=$(hub DownloadUpgrades as 0 | jobid); r=$(wait_job "$j"); echo "$r"; cat /var/lib/roninhub/skipped || true
+  [[ $r == "true "* ]]
+  [ "$(cat /var/lib/roninhub/staged)" = "solo-tool 2" ]
+  [ ! -s /var/lib/roninhub/skipped ]
+  ! roninhub --cli updates | grep -i 'skipped updates' || false
+  dpkg -s ext-app | grep -qx 'Version: 1.0'
+}
+
+# apt says so only when it installs, not when it is asked: "Check your internet connection and try again."
+@test "a newer file of an app kept at its version is not installed, and RoninHub says why" {
+  helper_setup; ext_repo
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.0_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  cp "$WORK/ext/ext-app_1.1_all.deb" "$WORK/files/"; chmod 644 "$WORK/files/ext-app_1.1_all.deb"
+  apt-mark hold ext-app
+  run hub InstallFile s "$WORK/files/ext-app_1.1_all.deb"
+  if [ "$status" -eq 0 ]; then wait_job "$(jobid <<<"$output")"; fi   # what it said before
+  echo "$output"; [ "$status" -ne 0 ]
+  [[ "$output" == *"ext-app must stay at the installed version (apt-mark hold), so RoninHub won't change it."* ]]
+  [ "$(dpkg-query -W -f '${Status} ${Version}' ext-app)" = "hold ok installed 1.0" ]
+  # not kept any more, it goes in
+  apt-mark unhold ext-app
+  j=$(hub InstallFile s "$WORK/files/ext-app_1.1_all.deb" | jobid); [[ $(wait_job "$j") == "true "* ]]
+  dpkg -s ext-app | grep -qx 'Version: 1.1'
+}
+
 # Owner, 26 Dec: DBeaver's and Sublime Text's servers are one folder, with no suites or components.
 @test "a maker whose server is one folder: its app installs, updates, gets its new key and goes with its source" {
   helper_setup; vendor_repo; maker_list ', "keyUrl": "http://127.0.0.4:8770/key.asc"'
@@ -2235,6 +2389,40 @@ EOF
   [ ! -e /etc/apt/sources.list.d/maker-scripts.list ]
   [ ! -e /usr/share/keyrings/maker-new.gpg ]
   apt_content
+}
+
+# The source the app's own scripts wrote before (a first try that failed halfway, the app taken out in a terminal)
+# passed for one the person had: it stayed when the app went, and its key was never renewed.
+@test "the source a maker's app wrote before is not taken for the person's when it is put in again" {
+  helper_setup; vendor_repo; maker_list
+  d=$(mktemp -d); mkdir -p "$d/DEBIAN" "$d/usr/share/maker-app"; cp "$WORK/v/maker.pgp" "$d/usr/share/maker-app/maker-new.gpg"
+  printf 'Package: maker-app\nVersion: 2\nArchitecture: all\nMaintainer: Maker <m@example.org>\nDescription: test\n test\n' > "$d/DEBIAN/control"
+  cat > "$d/DEBIAN/postinst" <<'SH'
+#!/bin/sh
+cp /usr/share/maker-app/maker-new.gpg /usr/share/keyrings/maker-new.gpg
+echo "deb [signed-by=/usr/share/keyrings/maker-new.gpg] http://127.0.0.4:8770 stable main" > /etc/apt/sources.list.d/maker-scripts.list
+[ ! -e /var/tmp/maker-app-fails ]
+SH
+  chmod 755 "$d/DEBIAN/postinst"; rm -f "$WORK"/v/site/pool/*
+  dpkg-deb --root-owner-group -b "$d" "$WORK/v/site/pool/maker-app_2_all.deb" >/dev/null; vendor_publish
+  for before in "a try that failed halfway" "the app taken out in a terminal"; do
+    echo "== $before"
+    if [ "$before" = "a try that failed halfway" ]; then
+      touch /var/tmp/maker-app-fails
+      j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; rm /var/tmp/maker-app-fails; [[ $r == "false "* ]]
+    else
+      j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+      apt-get remove -y -qq maker-app >/dev/null
+    fi
+    [ -s /etc/apt/sources.list.d/maker-scripts.list ]
+    j=$(hub InstallDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [ "$r" = "true " ]
+    echo "taken for the person's: $(cat /var/lib/roninhub/sources-from-before/maker-app 2>/dev/null)"
+    j=$(hub RemoveDeb s maker-app | jobid); r=$(wait_job "$j"); echo "$r"; [[ $r == "true "* ]]
+    not_installed maker-app
+    [ ! -e /etc/apt/sources.list.d/maker-scripts.list ]
+    [ ! -e /usr/share/keyrings/maker-new.gpg ]
+    apt_content
+  done
 }
 
 @test "an app whose extras can't live with what is installed goes in without them, and RoninHub says that, not that they couldn't be downloaded" {

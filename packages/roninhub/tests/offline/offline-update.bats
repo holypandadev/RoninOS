@@ -144,6 +144,15 @@ teardown() { rm -rf "$T"; }
   [ -f "$RONINHUB_STATE_DIR/kernel-kept" ]
 }
 
+@test "a driver kept at its version (apt-mark hold) is looked after as any other" {
+  export NVIDIA=roninos-nvidia NVIDIA_WANTED=hold NEW_KERNEL=6.2.0-1 DKMS_OK=0
+  run "$S"
+  [ "$status" -eq 0 ]
+  grep -q '^dkms autoinstall -k 6.2.0-1' "$LOG"
+  grep -q '^grub-set-default gnulinux-advanced-abc>gnulinux-6.1.0-1-advanced-abc' "$LOG"
+  result | grep -q '^kept-kernel	6.1.0-1	'
+}
+
 @test "a later update whose newest kernel has the driver boots the newest again" {
   export NVIDIA=roninos-nvidia
   echo 6.1.0-1 > "$RONINHUB_STATE_DIR/kernel-kept"

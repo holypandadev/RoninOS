@@ -928,6 +928,40 @@ private slots:
         QCOMPARE(row("org.kde.krita"), QStringLiteral("gone"));
         QCOMPARE(row("org.blender.Blender"), QStringLiteral("+"));
     }
+    // Update pressed while the list is still being read: that list, from before, came in with the run half done and
+    // took "Updated" off what had just gone in.
+    void a_list_read_during_an_update_keeps_what_it_already_updated()
+    {
+        fp->updateList = {{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"},
+                          {"org.blender.Blender", "app/org.blender.Blender/x86_64/stable", "flathub", "5.0"}};
+        hub->load();
+        refreshUpdates();
+        const auto status = [this](const QString &id) {
+            for (const auto &r : hub->updates()->rows())
+                if (r.appId == id)
+                    return r.status;
+            return QStringLiteral("gone");
+        };
+        fp->updatesDelayMs = 300;   // a slow network
+        QSignalSpy read(hub, &Hub::updatesRefreshed);
+        hub->refreshUpdateList();
+        hub->updateAll();
+        QTRY_COMPARE(fp->jobs.size(), 1);
+        const QString first = fp->calls.last().contains("krita") ? "org.kde.krita" : "org.blender.Blender";
+        finish(fp->jobs.last());
+        QTRY_COMPARE(status(first), QStringLiteral("updated"));
+        QVERIFY(read.isEmpty());
+        QTRY_COMPARE(read.size(), 1);
+        QCOMPARE(hub->updatesState(), QStringLiteral("updating"));   // the other one is still going in
+        QCOMPARE(status(first), QStringLiteral("updated"));
+        // done, the next list has only what is left
+        fp->updateList.removeIf([&](const InstalledFlatpak &f) { return f.id == first; });
+        QTRY_COMPARE(fp->jobs.size(), 2);
+        finish(fp->jobs.last(), false);
+        QTRY_COMPARE(fp->jobs.size(), 3);
+        finish(fp->jobs.last());
+        QTRY_COMPARE(status(first), QStringLiteral("gone"));
+    }
     void an_update_is_not_cancelled_from_the_apps_page()
     {
         fp->updateList << InstalledFlatpak{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
@@ -1275,6 +1309,38 @@ private slots:
         QTRY_COMPARE(hub->state(), QStringLiteral("ready"));
         delete hub;
         hub = nullptr;
+    }
+    // RoninHub opened for the first time by an account that isn't an administrator (29 Dec): there is no
+    // catalogue, so it fetches one by itself, and the system's part is refused. Nobody asked for that:
+    // no "You are not allowed to do this." over the welcome page. Any other failure still says why.
+    void a_first_start_without_an_administrator_says_nothing_of_it_data()
+    {
+        QTest::addColumn<bool>("flathubFails");
+        QTest::addColumn<QString>("why");
+        QTest::addColumn<QString>("refusal");
+        QTest::addColumn<QString>("shown");
+        const QString no = "You are not allowed to do this.", net = "Couldn't reach the servers.";
+        QTest::newRow("not an administrator") << false << no << "NotAllowed" << QString();
+        QTest::newRow("no network") << false << net << QString() << net;
+        QTest::newRow("another refusal") << false << net << "Busy" << net;
+        QTest::newRow("Flathub's part fails") << true << QString() << QString() << net;
+        // both at once: the network's reason stays, the refusal doesn't take its place
+        QTest::newRow("not an administrator, no network") << true << no << "NotAllowed" << net;
+    }
+    void a_first_start_without_an_administrator_says_nothing_of_it()
+    {
+        QFETCH(bool, flathubFails);
+        QFETCH(QString, why);
+        QFETCH(QString, refusal);
+        QFETCH(QString, shown);
+        make(true);
+        hub->start();
+        QTRY_COMPARE(fp->calls.count("refresh"), 1);
+        finish(fp->jobs.last(), !flathubFails, flathubFails ? "Couldn't reach the servers." : "");
+        QTRY_COMPARE(debs->calls.count("refresh"), 1);
+        finish(debs->jobs.last(), why.isEmpty(), why, refusal);
+        QCOMPARE(hub->message(), shown);
+        QTRY_COMPARE(hub->state(), QStringLiteral("empty"));   // it doesn't stay loading
     }
     void search_and_categories_fill_models()
     {
@@ -3344,6 +3410,25 @@ private slots:
         QCOMPARE(files->calls, QStringList{"update Cool-App"});
         finish(files->jobs.last());
         QCOMPARE(debs->calls.last(), QStringLiteral("download"));  // then the system batch
+    }
+
+    // The notice said "Your apps are updated" with an AppImage left as it was.
+    void an_appimage_that_could_not_be_updated_is_not_announced_as_updated()
+    {
+        wireRestart();
+        files->images = {{"Cool-App", "Cool App", "/h/Applications/Cool-App.AppImage", {}, "2.1", true}};
+        files->updatable = {"Cool-App"};
+        hub->load();
+        refreshUpdates();
+        hub->setWindowActive(false);
+        hub->updateAll();
+        finish(fp->jobs.last());   // the runtimes
+        QCOMPARE(files->calls, QStringList{"update Cool-App"});
+        const QString why = QStringLiteral("Couldn't update Cool App. Check your internet connection.");
+        finish(files->jobs.last(), false, why);
+        QTRY_VERIFY(!notifier->titles.isEmpty());
+        QCOMPARE(notifier->titles.last(), QStringLiteral("Couldn't update all your apps"));
+        QCOMPARE(notifier->bodies.last(), why);
     }
 
     // The CLI exits, and the app quits, right after update-all. The update check it started last

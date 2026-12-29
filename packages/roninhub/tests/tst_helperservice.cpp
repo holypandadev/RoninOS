@@ -12,6 +12,9 @@
 #include <QScopeGuard>
 #include <QStorageInfo>
 #include <QtTest>
+#include <csignal>
+#include <sys/inotify.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include "aptsources.h"
@@ -546,6 +549,40 @@ private slots:
         qunsetenv("RONINHUB_APT_LISTS");
     }
 
+    // The download can fill the disk, and then nothing of the update could be written down for the restart: it counted
+    // as done, no restart was offered, and nobody said why.
+    void an_update_there_is_no_room_to_get_ready_is_no_success()
+    {
+        QFile script(fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])"));
+        QVERIFY(script.open(QIODevice::Append));
+        script.write("case \"$*\" in *\"-y -d \"*) sleep 1;; esac\n");
+        script.close();
+        QFile::remove(state.path() + "/staged");
+        struct rlimit before {};
+        QCOMPARE(::getrlimit(RLIMIT_FSIZE, &before), 0);
+        const auto onFull = ::signal(SIGXFSZ, SIG_IGN);
+        const auto roomAgain = qScopeGuard([&] {
+            ::setrlimit(RLIMIT_FSIZE, &before);
+            ::signal(SIGXFSZ, onFull);
+        });
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        const struct rlimit full{0, before.rlim_max};   // no file takes one byte more
+        QCOMPARE(::setrlimit(RLIMIT_FSIZE, &full), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        ::setrlimit(RLIMIT_FSIZE, &before);
+        QCOMPARE(QFileInfo(state.path() + "/staged").size(), 0);
+        QVERIFY(!finished.first().at(1).toBool());
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("Couldn't get the update ready. Make some space on the disk, then try again."));
+        qunsetenv("RONINHUB_APT_GET");
+        qunsetenv("RONINHUB_APT_LISTS");
+    }
+
     // review of #52: the sources of the update already staged were deleted before the new ones were
     // moved in place; when that move failed, the staged update stayed without its sources
     void a_download_that_cannot_place_its_sources_keeps_the_staged_ones()
@@ -582,6 +619,7 @@ private slots:
         QCOMPARE(text(state.path() + "/staged"), QStringLiteral("earlier 1\n"));
         QVERIFY(QFile::exists(sources + "/earlier.list"));
         QVERIFY(!QFile::exists(sources + ".old"));
+        QVERIFY(!QFile::exists(state.path() + "/staged.old"));
         QDir(sources).removeRecursively();
         QFile::remove(state.path() + "/skipped");
         QFile::remove(state.path() + "/staged");
@@ -620,6 +658,71 @@ private slots:
         QVERIFY2(!w.isError(), qPrintable(w.error().message()));
         QVERIFY(!QFile::exists(list.filePath("gone.list")));
         QCOMPARE(QDir(lists.path()).entryList(QDir::Files, QDir::Name), stay);
+    }
+
+    // A power cut while an update was being staged over an earlier one left the earlier one's list with this one's options,
+    // and the restart installed that: the list goes first and comes back last, as the kernel saw it.
+    void an_update_staged_over_another_takes_its_list_away_first()
+    {
+        const auto put = [](const QString &path, const QByteArray &data) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(data);
+        };
+        const QStringList parts{"staged", "staged-lists", "staged-options", "staged-size", "staged-command", "staged-sources.d"};
+        fakeApt("Inst bash [5.2] (5.3 Debian:13 [amd64])");
+        QTemporaryDir list;
+        qputenv("RONINHUB_SOURCES_DIR", QFile::encodeName(list.path()));
+        const auto clean = qScopeGuard([&] {
+            for (const QString &p : parts) {
+                QFile::remove(state.path() + QLatin1Char('/') + p);
+                QDir(state.path() + QLatin1Char('/') + p).removeRecursively();
+            }
+            QFile::remove(state.path() + "/skipped");
+            qunsetenv("RONINHUB_SOURCES_DIR");
+            qunsetenv("RONINHUB_APT_GET");
+            qunsetenv("RONINHUB_APT_LISTS");
+        });
+        // one source is left out, so the update takes a copy of the others along
+        put(list.filePath("skipped.list"), "deb http://127.0.0.1:9/skipped ./\n");
+        put(list.filePath("kept.list"), "deb http://127.0.0.1:9/kept ./\n");
+        put(state.path() + "/skipped", QFile::encodeName(list.filePath("skipped.list")) + "\tcouldn't be reached\n");
+        QVERIFY(QDir().mkpath(state.path() + "/staged-sources.d"));
+        QVERIFY(QDir().mkpath(state.path() + "/staged-lists"));
+        put(state.path() + "/staged", "earlier 1\n");
+        put(state.path() + "/staged-options", "earlier\n");
+        put(state.path() + "/staged-size", "1\n");
+        put(state.path() + "/staged-command", "install\n");
+        const int watch = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(watch >= 0);
+        const auto unwatch = qScopeGuard([&] { ::close(watch); });
+        QVERIFY(::inotify_add_watch(watch, QFile::encodeName(state.path()).constData(), IN_CREATE | IN_DELETE | IN_MODIFY | IN_MOVED_FROM | IN_MOVED_TO) >= 0);
+        QSignalSpy finished(service, &HubService::Finished);
+        polkit.asked.clear();
+        QDBusPendingCallWatcher started(QDBusConnection::sessionBus().asyncCall(callHelper("DownloadUpgrades"), 20000));
+        QTRY_COMPARE(polkit.asked.size(), 1);
+        polkit.answerWaiting(true);
+        QTRY_VERIFY(started.isFinished());
+        QVERIFY2(!started.isError(), qPrintable(started.error().message()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY2(finished.first().at(1).toBool(), qPrintable(finished.first().at(2).toString()));
+        QStringList seen;   // "-name" gone, "+name" there or written
+        alignas(struct inotify_event) char buffer[1 << 16];
+        for (ssize_t n; (n = ::read(watch, buffer, sizeof buffer)) > 0;)
+            for (const char *at = buffer; at < buffer + n;) {
+                const auto *e = reinterpret_cast<const struct inotify_event *>(at);
+                const QString name = e->len ? QFile::decodeName(e->name) : QString();
+                if (parts.contains(name))
+                    seen << QString(QLatin1Char(e->mask & (IN_DELETE | IN_MOVED_FROM) ? '-' : '+') + name);
+                at += sizeof(struct inotify_event) + e->len;
+            }
+        const QByteArray order = seen.join(' ').toUtf8();
+        for (const QString &p : parts)
+            QVERIFY2(seen.contains(QString(QLatin1Char('+') + p)), order.constData());
+        QVERIFY2(seen.first() == QLatin1String("-staged"), order.constData());
+        QVERIFY2(seen.indexOf(QStringLiteral("+staged")) == seen.size() - 1, order.constData());
+        QCOMPARE(text(state.path() + "/staged"), QStringLiteral("bash 5.3\n"));
+        QVERIFY(!QFile::exists(state.path() + "/staged.old"));
     }
 
     // At shutdown only installs are waited for: a download (an update staged for the restart) is

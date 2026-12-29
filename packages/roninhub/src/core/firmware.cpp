@@ -69,15 +69,38 @@ QString firmwareFailure(const QByteArray &json, const QString &name)
     return QStringLiteral("Couldn't update %1. Try again later.").arg(name);
 }
 
+constexpr int needsReboot = 4;   // FWUPD_UPDATE_STATE_NEEDS_REBOOT
+
 bool firmwareWaitsForRestart(const QByteArray &json, const QString &device)
 {
-    constexpr int needsReboot = 4;   // FWUPD_UPDATE_STATE_NEEDS_REBOOT
     for (const QJsonValue &v : QJsonDocument::fromJson(json).object().value(QStringLiteral("Devices")).toArray()) {
         const QJsonObject d = v.toObject();
         if (d.value(QStringLiteral("DeviceId")).toString() == device)
             return d.value(QStringLiteral("UpdateState")).toInt() == needsReboot || has(d, "Flags", "needs-reboot") || has(d, "Flags", "needs-shutdown");
     }
     return false;
+}
+
+QString firmwareHeldBack(const QByteArray &json, const FirmwareUpdate &update)
+{
+    for (const QJsonValue &v : QJsonDocument::fromJson(json).object().value(QStringLiteral("Devices")).toArray()) {
+        const QJsonObject d = v.toObject();
+        if (d.value(QStringLiteral("DeviceId")).toString() != update.device)
+            continue;
+        if (d.value(QStringLiteral("Version")).toString() != update.from || d.value(QStringLiteral("UpdateState")).toInt() == needsReboot)
+            return {};
+        for (const QJsonValue &p : d.value(QStringLiteral("Problems")).toArray()) {
+            const QString problem = p.toString();
+            if (problem == QLatin1String("update-pending"))   // a disk that has it already, until the restart
+                continue;
+            if (problem == QLatin1String("require-ac-power"))
+                return QStringLiteral("Connect your PC to power to update %1.").arg(update.name);
+            if (problem.endsWith(QLatin1String("power-too-low")))
+                return QStringLiteral("The battery is too low to update %1. Charge it first.").arg(update.name);
+            return QStringLiteral("Couldn't update %1. Try again later.").arg(update.name);
+        }
+    }
+    return {};
 }
 
 QList<FirmwareUpdate> FwupdFirmware::updates(bool refresh, bool *ok)
@@ -114,13 +137,17 @@ Job *FwupdFirmware::install(const FirmwareUpdate &update)
     };
     start({QStringLiteral("update"), update.device, QStringLiteral("--assume-yes"), QStringLiteral("--json"), QStringLiteral("--no-reboot-check")}, job,
           [job, update, start, restart = m_restart](bool ok, const QByteArray &said) {
-              if (!ok || update.restart) {
-                  *restart = ok;
-                  job->finish(ok, ok ? QString() : firmwareFailure(said, update.name));
+              if (!ok) {
+                  job->finish(false, firmwareFailure(said, update.name));
                   return;
               }
+              // it ends well too with a device fwupd holds back (a laptop on battery), left as it was
               start({QStringLiteral("get-devices"), QStringLiteral("--json")}, job, [job, update, restart](bool, const QByteArray &devices) {
-                  *restart = firmwareWaitsForRestart(devices, update.device);
+                  if (const QString why = firmwareHeldBack(devices, update); !why.isEmpty()) {
+                      job->finish(false, why);
+                      return;
+                  }
+                  *restart = update.restart || firmwareWaitsForRestart(devices, update.device);
                   job->finish(true);
               });
           });
