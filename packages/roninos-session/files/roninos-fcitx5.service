@@ -1,0 +1,16 @@
+[Unit]
+Description=Fcitx 5, for writing Japanese, Chinese or Korean, once it is installed
+Documentation=man:fcitx5(1)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionPathExists=/usr/bin/fcitx5
+# roninos-session says it, unless another input method, or none, was chosen
+ConditionEnvironment=XMODIFIERS=@im=fcitx
+
+[Service]
+ExecCondition=/usr/libexec/roninos/hyprland-session alive
+ExecStartPre=-/usr/libexec/roninos/fcitx5-languages
+# -r: the only one. Two would take the keyboard from each other
+ExecStart=/usr/bin/fcitx5 -r
+Restart=on-failure
+RestartSec=1

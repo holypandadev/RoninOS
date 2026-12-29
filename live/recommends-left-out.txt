@@ -15,6 +15,8 @@ e2fsprogs-l10n	translations of command-line tools
 enchant-2	command-line spelling tools
 ethtool	a command open-vm-tools can do without
 fakeroot	packages are built by root or by who installs it
+fcitx5-config-qt	the shell's Settings has Fcitx's page
+fcitx5-frontend-all	the one left out, for GTK 2
 fonts-droid-fallback	Noto has these languages
 fonts-hack	a font KDE's settings would pick; RoninOS sets its own
 fonts-liberation-sans-narrow	the narrow font only
@@ -22,12 +24,14 @@ fonts-noto-ui-core	a second copy of Noto for menus
 fuseiso	winetricks unpacks ISO files without it
 gnome-keyring-pkcs11	certificates for apps; the keyring's passwords do not need it
 gnome-sushi	previews with the space bar: a new function, the owner's choice
+gnome-themes-extra	old themes for GTK 2 apps
 gnupg-utils	command-line extras
 gpg-wks-client	key publishing by mail
 gpgv	apt checks signatures with sqv
 gstreamer1.0-tools	command-line tools
 gstreamer1.0-x	video drawn by old X11 players
 gstreamer1.0-x:i386	video drawn by old X11 players
+im-config	RoninOS's session starts Fcitx by itself; this one would start a second
 kde-style-breeze-qt5	Qt 5 apps bring their style
 keditbookmarks	an editor KDE apps open by name
 krb5-locales	translations
@@ -41,11 +45,13 @@ libclang-rt-19-dev	the sanitizers, for programmers
 libcuda1:i386	computing on the card from 32-bit programs, with an Nvidia driver
 libfile-fcntllock-perl	for making packages
 libfile-mimeinfo-perl	xdg-open finds apps without it
+libgail-common	screen readers in GTK 2 apps
 libgpg-error-l10n	translations
 libgphoto2-l10n	translations
 libgphoto2-l10n:i386	translations
 libgtk-3-bin	command-line tools
 libgtk-4-bin	command-line tools
+libgtk2.0-bin	commands
 libheif-plugin-aomenc	writes AVIF; reading works
 libheif-plugin-aomenc:i386	writes AVIF; reading works
 libheif-plugin-x265	writes HEIC; reading works
@@ -86,6 +92,7 @@ mangoplot	not in Debian 13
 manpages	manuals
 manpages-dev	manuals
 media-player-info	names of old music players
+mozc-utils-gui	windows for Mozc's own dictionary; it writes without them
 nautilus-extension-gnome-terminal	"open in terminal": a new function, the owner's choice
 network-manager-l10n	the shell has its own texts
 pocketsphinx-en-us	speech recognition in FFmpeg

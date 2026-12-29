@@ -1,0 +1,57 @@
+Description: a closed text field lets go of the input method
+ When an app took its text field away as it closed (pressing Enter in a dialog),
+ the input method was told to stop without the "done" that makes it so. It kept
+ the keyboard, and each key in an X11 app reached Fcitx twice: the key that
+ changes the language changed it and changed it back, and the text was lost.
+ Upstream's two commits, with the paths and names of 0.57.2:
+ 1201fdfe input/TI: send done after deactivating IME on destroy
+ 646e5bc6 input/TI: ignore enable and commit from unfocused text inputs
+Origin: upstream, https://github.com/hyprwm/Hyprland/commit/1201fdfe9abc62ddea1577974a689931de65b30d
+Origin: upstream, https://github.com/hyprwm/Hyprland/commit/646e5bc642553d6d5438467ed5f91f458c95a6bc
+
+--- a/src/managers/input/InputMethodRelay.cpp
++++ b/src/managers/input/InputMethodRelay.cpp
+@@ -127,6 +127,12 @@
+     if (m_inputMethod.expired())
+         return;
+ 
++    if (!pInput) {
++        updateAllPopups();
++        m_inputMethod->done();
++        return;
++    }
++
+     pInput->commitStateToIME(m_inputMethod.lock());
+ }
+ 
+--- a/src/managers/input/TextInput.cpp
++++ b/src/managers/input/TextInput.cpp
+@@ -44,7 +44,7 @@
+     g_pInputManager->m_relay.removeTextInput(this);
+ 
+     if (!g_pInputManager->m_relay.getFocusedTextInput())
+-        g_pInputManager->m_relay.deactivateIME(nullptr, false);
++        g_pInputManager->m_relay.deactivateIME(nullptr);
+ }
+ 
+ void CTextInput::onEnabled(SP<CWLSurfaceResource> surfV1) {
+@@ -63,6 +63,9 @@
+         enter(surfV1);
+     }
+ 
++    if (!focusedSurface())
++        return;
++
+     g_pInputManager->m_relay.activateIME(this);
+ }
+ 
+@@ -114,6 +117,9 @@
+         return;
+     }
+ 
++    if (!focusedSurface())
++        return;
++
+     g_pInputManager->m_relay.commitIMEState(this);
+ }
+ 

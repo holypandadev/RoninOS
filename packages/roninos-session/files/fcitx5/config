@@ -1,0 +1,14 @@
+# Fcitx 5 in RoninOS. What someone sets in Settings or in Fcitx's own window goes to ~/.config/fcitx5/config and wins.
+[Hotkey]
+# Its other keys took keys from the apps: the left Shift alone, Super+Space (the launcher) and Ctrl+Alt+P
+AltTriggerKeys=
+EnumerateGroupForwardKeys=
+EnumerateGroupBackwardKeys=
+TogglePreedit=
+
+# Ctrl+Shift+Space changes the language, besides the keys a Japanese or a Korean keyboard has for it.
+# Ctrl+Space, Fcitx's own, completes code in editors and marks text in terminals.
+[Hotkey/TriggerKeys]
+0=Control+Shift+space
+1=Zenkaku_Hankaku
+2=Hangul

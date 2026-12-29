@@ -1847,6 +1847,126 @@ PY
   [ "$(enter GNOME_DESKTOP_SESSION_ID=mine)" = "gnome=mine desktop=Hyprland session=roninos" ]
 }
 
+@test "Japanese (Fcitx 5) sleeps but for who writes in it; then apps are told of it as on Omarchy, not as im-config does (29 Dec)" {
+  bin=$(mktemp -d); mkdir -p "$bin/h/.config/roninos" "$bin/im"; touch "$bin/im/mozc.conf"
+  printf '#!/bin/sh\necho "gtk=$GTK_IM_MODULE qt=$QT_IM_MODULE sdl=$SDL_IM_MODULE clutter=$CLUTTER_IM_MODULE x=$XMODIFIERS phase=$IM_CONFIG_PHASE"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/roninos-session-setup"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$bin" > "$bin/systemctl"
+  chmod +x "$bin"/{start-hyprland,systemd-cat,roninos-session-setup,systemctl}
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  enter() { env -u LC_ALL -u LC_CTYPE -u XDG_CONFIG_HOME LANG=es_ES.UTF-8 HOME="$bin/h" XDG_RUNTIME_DIR="$bin" PATH="$bin:/usr/bin:/bin" RONINOS_IM_CONFIG="$bin/im.sh" \
+    RONINOS_IBUS_ENGINES="$bin/engines" RONINOS_FCITX=/bin/sh RONINOS_FCITX5_DATA="$bin/im" RONINOS_LOCALE_FILE=/nonexistent RONINOS_KEYBOARD_FILE=/nonexistent "$@" sh "$bin/session"; }
+  on="gtk= qt=fcitx sdl=fcitx clutter= x=@im=fcitx phase="; off="gtk= qt= sdl= clutter= x= phase="
+  # as every RoninOS has it: nothing for who does not write in Japanese
+  [ "$(enter)" = "$off" ]
+  [ "$(enter LANG=en_US.UTF-8)" = "$off" ]
+  for l in ja_JP zh_CN zh_TW ko_KR vi_VN; do [ "$(enter LANG=$l.UTF-8)" = "$on" ]; done
+  [ "$(enter LC_CTYPE=ja_JP.UTF-8)" = "$on" ]
+  # turned on in the app menu, and off with the system in Japanese
+  touch "$bin/h/.config/roninos/japanese.on"; [ "$(enter)" = "$on" ]; rm "$bin/h/.config/roninos/japanese.on"
+  touch "$bin/h/.config/roninos/japanese.off"; [ "$(enter LANG=ja_JP.UTF-8)" = "$off" ]; rm "$bin/h/.config/roninos/japanese.off"
+  # something else to write with, installed
+  touch "$bin/im/hangul.conf"; [ "$(enter)" = "$on" ]; rm "$bin/im/hangul.conf"
+  # not installed: an X11 app told of an input method that isn't there loses its accents
+  [ "$(enter LANG=ja_JP.UTF-8 RONINOS_FCITX=/none)" = "$off" ]
+  # im-config, which GNOME brings, picks it for everybody, sends GTK apps round it (a warning at each login) and starts a second one
+  printf 'export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx SDL_IM_MODULE=fcitx CLUTTER_IM_MODULE=xim XMODIFIERS=@im=fcitx IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  greetd="GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx CLUTTER_IM_MODULE=xim XMODIFIERS=@im=fcitx IM_CONFIG_PHASE=1"
+  [ "$(enter)" = "$off" ]
+  [ "$(enter LANG=ja_JP.UTF-8)" = "$on" ]
+  # shellcheck disable=SC2086 # one argument per variable
+  { [ "$(enter $greetd)" = "$off" ]; [ "$(enter LANG=ja_JP.UTF-8 $greetd)" = "$on" ]; }
+  grep -q '^--user unset-environment IM_CONFIG_PHASE GTK_IM_MODULE ' "$bin/calls"
+  touch "$bin/h/.xinputrc"; [ "$(enter)" = "$on" ]; rm "$bin/h/.xinputrc"   # Fcitx chosen in it
+  # GNOME's IBus: Fcitx for who writes in Japanese, unless IBus was chosen or somebody installed an engine for it
+  printf 'export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  ibus="gtk=ibus qt=ibus sdl= clutter= x=@im=ibus phase=1"
+  [ "$(enter)" = "$off" ]
+  [ "$(enter LANG=ja_JP.UTF-8)" = "$on" ]
+  mkdir "$bin/engines"; touch "$bin/engines/anthy.xml"; [ "$(enter)" = "$ibus" ]; rm -r "$bin/engines"
+  touch "$bin/h/.xinputrc"; [ "$(enter LANG=ja_JP.UTF-8)" = "$ibus" ]
+  # none, chosen in im-config
+  printf 'export IM_CONFIG_PHASE=1\n' > "$bin/im.sh"
+  [ "$(enter LANG=ja_JP.UTF-8)" = "gtk= qt= sdl= clutter= x= phase=1" ]
+  # the user's own variables
+  rm "$bin/im.sh" "$bin/h/.xinputrc"
+  [ "$(enter LANG=ja_JP.UTF-8 XMODIFIERS=@im=fcitx GTK_IM_MODULE=fcitx)" = "gtk=fcitx qt= sdl= clutter= x=@im=fcitx phase=" ]
+  [ "$(enter LANG=ja_JP.UTF-8 XMODIFIERS=@im=uim)" = "gtk= qt= sdl= clutter= x=@im=uim phase=" ]
+}
+
+@test "the app menu has Japanese Keyboard, which turns it on and off for good, instead of Fcitx's own two entries (29 Dec)" {
+  bin=$(mktemp -d); mkdir "$bin/h"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncase "$*" in *is-active*) [ -e "%s/runs" ] ;; *" start "*) touch "%s/runs" ;; *" stop "*) rm "%s/runs" ;; esac\n' "$bin" "$bin" "$bin" "$bin" > "$bin/systemctl"
+  printf '#!/bin/sh\necho "$*" >> "%s/said"\n' "$bin" > "$bin/notify-send"; chmod +x "$bin"/{systemctl,notify-send}
+  go() { env -u XDG_CONFIG_HOME HOME="$bin/h" PATH="$bin:/usr/bin:/bin" "$x/usr/libexec/roninos/japanese"; }
+  go; [ "$(ls "$bin/h/.config/roninos")" = japanese.on ]; [ -e "$bin/runs" ]
+  grep -qx -- '--user set-environment XMODIFIERS=@im=fcitx QT_IM_MODULE=fcitx SDL_IM_MODULE=fcitx' "$bin/calls"
+  grep -q 'Japanese keyboard on Ctrl+Shift+Space changes the language' "$bin/said"
+  go; [ "$(ls "$bin/h/.config/roninos")" = japanese.off ]; [ ! -e "$bin/runs" ]; grep -q 'Japanese keyboard off' "$bin/said"
+  m="$x/usr/share/roninos/fcitx5-menu/applications"
+  grep -qx 'Name=Japanese Keyboard' "$m/org.fcitx.Fcitx5.desktop"; grep -qx 'Exec=/usr/libexec/roninos/japanese' "$m/org.fcitx.Fcitx5.desktop"
+  grep -qx 'NoDisplay=true' "$m/fcitx5-configtool.desktop"
+  # looked at before the system's folder, and only with Fcitx there
+  printf '#!/bin/sh\necho "$XDG_DATA_DIRS"\n' > "$bin/start-hyprland"; printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"; printf '#!/bin/sh\n' > "$bin/roninos-session-setup"; chmod +x "$bin"/*
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  dirs() { env -u XDG_DATA_DIRS HOME="$bin/h" PATH="$bin:/usr/bin:/bin" RONINOS_FCITX=$1 sh "$bin/session"; }
+  [[ "$(dirs /bin/sh)" == /usr/share/roninos/fcitx5-menu:*:/usr/share:* ]]
+  [[ "$(dirs /none)" != *fcitx5-menu* ]]
+}
+
+@test "Fcitx 5 starts once, only in RoninOS and when it was chosen; Ctrl+Shift+Space changes the language, and its list follows dark mode (29 Dec)" {
+  u="$x/usr/lib/systemd/user/roninos-fcitx5.service"
+  [ "$(readlink "$x/usr/lib/systemd/user/hyprland-session.target.wants/roninos-fcitx5.service")" = ../roninos-fcitx5.service ]
+  grep -qx 'ConditionPathExists=/usr/bin/fcitx5' "$u"
+  grep -qx 'ConditionEnvironment=XMODIFIERS=@im=fcitx' "$u"
+  grep -qx 'ExecCondition=/usr/libexec/roninos/hyprland-session alive' "$u"
+  grep -qx 'ExecStart=/usr/bin/fcitx5 -r' "$u"
+  grep -qx 'ExecStartPre=-/usr/libexec/roninos/fcitx5-languages' "$u"
+  c="$x/etc/xdg/fcitx5/config"
+  [ "$(sed -n '/^\[Hotkey\/TriggerKeys\]$/,$p' "$c" | grep -v '^\[')" = $'0=Control+Shift+space\n1=Zenkaku_Hankaku\n2=Hangul' ]
+  # Super+Space is the launcher's, and the left Shift alone changed the language in the middle of a word
+  for k in AltTriggerKeys EnumerateGroupForwardKeys EnumerateGroupBackwardKeys TogglePreedit; do grep -qx "$k=" "$c"; done
+  grep -qx 'UseDarkTheme=True' "$x/etc/xdg/fcitx5/conf/classicui.conf"
+  # as Omarchy: it put the installation's keyboard back in X11 apps each time it started, over the one chosen in Settings
+  grep -qx 'Allow Overriding System XKB Settings=False' "$x/etc/xdg/fcitx5/conf/xcb.conf"
+  # the password of a locked screen never goes through it: with Japanese on, the screen did not open (Hyprland)
+  grep -qx '+    if (g_pSessionLockManager->isSessionLocked())' packages/hyprland/patches/lock-no-input-method.patch
+  # nor does it keep the keyboard of an app that closed: in an X11 app each key arrived twice, and the text was lost (Hyprland)
+  grep -qx '+        m_inputMethod->done();' packages/hyprland/patches/input-method-done.patch
+}
+
+@test "Fcitx 5's languages: the keyboard chosen when installing, and each thing installed to write with, once (29 Dec)" {
+  im="$home/im"; mkdir "$im"; p="$home/.config/fcitx5/profile"
+  go() { env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$home" RONINOS_FCITX5_DATA="$im" XKB_DEFAULT_LAYOUT=es "$@" "$x/usr/libexec/roninos/fcitx5-languages"; }
+  names() { sed -n '/^\[Groups\/0\/Items/,/^$/s/^Name=//p' "$p" | paste -sd' '; }
+  key() { sed -n 's/^DefaultIM=//p' "$p"; }
+  go; [ "$(names)" = keyboard-es ]; grep -qx 'Default Layout=es' "$p"
+  # Mozc installed later
+  touch "$im"/{mozc,anthy}.conf; go; [ "$(names)" = "keyboard-es mozc" ]; [ "$(key)" = mozc ]
+  before=$(cat "$p"); go; [ "$(cat "$p")" = "$before" ]
+  touch "$im/hangul.conf"; go; [ "$(names)" = "keyboard-es mozc hangul" ]; [ "$(key)" = mozc ]
+  # taken off in Settings, it stays off
+  printf '[Groups/0]\nName=Default\nDefault Layout=es\nDefaultIM=mozc\n\n[Groups/0/Items/0]\nName=keyboard-es\nLayout=\n\n[Groups/0/Items/1]\nName=mozc\nLayout=\n\n[GroupOrder]\n0=Default\n' > "$p"
+  before=$(cat "$p"); go; [ "$(cat "$p")" = "$before" ]
+  # a list made before this, with two groups, stays as it is; one that Fcitx made by itself, an English keyboard alone, does not
+  rm -r "$home/.local"
+  printf '[Groups/0]\n# Group Name\nName=Mine\nDefault Layout=us\nDefaultIM=anthy\n\n[Groups/0/Items/0]\n# Name\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\n# Name\nName=anthy\nLayout=\n\n[Groups/1]\nName=Other\nDefault Layout=es\nDefaultIM=\n\n[Groups/1/Items/0]\nName=keyboard-es\nLayout=\n\n[GroupOrder]\n0=Mine\n1=Other\n' > "$p"
+  before=$(cat "$p"); go; [ "$(cat "$p")" = "$before" ]; go; [ "$(cat "$p")" = "$before" ]
+  rm -r "$home/.local"
+  printf '[Groups/0]\n# Group Name\nName=Default\n# Layout\nDefault Layout=us\n# Default Input Method\nDefaultIM=keyboard-us\n\n[Groups/0/Items/0]\n# Name\nName=keyboard-us\n# Layout\nLayout=\n\n[GroupOrder]\n0=Default\n' > "$p"
+  go; [ "$(names)" = "keyboard-us mozc hangul" ]; [ "$(key)" = mozc ]
+  # French; and a variant, whose name Fcitx puts together (each one is in xkb's own list)
+  fresh() { rm -rf "$home/.local" "$home/.config"; go "$@"; }
+  fresh XKB_DEFAULT_LAYOUT=fr; [ "$(names)" = "keyboard-fr mozc hangul" ]; grep -qx 'Default Layout=fr' "$p"
+  fresh XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl; [ "$(names)" = "keyboard-us-intl mozc hangul" ]; grep -qx 'Default Layout=us-intl' "$p"
+  fresh XKB_DEFAULT_LAYOUT=jp; [ "$(names)" = "keyboard-jp mozc hangul" ]
+  # two keyboards at once (Alt+Shift, which Hyprland does): the first one is Fcitx's
+  fresh XKB_DEFAULT_LAYOUT=us,es; [ "$(names)" = "keyboard-us mozc hangul" ]; grep -qx 'Default Layout=us' "$p"
+  fresh XKB_DEFAULT_LAYOUT=us,ru XKB_DEFAULT_VARIANT=,phonetic; [ "$(names)" = "keyboard-us mozc hangul" ]
+  fresh XKB_DEFAULT_LAYOUT=es XKB_DEFAULT_VARIANT=cat; [ "$(names)" = "keyboard-es-cat mozc hangul" ]
+}
+
 @test "KDE's video bridge does not start by itself in RoninOS: it was a white square (26 Dec)" {
   grep -qx 'ConditionEnvironment=!XDG_CURRENT_DESKTOP=Hyprland' "$x/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/05-roninos-session.conf"
 }

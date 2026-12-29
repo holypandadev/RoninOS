@@ -1141,6 +1141,8 @@ EOF
   for p in git curl wget unzip build-essential cmake pkg-config python3-pip python3-venv rustup uv fnm roninos-go; do grep -qw "$p" <<<"$deps"; done
   # video, image and 3D: ffmpeg, OpenCL on AMD and Intel, fonts for every script
   for p in ffmpeg ocl-icd-libopencl1 mesa-opencl-icd clinfo fonts-noto-core fonts-noto-cjk; do grep -qw "$p" <<<"$deps"; done
+  # Japanese: Fcitx, Mozc, and what Qt apps and X11's GTK apps reach it through
+  for p in fcitx5 fcitx5-mozc fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6; do grep -qE "(^|[ ,])$p(,|\$)" <<<"$deps"; done
   # Mesa's OpenCL driver (rusticl) is on for AMD and Intel (trixie has no intel-opencl-icd)
   grep -qx 'RUSTICL_ENABLE=radeonsi,iris' packages/roninos-desktop/files/environment.d/50-roninos-opencl.conf
   grep -qx 'files/environment.d/50-roninos-opencl.conf usr/lib/environment.d/' packages/roninos-desktop/debian/install

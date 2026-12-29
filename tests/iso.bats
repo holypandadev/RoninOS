@@ -92,7 +92,7 @@ teardown() { rm -rf "${W:-}"; }
            usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf \
            usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules \
            etc/ssl/certs/ca-certificates.crt usr/libexec/xdg-desktop-portal usr/libexec/xdg-desktop-portal-gtk \
-           usr/bin/grim usr/bin/slurp usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/roninos-dialog usr/bin/zed; do
+           usr/bin/grim usr/bin/slurp usr/bin/fcitx5 usr/lib/mozc/mozc_server usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/roninos-dialog usr/bin/zed; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
   done
 }
@@ -536,7 +536,7 @@ undecided() { # <dpkg status>
       installed() { awk '/^Package: /{p=$2} /^Status: install ok installed$/{print p}' "$1" | sort -u; }
       gone=$(comm -23 <(installed "$LIVE/var/lib/dpkg/status") <(installed "$st") | xargs)
       want=$(printf '%s\n' b3sum cage foot fonts-jetbrains-mono gdisk libfcft4t64 libliftoff0 libraqm0 libutf8proc3 libwlroots-0.18 \
-        libxcb-ewmh2 live-boot live-boot-initramfs-tools live-config live-config-systemd ncurses-term \
+        live-boot live-boot-initramfs-tools live-config live-config-systemd ncurses-term \
         python3-linkify-it python3-markdown-it python3-mdurl python3-pil python3-platformdirs python3-pygments python3-rich \
         python3-textual python3-textual-image python3-typing-extensions python3-uc-micro roninos-installer user-setup wlr-randr | sort | xargs)
       [ "$gone" = "$want" ] || { diff <(tr ' ' '\n' <<< "$want") <(tr ' ' '\n' <<< "$gone"); false; }

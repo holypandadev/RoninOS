@@ -1,0 +1,27 @@
+Description: the password of a locked screen never goes through an input method
+ With Fcitx on, a lock screen that is a Wayland text field got its keys by way of
+ it, in the language the last app had: with Japanese on, the password became
+ Japanese and the screen did not open. While the session is locked no input method
+ is told of a text field, so it never takes the keyboard.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/managers/input/InputMethodRelay.cpp
++++ b/src/managers/input/InputMethodRelay.cpp
+@@ -1,4 +1,5 @@
+ #include "InputMethodRelay.hpp"
++#include "../SessionLockManager.hpp"
+ #include "../../desktop/state/FocusState.hpp"
+ #include "../../event/EventBus.hpp"
+ #include "../../protocols/TextInputV3.hpp"
+@@ -109,6 +110,10 @@
+     if (m_inputMethod.expired())
+         return;
+ 
++    // RoninOS: the password of a locked screen never goes through an input method
++    if (g_pSessionLockManager->isSessionLocked())
++        return;
++
+     m_inputMethod->activate();
+     if (shouldCommit)
+         commitIMEState(pInput);
