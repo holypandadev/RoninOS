@@ -228,6 +228,15 @@ first_start() {   # the live system in $W/started, as live-config leaves it: its
   done
   grep -q '^ronin:' "$W/started/etc/shadow" && [ -d "$W/started/home/ronin" ] ||
     { echo "installed-system: the live system has no account" >&2; return 1; }
+  # Its session starts without a password, so nothing makes a keyring, and the first app with something to
+  # keep (Edge, Chrome) asked to choose a password for one (27 Dec). An open one: the stick saves nothing.
+  # Only here: an installed system's is made at its first login, locked with the account's password.
+  x=$W/started/home/ronin/.local/share/keyrings
+  mkdir -p "$x"
+  printf '%s\n' '[keyring]' 'display-name=Default keyring' ctime=0 mtime=0 lock-on-idle=false lock-after=false > "$x/Default_keyring.keyring"
+  printf Default_keyring > "$x/default"
+  chmod 700 "$W"/started/home/ronin/.local{,/share,/share/keyrings}; chmod 600 "$x"/*
+  chown -R 1000:1000 "$W/started/home/ronin/.local"
   for x in run tmp dev proc; do umount "$W/started/$x"; done
   rm -rf "$W"/started/var/log/live "$W"/started/var/cache/debconf/*-old "$W"/started/etc/{passwd,shadow,group,gshadow,subuid,subgid}- "$W/started/etc/.pwd.lock"
   umount "$W/started"
