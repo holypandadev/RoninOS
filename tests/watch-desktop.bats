@@ -28,12 +28,13 @@ PY
   [ "$(settled 2.2.1 2027-02-20 "[('2.3.1','2027-02-10'),('2.3.0','2027-02-01')]")" = 2.3.1 ]
 }
 
-# The tree with GitHub and sid faked: DMS 2.2.9 (its runtime 0.4.99), matugen 4.2.9, Hyprland and plugins <sid>
+# The tree with GitHub and sid faked: DMS 2.2.9 (its runtime 0.4.99; TAGS: the tags of that commit), matugen 4.2.9,
+# Hyprland and plugins <sid>
 look() { # <hyprland in sid> <plugins in sid> [WATCH_ONLY]
   git ls-files -z versions.toml packages/roninos-snap packages/dms packages/dms-greeter packages/dux-qt-runtime packages/matugen kernel tools/base-image | xargs -0 cp --parents -t "$W"
   rm -rf "$W/out"; local src=$PWD
   (cd "$W" && WATCH_ONLY="${3:-}" python3 -I - "$src" "$1" "$2" <<'PY'
-import sys, json, datetime; sys.dont_write_bytecode = True
+import sys, os, json, datetime; sys.dont_write_bytecode = True
 src, hypr, plug = sys.argv[1:]
 sys.path.insert(0, src + '/tools/watch'); import upstream as u
 old = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
@@ -44,7 +45,7 @@ u.github_latest = u.codeberg_latest = u.gnome_latest = lambda url: '0.0.1'
 u.sha256 = lambda url: 'f' * 64
 def get(url, accept=None):
     if 'contents/dux-qt-runtime?ref=v2.2.9' in url: return b'{"type": "submodule", "sha": "abc"}'
-    if 'dux-qt-runtime/tags' in url: return json.dumps([{'name': 'v0.5.0', 'commit': {'sha': 'zzz'}}, {'name': 'v0.4.99', 'commit': {'sha': 'abc'}}]).encode()
+    if 'dux-qt-runtime/tags' in url: return json.dumps([{'name': 'v0.5.0', 'commit': {'sha': 'zzz'}}, *({'name': t, 'commit': {'sha': 'abc'}} for t in os.environ.get('TAGS', 'v0.4.99').split())]).encode()
     return b'[]'
 u.get = get
 sys.argv = ['upstream.py', 'versions.toml']; u.main()
@@ -76,6 +77,15 @@ entry() { python3 -I -c "import tomllib; print(tomllib.load(open('$W/versions.to
   [ "$(cat "$W/out/watch-parts")" = dms ]
   [ "$(entry pkg dux-qt-runtime version)" = 0.4.99 ]
   [ "$(entry files matugen version)" != 4.2.9 ]
+}
+
+@test "the runtime DMS's source names moves only to a plain version: a tag of any other shape is passed over" {
+  TAGS='1.0.0" v0.4.99' run look 0.0.1-1 0.0.1-1 dms; echo "$output"; [ "$status" -eq 0 ]
+  [ "$(entry pkg dux-qt-runtime version)" = 0.4.99 ]
+  # none that is a version: DMS stays whole, and the check says it could not look at it
+  TAGS='1.0.0" 1.0.0$(id)' run look 0.0.1-1 0.0.1-1 dms; echo "$output"; [ "$status" -eq 0 ]
+  grep -qF 'names a dux-qt-runtime with no version' <<<"$output"
+  [ "$(entry files dms version)" != 2.2.9 ]; [ "$(entry pkg dux-qt-runtime version)" != 0.4.99 ]
 }
 
 @test "Hyprland moves with the plugins built for its series, from sid, and never to a series' first release" {
