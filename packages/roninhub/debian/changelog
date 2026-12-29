@@ -70,6 +70,8 @@ roninhub (0.1.35) trixie; urgency=medium
   * A full disk no longer makes RoninHub close by itself while it reads the
     apps. When it can't show them for want of space, it says so; and the same
     when that is why an app can't be removed.
+  * Open in Library starts an app from Flathub in RoninOS's colours, opens an
+    AppImage, and says so when the app's disk isn't connected.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 20:15:21 -0400
 

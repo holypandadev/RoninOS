@@ -232,7 +232,7 @@ EOL
     for u in dms roninos-snap roninos-power-key roninos-first-login roninos-early-wallpaper xdg-desktop-portal-hyprland; do
       grep -q "stop .*\b$u.service" "$r/log" || { echo "$u"; false; }
     done
-    grep -qx -- '--user --no-block stop roninos-app-\*.scope' "$r/log"
+    grep -qx -- '--user --no-block stop roninos-app-\*.scope app-roninos-\*.scope' "$r/log"
   done
   # leaving does not wait; before the shell starts, or Plasma, what is on its way down is
   hs "$p" end; ! grep 'stop' "$r/log" | grep -v -- '--no-block' || false
@@ -2272,7 +2272,7 @@ S
   cat > "$b/busctl" <<S
 #!/bin/sh
 echo "\$*" > "$b/call"
-for a in "\$@"; do case \$a in roninos-app-*.scope) echo "0::/user.slice/app-graphical.slice/\$a" > "$b/cgroup" ;; esac; done
+for a in "\$@"; do case \$a in roninos-app-*.scope | app-roninos-*.scope) echo "0::/user.slice/app-graphical.slice/\$a" > "$b/cgroup" ;; esac; done
 S
   chmod +x "$b/app" "$b/busctl"; echo 0::/session-1.scope > "$b/cgroup"
   out=$(PATH="$b:$PATH" RONINOS_CGROUP_FILE="$b/cgroup" PPID_WAS=env "$r" "$b/app" 'a b' "c'd")
@@ -2282,6 +2282,12 @@ S
   # GNOME stops graphical-session.target as it ends, on another console too: hyprland-session stops these by name
   grep -q ' fail 5 ' "$b/call"
   ! grep -q 'PartOf' "$b/call" || false
+  grep -qE " roninos-app-$pid-[0-9]+\.scope " "$b/call"
+  # one of the menu's or the dock's carries its name, as the portal reads it, and doesn't pass it on to what it opens
+  printf '#!/bin/sh\necho "$$|${RONINOS_APP_ID-none}"\n' > "$b/id"; chmod +x "$b/id"
+  out=$(PATH="$b:$PATH" RONINOS_CGROUP_FILE="$b/cgroup" RONINOS_APP_ID=org.some-app.App "$r" "$b/id")
+  [ "${out#*|}" = none ]
+  grep -qE " app-roninos-org\.some\\\\x2dapp\.App-${out%|*}x[0-9]+\.scope " "$b/call"
   # one that refuses, and none at all
   printf '#!/bin/sh\nexit 1\n' > "$b/busctl"
   [[ "$(PATH="$b:$PATH" "$r" "$b/app" one)" == *'|one|' ]]
@@ -2302,7 +2308,9 @@ S
 @test "the menu, the dock and the keys open apps through run-app; the desktop's own commands don't" {
   d="$x/usr/lib/systemd/user/dms.service.d/10-roninos-apps.conf"
   grep -qx 'Slice=session.slice' "$d"
-  [ -x "$x$(sed -n 's/^Environment=DMS_DEFAULT_LAUNCH_PREFIX=//p' "$d")" ]
+  [ -x "$x$(sed -n 's/^Environment=RONINOS_LAUNCH_PREFIX=//p' "$d")" ]
+  # dms writes this one over: set here, it did nothing (29 Dec: apps from Flathub opened light from the menu)
+  ! grep -q '^Environment=DMS_DEFAULT_LAUNCH_PREFIX' "$d" || false
   setup_home
   cat > "$home/keys.lua" <<'S'
 local there = arg[2] == "there"

@@ -6,6 +6,11 @@
 [ $# -gt 0 ] || { echo "usage: run-app COMMAND [ARGUMENT...]" >&2; exit 64; }
 cg=${RONINOS_CGROUP_FILE:-/proc/$$/cgroup}
 unit="roninos-app-$$-$(date +%s%N).scope"
+# The menu and the dock say which app it is: the portal knows an app by that name in its group's.
+if [ -n "${RONINOS_APP_ID-}" ] && id=$(systemd-escape -- "$RONINOS_APP_ID" 2>/dev/null); then
+    unit="app-roninos-$id-$$x$(date +%s%N).scope"
+fi
+unset RONINOS_APP_ID
 # It ends with the desktop, as apps did when they shared its group (a shell in a terminal, only on SIGHUP): stopped by
 # its name in hyprland-session. Not as part of graphical-session.target: a GNOME of the same person, opened on another
 # console, stops that one as it ends, and the text not saved here was lost.
