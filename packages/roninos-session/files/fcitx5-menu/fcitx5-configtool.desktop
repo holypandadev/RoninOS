@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5 Configuration
+Exec=/usr/bin/fcitx5-configtool
+NoDisplay=true

@@ -1,0 +1,62 @@
+#!/usr/bin/perl
+# fcitx5-languages: before Fcitx 5 starts, its list of languages has the keyboard chosen when installing and what was
+# installed to write with (fcitx5-mozc...). By itself Fcitx starts with an English keyboard alone, whatever the keyboard,
+# and what is installed has to be looked for in its settings. Each one is added once: one taken off the list stays off.
+use strict;
+use warnings;
+use File::Path 'make_path';
+
+my $home  = $ENV{HOME} or exit 1;
+my $dir   = ($ENV{XDG_CONFIG_HOME} || "$home/.config") . '/fcitx5';
+my $list  = "$dir/profile";
+my $state = ($ENV{XDG_STATE_HOME} || "$home/.local/state") . '/roninos';
+my $known = $ENV{RONINOS_FCITX5_DATA} || '/usr/share/fcitx5/inputmethod';
+
+# the best one installed for each language
+my @found = map { my ($best) = grep { -e "$known/$_.conf" } @$_; $best // () }
+    [qw(mozc anthy kkc skk)], [qw(pinyin rime chewing)], ['hangul'], [qw(unikey bamboo)];
+
+sub slurp { open my $file, '<', $_[0] or return ''; local $/; return <$file> // '' }
+
+sub put {
+    my ($path, $text) = @_;
+    open my $file, '>', "$path.new" or die "$path.new: $!\n";
+    print $file $text;
+    close $file or die "$path.new: $!\n";
+    rename "$path.new", $path or die "$path: $!\n";
+}
+
+my $text  = slurp($list);
+my $first = !-e "$state/fcitx5-languages";
+my %seen  = map { $_ => 1 } split ' ', slurp("$state/fcitx5-languages");
+my %there = map { $_ => 1 } $text =~ /^Name=(\S+)$/mg;
+# a list somebody had already made, from before RoninOS did this, stays as it is
+%seen = map { $_ => 1 } @found if $first && grep { !/^keyboard-/ } $text =~ m{^\[Groups/\d+/Items/\d+\]\n(?:#.*\n)*Name=(\S+)$}mg;
+my @new = grep { !$seen{$_} && !$there{$_} } @found;
+
+if ($text !~ m{^\[Groups/0\]$}m) {
+    # "us,ru" with variants ",phonetic": the first of each
+    my ($layout)  = split /,/, $ENV{XKB_DEFAULT_LAYOUT}  || 'us';
+    my ($variant) = split /,/, $ENV{XKB_DEFAULT_VARIANT} || '';
+    $layout .= "-$variant" if $variant;
+    $layout = 'us' if $layout !~ /^[\w-]+$/;
+    $text = "[Groups/0]\nName=Default\nDefault Layout=$layout\nDefaultIM=keyboard-$layout\n\n"
+        . "[Groups/0/Items/0]\nName=keyboard-$layout\nLayout=\n\n[GroupOrder]\n0=Default\n";
+} elsif (!@new) {
+    $text = '';
+}
+
+if ($text ne '') {
+    for my $name (@new) {
+        my $next = 0;
+        while ($text =~ m{^\[Groups/0/Items/(\d+)\]$}mg) { $next = $1 + 1 if $1 >= $next }
+        my $item = "[Groups/0/Items/$next]\nName=$name\nLayout=\n\n";
+        $text =~ s{^(?=\[(?!Groups/0[\]/]))}{$item}m or $text .= "\n$item";
+        # the one the key goes to, unless there is one already
+        $text =~ s{\A(.*?^\[Groups/0\]\n(?:[^\[\n].*\n)*?DefaultIM=)(?:keyboard-\S*)?$}{$1$name}ms;
+    }
+    make_path($dir);
+    put($list, $text);
+}
+make_path($state);
+put("$state/fcitx5-languages", join('', map { "$_\n" } sort keys %{{ %seen, map { $_ => 1 } @found }}));

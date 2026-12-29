@@ -48,6 +48,16 @@ override_dh_auto_install:
 	install -Dm644 files/roninos-lock-before-sleep.service $(D)/usr/lib/systemd/system/roninos-lock-before-sleep.service
 	mkdir -p $(D)/usr/lib/systemd/system/sleep.target.wants
 	ln -s ../roninos-lock-before-sleep.service $(D)/usr/lib/systemd/system/sleep.target.wants/roninos-lock-before-sleep.service
+	# Japanese, with Fcitx 5: asleep until somebody writes in it (roninos-session says who)
+	install -Dm755 files/fcitx5-languages $(D)/usr/libexec/roninos/fcitx5-languages
+	install -Dm755 files/japanese $(D)/usr/libexec/roninos/japanese
+	install -Dm644 files/roninos-fcitx5.service $(D)/usr/lib/systemd/user/roninos-fcitx5.service
+	ln -s ../roninos-fcitx5.service $(D)/usr/lib/systemd/user/hyprland-session.target.wants/roninos-fcitx5.service
+	install -Dm644 files/fcitx5/config $(D)/etc/xdg/fcitx5/config
+	install -Dm644 files/fcitx5/conf/classicui.conf $(D)/etc/xdg/fcitx5/conf/classicui.conf
+	install -Dm644 files/fcitx5/conf/xcb.conf $(D)/etc/xdg/fcitx5/conf/xcb.conf
+	install -Dm644 files/fcitx5-menu/org.fcitx.Fcitx5.desktop $(D)/usr/share/roninos/fcitx5-menu/applications/org.fcitx.Fcitx5.desktop
+	install -Dm644 files/fcitx5-menu/fcitx5-configtool.desktop $(D)/usr/share/roninos/fcitx5-menu/applications/fcitx5-configtool.desktop
 
 # nothing of this package is started when it is installed: roninos-lock-before-sleep would lock the screen in the
 # middle of an update. sleep.target brings it in, and postinst has systemd read it.

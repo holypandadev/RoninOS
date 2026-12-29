@@ -49,6 +49,35 @@ if [ "${IM_CONFIG_PHASE:-}" = 1 ] && [ "${XMODIFIERS:-}" = @im=ibus ] && [ ! -r 
         systemctl --user unset-environment IM_CONFIG_PHASE XMODIFIERS GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE 2>/dev/null || true
     fi
 fi
+# Japanese, with Fcitx 5, which every RoninOS has: asleep but for who writes in it. That is who turned it on (japanese, in
+# the app menu), whose language is Japanese, Chinese, Korean or Vietnamese, who installed something else to write with
+# or chose Fcitx in im-config. For the rest no program runs, no key is taken and no app is told of it.
+# roninos-fcitx5.service starts it, and only when X11 apps are told of it here. GTK apps are told nothing: they reach it
+# through Wayland. im-config sent them round it, Fcitx showed a warning in English at each login, and a second one started.
+# Another choice made in im-config (~/.xinputrc) and the variables somebody set are theirs.
+fcitx=
+if [ -x "${RONINOS_FCITX:-/usr/bin/fcitx5}" ]; then
+    mine=${XDG_CONFIG_HOME:-$HOME/.config}/roninos/japanese
+    chose=; [ ! -r "$HOME/.xinputrc" ] || chose=1
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in ja_*|zh_*|ko_*|vi_*) fcitx=1 ;; esac
+    for f in "${RONINOS_FCITX5_DATA:-/usr/share/fcitx5/inputmethod}"/*.conf; do
+        case "${f##*/}" in '*.conf'|mozc.conf) ;; *) fcitx=1 ;; esac
+    done
+    [ ! -e "$mine.on" ] || fcitx=1
+    case "${IM_CONFIG_PHASE:-},${XMODIFIERS:-},$chose" in
+        1,@im=fcitx,1) fcitx=1 ;;
+        1,@im=fcitx,) ;;
+        1,@im=ibus,) [ -n "$fcitx" ] || fcitx=theirs ;;   # im-config's own pick; IBus's languages were looked at above
+        1,,|,,*) [ -z "${GTK_IM_MODULE:-}${QT_IM_MODULE:-}" ] || fcitx=theirs ;;
+        *) fcitx=theirs ;;
+    esac
+    [ ! -e "$mine.off" ] || [ "$fcitx" = theirs ] || fcitx=
+    if [ "$fcitx" != theirs ]; then
+        unset IM_CONFIG_PHASE GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE XMODIFIERS
+        systemctl --user unset-environment IM_CONFIG_PHASE GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE XMODIFIERS 2>/dev/null || true
+        [ -z "$fcitx" ] || export XMODIFIERS=@im=fcitx QT_IM_MODULE=fcitx SDL_IM_MODULE=fcitx
+    fi
+fi
 # Electron apps look for the keyring only in the desktops they know, and Hyprland is none of them: with it open,
 # Element said there was none it could use (27 Dec). By this variable they take the one GNOME uses, which is ours.
 # XDG_CURRENT_DESKTOP stays as it is: portals and what starts by itself go by it.
@@ -72,6 +101,9 @@ for s in 16 24 32 48 64 96 128 256; do
     ln -sfn "$HOME/.var/app/com.valvesoftware.Steam/.local/share/icons/hicolor/${s}x$s" "$steam/icons/hicolor/${s}x$s" || true
 done
 case ":$dirs:" in *":$steam:"*) ;; *) dirs="$dirs:$steam" ;; esac
+# In the app menu Fcitx is "Japanese Keyboard", which turns it on and off, instead of its own two entries
+menu=/usr/share/roninos/fcitx5-menu
+if [ -x "${RONINOS_FCITX:-/usr/bin/fcitx5}" ]; then case ":$dirs:" in *":$menu:"*) ;; *) dirs="$menu:$dirs" ;; esac; fi
 export XDG_DATA_DIRS="$dirs"
 # What the user's service manager has before Hyprland adds its own: hyprland-session takes the rest out at the end.
 [ -z "${XDG_RUNTIME_DIR:-}" ] || systemctl --user show-environment > "$XDG_RUNTIME_DIR/roninos-environment" 2>/dev/null || true

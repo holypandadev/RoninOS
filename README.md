@@ -21,7 +21,7 @@ RoninOS is a Linux distribution for people coming from Windows or macOS who want
 
 ## Known limits
 
-- No input method for Chinese, Japanese or Korean yet: those keyboards type Latin letters, so installing works, but writing in those languages does not. It will come from RoninHub.
+- Japanese comes ready to write in (Ctrl+Shift+Space): by itself with RoninOS in Japanese, or from **Japanese Keyboard** in the app menu. Chinese and Korean need one more package (`fcitx5-chinese-addons`, `fcitx5-hangul`), and the installer itself types only Latin letters.
 - No screen reader yet.
 
 ## Repository layout

@@ -1,0 +1,20 @@
+#!/bin/sh
+# japanese: the app menu's "Japanese Keyboard". It turns writing in Japanese on for this account, and the next time off.
+# roninos-session goes by the file it leaves (~/.config/roninos/japanese.on or .off) at each login.
+dir=${XDG_CONFIG_HOME:-$HOME/.config}/roninos
+say() { notify-send -a RoninOS -i fcitx "$1" "$2" 2>/dev/null || echo "$1. $2"; }
+mkdir -p "$dir"
+if systemctl --user --quiet is-active roninos-fcitx5.service; then
+    rm -f "$dir/japanese.on"; : > "$dir/japanese.off"
+    systemctl --user stop roninos-fcitx5.service
+    say "Japanese keyboard off" "Log out and in to finish."
+    exit 0
+fi
+rm -f "$dir/japanese.off"; : > "$dir/japanese.on"
+# roninos-session sets these at the next login; most apps, which reach it through Wayland, need none
+systemctl --user set-environment XMODIFIERS=@im=fcitx QT_IM_MODULE=fcitx SDL_IM_MODULE=fcitx
+if systemctl --user start roninos-fcitx5.service && systemctl --user --quiet is-active roninos-fcitx5.service; then
+    say "Japanese keyboard on" "Ctrl+Shift+Space changes the language. Log out and in for every app to have it."
+else
+    say "Japanese keyboard on" "Log out and in to use it. Ctrl+Shift+Space changes the language."
+fi

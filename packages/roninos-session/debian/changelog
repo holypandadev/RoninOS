@@ -51,6 +51,11 @@ roninos-session (0.1.23) trixie; urgency=medium
     still closes.
   * If Hyprland crashes as it starts and comes back, apps open at once. They
     could wait up to two minutes for a desktop portal that had failed.
+  * Japanese is there to write in, with Fcitx 5: by itself with the system in
+    Japanese, or from Japanese Keyboard in the app menu. Ctrl+Shift+Space
+    changes the language, the list of words is dark in dark mode, and the lock
+    screen always types with the plain keyboard. For everybody else nothing
+    starts and no key changes.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 23:44:35 -0400
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Japanese Keyboard
+Comment=Write in Japanese, or stop
+Keywords=japanese;input;ime;fcitx;mozc;japonés;teclado;日本語;入力;
+Exec=/usr/libexec/roninos/japanese
+Icon=fcitx
+Terminal=false
+Categories=System;Utility;
+StartupNotify=false
