@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Square Icon
+Exec=python3 /mnt/guest/gtk3-window.py
+Icon=square-icon
+StartupWMClass=square-icon
+Categories=Utility;

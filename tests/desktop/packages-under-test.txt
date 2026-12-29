@@ -1,0 +1,17 @@
+danksearch
+dgop
+dms
+hyprland
+hyprland-backgrounds
+hyprland-plugin-borders-plus-plus
+hyprland-plugin-csgo-vulkan-fix
+hyprland-plugin-hyprbars
+hyprland-plugin-hyprfocus
+libdux-qt-runtime0
+libqt6svg6
+qt6-svg-plugins
+roninhub
+roninos-branding
+roninos-desktop
+roninos-session
+roninos-snap

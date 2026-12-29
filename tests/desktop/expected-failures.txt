@@ -1,0 +1,11 @@
+# With the published packages each test has to fail, and in these checks: <test> <text a FAIL line has>. One line per check.
+title_bars 2-light-already-open: the bar is (39, 44, 49), (227, 229, 231) in light mode
+title_bars 3-light-new: the bar is (39, 44, 49), (227, 229, 231) in light mode
+desktop_looks back from KDE: the look is the same
+look_colours back from KDE: the look is the same
+look_apps back from KDE: the look is the same
+app_icons dock: no black square behind the icon
+app_icons launcher: no black square behind the icon
+wallpaper_mode template-2-light: the bar is (39, 44, 49), (227, 229, 231) in light mode
+identity the logo other desktops take as the system's is RoninOS's
+identity KDE's About this System says neither Debian nor 13

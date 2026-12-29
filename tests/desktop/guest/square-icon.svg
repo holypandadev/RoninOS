@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A clipPath outside <defs>, as GNOME's own icons have it: Qt SVG without RoninOS's fix paints it as a black square. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+    <clipPath id="a">
+        <path d="m 2 2 h 124 v 124 h -124 z m 0 0"/>
+    </clipPath>
+    <g clip-path="url(#a)">
+        <circle cx="64" cy="64" r="40" fill="#ff00c8"/>
+    </g>
+</svg>
