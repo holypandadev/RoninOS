@@ -16,8 +16,11 @@
 
 
 DesktopSettings::DesktopSettings(ICommands *cmd, const QString &looksDir, const QString &home, QObject *parent)
-    : QObject(parent), m_cmd(cmd), m_looksDir(looksDir), m_home(home)
+    : QObject(parent), m_cmd(cmd), m_looksDir(looksDir), m_home(home),
+      m_ours(qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QLatin1String("Hyprland")))
 {
+    m_again.setSingleShot(true);
+    connect(&m_again, &QTimer::timeout, this, &DesktopSettings::lookForShell);
     m_switching.setSingleShot(true);
     m_switching.setInterval(3000);
     connect(&m_switching, &QTimer::timeout, this, &DesktopSettings::followSessionMode);
@@ -213,6 +216,35 @@ void DesktopSettings::openAdvanced()
                                          QStringLiteral("openWith"), QStringLiteral("personalization")});
 }
 
+static const QStringList kGetMode{QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), QStringLiteral("getMode")};
+
+void DesktopSettings::lookForShell()
+{
+    if (m_ours)
+        m_cmd->ask(QStringLiteral("dms"), kGetMode, 5000, [self = QPointer(this)](int code, const QString &) {
+            if (self)
+                self->shellAnswered(code == 0);
+        });
+}
+
+// KDE, GNOME, or another shell in the place of Dux Shell: nothing on these pages would do anything there.
+// One answer brings them back; only two silences some seconds apart take them away. While it is silent it is asked
+// again by itself: a shell that comes back, or that starts after RoninHub, needs nothing from the person.
+void DesktopSettings::shellAnswered(bool yes)
+{
+    if (!m_ours || (!yes && m_again.isActive()))   // silent already: the next time asked says
+        return;
+    m_silent = yes ? 0 : m_silent + 1;
+    if (yes)
+        m_again.stop();
+    else
+        m_again.start(m_silent == 1 ? 5000 : 10000);
+    if (m_silent == 1 || yes == m_here)
+        return;
+    m_here = yes;
+    emit hereChanged();
+}
+
 void DesktopSettings::refresh()
 {
     m_looks = readLooks();
@@ -221,8 +253,9 @@ void DesktopSettings::refresh()
         return;
     }
     QString out;
-    if (m_cmd->run(QStringLiteral("dms"), {QStringLiteral("ipc"), QStringLiteral("call"), QStringLiteral("theme"), QStringLiteral("getMode")}, &out) == 0
-        && (out.trimmed() == QLatin1String("light") || out.trimmed() == QLatin1String("dark")))
+    const bool answered = m_ours && m_cmd->run(QStringLiteral("dms"), kGetMode, &out) == 0;
+    shellAnswered(answered);
+    if (answered && (out.trimmed() == QLatin1String("light") || out.trimmed() == QLatin1String("dark")))
         m_mode = out.trimmed();
     else
         m_mode = readJsonObject(sessionPath()).value(QStringLiteral("isLightMode")).toBool() ? QStringLiteral("light") : QStringLiteral("dark");

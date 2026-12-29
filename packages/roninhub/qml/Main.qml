@@ -23,6 +23,14 @@ ApplicationWindow {
     // the Updates page, not under the welcome: "Updates available" has no place over it (windowbus.cpp)
     readonly property bool updatesShown: page === "updates" && Hub.welcomeSeen
 
+    // A page RoninOS's desktop alone has, asked for in another one (--page, Back, or the shell gone while it is open).
+    function leaveMissingPage() {
+        if (!DesktopSettings.here && (page === "desktop" || page === "extras"))
+            page = "discover"
+    }
+    onPageChanged: leaveMissingPage()
+    onActiveChanged: if (active) DesktopSettings.lookForShell()
+
     function openApp(id) {
         if (page !== "app")
             returnPage = page
@@ -182,6 +190,7 @@ ApplicationWindow {
     }
     Connections {
         target: DesktopSettings
+        function onHereChanged() { window.leaveMissingPage() }
         function onFailed(message) { window.confirm(message, false) }
     }
     Connections {

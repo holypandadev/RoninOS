@@ -16,19 +16,21 @@ Rectangle {
     width: compact ? Theme.railWidth : Theme.sidebarWidth
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line }
 
+    // Desktop and Plugins & Themes are RoninOS's desktop's: not offered in another one.
+    function offered(p) { return DesktopSettings.here || (p.page !== "desktop" && p.page !== "extras") }
     readonly property var storePages: [
         { page: "discover", label: "Discover", icon: "discover" },
         { page: "library", label: "Library", icon: "library" },
         { page: "updates", label: "Updates", icon: "updates" },
         { page: "extras", label: "Plugins & Themes", icon: "addons" }
-    ]
+    ].filter(offered)
     readonly property var pcPages: [
         { page: "desktop", label: "Desktop", icon: "desktop" },
         { page: "drivers", label: "Drivers", icon: "drivers" },
         { page: "disks", label: "Disks", icon: "disk" },
         { page: "settings", label: "Settings", icon: "settings" },
         { page: "about", label: "About this System", icon: "info" }
-    ]
+    ].filter(offered)
     // In a low window the rows get closer, so the last page stays above the foot, which grows with
     // its Restart. 180 and 146: all that isn't a row (logo, search, labels), less the 2 px gaps.
     readonly property int rowCount: storePages.length + pcPages.length
@@ -108,7 +110,7 @@ Rectangle {
         // the page's button, wherever its group is; none while a downloaded file is open
         visible: at !== null && at.current
         x: at ? top.x + at.x : 0
-        y: at ? top.y + at.parent.y + at.y : 0
+        y: at && at.parent ? top.y + at.parent.y + at.y : 0
         radius: 10
         color: Theme.hover
     }

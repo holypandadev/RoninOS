@@ -92,6 +92,7 @@ class TestDesktop : public QObject
 private slots:
     void init()
     {
+        qputenv("XDG_CURRENT_DESKTOP", "Hyprland");
         QDir(home.path()).removeRecursively();
         QDir().mkpath(home.path() + "/.config/dms");
         QFile::copy(FIXTURES "/dms/settings.json", settingsPath());
@@ -655,6 +656,55 @@ private slots:
         QCOMPARE(readJson(sessionPath()).value("isLightMode").toBool(), true);
         DesktopSettings again(&cmd, looks(), home.path());
         QCOMPARE(again.mode(), QStringLiteral("light"));
+    }
+
+    // Owner, 29 Dec: in KDE or GNOME these settings said "applied" and did nothing.
+    void only_roninos_desktop_with_its_shell_has_these_settings_data()
+    {
+        QTest::addColumn<QByteArray>("desktop");
+        QTest::addColumn<int>("shell");   // what `dms ipc` ends with
+        QTest::addColumn<bool>("here");
+        QTest::newRow("RoninOS") << QByteArray("Hyprland") << 0 << true;
+        QTest::newRow("KDE, RoninOS open on another console") << QByteArray("KDE") << 0 << false;
+        QTest::newRow("GNOME") << QByteArray("ubuntu:GNOME") << 0 << false;
+        QTest::newRow("no desktop said") << QByteArray() << 0 << false;
+        QTest::newRow("another shell in RoninOS") << QByteArray("Hyprland") << 1 << false;
+        QTest::newRow("Dux Shell removed") << QByteArray("Hyprland") << -1 << false;
+    }
+    void only_roninos_desktop_with_its_shell_has_these_settings()
+    {
+        QFETCH(QByteArray, desktop);
+        QFETCH(int, shell);
+        QFETCH(bool, here);
+        qputenv("XDG_CURRENT_DESKTOP", desktop);
+        cmd.exitCode = shell;
+        DesktopSettings d(&cmd, looks(), home.path());
+        QCOMPARE(d.here(), here);
+        d.lookForShell();
+        QCOMPARE(d.here(), here);
+        if (desktop != "Hyprland")   // the shell is another session's: not even asked
+            QVERIFY2(cmd.calls.filter("dms").isEmpty(), qPrintable(cmd.calls.join(' ')));
+    }
+    // The shell starts again after a crash: one silence hides nothing. Gone for good, or back: followed.
+    void the_settings_follow_the_shell()
+    {
+        DesktopSettings d(&cmd, looks(), home.path());
+        QSignalSpy here(&d, &DesktopSettings::hereChanged);
+        cmd.exitCode = 1;
+        d.lookForShell();
+        QVERIFY(d.here());
+        cmd.exitCode = 0;
+        QTest::qWait(5500);
+        QVERIFY(d.here());
+        QCOMPARE(here.size(), 0);
+        cmd.exitCode = 1;
+        d.lookForShell();
+        QVERIFY(d.here());
+        QTRY_VERIFY_WITH_TIMEOUT(!d.here(), 8000);   // asked again by itself
+        cmd.exitCode = 0;
+        d.lookForShell();
+        QVERIFY(d.here());
+        QCOMPARE(here.size(), 2);
     }
 
     void advanced_opens_dms_settings_on_personalization()

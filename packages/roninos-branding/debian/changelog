@@ -7,10 +7,11 @@ roninos-branding (0.7.0) trixie; urgency=medium
     an account or for the new ones, stays.
   * The terminal's system information has the logo drawn in letters, and shows
     it again at the terminal's usual size, where it was left out.
+  * On a 4K screen, what the boot screen says is no longer in tiny letters.
   * The service apps share the screen with no longer crashes as the session
     ends: it comes from RoninOS's repository, with its authors' fix.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 10:41:21 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 20:15:21 -0400
 
 roninos-branding (0.6.18) trixie; urgency=medium
 
