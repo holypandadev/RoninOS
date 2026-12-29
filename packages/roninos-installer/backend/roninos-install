@@ -145,7 +145,7 @@ done < <(rc=0; RONINOS_NVIDIA_FLAVOUR=$flavour "$(dirname "$0")/roninos-install-
 ready=1
 if [ "$flavour" != open ]; then
   for f in "$READY_DIR/$flavour".{gone,sfs,initrd}; do
-    [ -f "$f" ] && grep -qxE "[0-9a-f]{64}  \./roninos/${f##*/}" "$LIVE_MEDIUM/sha256sum.txt" || ready=""
+    [ -f "$f" ] && grep -qxE "[0-9a-f]{64}  \./roninos/${f##*/}" "$LIVE_MEDIUM/b3sum.txt" || ready=""
   done
 fi
 

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """roninos-install-check [--quiet]: reads the system on the USB stick and checks it against the stick's
-own list (/sha256sum.txt, made with the ISO), so a damaged stick is found before any disk is changed.
+own list (/b3sum.txt, made with the ISO), so a damaged stick is found before any disk is changed. The
+sums are BLAKE3's: one core does SHA-256 at some 500 MB/s, less than a fast stick reads (owner 28 Dec).
 
 Started in the background when the installer opens (roninos-install-check.service) and by
 roninos-install, which waits for it: one runs at a time (a lock), and what one found good the next
@@ -13,12 +14,12 @@ reading beside it, and the lowest I/O priority changed nothing (24 Dec).
 Prints "CHECK <percent>" lines (none with --quiet). Exits 0: good; 1: damaged or missing files, named
 in the log; 2: could not be checked.
 Tests: RONINOS_LIVE_MEDIUM, RONINOS_CHECK_STATE, RONINOS_MEMINFO, RONINOS_NVIDIA_FLAVOUR,
-RONINOS_CHECK_QUIET.
+RONINOS_CHECK_QUIET, RONINOS_B3SUM.
 """
 import fcntl
 import glob
-import hashlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ import time
 MEDIUM = os.environ.get("RONINOS_LIVE_MEDIUM", "/run/live/medium")
 STATE = os.environ.get("RONINOS_CHECK_STATE", "/run/roninos-install-check")
 MEMINFO = os.environ.get("RONINOS_MEMINFO", "/proc/meminfo")
+B3SUM = os.environ.get("RONINOS_B3SUM", "b3sum")
 CHUNK = 4 << 20
 AHEAD = 8 << 20             # asked of the stick ahead of the reading, so it never waits
 QUIET = os.environ.get("RONINOS_CHECK_QUIET", "/run/user/*/roninos-installer/quiet")
@@ -68,9 +70,45 @@ def stay_quiet():
         time.sleep(0.1)
 
 
+class NotChecked(Exception):
+    """The sum itself could not be made: it says nothing about the stick."""
+
+
+class Sum:
+    """The BLAKE3 sum of what it is given, by the authors' own program (Python has none)."""
+
+    def __init__(self):
+        try:
+            self.run = subprocess.Popen([B3SUM, "--no-names"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        except OSError as e:
+            raise NotChecked(f"{B3SUM}: {e}") from e
+        try:    # fewer turns between the two programs
+            fcntl.fcntl(self.run.stdin, fcntl.F_SETPIPE_SZ, 1 << 20)
+        except OSError:
+            pass
+
+    def update(self, chunk):
+        left = memoryview(chunk)
+        try:
+            while left:
+                left = left[self.run.stdin.write(left):]
+        except OSError as e:
+            raise NotChecked(f"{B3SUM} stopped: {e}") from e
+
+    def hexdigest(self):
+        try:
+            self.run.stdin.close()
+        except OSError:
+            pass
+        digest = self.run.stdout.read().decode(errors="replace").strip()
+        if self.run.wait() != 0 or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise NotChecked(f"{B3SUM} ended with {self.run.returncode} and {digest!r}")
+        return digest
+
+
 def read_list():
     sums = {}
-    with open(os.path.join(MEDIUM, "sha256sum.txt"), errors="surrogateescape") as f:
+    with open(os.path.join(MEDIUM, "b3sum.txt"), errors="surrogateescape") as f:
         for line in f:
             digest, _, name = line.rstrip("\n").partition("  ")
             sums[name.removeprefix("./")] = digest
@@ -141,7 +179,7 @@ def main():
           file=sys.stderr, flush=True)
     done, shown, start = 0, None, time.monotonic()
     for name in todo:
-        path, h = os.path.join(MEDIUM, name), hashlib.sha256()
+        path, h = os.path.join(MEDIUM, name), Sum()
         try:
             with open(path, "rb", buffering=0) as src:
                 fd = src.fileno()
@@ -173,7 +211,7 @@ def main():
             print(f"roninos-install-check: {name} cannot be read: {e}", file=sys.stderr)
             return 1
         if bad:
-            print(f"roninos-install-check: {name} is damaged (it does not match sha256sum.txt)", file=sys.stderr)
+            print(f"roninos-install-check: {name} is damaged (it does not match b3sum.txt)", file=sys.stderr)
             return 1
         with open(good_file, "a") as g:
             g.write(ident(name) + "\n")
@@ -183,6 +221,6 @@ def main():
 
 try:
     sys.exit(main())
-except OSError as e:
+except (NotChecked, OSError) as e:
     print(f"roninos-install-check: {e}", file=sys.stderr)
     sys.exit(2)

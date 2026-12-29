@@ -39,7 +39,7 @@ chmod -R go-w config/includes.chroot
 # config/hooks/normal/0600-installed-system.hook.binary, with these tools.
 mkdir -p config/rootfs
 printf '%s\n' etc/apt/apt.conf.d/00recommends usr/share/roninos-installer/nvidia 'boot/initrd.img-*' > config/rootfs/excludes
-apt-get install -y -qq --no-install-recommends squashfs-tools attr rsync btrfs-progs >/dev/null
+apt-get install -y -qq --no-install-recommends squashfs-tools attr rsync btrfs-progs b3sum >/dev/null
 lb build   # auto/build keeps the log in build.log
 mkdir -p ../out
 mv roninos-amd64.hybrid.iso "../out/roninos-${RONINOS_BATCH:-dev}-amd64.iso"

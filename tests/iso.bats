@@ -462,7 +462,7 @@ undecided() { # <dpkg status>
 }
 
 @test "the installed system is on the stick ready-made: a filesystem, and what each Nvidia driver changes, outside /live (owner 19, 21 and 23 Dec)" {
-  xorriso -osirrox on -indev "$ISO" -extract /roninos "$W/r" -extract /sha256sum.txt "$W/sums" >/dev/null 2>&1
+  xorriso -osirrox on -indev "$ISO" -extract /roninos "$W/r" -extract /b3sum.txt "$W/sums" >/dev/null 2>&1
   # live-boot mounts every squashfs in /live as part of the live system: the installed one first
   [ "$(cd "$D/iso/live"; ls ./*.squashfs | tr '\n' ' ')" = "./base.squashfs ./filesystem.squashfs " ]
   [ "$(stat -f -c %T "$BASE")" = btrfs ]
@@ -472,8 +472,9 @@ undecided() { # <dpkg status>
   # only the installer puts the drivers in: the live system runs on the basic one, and does not carry
   # their packages, nor a second copy of the initramfs in /live
   ! grep -qE '^squashfs-root/(usr/share/roninos-installer/(nvidia|initramfs)|boot/initrd|usr/bin/nvidia-smi$|usr/src/nvidia-)' "$LIST" || false
-  # what roninos-install-check goes by
-  grep -q "  \./live/base\.squashfs$" "$W/sums"
+  # what roninos-install-check goes by: every file it may read, and the sums are theirs
+  [ "$(cut -c67- "$W/sums" | LC_ALL=C sort | xargs)" = "$(cd "$D/iso"; ls ./live/base.squashfs ./roninos/* | LC_ALL=C sort | xargs)" ]
+  (cd "$D/iso"; b3sum --check --quiet "$W/sums")
   # the installer's files are the live system's alone
   [ ! -e "$BASE/usr/bin/roninos-installer" ]
   [ ! -e "$BASE/usr/bin/live-boot" ]
@@ -522,7 +523,7 @@ undecided() { # <dpkg status>
     if [ "$f" = open ]; then
       installed() { awk '/^Package: /{p=$2} /^Status: install ok installed$/{print p}' "$1" | sort -u; }
       gone=$(comm -23 <(installed "$LIVE/var/lib/dpkg/status") <(installed "$st") | xargs)
-      want=$(printf '%s\n' cage foot fonts-jetbrains-mono gdisk libfcft4t64 libliftoff0 libraqm0 libutf8proc3 libwlroots-0.18 \
+      want=$(printf '%s\n' b3sum cage foot fonts-jetbrains-mono gdisk libfcft4t64 libliftoff0 libraqm0 libutf8proc3 libwlroots-0.18 \
         libxcb-ewmh2 live-boot live-boot-initramfs-tools live-config live-config-systemd ncurses-term \
         python3-linkify-it python3-markdown-it python3-mdurl python3-pil python3-platformdirs python3-pygments python3-rich \
         python3-textual python3-textual-image python3-typing-extensions python3-uc-micro roninos-installer user-setup wlr-randr | sort | xargs)

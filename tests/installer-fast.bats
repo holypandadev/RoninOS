@@ -12,7 +12,10 @@ setup() {
   printf 'MemTotal: 32000000 kB\nMemAvailable: 28000000 kB\n' > "$M/mem"; export RONINOS_MEMINFO="$M/mem"
 }
 teardown() { rm -rf "$M"; }
-sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sha256sum.txt); }
+# as the ISO's build makes it (live/config/hooks/normal/0600-installed-system.hook.binary)
+sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs b3sum > b3sum.txt); }
+# Eight bytes, not one: the file is random, and one time in 256 the byte was already there, so nothing was damaged (29 Dec)
+damage() { printf 'damaged!' | dd of="$M/live/base.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null; }
 
 @test "a good stick passes the check, with its progress, and is not read twice" {
   run "$B/roninos-install-check"
@@ -39,7 +42,7 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
 
 @test "a damaged stick is found, said each time, and good again once it is" {
   cp "$M/live/base.squashfs" "$M/copy"
-  printf '\001' | dd of="$M/live/base.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
+  damage
   for i in 1 2; do
     run "$B/roninos-install-check"
     [ "$status" -eq 1 ]
@@ -54,9 +57,59 @@ sums() { (cd "$M" && find ./live ./roninos -type f | sort | xargs sha256sum > sh
   rm "$M/roninos/nvidia.sfs"
   run "$B/roninos-install-check"
   [ "$status" -eq 1 ]
-  rm "$M/sha256sum.txt"
+  # an empty list proves nothing
+  sums; : > "$M/b3sum.txt"
   run "$B/roninos-install-check"
   [ "$status" -eq 1 ]
+  rm "$M/b3sum.txt"
+  run "$B/roninos-install-check"
+  [ "$status" -eq 1 ]
+}
+
+@test "a check that could not be done is not taken for a damaged stick, nor for a good one (28 Dec)" {
+  mkdir "$M/bin"
+  # b3sum missing, stopped half way, or saying nothing: 2 is "could not be checked"
+  RONINOS_B3SUM="$M/bin/none" run "$B/roninos-install-check"
+  echo "$output"; [ "$status" -eq 2 ]
+  for c in 'head -c 100000 >/dev/null; exit 1' 'cat >/dev/null; exit 1' 'cat >/dev/null'; do
+    printf '#!/bin/sh\n%s\n' "$c" > "$M/bin/b3"; chmod +x "$M/bin/b3"
+    RONINOS_B3SUM="$M/bin/b3" run "$B/roninos-install-check"
+    echo "$c: $output"; [ "$status" -eq 2 ]
+    ! grep -q 'is damaged' <<<"$output" || false
+    [ ! -s "$M/state/good" ]
+  done
+}
+
+@test "the sum is the one of the official BLAKE3 program, over the whole file" {
+  # known sums, from the BLAKE3 authors' own test vectors: an empty file, and one 0 byte
+  [ "$(printf '' | b3sum --no-names)" = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262 ]
+  [ "$(printf '\0' | b3sum --no-names)" = 2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213 ]
+  run "$B/roninos-install-check"
+  [ "$status" -eq 0 ]
+  # damage in the first bytes, in the last ones, and a file cut short
+  cp "$M/live/base.squashfs" "$M/copy"
+  for d in first last short; do
+    rm -rf "$M/state"   # what it found good it does not read again
+    cat "$M/copy" > "$M/live/base.squashfs"
+    case $d in
+      first) printf '\377\376' | dd of="$M/live/base.squashfs" bs=1 seek=0 conv=notrunc 2>/dev/null ;;
+      last) printf '\377\376' | dd of="$M/live/base.squashfs" bs=1 seek=8999998 conv=notrunc 2>/dev/null ;;
+      short) truncate -s 8999999 "$M/live/base.squashfs" ;;
+    esac
+    cmp -s "$M/copy" "$M/live/base.squashfs" && continue   # those very bytes: 1 in 65536
+    run "$B/roninos-install-check"
+    echo "$d: $output"; [ "$status" -eq 1 ]
+  done
+}
+
+@test "the build, the check, the install, the ISO's tests and the VM's all go by the same list (28 Dec)" {
+  # a test that gave the check another list would find the stick "damaged" for want of a list: green, and nothing tested
+  R="$BATS_TEST_DIRNAME/.."
+  for f in live/config/hooks/normal/0600-installed-system.hook.binary packages/roninos-installer/backend/roninos-install \
+           packages/roninos-installer/backend/roninos-install-check tests/iso.bats tests/vm/install-test.py; do
+    l=$(grep -v '^ *#' "$R/$f" | grep -oE '[a-z0-9]+sum\.txt' | sort -u | xargs)
+    [ "$l" = b3sum.txt ] || { echo "$f: $l"; false; }
+  done
 }
 
 @test "a stick without ready-made drivers is checked all the same: the install puts the driver in itself" {
@@ -141,7 +194,7 @@ ask_check() {   # <roninos-install-check to use>
   [ "$(grep -c FAILED <<<"$output" || true)" = 0 ]
 
   rm -rf "$M/state"
-  printf '\001' | dd of="$M/live/base.squashfs" bs=1 seek=4500000 conv=notrunc 2>/dev/null
+  damage
   ask_check "$B/roninos-install-check"
   [ "$status" -eq 1 ]
   [ "$(grep -c FAILED <<<"$output")" = 1 ]
@@ -272,7 +325,7 @@ ask_check() {   # <roninos-install-check to use>
   [ "$(try nvidia)" = ready=1 ]
   : > "$M/roninos/nvidia.gone"; sums   # a driver that takes nothing away
   [ "$(try nvidia)" = ready=1 ]
-  sed -i '/nvidia.gone/d' "$M/sha256sum.txt"
+  sed -i '/nvidia.gone/d' "$M/b3sum.txt"
   [ "$(try nvidia)" = ready= ]
   rm "$M/roninos/nvidia-legacy.initrd"
   [ "$(try nvidia-legacy)" = ready= ]

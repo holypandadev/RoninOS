@@ -514,11 +514,14 @@ else:
         # A damaged stick (its own list says another sum): said, with nothing on the disk changed
         write_answers()
         out = sh.run("rm -rf /tmp/bad; mkdir -p /tmp/bad/live; ln -s /run/live/medium/live/base.squashfs /tmp/bad/live/; "
-                     "ln -s /run/live/medium/roninos /tmp/bad/; sed '/base.squashfs/s/^./x/' /run/live/medium/sha256sum.txt > /tmp/bad/sha256sum.txt; "
+                     "ln -s /run/live/medium/roninos /tmp/bad/; sed '/base.squashfs/s/^./x/' /run/live/medium/b3sum.txt > /tmp/bad/b3sum.txt; "
                      "head -c 4M /dev/vda | sha256sum > /tmp/before; RONINOS_LIVE_MEDIUM=/tmp/bad RONINOS_CHECK_STATE=/tmp/bad/state "
                      "/usr/lib/roninos-installer/roninos-install --config /tmp/answers </dev/null | grep '^FAILED' | sed 's/$/ ;/'; "
                      "head -c 4M /dev/vda | sha256sum | cmp - /tmp/before && echo SAME; lsblk -lno TYPE /dev/vda | grep -c part", 900, again=False)
         sh.up()
+        # for its sum, and not because the list itself is missing: that also says "damaged"
+        why = sh.run("grep -acF 'live/base.squashfs is damaged (it does not match b3sum.txt)' /var/log/roninos-install.log", 30)
+        check(why.strip().splitlines()[-1:] == ["1"], "the log says which file is damaged, and that it was its sum")
         check("FAILED The USB stick is damaged" in out and out.count("FAILED") == 1,
               "a damaged USB stick is found before the install starts, and nothing else is said")
         check("SAME" in out and out.strip().endswith("0"), "and nothing on the disk was changed")
