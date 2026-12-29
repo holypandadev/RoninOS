@@ -10,8 +10,10 @@ roninos-installer (0.1.25) trixie; urgency=medium
     recommends, now that the new system's apt takes those for apps.
   * The packages that only the installer needed (its terminal, its pictures)
     go with it: 19 of them stayed on the installed system.
+  * The check of the USB stick takes less processor time: its sums are BLAKE3's.
+    With a fast stick it ends sooner.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Thu, 24 Dec 2026 11:44:40 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 19:05:59 -0400
 
 roninos-installer (0.1.24) trixie; urgency=medium
 
