@@ -21,6 +21,8 @@ roninos-desktop (0.7.22) trixie; urgency=medium
   * GNOME or KDE removed: RoninOS's login screen comes back. The PC started
     without one.
   * KDE's login screen, for who chooses it, has RoninOS's logo and wallpaper.
+  * An app that asks the desktop for a screenshot or for a color of the screen
+    gets it: the two programs that take them were not there.
 
  -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 19:35:00 -0400
 

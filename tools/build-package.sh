@@ -122,12 +122,12 @@ case $kind in
     # From sid (the default) it sorts below that same version, so Debian's own takes over once it
     # reaches trixie. With suite = "trixie" Debian already has that version there, without our patch:
     # <version>+roninos13+<rev> sorts above it, and above its security updates (+deb13u1), which the
-    # daily check brings with the patch on.
+    # daily check brings with the patch on. The same for "trixie-backports".
     IFS='|' read -r rev want suite <<<"$c"
     case $suite in
       sid) mark="~" ;;
-      trixie) mark="+"; [ -n "$want" ] || die "$name comes from trixie without a patch: Debian's own package does" ;;
-      *) die "bad suite '$suite' for $name in versions.toml (sid or trixie)" ;;
+      trixie|trixie-backports) mark="+"; [ -n "$want" ] || die "$name comes from $suite without a patch: Debian's own package does" ;;
+      *) die "bad suite '$suite' for $name in versions.toml (sid, trixie or trixie-backports)" ;;
     esac
     [[ $rev =~ ^[1-9][0-9]*$ ]] || die "bad rev '$rev' for $name in versions.toml"
     have=

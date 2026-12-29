@@ -1090,6 +1090,24 @@ sys.argv = ["upstream.py", "versions.toml"]; upstream.main()
 got = open("versions.toml").read()
 assert asked == ["trixie"], asked
 assert URL in got and f'sha256 = "{DSC}"' in got and f'patches = "{one}"' in got, got
+# and trixie-backports' (28 Dec: the screen sharing service, which trixie itself does not have)
+files[f"{B}/dists/trixie-backports/InRelease"] = "InRelease"; files[f"{B}/dists/trixie-backports/main/source/Sources.xz"] = "Sources.xz"
+back = dict(suite="stable-backports", codename="trixie-backports")
+def b(ok, why):
+    upstream._debian_sources.clear()
+    try:
+        assert upstream.sha256(URL, "trixie-backports") == DSC
+    except upstream.ChecksumMismatch as e:
+        assert not ok, f"{why}: {e}"; return
+    assert ok, why
+sign(release(**back), "good"); b(True, "trixie-backports'"); check(False, "trixie-backports' index served as sid's")
+sign(release(**back, days=None), "good"); b(False, "one of trixie-backports with no Valid-Until")
+sign(release(**stable, days=None), "good"); b(False, "trixie's index served as trixie-backports'")
+sign(release(**back), "good"); upstream._debian_sources.clear(); asked.clear()
+open("versions.toml", "w").write(f'[deb.xone-dkms]\nsuite = "trixie-backports"\ndsc = "{old}"\nsha256 = "{zero}"\npatches = "{one}"\n')
+upstream.main(); got = open("versions.toml").read()
+assert asked == ["trixie-backports"], asked
+assert URL in got and f'sha256 = "{DSC}"' in got and f'patches = "{one}"' in got, got
 print("ok")
 PY
   echo "$output"; [ "$status" -eq 0 ]

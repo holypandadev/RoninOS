@@ -21,7 +21,7 @@ Network errors skip an entry, never fail the check.
 import datetime, hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.gnome-keyring", "deb.qt6-svg", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
+        'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.gnome-keyring", "deb.qt6-svg", "deb.xdg-desktop-portal-hyprland", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
 # The desktop (owner 22 Dec: it moves by itself too), each a part of its own, what goes together in one:
 # a fix release once it is SETTLE_DAYS old, a new series from its first fix release on (2.3.1, never 2.3.0).
@@ -122,6 +122,7 @@ def latest(url):
 
 
 def sid_version(source, suite="unstable"):
+    """The version of a Debian source in a suite, whole (24.004.60-5+deb13u1)."""
     out = json.loads(get(f"https://api.ftp-master.debian.org/madison?package={urllib.parse.quote(source)}&s={suite}&f=json"))
     for table in out:
         for pkg in table.values():
@@ -130,11 +131,6 @@ def sid_version(source, suite="unstable"):
                     if "source" in info.get("architectures", ["source"]) or info.get("source"):
                         return version
     return None
-
-
-def trixie_version(source):
-    """The version of a Debian source in trixie itself, whole (24.004.60-5+deb13u1)."""
-    return sid_version(source, "trixie")
 
 
 def stable_version(source):
@@ -235,7 +231,7 @@ def release_fields(release):
     return fields
 
 
-SUITES = {"sid": "unstable", "trixie": "stable"}      # codename: suite
+SUITES = {"sid": "unstable", "trixie": "stable", "trixie-backports": "stable-backports"}      # codename: suite
 
 
 def check_release(release, where, codename="sid"):
@@ -262,7 +258,7 @@ def check_release(release, where, codename="sid"):
 
 def debian_dsc_sha256(url, codename="sid"):
     """The sha256 Debian's signed index gives for a .dsc of deb.debian.org's pool: the InRelease of
-    sid (or of trixie, for a source followed there),
+    sid (or of trixie or trixie-backports, for a source followed there),
     signed by Debian's archive key (debian-archive-keyring.gpg beside this file, from Debian's
     debian-archive-keyring), names Sources.xz's sha256, and Sources lists the .dsc's. None for other
     URLs. A bad signature, an index of another suite or no longer valid, a changed Sources.xz or a
@@ -406,7 +402,7 @@ def move_deb_entry(text, header, url, new):
         raise ChecksumMismatch(f"{nurl}: not a deb.debian.org pool URL, cannot check it against sid's signed index")
     a, b = section_span(text, header)
     body = text[a:b].replace(url, nurl)
-    suite = re.search(r'(?m)^suite = "([a-z]+)"$', body)
+    suite = re.search(r'(?m)^suite = "([a-z-]+)"$', body)
     pin = sha256(nurl, suite[1]) if suite else sha256(nurl)
     body = re.sub(r'(?m)^sha256 = "[0-9a-f]{64}"', f'sha256 = "{pin}"', body)
     return text[:a] + body + text[b:]
@@ -621,7 +617,7 @@ def main():
             if kind == "deb":
                 have = dsc_version(e)
                 suite = e.get("suite", "sid")
-                want = (trixie_version if suite == "trixie" else sid_version)(e["dsc"].rsplit("/", 1)[1].split("_")[0])
+                want = sid_version(e["dsc"].rsplit("/", 1)[1].split("_")[0], *([] if suite == "sid" else [suite]))
                 is_newer = want and want.split(":", 1)[-1] != have and newer(want.split(":", 1)[-1], have)
                 line = f"{name.strip(chr(34))} (Debian {suite}): {have} → {want}"
                 if is_newer:
