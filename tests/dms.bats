@@ -404,6 +404,14 @@ JS
   s="$x/usr/share/quickshell/dms/Services"
   grep -A9 'model: root.isHyprland ? Hyprland.toplevels : null' "$s/CompositorService.qml" | grep -A1 'function onWaylandHandleChanged' | grep -q 'root.scheduleSort();'
   grep -q 'function apart(command)' "$s/SessionService.qml"
+  # the dock inside the frame reserves its room apart: Hyprland stops windows at the frame, not at a dock
+  e="$s/../Modules/Frame/FrameExclusions.qml"
+  [ "$(grep -oE 'layerNamespace: "[^"]*"' "$e" | tr -d '"' | xargs)" = 'layerNamespace: dms:frame-exclusion layerNamespace: dms:dock-exclusion' ]
+  ! grep -q 'frameReservation + ' "$e" || false
+  # by our own variable, before the one dms writes over with systemd-run; and with the app's name
+  [ "$(grep -c 'Quickshell.env("RONINOS_LAUNCH_PREFIX") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX")' "$s/SessionService.qml")" = 3 ]
+  [ "$(grep -c 'env("DMS_DEFAULT_LAUNCH_PREFIX")' "$s/SessionService.qml")" = 3 ]
+  [ "$(grep -c 'userPrefix ? {} : { RONINOS_APP_ID: desktopEntry.id' "$s/SessionService.qml")" = 2 ]
   for f in Modals/OpenWithModal.qml Modals/BrowserPickerModal.qml Modals/DLauncherV2/Controller.qml Services/TrashService.qml; do
     grep -q 'SessionService.apart(\[' "$x/usr/share/quickshell/dms/$f"
   done

@@ -1,0 +1,34 @@
+The frame and the dock it holds reserve their room apart, each under its own name, not added up in the frame's:
+Hyprland (clear-of-bar.patch) stops a window at the frame, and lets it hang over a dock. The room left for the
+windows is the same. Applied on DMS's QML.
+--- a/Modules/Frame/FrameExclusions.qml
++++ b/Modules/Frame/FrameExclusions.qml
+@@ -23,12 +23,23 @@
+             exclusionSize: {
+                 const layout = ShellLayout.forScreen(root.screen);
+                 const band = layout?.edges[modelData];
+-                const frameReservation = (layout?.manualPlacement ? band?.reservation : band?.frameReservation) ?? 0;
+-                const config = SettingsData.dockConfigForScreenEdge(root.screen, modelData);
+-                if (!CompositorService.frameHostsDockForConfig(root.screen, config))
+-                    return frameReservation;
+-                return frameReservation + SettingsData.dockReservationForEdge(root.screen, modelData);
++                return (layout?.manualPlacement ? band?.reservation : band?.frameReservation) ?? 0;
+             }
+         }
+     }
++
++    // RoninOS: the dock in the frame reserves its room under its own name: a window stops at the frame (Hyprland's
++    // clear-of-bar.patch), not at the dock
++    Variants {
++        model: ["top", "bottom", "left", "right"].filter(edge => ShellLayout.edge(root.screen, edge)?.frameExclusionEnabled ?? false)
++
++        delegate: EdgeExclusion {
++            required property string modelData
++
++            screen: root.screen
++            edge: modelData
++            layerNamespace: "dms:dock-exclusion"
++            exclusionSize: CompositorService.frameHostsDockForConfig(root.screen, SettingsData.dockConfigForScreenEdge(root.screen, modelData)) ? SettingsData.dockReservationForEdge(root.screen, modelData) : 0
++        }
++    }
+ }

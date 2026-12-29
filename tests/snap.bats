@@ -344,8 +344,9 @@ SNAP done true,," ]
   headers=$(cat packages/hyprland/patches/*.patch | awk '/^--- /{next} /^\+\+\+ /{h=($2 ~ /\.hpp$/); if (h) print $2; next} h && /^[-+]/' | grep -v '_hlg_{}')
   names=$(grep -ohE '_roninos[0-9]+' packages/hyprland/patches/*.patch | sort | uniq -c | xargs)
   # one of these changed: raise the number in own-title-bar.patch (both places), rev of [deb.hyprland] and
-  # [deb.hyprland-plugins] and roninos-snap's version, then write the new sum here
-  [ "$(sha256sum <<<"$headers" | cut -c1-16) $names" = "bd7ecbf204ceb93d 3 _roninos2" ]
+  # [deb.hyprland-plugins] and roninos-snap's version, then write the new sum here. A header of our own that no
+  # plugin reads (BarMargin.hpp) changes only the sum
+  [ "$(sha256sum <<<"$headers" | cut -c1-16) $names" = "3916e84fa01f7e5e 3 _roninos2" ]
   for d in "$DEBS"/hyprland-plugin-*.deb; do
     dpkg-deb -f "$d" Depends | tr ',' '\n' | tr -d ' ' | grep -E '^hyprland-abi-' | grep -qxF "$(dpkg-deb -f "$DEBS"/hyprland_*_amd64.deb Provides | tr ',' '\n' | tr -d ' ' | grep '^hyprland-abi-')"
   done
