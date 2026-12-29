@@ -1182,6 +1182,26 @@ EOL
   grep -qx 'bar_part_of_window=true' <<<"$out"
 }
 
+@test "what the blur behind a panel leaves on the graphics card does not cut a title bar (28 Dec)" {
+  # Hyprland leaves the stencil's write mask at 0 after a blur: the bar has to open it before it clears the
+  # stencil, or it is cut by what was there (12 px at y=80; all of it with the Modern and Island looks)
+  p=$(mktemp -d); dpkg-deb -x "$DEBS"/hyprland-plugin-hyprbars_*_amd64.deb "$p"
+  calls=$(objdump -d --no-show-raw-insn --demangle "$p/usr/lib/x86_64-linux-gnu/hyprland/plugins/libhyprbars.so" \
+    | awk '/^[0-9a-f]+ </ {p = /CHyprBar::renderPass/} p && /call/ && /<gl(StencilMask|Clear)@plt>/ {print $NF}')
+  echo "$calls"
+  [ "$(head -n 1 <<<"$calls")" = '<glStencilMask@plt>' ]
+  grep -qx '<glClear@plt>' <<<"$calls"
+}
+
+@test "a title bar takes no input while the session is locked" {
+  p=$(mktemp -d); dpkg-deb -x "$DEBS"/hyprland-plugin-hyprbars_*_amd64.deb "$p"
+  calls=$(objdump -d --no-show-raw-insn --demangle "$p/usr/lib/x86_64-linux-gnu/hyprland/plugins/libhyprbars.so" \
+    | awk '/^[0-9a-f]+ </ {p = /<CHyprBar::handleDownEvent\(/} p && /call/ {print}')
+  head -n 3 <<<"$calls"
+  # asked before anything else is done with the press
+  [[ "$(head -n 1 <<<"$calls")" == *'<CSessionLockManager::isSessionLocked()'* ]]
+}
+
 @test "windows float like KDE: every window opens floating and centred, none is forced to tile" {
   setup_home
   out=$(hyprdump); echo "$out"

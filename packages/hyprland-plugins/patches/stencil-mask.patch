@@ -1,0 +1,22 @@
+Description: a title bar near a panel with blur is drawn whole
+ Hyprland leaves the stencil's write mask at 0 after it blurs behind a panel (renderTextureWithBlurInternal).
+ The bar then neither cleared nor wrote the stencil, and what the panel had left in it cut the bar. Without
+ the Frame look, a window near the top bar lost the top of its title bar, rounded corners included, down to
+ where the bar's surface reaches (62 px; 12 px of a window at y=80). With the Modern and Island looks, whose
+ bar has a surface 708 px high, it lost all of it but the title and the buttons (28 Dec).
+Origin: upstream, https://github.com/hyprwm/hyprland-plugins/commit/2e03a09a92ba8b0adcd2840a69d84ffc2174b886
+Bug: https://github.com/hyprwm/hyprland-plugins/issues/697
+Applied-Upstream: 2e03a09a92ba8b0adcd2840a69d84ffc2174b886, not in 0.57.0
+
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -552,6 +552,9 @@
+         if (windowBox.w < 1 || windowBox.h < 1)
+             return;
+ 
++        // the stencil write mask may have been left at 0 by an earlier pass (e.g. blur),
++        // which would make both the clear and the window cutout below silently do nothing
++        glStencilMask(0xFF);
+         glClearStencil(0);
+         glClear(GL_STENCIL_BUFFER_BIT);
+ 
