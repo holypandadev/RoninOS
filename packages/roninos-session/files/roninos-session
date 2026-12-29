@@ -49,6 +49,10 @@ if [ "${IM_CONFIG_PHASE:-}" = 1 ] && [ "${XMODIFIERS:-}" = @im=ibus ] && [ ! -r 
         systemctl --user unset-environment IM_CONFIG_PHASE XMODIFIERS GTK_IM_MODULE QT_IM_MODULE CLUTTER_IM_MODULE SDL_IM_MODULE 2>/dev/null || true
     fi
 fi
+# Electron apps look for the keyring only in the desktops they know, and Hyprland is none of them: with it open,
+# Element said there was none it could use (27 Dec). By this variable they take the one GNOME uses, which is ours.
+# XDG_CURRENT_DESKTOP stays as it is: portals and what starts by itself go by it.
+export GNOME_DESKTOP_SESSION_ID="${GNOME_DESKTOP_SESSION_ID:-this-is-deprecated}"
 # Flathub apps (system-wide and this account's) in the app menu: a session that GDM opens does not read
 # /etc/profile.d/flatpak.sh (owner 18 Dec: Steam, installed from RoninHub, missing from the menu).
 dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}

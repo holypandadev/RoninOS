@@ -1,0 +1,29 @@
+An app that takes back its question for the password while the window is open does not stop the service.
+
+libsecret does so when the app is closed or cancels (org.freedesktop.Secret.Prompt.Dismiss): the daemon ended with
+"assertion failed: (!self->current)", and every app was without its passwords. Upstream's fix, in gnome-keyring 51:
+commit 4eacdcf09e289fa71a4f6edd700d324eebf5bf69, secret-unlock: fix crash when prompt is dismissed (issue 37).
+
+diff --git a/daemon/dbus/gkd-secret-unlock.c b/daemon/dbus/gkd-secret-unlock.c
+index a1a551f6..8681a117 100644
+--- a/daemon/dbus/gkd-secret-unlock.c
++++ b/daemon/dbus/gkd-secret-unlock.c
+@@ -155,6 +155,9 @@ mark_as_complete (GkdSecretUnlock *self, gboolean dismissed)
+ 		return FALSE;
+ 	self->completed = TRUE;
+ 
++	g_free (self->current);
++	self->current = NULL;
++
+ 	g_variant_builder_init (&builder, G_VARIANT_TYPE ("ao"));
+ 	for (i = 0; i < self->results->len; ++i) {
+ 		value = g_array_index (self->results, gchar*, i);
+@@ -208,8 +211,6 @@ on_unlock_complete (GObject *object, GAsyncResult *res, gpointer user_data)
+ 
+ 	/* The user cancelled the protected auth prompt */
+ 	} else if (g_error_matches (error, GCK_ERROR, CKR_PIN_INCORRECT)) {
+-		g_free (self->current);
+-		self->current = NULL;
+ 		mark_as_complete (self, TRUE);
+ 
+ 	/* The operation was cancelled via Dismiss call */

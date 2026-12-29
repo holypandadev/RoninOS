@@ -1704,6 +1704,20 @@ PY
   [ "$(enter LANG=es_ES.UTF-8)" = "$on" ]
 }
 
+@test "Electron apps find the keyring in RoninOS, which still says it is Hyprland (27 Dec)" {
+  bin=$(mktemp -d); mkdir "$bin/h"
+  printf '#!/bin/sh\necho "gnome=$GNOME_DESKTOP_SESSION_ID desktop=$XDG_CURRENT_DESKTOP session=$DESKTOP_SESSION"\n' > "$bin/start-hyprland"
+  printf '#!/bin/sh\nshift 2; exec "$@"\n' > "$bin/systemd-cat"
+  printf '#!/bin/sh\nexit 0\n' | tee "$bin/roninos-session-setup" > "$bin/systemctl"
+  chmod +x "$bin"/*
+  sed "s|/usr/bin/roninos-session-setup|$bin/roninos-session-setup|" "$x/usr/bin/roninos-session" > "$bin/session"
+  enter() { env -u GNOME_DESKTOP_SESSION_ID HOME="$bin/h" XDG_RUNTIME_DIR="$bin" PATH="$bin:/usr/bin:/bin" RONINOS_IM_CONFIG=/nonexistent \
+    XDG_CURRENT_DESKTOP=Hyprland DESKTOP_SESSION=roninos "$@" sh "$bin/session"; }
+  [ "$(enter)" = "gnome=this-is-deprecated desktop=Hyprland session=roninos" ]
+  # one that somebody set stays
+  [ "$(enter GNOME_DESKTOP_SESSION_ID=mine)" = "gnome=mine desktop=Hyprland session=roninos" ]
+}
+
 @test "KDE's video bridge does not start by itself in RoninOS: it was a white square (26 Dec)" {
   grep -qx 'ConditionEnvironment=!XDG_CURRENT_DESKTOP=Hyprland' "$x/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/05-roninos-session.conf"
 }

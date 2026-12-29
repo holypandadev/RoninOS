@@ -21,7 +21,7 @@ Network errors skip an entry, never fail the check.
 import datetime, hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
 MOVE = {"mirror.peazip", "pkg.uv", "pkg.fnm", "files.zed", "pkg.roninos-go",
-        'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.qt6-svg", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
+        'deb."lua5.5"', "deb.libinput", "deb.plymouth", "deb.gnome-keyring", "deb.qt6-svg", "deb.v4l2loopback", "deb.broadcom-sta", "deb.xone-dkms", "deb.xpadneo-dkms", "deb.wayland-protocols",
         "pkg.adw-gtk3", "pkg.darkly", "pkg.python3-textual-image", "pkg.game-devices-udev"}
 # The desktop (owner 22 Dec: it moves by itself too), each a part of its own, what goes together in one:
 # a fix release once it is SETTLE_DAYS old, a new series from its first fix release on (2.3.1, never 2.3.0).
