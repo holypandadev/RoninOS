@@ -425,6 +425,37 @@ private slots:
         QCOMPARE(installedFields(file, "steam-launcher").value("Provides"), QStringLiteral("steam, steam-devices"));
         QVERIFY(installedFields(file, "gone").isEmpty());
     }
+    // dpkg's first word is what the person wants of it, the last two what it is: `apt-mark hold` says "hold ok installed",
+    // and the app went from Library, was offered again, and a maker's source it is updated from went with another app.
+    void a_package_kept_at_its_version_is_installed()
+    {
+        const QString file = tmp.path() + "/status-hold";
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("Package: code\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1\n\n"
+                "Package: code-insiders\nStatus: hold ok installed\nArchitecture: amd64\nVersion: 2\n\n"
+                "Package: broken\nStatus: hold reinstreq half-installed\nArchitecture: amd64\nVersion: 3\n\n"
+                "Package: gone\nStatus: deinstall ok config-files\nArchitecture: amd64\nVersion: 4\n");
+        f.close();
+        QCOMPARE(installedDebs(file).value("code-insiders"), QStringLiteral("2"));
+        QCOMPARE(installedDebs(file).size(), 2);
+        QCOMPARE(installedByArch(file), (QSet<QString>{"code", "code-insiders"}));
+        QCOMPARE(heldByArch(file), QSet<QString>{"code-insiders"});
+        // both of Microsoft's address: removing one leaves the source the other is updated from
+        QTemporaryDir lists;
+        QFile list(lists.filePath("packages.microsoft.com_repos_code_dists_stable_main_binary-amd64_Packages"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("Package: code\nVersion: 1\n\nPackage: code-insiders\nVersion: 2\n");
+        list.close();
+        qputenv("RONINHUB_VENDOR_APPS", SHIPPED_DATA "/vendor-apps.json");
+        qputenv("RONINHUB_DPKG_STATUS", QFile::encodeName(file));
+        qputenv("RONINHUB_APT_LISTS", QFile::encodeName(lists.path()));
+        const auto unset = qScopeGuard([] {
+            for (const char *v : {"RONINHUB_VENDOR_APPS", "RONINHUB_DPKG_STATUS", "RONINHUB_APT_LISTS"})
+                qunsetenv(v);
+        });
+        QVERIFY(makersSourceIsShared("code"));
+    }
     void dpkg_status_lists_installed_only()
     {
         const auto debs = installedDebs(FIXTURES "/dpkg/status");

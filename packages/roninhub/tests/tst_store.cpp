@@ -136,6 +136,52 @@ private slots:
         QVERIFY(job->message().contains("password"));
         QVERIFY(!fw.restartNeeded());
     }
+    // fwupdmgr also ends well when fwupd holds the device back: it is left out without a word, exit code 0 and
+    // nothing said (fwupdmgr 2.0.20, laptop taken off the charger between the check and the click).
+    void firmware_fwupd_held_back_is_not_called_updated_data()
+    {
+        QTest::addColumn<QByteArray>("problem");
+        QTest::addColumn<bool>("restart");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("a BIOS, on battery") << QByteArray("require-ac-power") << true << "Connect your PC to power to update System Firmware.";
+        QTest::newRow("a mouse, its battery low") << QByteArray("power-too-low") << false << "The battery is too low to update System Firmware. Charge it first.";
+        QTest::newRow("the lid closed") << QByteArray("lid-is-closed") << true << "Couldn't update System Firmware. Try again later.";
+    }
+    void firmware_fwupd_held_back_is_not_called_updated()
+    {
+        QFETCH(QByteArray, problem);
+        QFETCH(bool, restart);
+        QFETCH(QString, why);
+        FwupdFirmware fw(fakeFwupd("case \"$1\" in get-devices) echo '{\"Devices\":[{\"DeviceId\":\"abc\",\"Version\":\"1.0\",\"Flags\":[\"internal\",\"updatable-hidden\","
+                                   "\"needs-reboot\"],\"Problems\":[\"" + problem + "\"]}]}' ;; esac\n"));
+        FirmwareUpdate bios;
+        bios.device = "abc";
+        bios.name = "System Firmware";
+        bios.from = "1.0";
+        bios.to = "1.1";
+        bios.restart = restart;
+        std::unique_ptr<Job> job(fw.install(bios));
+        QTRY_VERIFY(job->isFinished());
+        QVERIFY(!job->ok());
+        QCOMPARE(job->message(), why);
+        QVERIFY(!fw.restartNeeded());
+    }
+    void a_firmware_that_went_in_counts_as_such_whatever_its_device_says_next()
+    {
+        const auto installs = [this](const QByteArray &device) {
+            FwupdFirmware fw(fakeFwupd("case \"$1\" in get-devices) echo '{\"Devices\":[" + device + "]}' ;; esac\n"));
+            FirmwareUpdate u;
+            u.device = "abc";
+            u.from = "1.0";
+            u.to = "1.1";
+            std::unique_ptr<Job> job(fw.install(u));
+            return QTest::qWaitFor([&] { return job->isFinished(); }) && job->ok();
+        };
+        QVERIFY(installs("{\"DeviceId\":\"abc\",\"Version\":\"1.1\",\"Problems\":[\"power-too-low\"]}"));
+        QVERIFY(installs("{\"DeviceId\":\"abc\",\"Version\":\"1.0\",\"Problems\":[\"update-pending\"]}"));   // a disk's, until the restart
+        QVERIFY(installs("{\"DeviceId\":\"abc\",\"Version\":\"1.0\",\"Problems\":[\"require-ac-power\"],\"UpdateState\":4}"));
+        QVERIFY(installs(""));   // a dock that is starting again
+    }
     void a_pc_without_fwupd_offers_nothing()
     {
         bool ok = false;

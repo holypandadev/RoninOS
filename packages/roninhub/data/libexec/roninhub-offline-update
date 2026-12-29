@@ -97,7 +97,7 @@ entry_for() {  # GRUB's saved-entry id for a kernel version
   entry=$(grep -o "'gnulinux-$1-advanced-[^']*'" "$GRUB_CFG" | head -n1 | tr -d "'")
   [ -n "$sub" ] && [ -n "$entry" ] && echo "$sub>$entry"
 }
-if dpkg-query -W -f='${Package} ${Status}\n' 'roninos-nvidia*' 2>/dev/null | grep -q ' install ok installed'; then
+if dpkg-query -W -f='${Package} ${Status}\n' 'roninos-nvidia*' 2>/dev/null | grep -q ' ok installed'; then   # kept at its version (hold) too
   for k in $(ls "$MODULES" | sort -V); do
     grep -qx "$k" <<< "$kernels_before" && continue
     has_module "$k" && continue

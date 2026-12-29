@@ -19,7 +19,7 @@ case "$c \$1" in
   "df "*) printf 'Filesystem 1K-blocks Used Available Use%% Mounted\n/dev/x 1 1 %s 1%% /\n' "\$FREE_KB" ;;
   "dpkg --audit") printf '%s' "\$DPKG_AUDIT" ;;
   "apt-mark showauto") for p in \$APT_AUTO; do echo "\$p"; done ;;
-  "dpkg-query "*) for p in \$NVIDIA; do echo "\$p install ok installed"; done ;;
+  "dpkg-query "*) for p in \$NVIDIA; do echo "\$p \${NVIDIA_WANTED:-install} ok installed"; done ;;
   "apt-get "*) if [ -n "\$NEW_KERNEL" ]; then mkdir -p "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL"; fi; exit "\$APT_RC" ;;
   "dkms "*) if [ "\$DKMS_OK" = 1 ]; then mkdir -p "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL/updates/dkms"; touch "\$RONINHUB_MODULES_DIR/\$NEW_KERNEL/updates/dkms/nvidia.ko.xz"; else exit 10; fi ;;
 esac

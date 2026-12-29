@@ -1598,7 +1598,8 @@ void Hub::applyUpdates(const UpdateLists &lists)
     m_skipped.clear();
     for (const auto &s : lists.skipped)
         m_skipped << skippedSentence(sourceName(s.file), s);
-    if (!m_refreshAgain)   // else this list was read before the last of them ended, and the next one drops them
+    // else this list was read before the last of them ended, and the next one drops them: the run asks for it when it ends
+    if (!m_refreshAgain && m_updatesState != QLatin1String("updating"))
         m_updatedApps.clear();
     rebuildUpdateRows();
 }
@@ -1990,7 +1991,8 @@ void Hub::runChoice(const Choice &choice)
         }};
     if (m_files)
         for (const QString &id : choice.appImages)
-            jobs << Pending{id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, oneDone, id](bool ok) {
+            jobs << Pending{id, [this, id]() -> Job * { return m_files->updateAppImage(id); }, [this, appsOk, oneDone, id](bool ok) {
+                *appsOk = *appsOk && ok;
                 if (ok)
                     markUpdated(id);
                 refreshInstalled();
@@ -2084,15 +2086,15 @@ void Hub::cancel(const QString &id)
 void Hub::leaveSweep(qint64 since)
 {
     m_sweepSince = since;
-    waitToSweep(m_sweepMs);
-    if (m_sweepFile.isEmpty())
-        return;
-    QDir().mkpath(QFileInfo(m_sweepFile).absolutePath());
-    QSaveFile f(m_sweepFile);
-    if (f.open(QIODevice::WriteOnly)) {
-        f.write(QByteArray::number(since) + '\n');
-        f.commit();
+    if (!m_sweepFile.isEmpty()) {
+        QDir().mkpath(QFileInfo(m_sweepFile).absolutePath());
+        QSaveFile f(m_sweepFile);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QByteArray::number(since) + '\n');
+            f.commit();
+        }
     }
+    waitToSweep(m_sweepMs);   // from here on: a slow disk must not use the wait up
 }
 
 void Hub::setSweepFile(const QString &file)
@@ -2186,8 +2188,10 @@ void Hub::runNext()
         m_doneMessage = message;  // for p.done: why it failed
         m_doneRefusal = job->isFinished() && !ok ? job->refusal() : QString();
         // one that ended well may have a word to say too. Someone who isn't an administrator hears nothing
-        // of the check RoninHub makes by itself when it opens: the Updates page says who can check
-        if (!message.isEmpty() && !(p.key == checkKey && m_doneRefusal == QLatin1String("NotAllowed")))
+        // of the package lists RoninHub refreshes by itself: for its check when it opens (the Updates page
+        // says who can check) and for a first start without a catalogue (it shows what the system's lists have)
+        const bool ownRefresh = p.key == checkKey || p.key == catalogKey;
+        if (!message.isEmpty() && !(ownRefresh && m_doneRefusal == QLatin1String("NotAllowed")))
             setMessage(message);
         if (p.done)
             p.done(ok);

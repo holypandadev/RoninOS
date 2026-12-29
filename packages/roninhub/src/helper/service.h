@@ -165,6 +165,7 @@ private:
     QSet<QString> m_driverBrings;   // what apt said the driver change's installs bring
     bool m_driverGone = false;      // a run of this change got a 404: its server no longer has a package the list names
     bool m_driverNoRoom = false;    // ...or found the disk full
+    QStringList m_driverHeld;       // ...or couldn't be planned: these must stay at their version (apt-mark hold)
     int m_asking = 0;   // polkit checks still waiting (someone typing their password)
     bool m_trustRoot = true;
     struct Deferred {

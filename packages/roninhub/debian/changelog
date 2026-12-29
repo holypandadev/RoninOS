@@ -2,7 +2,18 @@ roninhub (0.1.35) trixie; urgency=medium
 
   * Someone who isn't an administrator no longer reads "You are not allowed
     to do this." when RoninHub opens: it was the check for updates it makes
-    by itself.
+    by itself, and on the first start the lists of apps it fetches.
+  * Firmware that could not go in, with no charger or a low battery, is not
+    called updated: RoninHub says what to do.
+  * An update that finds no room on the disk says so instead of ending as
+    done, and an AppImage that could not be updated is not announced.
+  * A package kept at its version (apt-mark hold) stays in Library, and a
+    graphics driver kept that way still works after a new kernel. It can be
+    removed, and the other apps of its source go on being updated.
+  * A power cut while an update is got ready over an earlier one no longer
+    leaves the two mixed for the restart.
+  * Removing a maker's app that was installed again takes what came with it.
+  * Cancel pressed just as an install ends can no longer close RoninHub.
   * Restarting waits for an app that has something unsaved.
   * An app comes with what it recommends, as on Debian. Where that can't be
     downloaded, or doesn't get along with what is installed, the app comes
@@ -52,7 +63,7 @@ roninhub (0.1.35) trixie; urgency=medium
     apps. When it can't show them for want of space, it says so; and the same
     when that is why an app can't be removed.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Fri, 25 Dec 2026 21:38:39 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 09:44:56 -0400
 
 roninhub (0.1.34) trixie; urgency=medium
 

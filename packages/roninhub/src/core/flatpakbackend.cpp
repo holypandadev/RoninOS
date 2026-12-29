@@ -173,15 +173,16 @@ template<typename AddOps>
 Job *runTransaction(QObject *parent, const Where &where, AddOps addOps, std::function<QString(const GError *)> describe, bool fromFile = false)
 {
     auto *job = new Job(parent);
-    GCancellable *cancellable = g_cancellable_new();
-    job->setCancelHandler([cancellable] { g_cancellable_cancel(cancellable); });
-    QThread *thread = QThread::create([job, where, addOps, describe, cancellable, fromFile] {
+    // its thread's and its Cancel's: the person can press it after the thread is done, before the window hears of it
+    const std::shared_ptr<GCancellable> kept(g_cancellable_new(), [](GCancellable *c) { g_object_unref(c); });
+    job->setCancelHandler([kept] { g_cancellable_cancel(kept.get()); });
+    QThread *thread = QThread::create([job, where, addOps, describe, kept, fromFile] {
+        GCancellable *cancellable = kept.get();
         g_autoptr(GError) error = nullptr;
         auto inst = openWhere(where, &error);
         if (!inst) {
             qWarning("flatpak: %s", error ? error->message : "no installation");
             job->finish(false, describe(error));
-            g_object_unref(cancellable);
             return;
         }
         g_autoptr(FlatpakTransaction) tx = flatpak_transaction_new_for_installation(inst.get(), cancellable, &error);
@@ -210,7 +211,6 @@ Job *runTransaction(QObject *parent, const Where &where, AddOps addOps, std::fun
         if (!ok)
             qWarning("flatpak: %s", error ? error->message : "failed");
         job->finish(ok, ok ? QString() : describe(error));
-        g_object_unref(cancellable);
     });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();

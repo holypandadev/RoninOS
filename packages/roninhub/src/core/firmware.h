@@ -31,6 +31,8 @@ QList<FirmwareUpdate> parseFirmwareUpdates(const QByteArray &json, bool *ok);
 QString firmwareFailure(const QByteArray &json, const QString &name);
 // `fwupdmgr get-devices --json`, after an install: the device waits for a restart.
 bool firmwareWaitsForRestart(const QByteArray &json, const QString &device);
+// The same: why fwupd left the device as it was (on battery, say), for the person; empty when it didn't.
+QString firmwareHeldBack(const QByteArray &json, const FirmwareUpdate &update);
 
 // fwupd through its own program. It asks no password for firmware signed by its maker.
 class FwupdFirmware : public IFirmware
