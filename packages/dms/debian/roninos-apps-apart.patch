@@ -1,6 +1,8 @@
 An app opened from "Open with", the browser picker, a folder's "open a terminal" or the trash goes to a
-group of its own, as those from the menu do (DMS_DEFAULT_LAUNCH_PREFIX): the desktop's memory is kept
-apart from the apps' (roninos-tuning's desktop-memory). Applied on DMS's QML.
+group of its own, as those from the menu do: the desktop's memory is kept apart from the apps'
+(roninos-tuning's desktop-memory). All of them by RONINOS_LAUNCH_PREFIX, roninos-session's run-app: dms
+writes DMS_DEFAULT_LAUNCH_PREFIX itself as it starts the shell, with systemd-run. The menu and the dock
+say which app it is, for its group's name. Applied on DMS's QML.
 --- a/Services/SessionService.qml
 +++ b/Services/SessionService.qml
 @@ -326,6 +326,12 @@
@@ -9,13 +11,43 @@ apart from the apps' (roninos-tuning's desktop-memory). Applied on DMS's QML.
  
 +    // RoninOS: an app opened without its menu entry goes to a group of its own too (roninos-session's run-app)
 +    function apart(command) {
-+        const prefix = (SettingsData.launchPrefix?.trim() || "") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
++        const prefix = (SettingsData.launchPrefix?.trim() || "") || Quickshell.env("RONINOS_LAUNCH_PREFIX") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
 +        return prefix.length > 0 && !needsShellExecution(prefix) ? prefix.split(/\s+/).concat(command) : command;
 +    }
 +
      function spawnApp(command, workingDirectory, environment) {
          Quickshell.execDetached({
              command,
+@@ -353,13 +359,13 @@
+         }
+ 
+         const userPrefix = SettingsData.launchPrefix?.trim() || "";
+-        const defaultPrefix = Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
++        const defaultPrefix = Quickshell.env("RONINOS_LAUNCH_PREFIX") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
+         const prefix = userPrefix.length > 0 ? userPrefix : defaultPrefix;
+         const workDir = desktopEntry.workingDirectory || Quickshell.env("HOME");
+         const cursorEnv = typeof SettingsData.getCursorEnvironment === "function" ? SettingsData.getCursorEnvironment() : {};
+ 
+         const overrideEnv = override?.envVars ? parseEnvVars(override.envVars) : {};
+-        const finalEnv = restoreWrapperEnv(Object.assign({}, cursorEnv, overrideEnv));
++        const finalEnv = restoreWrapperEnv(Object.assign(userPrefix ? {} : { RONINOS_APP_ID: desktopEntry.id || "" }, cursorEnv, overrideEnv));
+ 
+         if (desktopEntry.runInTerminal) {
+             const terminal = SessionData.resolveTerminal() || "xterm";
+@@ -394,11 +400,11 @@
+             cmd = [nvidiaCommand].concat(cmd);
+ 
+         const userPrefix = SettingsData.launchPrefix?.trim() || "";
+-        const defaultPrefix = Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
++        const defaultPrefix = Quickshell.env("RONINOS_LAUNCH_PREFIX") || Quickshell.env("DMS_DEFAULT_LAUNCH_PREFIX") || "";
+         const prefix = userPrefix.length > 0 ? userPrefix : defaultPrefix;
+         const workDir = desktopEntry.workingDirectory || Quickshell.env("HOME");
+         const cursorEnv = typeof SettingsData.getCursorEnvironment === "function" ? SettingsData.getCursorEnvironment() : {};
+-        const finalEnv = restoreWrapperEnv(Object.assign({}, cursorEnv));
++        const finalEnv = restoreWrapperEnv(Object.assign(userPrefix ? {} : { RONINOS_APP_ID: desktopEntry.id || "" }, cursorEnv));
+ 
+         if (prefix.length > 0 && needsShellExecution(prefix)) {
+             const escapedCmd = cmd.map(arg => escapeShellArg(arg)).join(" ");
 --- a/Modals/OpenWithModal.qml
 +++ b/Modals/OpenWithModal.qml
 @@ -32,7 +32,7 @@

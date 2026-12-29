@@ -14,6 +14,11 @@ roninos-session (0.1.23) trixie; urgency=medium
     itself after its first use, it had lost it.
   * A window that opens as big as the whole free area keeps its title bar
     below the top bar, so its buttons answer.
+  * A floating window no longer goes under the bar or the frame, whichever
+    edge they are on: dragged, moved with the keyboard, made taller or placed
+    by its app, its title bar could end below them.
+  * Closing an app while the dock shows its live picture no longer takes the
+    bar and the dock away for a moment.
   * The PC sleeps once the lock screen covers the desktop. Asleep in the first
     second after logging in, it woke with the desktop open to anyone.
   * KDE apps take the shell's colours, light or dark: the keys of Debian's

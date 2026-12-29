@@ -36,7 +36,7 @@ if ($what eq 'alive') {
 sub stop_session {
     my @wait = @_;
     system qw(systemctl --user), @wait, qw(--job-mode=ignore-dependencies stop hyprland-session.target);
-    system qw(systemctl --user --no-block stop), 'roninos-app-*.scope';
+    system qw(systemctl --user --no-block stop), 'roninos-app-*.scope', 'app-roninos-*.scope';
     system qw(systemctl --user), @wait, qw(stop dms.service roninos-snap.service roninos-power-key.service
         roninos-first-login.service roninos-early-wallpaper.service xdg-desktop-portal-hyprland.service);
 }

@@ -70,7 +70,7 @@ dms (2.2.1+roninos4) trixie; urgency=medium
   * If the shell fails just as the PC is being locked, the lock screen comes
     back with it. The PC stayed locked with nowhere to type the password.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 13:29:31 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 18:37:39 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 

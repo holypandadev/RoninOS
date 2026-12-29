@@ -2256,6 +2256,82 @@ private slots:
         QCOMPARE(debs->calls, QStringList{"remove-source /etc/apt/sources.list.d/vscode.sources"});
     }
 
+    // Open in Library's list says what kind of app it is: inside the button "kind" was the button's own
+    // ("secondary"). An app from Flathub was started past run-app, without RoninOS's colours, an AppImage
+    // not at all, and one on a disk that isn't connected said nothing.
+    void library_open_starts_the_app_as_the_kind_it_is_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("from Flathub") << "flatpak";
+        QTest::newRow("AppImage") << "appimage";
+        QTest::newRow("on a disk that isn't connected") << "away";
+        QTest::newRow(".deb") << "deb";
+    }
+    void library_open_starts_the_app_as_the_kind_it_is()
+    {
+        QFETCH(QString, kind);
+        QTemporaryDir bin;
+        const QString said = bin.filePath("said");
+        for (const char *name : {"flatpak", "Cool-App.AppImage"}) {
+            QFile f(bin.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\necho \"${0##*/} $*\" >> '" + QFile::encodeName(said) + "'\n");
+            f.close();
+            QVERIFY(f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        }
+        const QByteArray path = qgetenv("PATH");
+        const auto unset = qScopeGuard([path] { qputenv("PATH", path); });
+        qputenv("PATH", QFile::encodeName(bin.path()) + ':' + path);
+        const QString launcher = bin.filePath("applications/org.blender.Blender.desktop");   // a .deb's
+        QVERIFY(QDir(bin.path()).mkpath("applications"));
+        QFile entry(launcher);
+        QVERIFY(entry.open(QIODevice::WriteOnly));
+        entry.write("[Desktop Entry]\nType=Application\nName=Blender\nExec=true\n");
+        entry.close();
+        const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+        const auto unsetData = qScopeGuard([dataDirs] { dataDirs.isEmpty() ? qunsetenv("XDG_DATA_DIRS") : qputenv("XDG_DATA_DIRS", dataDirs); });
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(bin.path()) + ':' + (dataDirs.isEmpty() ? QByteArray("/usr/local/share:/usr/share") : dataDirs));
+
+        open(false);
+        auto *commands = new FakeCommands;   // the hub deletes it
+        hub->setCommands(commands);
+        InstalledFlatpak krita{"org.kde.krita", "app/org.kde.krita/x86_64/stable", "flathub", "5.3"};
+        if (kind == "away") {
+            krita.disk = "roninhub-games";
+            krita.diskName = "My Games";
+            krita.available = false;
+        }
+        if (kind == "appimage")
+            files->images = {{"Cool-App", "Cool App", bin.filePath("Cool-App.AppImage"), {}, "2.1", true}};
+        else if (kind == "deb")
+            debs->installedList.insert("blender", "4.3");
+        else
+            fp->installedList = {krita};
+        hub->load();
+        window->setProperty("page", QStringLiteral("library"));
+        const QString id = kind == "appimage" ? QStringLiteral("Cool-App") : kind == "deb" ? QStringLiteral("org.blender.Blender") : krita.id;
+        QTRY_VERIFY(shown(find("libraryOpen_" + id)));
+        QQuickItem *button = find("libraryOpen_" + id);
+        QTRY_VERIFY(button->width() > 0 && button->mapToScene(QPointF()).y() > 0);
+        QTest::qWait(400);   // the page's entrance
+        QTest::mouseClick(window, Qt::LeftButton, {}, button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+
+        if (kind == "away") {
+            QCOMPARE(hub->message(), QStringLiteral("This app is on My Games, which isn't connected. Connect it to open the app."));
+            QCOMPARE(hub->opening(), QString());
+            QVERIFY(!QFile::exists(said));
+            return;
+        }
+        QCOMPARE(hub->opening(), id);
+        if (kind == "deb") {
+            QVERIFY2(commands->calls.contains("gio launch " + launcher), qPrintable(commands->calls.join(", ")));
+            QVERIFY(!QFile::exists(said));
+            return;
+        }
+        const auto calls = [&said] { QFile f(said); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); };
+        QTRY_COMPARE(calls(), kind == "appimage" ? QStringLiteral("Cool-App.AppImage \n") : QStringLiteral("flatpak run org.kde.krita\n"));
+    }
+
     // Remove asks first and says what stays; nothing is removed until the person confirms.
     void library_remove_asks_first()
     {
