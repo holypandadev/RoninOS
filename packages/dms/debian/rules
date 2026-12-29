@@ -124,6 +124,8 @@ override_dh_auto_install:
 	grep -q 'DockPins.shown(pinnedApps, isAppPresent)' $(Q)/Modules/SurfaceWidgets/ApplicationStrip.qml
 	# Every app the shell opens goes to a group of its own, not only those from the menu.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-apps-apart.patch
+	# The dock inside the frame reserves its room under its own name.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-frame-dock-room.patch
 	# A window the shell hears of in two parts (a game, X11) shows in the dock at once.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-dock-late-windows.patch
 	# A notice blinked and came back empty as it faded out: only its icon was left.

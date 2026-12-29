@@ -18,11 +18,11 @@ roninos-snap (0.2.4) trixie; urgency=medium
     sizes from when the session started.
   * Hyprland checks it with its own ABI name, not that of the first plugin
     loaded: one built for another Hyprland was accepted.
-  * Built against Hyprland 0.57.2+ds-1~roninos13+20: it depends on that exact
+  * Built against Hyprland 0.57.2+ds-1~roninos13+21: it depends on that exact
     build.
   * It starts only in the RoninOS session, not in KDE or GNOME.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 13:18:39 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 19:54:10 -0400
 
 roninos-snap (0.2.3) trixie; urgency=medium
 

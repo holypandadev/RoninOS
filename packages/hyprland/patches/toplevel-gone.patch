@@ -1,0 +1,26 @@
+Description: a picture asked of a window that has just closed no longer ends the program that asked
+ The dock shows a live picture of an app's window while the pointer is on its icon. With the window closed at
+ that moment, the frame it had asked for was never made, and letting go of it was an error that ended the whole
+ shell: the bar and the dock went away and came back. Upstream's commit, with the names of 0.57.2 and without
+ its test client:
+ f60ccba9 protocols/toplevel-export: send failed for missing windows
+Origin: upstream, https://github.com/hyprwm/Hyprland/commit/f60ccba9488e6bb3ef426e5213b93fd195bd61ae
+
+--- a/src/protocols/ToplevelExport.cpp
++++ b/src/protocols/ToplevelExport.cpp
+@@ -28,12 +28,11 @@ CToplevelExportClient::CToplevelExportClient(SP<CHyprlandToplevelExportManagerV1
+ }
+ 
+ void CToplevelExportClient::captureToplevel(uint32_t frame, int32_t overlayCursor_, PHLWINDOW handle) {
+-    if UNLIKELY (!handle) {
++    if UNLIKELY (!handle)
+         LOG(Log::ERR, "Couldn't capture (window doesn't exist)");
+-        return;
+-    }
+ 
+-    auto session = Screenshare::mgr()->getManagedSession(m_resource->client(), handle);
++    // without a session the frame sends failed, but the new_id still has to be created
++    const auto session = handle ? Screenshare::mgr()->getManagedSession(m_resource->client(), handle) : WP<Screenshare::CScreenshareSession>{};
+ 
+     // create a frame
+     const auto FRAME = PROTO::toplevelExport->m_frames.emplace_back(

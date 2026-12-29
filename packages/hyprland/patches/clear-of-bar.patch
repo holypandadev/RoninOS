@@ -1,0 +1,253 @@
+Description: a floating window never goes under the panel's bar
+ Dragged, moved with the keyboard, resized from its top edge or moved by its app, a window could leave its title
+ bar under the bar, out of reach. It now stops at the bar and at the frame, on whichever edges they are, and one
+ that is there when the bar changes its edge moves out. An edge with only a dock has no limit, as before.
+Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
+Forwarded: no
+
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -993,8 +993,11 @@
+ 
+     layoutTarget()->setPositionGlobal(box);
+     layoutTarget()->warpPositionSize();
+-    m_backend->configure(box, m_monitor.lock());
+-    acknowledgeClientGeometry(box);
++    // RoninOS: told where it really is. The bar may have stopped it short of what it asked for, and with that place it
++    // would open its menus away from itself. X11 wants an answer (forced) also when it did not move at all
++    const auto GIVEN = geometricBox(GEOMETRIC_GOAL);
++    m_backend->configure(GIVEN, m_monitor.lock(), GIVEN != box);
++    acknowledgeClientGeometry(GIVEN);
+     m_presentation->updateDecorations();
+ 
+     if (!m_workspace || !m_workspace->visible())
+--- a/src/layout/LayoutManager.cpp
++++ b/src/layout/LayoutManager.cpp
+@@ -1,4 +1,5 @@
+ #include "LayoutManager.hpp"
++#include "supplementary/BarMargin.hpp"
+ 
+ #include "../ipc/s2/S2.hpp"
+ #include "../managers/fullscreen/FullscreenController.hpp"
+@@ -361,6 +362,13 @@
+             const auto& SPACE = ws->space();
+             SPACE->recheckWorkArea();
+             SPACE->recalculate(RECALCULATE_REASON_INVALIDATE_MONITOR_GEOMETRIES);
++
++            // RoninOS: the bar came, grew or changed its edge: a floating window under it moves out
++            for (const auto& t : SPACE->targets()) {
++                const auto TARGET = t.lock();
++                if (TARGET && TARGET->floating() && BarMargin::keepOut(TARGET->position(), TARGET) != TARGET->position())
++                    TARGET->setPositionGlobal(TARGET->position());
++            }
+         }
+     }
+ }
+--- a/src/layout/supplementary/BarMargin.cpp
++++ b/src/layout/supplementary/BarMargin.cpp
+@@ -0,0 +1,116 @@
++#include "BarMargin.hpp"
++
++#include "../LayoutManager.hpp"
++#include "DragController.hpp"
++#include "../target/Target.hpp"
++#include "../../desktop/view/LayerSurface.hpp"
++#include "../../desktop/view/window/Window.hpp"
++#include "../../managers/fullscreen/FullscreenController.hpp"
++#include "../../managers/input/InputManager.hpp"
++#include "../../output/Monitor.hpp"
++#include "../../protocols/LayerShell.hpp"
++#include "../../state/MonitorState.hpp"
++
++using namespace Layout;
++
++static bool isBar(const std::string& name) {
++    return name == "dms:bar" || name == "dms:bar-exclusion" || name == "dms:dankisland" || name == "dms:frame-exclusion";
++}
++
++CBox BarMargin::freeArea(PHLMONITOR monitor) {
++    constexpr uint32_t TOP = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, BOTTOM = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, LEFT = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
++                       RIGHT = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
++
++    // an edge without a bar has no limit: a window can hang over it, or reach the next screen
++    constexpr double FAR    = 1000000;
++    const auto       SCREEN = monitor->logicalBox();
++    double           x1 = -FAR, y1 = -FAR, x2 = FAR, y2 = FAR;
++
++    for (const auto& layer : monitor->m_layerSurfaceLayers) {
++        for (const auto& ls : layer) {
++            if (!ls || !ls->mapped() || !ls->m_layerSurface || ls->m_layerSurface->m_current.exclusive <= 0 || !isBar(ls->m_namespace))
++                continue;
++
++            // where it is, past what others reserve outside it. The frame is always at the screen's own edge: a dock
++            // that reserves its room before it is not part of it
++            const auto     BOX    = ls->m_namespace == "dms:frame-exclusion" ? SCREEN : ls->m_geometry;
++            const double   SIZE   = ls->m_layerSurface->m_current.exclusive;
++            // the edge it reserves, as applyExclusive in Renderer.cpp reads it
++            const uint32_t ANCHOR = ls->m_layerSurface->m_current.anchor, EDGE = ls->m_layerSurface->m_current.exclusiveEdge;
++            if (EDGE == TOP || ANCHOR == TOP || ANCHOR == (LEFT | RIGHT | TOP))
++                y1 = std::max(y1, BOX.y + SIZE);
++            else if (EDGE == BOTTOM || ANCHOR == BOTTOM || ANCHOR == (LEFT | RIGHT | BOTTOM))
++                y2 = std::min(y2, BOX.y + BOX.h - SIZE);
++            else if (EDGE == LEFT || ANCHOR == LEFT || ANCHOR == (LEFT | TOP | BOTTOM))
++                x1 = std::max(x1, BOX.x + SIZE);
++            else if (EDGE == RIGHT || ANCHOR == RIGHT || ANCHOR == (RIGHT | TOP | BOTTOM))
++                x2 = std::min(x2, BOX.x + BOX.w - SIZE);
++        }
++    }
++
++    return {x1, y1, x2 - x1, y2 - y1};
++}
++
++// the screen whose bar counts: the pointer's for a window that is dragged, or it could never leave a screen with a bar
++// at its side; for any other the one its middle is on
++static PHLMONITOR monitorFor(const CBox& box, SP<ITarget> target) {
++    // a group is dragged whole: its windows go by the pointer too
++    const auto DRAG    = g_layoutManager->dragController()->target();
++    const auto W       = target ? target->window() : nullptr;
++    const bool DRAGGED = DRAG && (DRAG == target || (W && DRAG == W->layoutTarget()));
++    const auto POINT   = DRAGGED ? g_pInputManager->getMouseCoordsInternal() : box.middle();
++    return State::monitorState()->query().vec(POINT).run();
++}
++
++static bool applies(const CBox& box, SP<ITarget> target, PHLMONITOR monitor) {
++    if (!target || !target->floating() || !monitor)
++        return false;
++    const auto W = target->window();
++    if (!validMapped(W) || W->backend().traits().overrideRedirect || Fullscreen::controller()->isFullscreen(W))
++        return false;
++    // a game that covers the screen without being full screen keeps all of it
++    const auto SCREEN = monitor->logicalBox();
++    return box.w < SCREEN.w || box.h < SCREEN.h;
++}
++
++CBox BarMargin::keepOut(const CBox& box, SP<ITarget> target) {
++    const auto MONITOR = monitorFor(box, target);
++    if (!applies(box, target, MONITOR))
++        return box;
++
++    const auto EXT  = target->window()->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS);
++    const auto AREA = freeArea(MONITOR);
++    CBox       out  = box;
++
++    // a bar on the right or at the bottom pushes no further than the screen's other edge, and top and left go last: in one
++    // larger than the room there is, the title bar is what stays in reach
++    const auto SCREEN = MONITOR->logicalBox();
++    out.x             = std::min(out.x, std::max(AREA.x + AREA.w - EXT.bottomRight.x - out.w, SCREEN.x + EXT.topLeft.x));
++    out.x             = std::max(out.x, AREA.x + EXT.topLeft.x);
++    out.y             = std::min(out.y, std::max(AREA.y + AREA.h - EXT.bottomRight.y - out.h, SCREEN.y + EXT.topLeft.y));
++    out.y             = std::max(out.y, AREA.y + EXT.topLeft.y);
++    return out;
++}
++
++CBox BarMargin::stopAtBar(const CBox& box, SP<ITarget> target, bool left, bool top, bool right, bool bottom) {
++    const auto MONITOR = monitorFor(box, target);
++    if (!applies(box, target, MONITOR))
++        return box;
++
++    const auto   EXT  = target->window()->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS);
++    const auto   AREA = freeArea(MONITOR);
++    double       x1 = box.x, y1 = box.y, x2 = box.x + box.w, y2 = box.y + box.h;
++
++    if (left)
++        x1 = std::max(x1, AREA.x + EXT.topLeft.x);
++    if (top)
++        y1 = std::max(y1, AREA.y + EXT.topLeft.y);
++    if (right)
++        x2 = std::min(x2, AREA.x + AREA.w - EXT.bottomRight.x);
++    if (bottom)
++        y2 = std::min(y2, AREA.y + AREA.h - EXT.bottomRight.y);
++    // the pointer went on over another screen: nothing to stop at there
++    if (x2 <= x1 || y2 <= y1)
++        return box;
++    return {x1, y1, x2 - x1, y2 - y1};
++}
+--- a/src/layout/supplementary/BarMargin.hpp
++++ b/src/layout/supplementary/BarMargin.hpp
+@@ -0,0 +1,21 @@
++#pragma once
++
++#include "../../desktop/DesktopTypes.hpp"
++#include "../../helpers/math/Math.hpp"
++#include "../../helpers/memory/Memory.hpp"
++
++namespace Layout {
++    class ITarget;
++}
++
++// RoninOS: a floating window stays clear of the panel's bar and frame, whichever edges they are on.
++namespace Layout::BarMargin {
++    // the part of the monitor the bar and the frame leave. An edge with only a dock on it has no margin
++    CBox freeArea(PHLMONITOR monitor);
++
++    // moves the box, its title bar and borders counted, out of the bar
++    CBox keepOut(const CBox& box, SP<ITarget> target);
++
++    // the same for an edge that is being dragged: the window stops growing there and does not move
++    CBox stopAtBar(const CBox& box, SP<ITarget> target, bool left, bool top, bool right, bool bottom);
++}
+--- a/src/layout/supplementary/DragController.cpp
++++ b/src/layout/supplementary/DragController.cpp
+@@ -1,4 +1,5 @@
+ #include "DragController.hpp"
++#include "BarMargin.hpp"
+ #include "../../desktop/view/window/WindowEffectsController.hpp"
+ #include "../../desktop/view/window/WindowGroupMembership.hpp"
+ #include "../../desktop/view/window/WindowPresentation.hpp"
+@@ -465,7 +466,9 @@
+                 newSize = newSize.clamp(MINSIZE, MAXSIZE);
+             }
+ 
+-            CBox wb = {newPos, newSize};
++            // RoninOS: an edge pulled into the panel's bar stops there
++            CBox wb = BarMargin::stopAtBar({newPos, newSize}, DRAGGINGTARGET, edgeLeft(m_grabbedCorner), edgeTop(m_grabbedCorner), edgeRight(m_grabbedCorner),
++                                           edgeBottom(m_grabbedCorner));
+             wb.round();
+ 
+             DRAGGINGTARGET->setPositionGlobal(wb);
+--- a/src/layout/target/WindowGroupTarget.cpp
++++ b/src/layout/target/WindowGroupTarget.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "../space/Space.hpp"
+ #include "../algorithm/Algorithm.hpp"
++#include "../supplementary/BarMargin.hpp"
+ #include "WindowTarget.hpp"
+ #include "Target.hpp"
+ 
+@@ -24,7 +25,11 @@
+ }
+ 
+ void CWindowGroupTarget::setPositionGlobal(const STargetBox& box, uint8_t flags) {
+-    ITarget::setPositionGlobal(box, flags);
++    // RoninOS: as a window alone (WindowTarget.cpp)
++    if (!m_group->windows().empty() && floating() && box.visualBox.empty())
++        ITarget::setPositionGlobal({.logicalBox = BarMargin::keepOut(box.logicalBox, m_self.lock())}, flags);
++    else
++        ITarget::setPositionGlobal(box, flags);
+ 
+     updatePos(flags);
+ }
+--- a/src/layout/target/WindowTarget.cpp
++++ b/src/layout/target/WindowTarget.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include "../space/Space.hpp"
+ #include "../algorithm/Algorithm.hpp"
++#include "../supplementary/BarMargin.hpp"
+ 
+ #include "../../protocols/core/Compositor.hpp"
+ #include "../../config/shared/workspace/WorkspaceRuleManager.hpp"
+@@ -41,7 +42,11 @@
+ }
+ 
+ void CWindowTarget::setPositionGlobal(const STargetBox& box, uint8_t flags) {
+-    ITarget::setPositionGlobal(box, flags);
++    // RoninOS: no way of moving a floating window leaves its title bar under the panel's bar
++    if (floating() && box.visualBox.empty())
++        ITarget::setPositionGlobal({.logicalBox = BarMargin::keepOut(box.logicalBox, m_self.lock())}, flags);
++    else
++        ITarget::setPositionGlobal(box, flags);
+ 
+     updatePos(flags);
+ }

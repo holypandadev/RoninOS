@@ -69,8 +69,10 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     with an error across the top of the screen.
   * If the shell fails just as the PC is being locked, the lock screen comes
     back with it. The PC stayed locked with nowhere to type the password.
+  * An urgent notice comes on a PC still busy starting. The question whether
+    to keep an earlier version of RoninOS was only in the bell's list.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 18:37:39 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 20:59:36 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 
