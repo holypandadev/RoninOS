@@ -1,0 +1,2 @@
+/* Nothing to change in dark mode. The file has to be there: GNOME Shell only looks for the light one again, when the mode
+ * changes, if the extension had a style loaded. */

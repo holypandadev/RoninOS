@@ -677,12 +677,13 @@ PY
   f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
   grep -q 'status is-interactive' "$f"
   grep -q 'VTE_VERSION' "$f"          # GNOME Terminal (VTE), not the text console
-  # The logo is drawn from the original SVG at 30x15 cells, and the config gives that size
-  [ "$(sed 's#^ *//.*##' "$c" | jq -c '[.logo.width, .logo.height]')" = '[30,15]' ]
-  [ "$(sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | wc -l)" -ge 15 ]
+  # The logo is drawn from the original logo at 36x17 cells, in letters, and the config gives that size
+  [ "$(sed 's#^ *//.*##' "$c" | jq -c '[.logo.width, .logo.height]')" = '[36,17]' ]
+  [ "$(sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | wc -l)" -eq 17 ]
+  sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | awk 'length($0) > 36 { exit 1 }'
   ! grep -q $'\e\[48;' "$x$logo" || false     # foreground only: no boxes in another background colour
-  # only block shapes: no box-drawing lines (╺) or thin edge bars (▔), which showed as stray pixels
-  ! grep -qP '[\x{2500}-\x{257F}\x{2594}]' "$x$logo" || false
+  # letters and signs every font has, as Fedora, Arch and Kubuntu draw theirs (owner 29 Dec)
+  ! sed 's/\x1b\[[0-9;]*m//g' "$x$logo" | LC_ALL=C grep -q '[^ -~]' || false
   ! grep -q $'\e\[?25' "$x$logo" || false     # no cursor codes
   grep -q 'RONINOS_FASTFETCH_SHOWN' "$f"
   fish -n "$f" 2>/dev/null || ! command -v fish >/dev/null
@@ -696,13 +697,16 @@ PY
   f="$x/usr/share/fish/vendor_conf.d/roninos-fastfetch.fish"
   # A stand-in fastfetch: 20 lines of text 60 columns wide (a long CPU or computer name); it records how it is run.
   bin=$(mktemp -d); log="$bin/calls"
-  printf '#!/bin/sh\ncase " $* " in *" --pipe true "*) for i in $(seq 20); do printf "%%060d\\n" 0; done;; *) echo "$*" >> %s;; esac\n' "$log" > "$bin/fastfetch"
+  printf '#!/bin/sh\ncase " $* " in *" --pipe true "*) for i in $(seq 20); do printf "%%060d\\n" 0; done; printf "%%060d\\033[40m\\033[41m\\033[42m\\033[m\\n" 0;; *) echo "$*" >> %s;; esac\n' "$log" > "$bin/fastfetch"
   chmod +x "$bin/fastfetch"
   ff() { : > "$log"; PATH="$bin:$PATH" VTE_VERSION=8000 COLUMNS=$1 LINES=$2 fish -i -c "source $f" </dev/null >/dev/null 2>&1; cat "$log"; }
-  # 80x50: 34 columns of logo + 60 of text do not fit side by side, the logo fits on top
+  # 80x50: 40 columns of logo + 60 of text do not fit side by side, the logo fits on top
   [ "$(ff 80 50)" = "--logo-position top" ]
   # 80x24 (GNOME Terminal's own default): the logo on top would scroll off, so no logo
   [ "$(ff 80 24)" = "--logo none" ]
+  # 110x30, the size RoninOS opens it at: at the side. The colours' codes were counted as text, and it had no logo.
+  [ "$(ff 110 30)" = "" ]
+  [ "$(wc -l < "$log")" -eq 1 ]
   # 200 columns: the logo stays at the side
   [ "$(ff 200 50)" = "" ]
   [ "$(wc -l < "$log")" -eq 1 ]

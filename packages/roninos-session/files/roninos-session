@@ -75,5 +75,17 @@ case ":$dirs:" in *":$steam:"*) ;; *) dirs="$dirs:$steam" ;; esac
 export XDG_DATA_DIRS="$dirs"
 # What the user's service manager has before Hyprland adds its own: hyprland-session takes the rest out at the end.
 [ -z "${XDG_RUNTIME_DIR:-}" ] || systemctl --user show-environment > "$XDG_RUNTIME_DIR/roninos-environment" 2>/dev/null || true
+# Hyprland stops graphical-session.target on its way out when it was the one to start hyprland-session.target, and with
+# it the GNOME or KDE open on another console. By its own switch it does neither: hyprland.lua starts it, and
+# hyprland-session stops it. Not with an old hyprland.lua that somebody changed: only Hyprland would start the shell.
+if grep -qs '^[^-]*/usr/libexec/roninos/hyprland-session clear;' "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"; then
+    export HYPRLAND_NO_SD_TARGET=1
+    # and if hyprland.lua has a mistake, or Hyprland comes back in safe mode, the shell starts all the same
+    /usr/libexec/roninos/hyprland-session ensure $$ >/dev/null 2>&1 &
+fi
+# Hyprland draws on the graphics card and also tries to open as a window in a Wayland desktop: with no name given it looks
+# for wayland-0, the KDE of another console, and a black window covered what was open there. No desktop has this name;
+# Hyprland puts its own afterwards.
+export WAYLAND_DISPLAY=roninos-none
 if command -v start-hyprland >/dev/null 2>&1; then exec systemd-cat -t roninos start-hyprland "$@"; fi
 exec systemd-cat -t roninos Hyprland "$@"

@@ -10,8 +10,8 @@ hl.on("hyprland.start", function()
 	-- one after the other, and what the last session left is stopped first: after Hyprland ended
 	-- abruptly, systemd had already started the shell again for the Hyprland that was gone, and the
 	-- new session's bar showed one desktop and sent nothing to this one
-	hl.exec_cmd("dbus-update-activation-environment --systemd --all" .. (os.getenv("HYPRLAND_NO_SD_TARGET") and ""
-		or "; systemctl --user stop hyprland-session.target graphical-session.target dms.service; systemctl --user start hyprland-session.target"))
+	hl.exec_cmd("dbus-update-activation-environment --systemd --all" ..
+		"; /usr/libexec/roninos/hyprland-session clear; systemctl --user start hyprland-session.target")
 end)
 -- DMS_STARTUP_END
 

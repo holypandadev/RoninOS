@@ -27,7 +27,9 @@ roninos-session (0.1.23) trixie; urgency=medium
     the desktop; with GNOME, IBus runs only for who types with it.
   * RoninOS, KDE and GNOME, installed side by side, keep each its own icons,
     theme, font and buttons for apps. After one visit to KDE, RoninOS's were
-    KDE's, also the ones chosen by hand.
+    KDE's, also the ones chosen by hand. One used for the first time starts
+    with RoninOS's: GNOME, entered after KDE, came up in its light mode.
+    In KDE, GTK 3 apps have KDE's theme, which follows light and dark.
   * Title bars are light in light mode, like the apps under them. They were
     dark in both.
   * GTK 3 apps, as Terminal, follow light and dark also in a new account and
@@ -38,8 +40,19 @@ roninos-session (0.1.23) trixie; urgency=medium
     maximized is made to fit: Edge's bottom was left under the screen's edge.
   * Electron apps, as Signal, use the system keyring for what they save: they
     looked for it only in the desktops they know.
+  * KDE, installed beside RoninOS, waits for the RoninOS session before it to
+    end: chosen in the login screen right after it, KDE could fail to start.
+  * Leaving RoninOS, or signing in to it, no longer closes a KDE or GNOME that
+    the same person has open on another console.
+  * Signing in to RoninOS with KDE open on another console no longer opens a
+    black window there, over what was open.
+  * A GNOME that closes, or fails to open, on another console no longer has
+    RoninOS close the apps open in it, as KWrite. GNOME's own text editor
+    still closes.
+  * If Hyprland crashes as it starts and comes back, apps open at once. They
+    could wait up to two minutes for a desktop portal that had failed.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 20:43:29 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 23:44:35 -0400
 
 roninos-session (0.1.22) trixie; urgency=medium
 

@@ -10,6 +10,12 @@ roninos-desktop (0.7.22) trixie; urgency=medium
     and the PC kept waiting for it in the background.
   * KDE and GNOME, installed beside RoninOS's desktop, start with RoninOS's
     wallpaper instead of Debian's.
+  * KDE starts dark, as RoninOS does: Debian's look for it has light windows,
+    and the light wallpaper with them. What a person picks in it wins.
+  * Light and dark, as KDE's settings offer them, are RoninOS's and keep its
+    wallpaper. In GNOME, light mode reaches the panel and the overview too.
+  * KDE and GNOME start with the same apps pinned as RoninOS's Dock.
+  * The menu of KDE's panel has RoninOS's logo, unless somebody chose another.
   * Debian's daily security fixes go in alone, without what a new version
     only recommends, so that nothing recommended can hold a fix back.
   * GNOME or KDE removed: RoninOS's login screen comes back. The PC started

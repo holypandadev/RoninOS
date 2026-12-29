@@ -5,8 +5,14 @@
 # hyprland-session end: waits until Hyprland is gone, however it went, and nothing starts it again after a crash.
 #   Then it stops what belonged to the session and takes its variables out of the user's service manager, which
 #   outlives it by some seconds and hands them to the next desktop. roninos-session notes which ones it had before.
+# hyprland-session clear: as the session starts, stops what the last one left, before the shell is started for this one.
+# hyprland-session ensure PID: the shell is started by hyprland.lua. One with a mistake in it does not get there, nor
+#   does safe mode, which reads another file: some seconds after the session of that process has a Hyprland, the shell
+#   is started if nobody did.
+# All leave another desktop of the same person alone (see stop_session).
 use strict;
 use warnings;
+use Fcntl ':flock';
 use IO::Socket::UNIX;
 
 my $run = $ENV{XDG_RUNTIME_DIR} or exit 1;
@@ -22,7 +28,75 @@ if ($what eq 'alive') {
     }
     exit 1;
 }
-die "usage: hyprland-session alive|end\n" if $what ne 'end';
+
+# What belongs to the session. KDE and GNOME run under the same graphical-session.target: stopped by name, or by way of
+# hyprland-session.target, it closes the one open on another console. It stops by itself once nothing needs it, and
+# two of these services do. The portal is tied to it alone and the apps opened here to nothing: with another desktop there
+# they would stay. The apps can take their time.
+sub stop_session {
+    my @wait = @_;
+    system qw(systemctl --user), @wait, qw(--job-mode=ignore-dependencies stop hyprland-session.target);
+    system qw(systemctl --user --no-block stop), 'roninos-app-*.scope';
+    system qw(systemctl --user), @wait, qw(stop dms.service roninos-snap.service roninos-power-key.service
+        roninos-first-login.service roninos-early-wallpaper.service xdg-desktop-portal-hyprland.service);
+}
+
+# held while clear is at it
+sub clearing {
+    open my $file, '>', "$run/roninos-clear.lock" or return undef;
+    return flock($file, $_[0]) ? $file : undef;
+}
+
+if ($what eq 'clear') {
+    my $lock = clearing(LOCK_EX);
+    stop_session();
+    # until graphical-session.target is down, or stays for another desktop: 5 s at most
+    for (1 .. 50) {
+        select undef, undef, undef, 0.1;
+        last if !grep { / stop / } `systemctl --user --no-legend list-jobs graphical-session.target 2>/dev/null`;
+    }
+    exit 0;
+}
+
+# the process number and the Wayland display a Hyprland notes in its folder, the display last
+sub noted {
+    open my $file, '<', "$run/hypr/$_[0]/hyprland.lock" or return ('', '');
+    my @lines = <$file>;
+    return map { ($lines[$_] // '') =~ /^(\S+)\n/ ? $1 : '' } 0, 1;
+}
+sub display { return (noted(@_))[1] }
+
+# is this process the other one, or did it come from it?
+sub under {
+    my ($pid, $top) = @_;
+    while ($pid =~ /^\d+$/ && $pid > 1) {
+        return 1 if $pid == $top;
+        open my $file, '<', "/proc/$pid/status" or return 0;
+        ($pid) = map { /^PPid:\t(\d+)/ } <$file>;
+    }
+    return 0;
+}
+
+if ($what eq 'ensure') {
+    my $session = shift // '';
+    die "usage: hyprland-session ensure PID\n" if $session !~ /^\d+$/;
+    my ($wait, %seconds) = ($ENV{RONINOS_SHELL_WAIT} // 8);
+    while (kill 0, $session) {
+        sleep 1;
+        my ($here) = grep { display($_) && under((noted($_))[0], $session) && reach($_, '.socket.sock') }
+            map { m{([^/]+)$} } glob "$run/hypr/*";
+        next if !defined $here || ++$seconds{$here} < $wait;
+        # hyprland.lua did get there: its clear can take longer than this waits
+        next if !clearing(LOCK_EX | LOCK_NB);
+        next if grep { /hyprland-session/ } `systemctl --user --no-legend list-jobs`;
+        last if `systemctl --user is-active hyprland-session.target` eq "active\n";
+        system qw(dbus-update-activation-environment --systemd), "HYPRLAND_INSTANCE_SIGNATURE=$here", 'WAYLAND_DISPLAY=' . display($here);
+        system qw(systemctl --user --no-block start hyprland-session.target);
+        last;
+    }
+    exit 0;
+}
+die "usage: hyprland-session alive|end|clear|ensure PID\n" if $what ne 'end';
 exit 0 if $own eq '';
 
 # start-hyprland, which starts Hyprland again after a crash
@@ -33,13 +107,6 @@ sub watched {
         return 1 if grep { /^Uid:\t$<\t/ } <$file>;
     }
     return 0;
-}
-
-# the Wayland display a Hyprland notes in its folder, under its process number
-sub display {
-    open my $file, '<', "$run/hypr/$_[0]/hyprland.lock" or return '';
-    my @lines = <$file>;
-    return ($lines[1] // '') =~ /^(\S+)\n/ ? $1 : '';
 }
 
 while (1) {
@@ -56,24 +123,49 @@ while (1) {
         if (defined $next) {
             # the same session with another Hyprland: the shell found none while it was not there
             $own = $next;
-            system qw(systemctl --user set-environment), "HYPRLAND_INSTANCE_SIGNATURE=$own", 'WAYLAND_DISPLAY=' . display($own);
+            @ENV{qw(HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY)} = ($own, display($own));
+            system qw(systemctl --user set-environment), map { "$_=$ENV{$_}" } qw(HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY);
             system qw(systemctl --user --no-block start dms.service roninos-snap.service roninos-power-key.service);
+            # GTK's portal fails while there is no display, and the bus holds every app that asks for a portal until it is
+            # there, up to two minutes. One that runs is left as it is; the second is for a start that was already failing.
+            system 'u=xdg-desktop-portal-gtk.service; { systemctl --user start $u || systemctl --user start $u; } >/dev/null 2>&1 &';
             next;
         }
     }
     select undef, undef, undef, 0.3;
 }
 
-sub names { return map { /^([A-Za-z_]\w*)=/ ? $1 : () } @_ }
-my @now = `systemctl --user show-environment`;
+# name => value, from what systemctl show-environment prints: a value with anything special in it comes as $'...'
+sub vars {
+    my %vars;
+    for (@_) {
+        my ($name, $value) = /^([A-Za-z_]\w*)=(.*)$/ or next;
+        if ($value =~ /^\$'(.*)'$/) {
+            my %plain = (n => "\n", t => "\t");
+            ($value = $1) =~ s/\\(.)/defined $plain{$1} ? $plain{$1} : $1/ge;
+        }
+        $vars{$name} = $value;
+    }
+    return %vars;
+}
+my %now = vars(`systemctl --user show-environment`);
 # another session's Hyprland is already there, and has stopped what this one left
-exit 0 if grep { /^HYPRLAND_INSTANCE_SIGNATURE=(.*)$/ && $1 ne $own } @now;
-system qw(systemctl --user --no-block stop hyprland-session.target graphical-session.target dms.service roninos-snap.service roninos-power-key.service);
+exit 0 if ($now{HYPRLAND_INSTANCE_SIGNATURE} // $own) ne $own;
+stop_session('--no-block');
 
 my %before;
-if (open my $file, '<', "$run/roninos-environment") { $before{$_} = 1 for names(<$file>) }
-# not noted: only Hyprland's own
-my @gone = grep { %before ? !$before{$_} : /^HYPRLAND_/ } names(@now);
-# the keyring's and the bus's belong to services that go on
-@gone = grep { !/^(SSH_|GPG_|GNOME_KEYRING_|DBUS_)/ } @gone;
+if (open my $file, '<', "$run/roninos-environment") { %before = vars(<$file>) }
+# A desktop that started later has put its own: then only what still has this session's value is this session's.
+my $later = grep { defined $now{$_} && defined $ENV{$_} && $now{$_} ne $ENV{$_} } qw(XDG_CURRENT_DESKTOP WAYLAND_DISPLAY);
+my (@gone, @back);
+for (sort keys %now) {
+    # the keyring's and the bus's belong to services that go on
+    next if /^(?:SSH_|GPG_|GNOME_KEYRING_|DBUS_)/;
+    next if $later && !/^HYPRLAND_/ && $now{$_} ne ($ENV{$_} // '');
+    # not noted: only Hyprland's own
+    if (!%before) { push @gone, $_ if /^HYPRLAND_/ }
+    elsif (!defined $before{$_}) { push @gone, $_ }
+    elsif ($before{$_} ne $now{$_}) { push @back, "$_=$before{$_}" }
+}
 system qw(systemctl --user unset-environment), @gone if @gone;
+system qw(systemctl --user set-environment), @back if @back;

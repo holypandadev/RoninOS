@@ -6,6 +6,19 @@ Files: *
 Copyright: 2026 holypanda.dev
 License: GPL-3+
 
+Files: files/gnome/*/extension.js
+Copyright: 2023 Florian Müllner <fmuellner@gnome.org>
+           2026 holypanda.dev
+License: GPL-2+
+Comment: Light Style, of gnome-shell-extensions, with the theme of GTK 3 apps.
+
+Files: files/gnome/*/stylesheet-light.css
+Copyright: 2009, 2015 Red Hat, Inc.
+           2009 Intel Corporation
+           2026 holypanda.dev
+License: LGPL-2.1
+Comment: Rules of GNOME Shell's own light style, with other colours.
+
 License: GPL-3+
  This program is free software: you can redistribute it and/or modify it
  under the terms of the GNU General Public License as published by the Free
@@ -14,3 +27,20 @@ License: GPL-3+
  .
  On Debian systems, the full text of the GNU General Public License version 3
  is in /usr/share/common-licenses/GPL-3.
+
+License: GPL-2+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation, either version 2 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 2
+ is in /usr/share/common-licenses/GPL-2.
+
+License: LGPL-2.1
+ This program is free software; you can redistribute it and/or modify it
+ under the terms and conditions of the GNU Lesser General Public License,
+ version 2.1, as published by the Free Software Foundation.
+ .
+ On Debian systems, the full text of the GNU Lesser General Public License
+ version 2.1 is in /usr/share/common-licenses/LGPL-2.1.
