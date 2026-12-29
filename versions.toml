@@ -188,6 +188,18 @@ rev = 1
 # (tools/publish-sources.sh): LGPL-3
 source = "dsc"
 
+[deb.xdg-desktop-portal-hyprland]
+# trixie-backports' own version with upstream's fix: numbered above it, and followed there
+suite = "trixie-backports"
+dsc = "https://deb.debian.org/debian/pool/main/x/xdg-desktop-portal-hyprland/xdg-desktop-portal-hyprland_1.4.1-1~bpo13+1.dsc"
+sha256 = "5d167d8198434fae0837fd3601ffc3be07f6271b016cecb4a1c2fe2dc2f96702"
+# sha256 of packages/xdg-desktop-portal-hyprland/patches/*.patch (name order); a change to them needs rev raised
+patches = "4d64f4606d433fc7bb89d3ab263ec329ac8835d97551314b3fcd3ce0d862d729"
+rev = 1
+# its Debian source package (the .dsc and the files it lists), published next to the packages
+# (tools/publish-sources.sh): BSD-3-Clause
+source = "dsc"
+
 [deb.libinput]
 dsc = "https://deb.debian.org/debian/pool/main/libi/libinput/libinput_1.33.1-1.dsc"
 sha256 = "03761a5ceb264b82a37aaf2801522defce99d7afe36d8cdc17b56302354d9816"

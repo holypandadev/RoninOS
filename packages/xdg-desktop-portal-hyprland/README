@@ -1,0 +1,5 @@
+Debian's own xdg-desktop-portal-hyprland source package from trixie-backports, rebuilt by tools/build-package.sh
+with one fix (patches/). The exact .dsc and its sha256 are pinned in versions.toml under
+[deb.xdg-desktop-portal-hyprland]. The screen sharing service could crash as the session ended.
+1.5.0 has this fix, but shares workspaces too and lets go of those late: the same crash. When trixie-backports
+moves to it the patch does not apply, the daily check says so, and this version stays until that one has its own.

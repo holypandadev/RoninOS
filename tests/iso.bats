@@ -92,7 +92,7 @@ teardown() { rm -rf "${W:-}"; }
            usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf \
            usr/bin/wine usr/bin/winetricks usr/lib/udev/rules.d/71-8bitdo-gdu.rules usr/lib/udev/rules.d/71-sony-gdu.rules \
            etc/ssl/certs/ca-certificates.crt usr/libexec/xdg-desktop-portal usr/libexec/xdg-desktop-portal-gtk \
-           usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/roninos-dialog usr/bin/zed; do
+           usr/bin/grim usr/bin/slurp usr/bin/xdg-open usr/bin/zenity usr/bin/hyprland-dialog usr/bin/roninos-dialog usr/bin/zed; do
     grep -qx "squashfs-root/$f" "$W/list" || { echo "missing $f"; return 1; }
   done
 }
@@ -352,6 +352,11 @@ undecided() { # <dpkg status>
 @test "the icons are drawn by the Qt SVG that does not paint a clipPath (26 Dec: black squares)" {
   xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/qlist" >/dev/null 2>&1
   grep -qE "^libqt6svg6(:amd64)?[[:space:]].*\+roninos13\+" "$W/qlist" || { grep qt6svg "$W/qlist"; false; }
+}
+
+@test "the screen sharing service is the one that does not crash as the session ends (28 Dec)" {
+  xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages "$W/slist" >/dev/null 2>&1
+  grep -qE "^xdg-desktop-portal-hyprland[[:space:]].*\+roninos13\+" "$W/slist" || { grep portal-hyprland "$W/slist"; false; }
 }
 
 @test "the splash is the one that lets the console set a new graphics card's mode, in the initrd and in the system (owner 23 Dec: no signal)" {

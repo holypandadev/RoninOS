@@ -532,6 +532,10 @@ cache_pkg() {
   dpkg --compare-versions "$v" gt 2.0
   dpkg --compare-versions "$v" gt 2.0+deb13u1
   dpkg --compare-versions "$v" lt 2.1
+  # the same for one that only trixie-backports has (28 Dec: the screen sharing service)
+  rm "$OUT"/deb-dummy_2.0+roninos13+1_all.deb; sed -i 's/^suite = "trixie"$/suite = "trixie-backports"/' "$OUT/versions.toml"
+  VERSIONS_FILE="$OUT/versions.toml" tools/build-package.sh tests/fixtures/deb-patched --out "$OUT"
+  [ -f "$OUT"/deb-dummy_2.0+roninos13+1_all.deb ]
   # without a patch there is no reason to rebuild what trixie has
   VERSIONS_FILE="$OUT/versions.toml" run tools/build-package.sh tests/fixtures/deb-dummy --out "$OUT"
   [ "$status" -ne 0 ]
@@ -763,7 +767,7 @@ PY
   # no zenity (winetricks), no hyprland-guiutils (Hyprland's warning at start).
   deps=$(sed -n '/^Package: roninos-desktop/,/^Description/p' packages/roninos-desktop/debian/control)
   for p in ca-certificates xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils zenity hyprland-guiutils \
-           gnome-keyring upower wl-clipboard brightnessctl zed; do
+           gnome-keyring upower wl-clipboard brightnessctl zed grim slurp; do   # 2026-12-29: Hyprland's portal takes screenshots with grim
     grep -qw -- "$p" <<<"$deps" || { echo "missing $p"; return 1; }
   done
 }
