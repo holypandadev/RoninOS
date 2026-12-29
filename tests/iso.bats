@@ -29,6 +29,9 @@ live_take() {
   # shellcheck disable=SC2068 # the patterns are for the live system's folder
   (cd "$LIVE" && for p in $@; do if [ -e "$p" ] || [ -L "$p" ]; then cp -a --parents "$p" "$to/"; fi; done)
 }
+no_keyring() {   # <system>: no passwords' keyring anywhere in it, /etc/skel and our own files included
+  local x; x=$(find "$1" -name '*.keyring' -o -path '*/.local/share/keyrings') && [ -z "$x" ] || { echo "$x"; return 1; }
+}
 setup() {
   [ -n "${ISO:-}" ] || skip "set ISO to a built RoninOS ISO"
   W=$(mktemp -d)
@@ -184,7 +187,9 @@ undecided() { # <dpkg status>
   cp "$LIST" "$W/list"
   ! grep -vE '^squashfs-root/home/ronin(/|$)' "$W/list" | grep -qE '^squashfs-root/home/.|/\.gnupg/' || false   # no home directories but the live user's, no keyrings
   # that one is as a new account's
-  [ "$(cd "$LIVE/home/ronin" && find . -type f | sort | xargs)" = "./.bash_logout ./.bashrc ./.kde/share/config/kdesurc ./.profile ./.su-to-rootrc" ]
+  has=$(cd "$LIVE/home/ronin" && find . -type f | sort | xargs)
+  [ "$has" = "./.bash_logout ./.bashrc ./.face ./.kde/share/config/kdesurc ./.local/share/keyrings/Default_keyring.keyring ./.local/share/keyrings/default ./.profile ./.su-to-rootrc" ] || { echo "$has"; false; }
+  cmp "$LIVE/home/ronin/.face" "$LIVE/usr/share/roninos/logos/roninos-face.png"   # RoninOS's logo, nobody's picture
   live_take "$W/root" etc usr/share/roninos
   # an armored key starts a line (file-type databases such as ImageMagick's mime.xml quote the marker)
   ! grep -rqaE -- '^-{5}BEGIN PGP PRIVATE KEY BLOCK-{5}\s*$' "$W/root" || false
@@ -249,6 +254,21 @@ undecided() { # <dpkg status>
   [ ! -e "$BASE/home/ronin" ]
   [ ! -e "$BASE/etc/sudoers.d/live" ]
   [ ! -e "$BASE/var/lib/live" ]
+}
+
+@test "the live user has an open keyring, so no app asks for a password to make one; the installed system has none (27 Dec)" {
+  k=$LIVE/home/ronin/.local/share/keyrings
+  [ "$(cat "$k/default")" = Default_keyring ]
+  [ "$(head -n 1 "$k/Default_keyring.keyring")" = '[keyring]' ]
+  # empty: nothing is kept in it
+  [ "$(grep -c '^\[' "$k/Default_keyring.keyring")" -eq 1 ]
+  [ "$(stat -c '%a %u:%g' "$k" "$k/default" "$k/Default_keyring.keyring" | xargs)" = "700 1000:1000 600 1000:1000 600 1000:1000" ]
+  # an account made from one of these would keep its passwords unlocked
+  run no_keyring "$BASE"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # and this check can fail
+  mkdir -p "$BATS_TEST_TMPDIR/b/etc/skel/.local/share/keyrings"
+  ! no_keyring "$BATS_TEST_TMPDIR/b" || false
 }
 
 @test "the desktop's and the login screen's code is compiled in the image: the first start does not wait for it (24 Dec)" {
@@ -467,6 +487,7 @@ undecided() { # <dpkg status>
   find "$W/top/@home" "$W/top/@swap" "$W/top/@snapshots" -mindepth 1 > "$W/filled"
   find "$W/top/@log" -type f -size +0 >> "$W/filled"
   ls "$W/top/@flatpak/repo/config" > "$W/flatpak" || true
+  no_keyring "$W/top" > "$W/keyrings" || true   # every subvolume: $BASE is only @
   btrfs filesystem df "$W/top" > "$W/df"
   umount "$W/top"
   # its end is the file's, and what says where everything is is there twice, so a bad spot can be mended
@@ -475,6 +496,7 @@ undecided() { # <dpkg status>
   [ "$(cat "$W/subvolumes")" = "@ @flatpak @home @log @snapshots @swap " ]
   [ "$(cat "$W/mode")" = 750 ]
   [ ! -s "$W/filled" ]
+  [ ! -s "$W/keyrings" ] || { cat "$W/keyrings"; false; }
   [ -s "$W/flatpak" ]
   for f in open nvidia nvidia-legacy; do
     echo "== $f"
