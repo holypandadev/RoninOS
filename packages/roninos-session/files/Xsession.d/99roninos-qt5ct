@@ -1,0 +1,7 @@
+# RoninOS: qt5ct is here for its own session, and Debian's 99qt5ct turns it on in every X11 session but KDE's: Qt apps
+# in GNOME on Xorg, installed beside, would take RoninOS's colours. It is turned off again there; one chosen before
+# (in ~/.xsessionrc or ~/.profile) stays. Without roninos-session, removed and not purged, this does nothing.
+if [ -x /usr/bin/roninos-session ] && [ "${QT_QPA_PLATFORMTHEME-}" = qt5ct ] && [ "${roninos_qt_theme-}" != qt5ct ]; then
+  unset QT_QPA_PLATFORMTHEME
+fi
+unset roninos_qt_theme

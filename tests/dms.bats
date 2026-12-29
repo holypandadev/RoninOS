@@ -493,6 +493,15 @@ assert [n for n in t if "post_hook" in t[n]] == ["dmskcolorscheme"], t
 PY
 }
 
+@test "open Qt 5 apps are told of new colours: qt5ct's settings file is touched, never made" {
+  c="$BATS_TEST_TMPDIR/my config"; mkdir -p "$c/qt5ct"
+  hook=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["templates"]["dmsqt5ct"]["post_hook"])' "$x/usr/share/quickshell/dms/matugen/configs/qt5ct.toml")
+  XDG_CONFIG_HOME="$c" sh -c "$hook"; [ ! -e "$c/qt5ct/qt5ct.conf" ]
+  echo mine > "$c/qt5ct/qt5ct.conf"; touch -d 2020-01-01 "$c/qt5ct/qt5ct.conf"
+  XDG_CONFIG_HOME="$c" sh -c "$hook"
+  [ "$(stat -c %Y "$c/qt5ct/qt5ct.conf")" -gt 1700000000 ]; [ "$(cat "$c/qt5ct/qt5ct.conf")" = mine ]
+}
+
 @test "a notice keeps its text, colour and buttons until it is gone, and the next one is whole" {
   # its text went first and an icon alone was left for a moment (24 Dec)
   command -v node >/dev/null || { apt-get update -qq && apt-get install -y -qq nodejs >/dev/null; }

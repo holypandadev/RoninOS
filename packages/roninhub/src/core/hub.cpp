@@ -1363,7 +1363,10 @@ bool Hub::open(const QString &id, const QString &kind)
         return false;
     }
     if (kind == QLatin1String("flatpak")) {  // works for installed apps the catalogue doesn't know too
-        started = QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
+        // as the menu and the dock open it: in RoninOS's colours, and in a group of its own
+        const QString runApp = QStringLiteral("/usr/lib/roninos/run-app");
+        started = QFile::exists(runApp) ? QProcess::startDetached(runApp, {QStringLiteral("flatpak"), QStringLiteral("run"), id})
+                                        : QProcess::startDetached(QStringLiteral("flatpak"), {QStringLiteral("run"), id});
     } else if (kind == QLatin1String("appimage")) {
         for (const auto &a : m_appImages)
             if (a.id == id)

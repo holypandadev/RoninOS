@@ -17,4 +17,8 @@ if busctl --user --quiet --timeout=2 call org.freedesktop.systemd1 /org/freedesk
     n=0
     while [ $n -lt 50 ] && ! grep -qF "/$unit" "$cg" 2>/dev/null; do sleep 0.01; n=$((n + 1)); done
 fi
+# An app from Flathub sees none of the session's Qt themes, and Qt 5 is light without one. KDE's is there, and reads the
+# colours the shell writes. A theme that somebody chose stays. Told so, it asks the desktop for the window that opens and
+# saves files: its own, for Qt 5, sees only what the app may.
+[ "${QT_QPA_PLATFORMTHEME-}" != qt6ct ] || case "$*" in *"flatpak run "*) export QT_QPA_PLATFORMTHEME=kde PLASMA_INTEGRATION_USE_PORTAL=1 ;; esac
 exec "$@"

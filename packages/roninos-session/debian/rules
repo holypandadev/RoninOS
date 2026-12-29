@@ -42,6 +42,7 @@ override_dh_auto_install:
 	install -Dm644 files/roninos-look-gnome.service $(D)/usr/lib/systemd/user/roninos-look-gnome.service
 	mkdir -p $(D)/usr/lib/systemd/user/gnome-session-pre.target.wants
 	ln -s ../roninos-look-gnome.service $(D)/usr/lib/systemd/user/gnome-session-pre.target.wants/roninos-look-gnome.service
+	for f in 99a-roninos-qt5ct 99roninos-qt5ct; do install -Dm644 files/Xsession.d/$$f $(D)/etc/X11/Xsession.d/$$f || exit 1; done
 	install -Dm755 files/kde-colors $(D)/usr/libexec/roninos/kde-colors
 	install -Dm644 files/plasma-colors.sh $(D)/etc/xdg/plasma-workspace/env/roninos-colors.sh
 	install -Dm755 files/lock-before-sleep $(D)/usr/libexec/roninos/lock-before-sleep

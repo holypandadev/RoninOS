@@ -34,6 +34,10 @@ roninos-session (0.1.23) trixie; urgency=medium
     dark in both.
   * GTK 3 apps, as Terminal, follow light and dark also in a new account and
     while they are open: they stayed with the colours they started with.
+  * Qt 5 apps go light and dark with the desktop, with its colours: they were
+    always light. So do those from Flathub.
+  * SMPlayer plays: told by the session to use Wayland, it could not show the
+    video in its window and gave an error.
   * The menus of X11 apps open where the mouse is, as tall as the app made
     them: they opened in the middle of the screen, and a tall one was shrunk.
   * A window taller or wider than the free area when it comes back from
@@ -57,7 +61,7 @@ roninos-session (0.1.23) trixie; urgency=medium
     screen always types with the plain keyboard. For everybody else nothing
     starts and no key changes.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 23:44:35 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 08:11:53 -0400
 
 roninos-session (0.1.22) trixie; urgency=medium
 
