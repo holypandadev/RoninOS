@@ -1,0 +1,74 @@
+Memory: ten seconds after a window closes, the shell collects what it left and gives the memory back. Every window asked for
+that but the lock screen, so the shell stayed larger after the PC was locked. After 60 locks in a row it held 3.9 GB, from
+0.7, and still did when left alone for a minute and a half.
+
+And what is given back stays given back. RoninOS's kernel joins small pages into huge ones by itself, which also fills the
+holes left between those in use: with 45 seconds between locks, the shell grew at each one. Its own memory is now
+kept in small pages; the apps it opens are not touched.
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -78,7 +78,29 @@
+ 	return loopDriver == nullptr || loopDriver->isRunning();
+ }
+ 
++// Memory given back leaves holes, and the kernel fills them again as it joins small pages into huge ones.
++// Asked for each mapping: a setting of the whole process would reach the apps it opens.
++void keepSmallPages() {
++#ifdef Q_OS_LINUX
++	auto maps = QFile("/proc/self/maps");
++	if (!maps.open(QFile::ReadOnly)) return;
++
++	for (const auto& line: maps.readAll().split('\n')) {
++		const auto fields = line.simplified().split(' ');
++		// anonymous, private and writable: heap, arenas, stacks. One the kernel refuses is left as it is.
++		if (fields.value(1) != "rw-p" || fields.value(4) != "0") continue;
++		if (fields.size() > 5 && !fields.at(5).startsWith('[')) continue;
++
++		const auto range = fields.at(0).split('-');
++		const auto start = range.value(0).toULongLong(nullptr, 16);
++		const auto end = range.value(1).toULongLong(nullptr, 16);
++		madvise(reinterpret_cast<void*>(start), end - start, MADV_NOHUGEPAGE); // NOLINT
++	}
++#endif
++}
++
+ void trimHeap() {
++	keepSmallPages();
+ #ifdef __GLIBC__
+ 	malloc_trim(0);
+ #endif
+@@ -302,8 +324,10 @@
+ 	if (this->engine == nullptr) return;
+ 
+ 	this->engine->collectGarbage();
+-	trimHeap();
+-	QThreadPool::globalInstance()->start(&dropStartupPages);
++	QThreadPool::globalInstance()->start([]() {
++		trimHeap();
++		dropStartupPages();
++	});
+ }
+ 
+ // A closed surface leaves objects only the collector frees, and their pages only trim after that.
+--- a/src/wayland/session_lock.cpp
++++ b/src/wayland/session_lock.cpp
+@@ -16,6 +16,7 @@
+ #include <qtmetamacros.h>
+ #include <qtypes.h>
+ 
++#include "../core/generation.hpp"
+ #include "../core/qmlglobal.hpp"
+ #include "../core/qmlscreen.hpp"
+ #include "../core/reload.hpp"
+@@ -183,7 +184,10 @@
+ 
+ 	auto wasLocked = this->isLocked();
+ 	if (this->manager) this->manager->unlock();
+-	if (wasLocked) emit this->lockStateChanged();
++	if (wasLocked) {
++		EngineGeneration::settleLater(this); // as every other window that closes
++		emit this->lockStateChanged();
++	}
+ }
+ 
+ void WlSessionLock::onScreensChanged() {

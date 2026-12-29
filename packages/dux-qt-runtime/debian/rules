@@ -31,9 +31,15 @@ override_dh_missing:
 	dh_missing --list-missing
 
 # upstream builds no test target (its tests are a separate, off-by-default option). Ours: the polkit
-# agent asks for one request at a time (patches/polkit-one-at-a-time.patch), or the package is not built.
+# agent asks for one request at a time (patches/polkit-one-at-a-time.patch), and a lock screen that goes before
+# the compositor has answered it takes nothing down (patches/lock-unshown.patch), and one that
+# has gone gives its memory back (patches/memory-after-lock.patch), or the package is not built.
 QUEUE = agentimpl flow identity qml session
 QUEUE_PC = Qt6Core Qt6Qml Qt6Quick polkit-agent-1 polkit-gobject-1
+PROTOCOLS = $(shell pkg-config --variable=pkgdatadir wayland-protocols)
+LOCK_XML = staging/ext-session-lock/ext-session-lock-v1.xml stable/xdg-shell/xdg-shell.xml
+LOCK_ENV = HOME=$(CURDIR)/debian/lock-test XDG_RUNTIME_DIR=$(CURDIR)/debian/lock-test LD_LIBRARY_PATH=debian/lock-test \
+  LANG=C.UTF-8 QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QS_DISABLE_CRASH_HANDLER=1
 override_dh_auto_test:
 	mkdir -p debian/queue-test
 	set -e; for h in $(QUEUE:%=services/polkit/%) core/retainable; do \
@@ -42,3 +48,12 @@ override_dh_auto_test:
 	  debian/polkit-queue-test.cpp debian/queue-test/moc_*.cpp $(QUEUE:%=src/services/polkit/%.cpp) src/core/retainable.cpp \
 	  -o debian/queue-test/run $$(pkg-config --libs $(QUEUE_PC))
 	debian/queue-test/run
+	mkdir -p debian/lock-test
+	set -e; for x in $(LOCK_XML); do n=$$(basename $$x .xml); \
+	  wayland-scanner server-header $(PROTOCOLS)/$$x debian/lock-test/$$n-server-protocol.h; \
+	  wayland-scanner private-code $(PROTOCOLS)/$$x debian/lock-test/$$n.c; \
+	  $(CC) -c debian/lock-test/$$n.c -o debian/lock-test/$$n.o; done
+	ln -sf $(CURDIR)/obj-$(DEB_HOST_GNU_TYPE)/src/libdux-qt-runtime.so.0 debian/lock-test/
+	$(CXX) -std=c++20 -O1 -Iinclude -Idebian/lock-test debian/lock-early-test.cpp debian/lock-test/*.o \
+	  debian/lock-test/libdux-qt-runtime.so.0 -o debian/lock-test/run $$(pkg-config --libs wayland-server)
+	set -e; for how in opened again unplugged memory; do env $(LOCK_ENV) debian/lock-test/run $(CURDIR)/debian/lock-early-test.qml $$how; done

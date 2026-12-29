@@ -3,10 +3,14 @@ roninos-branding (0.7.0) trixie; urgency=medium
   * RoninOS starts 0.7 seconds sooner: the boot menu reads a small font.
   * With KDE or GNOME installed beside it, their "About" pages and GNOME's
     login screen show RoninOS's logo. They had Debian's, and KDE its version.
+    The picture of a new account is RoninOS's logo; one that somebody chose, for
+    an account or for the new ones, stays.
+  * The terminal's system information has the logo drawn in letters, and shows
+    it again at the terminal's usual size, where it was left out.
   * The service apps share the screen with no longer crashes as the session
     ends: it comes from RoninOS's repository, with its authors' fix.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 03:05:00 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 10:41:21 -0400
 
 roninos-branding (0.6.18) trixie; urgency=medium
 
