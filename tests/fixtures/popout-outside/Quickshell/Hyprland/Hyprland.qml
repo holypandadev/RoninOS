@@ -3,6 +3,7 @@ import QtQuick
 
 QtObject {
     property var focusedWorkspace: null
+    property var toplevels: ({ values: [] })
     // The grab in force. There is only one: another that comes ends it, and so does a click outside its windows
     property var grab: null
     function take(next) {

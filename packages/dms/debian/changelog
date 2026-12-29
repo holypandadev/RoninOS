@@ -36,14 +36,30 @@ dms (2.2.1+roninos4) trixie; urgency=medium
     the dock kept the keyboard.
   * Settings no longer offers plugins that only work in another desktop, such
     as niri's. One already installed stays there, to be removed.
+  * A window minimized from its menu in the dock, or with a click on its icon
+    while a panel was open, stays minimized. The only one of its desktop came
+    up again by itself.
+  * "Reboot to Windows" asks the open apps first. After Stay, the next restart
+    went to Windows all the same.
+  * On a locked PC the power button opens its menu on the screen that has the
+    lock screen, wherever the mouse is.
+  * The lock screen says that the password is wrong also when it has named an
+    app that stayed open.
   * With a panel of the bar open, one click on another button of the bar opens
     the other: with the Frame look it only closed the first.
   * Going from one panel of the bar to another keeps the keyboard in the new
     one: what was typed could go to the app behind.
   * With a panel of the bar open, a click on the other screen closes it, and
     one click on the dock closes it and opens what was clicked.
+  * The label of an item in the bar, such as the processor's, no longer
+    covers the buttons of an open panel.
+  * A click on a notice, beside its buttons, no longer presses the first one:
+    on "Text Editor is still open" it logged out, and what was not saved was
+    lost. Nor does Enter in the notification centre.
+  * A notice that waits for an answer shows its whole text. It was cut after
+    two lines.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Mon, 28 Dec 2026 14:02:32 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 00:39:27 -0400
 
 dms (2.2.1+roninos3) trixie; urgency=medium
 

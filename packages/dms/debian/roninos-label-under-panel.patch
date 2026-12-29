@@ -1,0 +1,36 @@
+A label of the bar ("CPU · Load 12%") is drawn over every panel, and was held back only while its own
+item's panel was open: with the pointer on that item and another panel open, it covered that panel's
+buttons, Settings among them (28 Dec). Now it waits while any panel is open on that screen.
+Applied on DMS's QML.
+--- a/Modules/DBar/Widgets/PillTooltip.qml
++++ b/Modules/DBar/Widgets/PillTooltip.qml
+@@ -16,7 +16,13 @@
+     property bool suppressOnPress: true
+     property bool suppressed: false
+     readonly property bool pillVisible: pill?.visible ?? false
+-    readonly property bool effectiveBlocked: blocked || !pill?.parentScreen || (pill?.popoutTarget?.shouldBeVisible ?? false)
++    // RoninOS: any panel open on this screen, not only this pill's own: the label is drawn over panels
++    property int panelChanges: 0
++    readonly property var openPanel: {
++        panelChanges;
++        return PopoutManager.getActivePopout(pill?.parentScreen);
++    }
++    readonly property bool effectiveBlocked: blocked || !pill?.parentScreen || (pill?.popoutTarget?.shouldBeVisible ?? false) || (openPanel?.shouldBeVisible ?? false)
+     readonly property bool shown: tip?.shown ?? false
+     readonly property DTooltip tip: loader.item as DTooltip
+ 
+@@ -80,6 +86,14 @@
+         syncAutoHover()
+ 
+     Connections {
++        target: PopoutManager
++
++        function onPopoutChanged() {
++            root.panelChanges++;
++        }
++    }
++
++    Connections {
+         target: root.autoHover ? root.pill : null
+ 
+         function onPressedAt() {

@@ -3,8 +3,10 @@ dux-qt-runtime (0.4.88+roninos1) trixie; urgency=medium
   * Two apps that ask for the administrator's password at once are asked for
     one after the other, and both are answered. The first one was left waiting
     out of sight, where a finger could still approve it.
+  * An administrator's request that was waiting when the shell loaded again,
+    as after an update, is shown. It kept the next ones waiting unseen.
 
- -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Sat, 26 Dec 2026 11:50:42 -0400
+ -- holypanda.dev <239265931+holypandadev@users.noreply.github.com>  Tue, 29 Dec 2026 08:11:53 -0400
 
 dux-qt-runtime (0.4.88) trixie; urgency=medium
 

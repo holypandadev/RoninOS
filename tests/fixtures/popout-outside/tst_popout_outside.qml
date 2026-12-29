@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import qs.Common
 import qs.Services
 import qs.Widgets
@@ -66,6 +67,9 @@ TestCase {
             KeyboardFocus.unregisterDock?.(dock);
         dock = null;
         wait(60);
+        Hyprland.focusedWorkspace = null;
+        Hyprland.toplevels = { values: [] };
+        ToplevelManager.activeToplevel = null;
     }
 
     function putDock(props) {
@@ -234,5 +238,64 @@ TestCase {
         verify(Array.from(Hyprland.grab.windows).indexOf("dock window") !== -1);
         // a click on the dock goes on closing the sheets that are not panels
         compare(Array.from(KeyboardFocus.grabPeerWindows).length, 0);
+    }
+
+    // ---- the window that had the keyboard before, and the only one of its desktop
+
+    Component {
+        id: windowOf
+        Toplevel {}
+    }
+
+    function onlyWindow() {
+        const window = createTemporaryObject(windowOf, test);
+        Hyprland.focusedWorkspace = { id: 1 };
+        Hyprland.toplevels = { values: [{ wayland: window, workspace: { id: 1 } }] };
+        ToplevelManager.activeToplevel = window;
+        return window;
+    }
+    // what Hyprland and RoninOS's windows.lua do: it goes to a hidden desktop, and no window is the active one
+    function minimize(window) {
+        Hyprland.toplevels = { values: [{ wayland: window, workspace: { id: -98, name: "special:minimized" } }] };
+        ToplevelManager.activeToplevel = null;
+    }
+    // as the menus of the dock and of the bar do
+    function closeMenu(menu) {
+        menu.wanted = false;
+        menu.releaseBeforeUnmap();
+    }
+
+    function test_minimized_from_a_menu_it_stays_minimized() {
+        const window = onlyWindow();
+        const menu = createTemporaryObject(grabOf, test, { keyboardWindow: "menu", wanted: true });
+        wait(60);
+        verify(menu.active);
+        minimize(window);
+        closeMenu(menu);
+        wait(200);
+        compare(window.asked, []);
+    }
+
+    function test_minimized_from_the_dock_with_a_panel_open_it_stays_minimized() {
+        a.close();
+        wait(60);
+        const window = onlyWindow();
+        PopoutManager.requestPopout(a, undefined, "a");
+        wait(60);
+        const icons = strip("");
+        icons.doneChanged.connect(() => minimize(window)); // its icon: the active window is minimized
+        mouseClick(icons, 20, 20);
+        tryVerify(() => !a.shouldBeVisible, 500);
+        wait(200);
+        compare(window.asked, []);
+    }
+
+    function test_a_menu_that_closes_gives_the_keyboard_back() {
+        const window = onlyWindow();
+        const menu = createTemporaryObject(grabOf, test, { keyboardWindow: "menu", wanted: true });
+        wait(60);
+        ToplevelManager.activeToplevel = null;
+        closeMenu(menu);
+        tryCompare(window, "asked", ["to the front"]);
     }
 }

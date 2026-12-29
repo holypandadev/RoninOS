@@ -148,6 +148,8 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-gtk-light.patch
 	# Title bars get the mode once it is saved: a wallpaper's mode came after its colours.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-mode-saved.patch
+	# The keyboard chosen in Settings is the one that types: it kept the variant of the one chosen when installing.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-keyboard-variant.patch
 	# The System Monitor's list waits while a row is pressed: it sorted itself and the click was lost.
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-monitor-clicks.patch
 	# A dock icon comes down when the pointer leaves it with a button held: the one just dragged stayed up.
@@ -164,6 +166,14 @@ override_dh_auto_install:
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-handover.patch
 	# A click on the other screen closes the panel, and one on the dock also reaches the icon (on top of the two above).
 	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-popout-outside.patch
+	# A label of the bar never covers an open panel.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-label-under-panel.patch
+	# A click beside a notice's buttons does not answer for the person, and a notice that waits for one shows its whole text.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-notice-click.patch
+	# An urgent notice is not dropped when its window takes long to be drawn: on a slow start a question was never seen.
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-notice-late.patch
+	# A window minimized from a menu of the dock or of the bar stays minimized (on top of the ones above).
+	patch --no-backup-if-mismatch -p1 -d $(Q) < debian/roninos-minimized-stays.patch
 	# The KDE colour scheme it writes is copied to where KDE apps read their colours (roninos-session's kde-colors).
 	sed -i "/DankMatugen\.colors'$$/a post_hook = 'sh -c \"[ ! -x /usr/libexec/roninos/kde-colors ] || /usr/libexec/roninos/kde-colors\"'" $(Q)/matugen/configs/kcolorscheme.toml
 	grep -A1 "DankMatugen\.colors'$$" $(Q)/matugen/configs/kcolorscheme.toml | grep -q '^post_hook = .*kde-colors'

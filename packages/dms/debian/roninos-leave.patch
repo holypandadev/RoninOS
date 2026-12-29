@@ -122,6 +122,25 @@
          if (SettingsData.customPowerActionPowerOff.length === 0) {
              Quickshell.execDetached(powerManagerCommand("poweroff"));
          } else {
+--- a/Services/BootEntryService.qml
++++ b/Services/BootEntryService.qml
+@@ -84,7 +84,15 @@
+             ToastService.showError(I18n.tr("Boot entry changed. Remove it and add it again.", "error toast, the firmware renumbered a saved EFI boot entry"), wanted.label);
+             return;
+         }
+-        setProcess.command = ["pkexec", "efibootmgr", "--bootnext", wanted.id];
++        _roninosBootNext(wanted.id);
++    }
++
++    // RoninOS: the open apps are asked first (SessionService). Set before, whoever stayed to save something had the
++    // firmware start the other system at the next restart, whenever that was.
++    function _roninosBootNext(id) {
++        if (!SessionService.roninosLeave("reboot", () => root._roninosBootNext(id)))
++            return;
++        setProcess.command = ["pkexec", "efibootmgr", "--bootnext", id];
+         setProcess.running = true;
+     }
+ 
 --- a/Services/NotificationService.qml
 +++ b/Services/NotificationService.qml
 @@ -533,7 +533,8 @@
@@ -155,7 +174,7 @@
  
          lockerReadyArmed = true;
      }
-@@ -222,6 +225,20 @@
+@@ -222,6 +225,22 @@
          }
      }
  
@@ -167,8 +186,10 @@
 +                root.passwordEdited("");
 +        }
 +        function onRoninosLockPowerMenu() {
++            // where it is drawn: on the screen in use, or on the first of those chosen for it (Main screen)
++            const names = SettingsData.getFilteredScreens("lockScreen").map(screen => screen.name);
 +            const focused = CompositorService.getFocusedScreenName();
-+            if (!focused || focused === root.screenName)
++            if (!names.length || root.screenName === (names.includes(focused) ? focused : names[0]))
 +                root.showPowerMenu();
 +        }
 +    }
@@ -178,12 +199,24 @@
          expressive: true
 --- a/Modules/Lock/Widgets/LockAuthWidget.qml
 +++ b/Modules/Lock/Widgets/LockAuthWidget.qml
-@@ -94,6 +94,8 @@
+@@ -94,14 +94,19 @@
              return I18n.tr("Insert your security key...");
          if (pam.u2fState === "waiting" && (!pam.u2fPending || promptInFeedback))
              return I18n.tr("Touch your security key...");
-+        if (SessionService.roninosStillOpen !== "")
-+            return "Still open: " + SessionService.roninosStillOpen + ". Unlock to save, or choose it again to lose what isn't saved.";
++        // RoninOS: under what the password got: that goes in a moment, or this is said with it (an account that is locked)
++        const stillOpen = SessionService.roninosStillOpen === "" ? "" :
++            "Still open: " + SessionService.roninosStillOpen + ". Unlock to save, or choose it again to lose what isn't saved.";
          if (pam.lockMessage && pam.lockMessage.length > 0)
-             return pam.lockMessage;
+-            return pam.lockMessage;
++            return pam.lockMessage + (stillOpen === "" ? "" : "\n" + stillOpen);
          if (pamState === "error")
+             return I18n.tr("Authentication error - try again");
+         if (pamState === "max")
+             return I18n.tr("Too many attempts - locked out");
+         if (pamState === "fail")
+             return I18n.tr("Incorrect password - try again");
++        if (stillOpen !== "")
++            return stillOpen;
+         if (pam.fprint.status === "disabled")
+             return "";
+         if (pam.fprintState === "error")

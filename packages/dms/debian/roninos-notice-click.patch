@@ -1,0 +1,87 @@
+--- a/Modules/Notifications/Center/NotificationKeyboardController.qml
++++ b/Modules/Notifications/Center/NotificationKeyboardController.qml
+@@ -209,7 +209,9 @@
+         const notification = currentItem.type === "notification" ? group.notifications[currentItem.notificationIndex] : group.latestNotification;
+         const actions = notification?.actions || [];
+         const index = actions.findIndex(action => action.identifier === "default");
+-        executeAction(index < 0 ? 0 : index);
++        // RoninOS: Enter as a click; the buttons have their numbers
++        if (index >= 0)
++            executeAction(index);
+     }
+ 
+     function toggleTextExpanded() {
+--- a/Modules/Notifications/NotificationActions.qml
++++ b/Modules/Notifications/NotificationActions.qml
+@@ -88,8 +88,9 @@
+     }
+ 
+     function defaultAction(notification) {
++        // RoninOS: only the one meant for a click on the notice; with none, its buttons are the only answer
+         const actions = notification?.actions || [];
+-        return actions.find(action => action.identifier === "default") || actions[0] || null;
++        return actions.find(action => action.identifier === "default") || null;
+     }
+ 
+     function trigger(action) {
+--- a/Modules/Notifications/NotificationCard.qml
++++ b/Modules/Notifications/NotificationCard.qml
+@@ -16,6 +16,7 @@
+     property bool interactive: true
+     property bool headerOnly: false
+     property bool descriptionExpanded: false
++    property int collapsedLines: NotificationMetrics.collapsedLines   // RoninOS: more in a popup that waits for an answer, so that it can be read whole
+     property bool privacyMode: false
+     property bool showActions: true
+     property bool showDismiss: true
+@@ -351,7 +352,7 @@
+                     font.weight: Theme.fontWeightMedium
+                     color: Theme.onSurface
+                     elide: root.descriptionExpanded ? Text.ElideNone : Text.ElideRight
+-                    maximumLineCount: root.descriptionExpanded ? -1 : 1
++                    maximumLineCount: root.descriptionExpanded ? -1 : root.collapsedLines > NotificationMetrics.collapsedLines ? 2 : 1
+                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                 }
+ 
+@@ -365,7 +366,7 @@
+                     font.pixelSize: NotificationMetrics.bodySize
+                     color: Theme.onSurfaceVariant
+                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+-                    maximumLineCount: root.descriptionExpanded ? -1 : NotificationMetrics.collapsedLines
++                    maximumLineCount: root.descriptionExpanded ? -1 : root.collapsedLines
+                     elide: root.descriptionExpanded ? Text.ElideNone : Text.ElideRight
+                     linkColor: Theme.primary
+                     onLinkActivated: link => {
+--- a/Modules/Notifications/Popup/NotificationPopup.qml
++++ b/Modules/Notifications/Popup/NotificationPopup.qml
+@@ -731,6 +731,7 @@
+                         height: win.inlineHeightAnimating ? Math.min(targetHeight, cardSurface.height - win.timeoutRailClearance) : targetHeight
+                         notificationData: win.exitSnapshot ?? win.notificationData
+                         descriptionExpanded: win.descriptionExpanded
++                        collapsedLines: win.notificationData?.urgency === NotificationUrgency.Critical ? 8 : NotificationMetrics.collapsedLines
+                         privacyMode: SettingsData.notificationPopupPrivacyMode
+                         bodyInvokesAction: win.bodyClickInvokesAction
+                         persistImage: true
+@@ -764,9 +765,9 @@
+                                 win.descriptionExpanded = !win.descriptionExpanded;
+                                 return;
+                             }
++                            // RoninOS: a click beside the buttons answered with the first one ("Log out anyway")
+                             if (win.notificationData.actions?.length > 0) {
+-                                win.notificationData.actions[0].invoke();
+-                                NotificationService.dismissNotification(win.notificationData);
++                                win.invokeDefaultAction();
+                                 return;
+                             }
+                             win.dismissPopupReliably();
+--- a/Services/NotificationService.qml
++++ b/Services/NotificationService.qml
+@@ -1102,7 +1102,7 @@
+     function invokeLastNotification() {
+         const w = notifications[notifications.length - 1];
+         const actions = w?.actions || [];
+-        const action = actions.find(a => a.identifier === "default") || actions[0];
++        const action = actions.find(a => a.identifier === "default");
+         if (!action?.invoke)
+             return false;
+         action.invoke();
