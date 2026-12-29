@@ -407,3 +407,19 @@ b'bad \xef\xbf\xbd title'
 local fileManager = "nautilus"
 local menu        = "dms ipc call launcher open"' ]
 }
+
+# roninos-power-key keeps systemd from the button while the session lasts, and a crash does not end it: with nothing
+# here for it, the button did nothing until the person's own configuration was back (29 Dec)
+@test "after a crash the PC's power button does what it does in RoninOS's own configuration" {
+  dpkg-deb --fsys-tarfile "$(ls "$DEBS"/hyprland_*_amd64.deb)" | tar -xO ./usr/share/hypr/hyprland.lua > "$BATS_TEST_TMPDIR/h.lua"
+  ours=$(grep '^hl.bind("XF86PowerOff"' packages/roninos-session/files/home/.config/hypr/hyprland.lua)
+  [ -n "$ours" ]
+  grep -qxF -- "$ours" "$BATS_TEST_TMPDIR/h.lua"
+}
+
+# With the keyring closed (signing in without a password), an app that waits for it answers nothing: the notice that it
+# does not respond opened over the password's window and took the keyboard (29 Dec)
+@test "Hyprland knows the keyring's password window, which no notice may cover" {
+  dpkg-deb --fsys-tarfile "$(ls "$DEBS"/hyprland_*_amd64.deb)" | tar -xO ./usr/bin/Hyprland > "$BATS_TEST_TMPDIR/hl"
+  grep -qa gcr-prompter "$BATS_TEST_TMPDIR/hl"
+}

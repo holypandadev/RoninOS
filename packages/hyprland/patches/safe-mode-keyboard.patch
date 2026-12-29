@@ -3,6 +3,8 @@ Description: a usable configuration after a crash
  always the US one: a password with letters of another keyboard was refused at
  the lock screen, and nobody could unlock the session.
  Its shortcuts called three programs RoninOS does not have (terminal, files, menu).
+ It did nothing with the PC's power button, which RoninOS's session keeps from systemd
+ (roninos-power-key.service, still running after a crash): the button was dead.
 Author: holypanda.dev <239265931+holypandadev@users.noreply.github.com>
 Forwarded: no
 
@@ -47,3 +49,13 @@ Forwarded: no
  hl.gesture({
      fingers = 3,
      direction = "horizontal",
+@@ -315,6 +319,9 @@
+ hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
+ 
++-- The PC's power button, as in RoninOS's own configuration (roninos-session)
++hl.bind("XF86PowerOff", hl.dsp.exec_cmd("timeout 3 dms ipc call powermenu open || { /usr/libexec/roninos/leave poweroff && systemctl poweroff; }"), { locked = true })
++
+ 
+ --------------------------------
+ ---- WINDOWS AND WORKSPACES ----
