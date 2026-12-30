@@ -97,15 +97,20 @@ fetch_checked() {
   got=$(sha256sum < "$work/$1" | cut -c1-64)
   [ "$got" = "$3" ] || die "$1 ($2): sha256 $got, but $3 is pinned for it"
 }
+# The name GitHub keeps for a release asset: it turns ~ into a dot (as in tools/publish-apt.sh). Files
+# are looked for and published under it; the .dsc still names them as Debian does.
+kept() { printf '%s' "${1//\~/.}"; }
 put() { # <file>, downloaded and checked
+  local n; n=$(kept "$1")
+  [ "$n" = "$1" ] || mv "$work/$1" "$work/$n"
   case $target in
-    local:*) cp "$work/$1" "$site/$1" ;;
-    github) gh release upload sources -R "$gh_repo" "$work/$1" || die "cannot upload $1" ;;
+    local:*) cp "$work/$n" "$site/$n" ;;
+    github) gh release upload sources -R "$gh_repo" "$work/$n" || die "cannot upload $n" ;;
   esac
-  rm -f "$work/$1"
-  echo "published $1"
+  rm -f "$work/$n"
+  echo "published $n"
 }
-published() { grep -qxF "$1" <<<"$have"; }
+published() { grep -qxF "$(kept "$1")" <<<"$have"; }
 
 while IFS=$'\t' read -r entry kind file url sum; do
   published "$file" && continue
@@ -122,7 +127,7 @@ for line in text.splitlines():
         field = line.split(":", 1)[0]
     elif field == "Checksums-Sha256" and line.strip():
         f = line.split()
-        if len(f) != 3 or not re.fullmatch(r"[0-9a-f]{64}", f[0]) or not re.fullmatch(r"[A-Za-z0-9._+-]+", f[2]):
+        if len(f) != 3 or not re.fullmatch(r"[0-9a-f]{64}", f[0]) or not re.fullmatch(r"[A-Za-z0-9._+~-]+", f[2]):
             sys.exit(f"cannot read the line {line.strip()!r}")
         print(f[2], f[0], sep="\t")
 PY

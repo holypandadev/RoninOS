@@ -262,6 +262,36 @@ publish_fixture() { VERSIONS_FILE="$d/versions.toml" KERNEL_FILE="$d/kernel.toml
   grep -qx "$B" "$d/site/linux-7.3.9.tar.xz"
 }
 
+@test "publish-sources.sh publishes a Debian source with ~ in its names under the names GitHub keeps, once" {
+  # xdg-desktop-portal-hyprland 1.4.1-1~bpo13+1: refused by its name, no source came after it (issue 95)
+  sources_fixture
+  printf 'Format: 3.0 (quilt)\nSource: q\nChecksums-Sha256:\n %s 40 q_1.0.orig.tar.gz\n %s 40 q_1.0-1~bpo13+1.debian.tar.xz\n' \
+    "$(sum "$P/q_1.0.orig.tar.gz")" "$(sum "$P/q_1.0-1~bpo13+1.debian.tar.xz")" > "$d/web/q_1.0-1~bpo13+1.dsc"
+  sed -i "s|q_1.0-1.dsc|q_1.0-1~bpo13+1.dsc|; s|^sha256 = \"$(sha256sum < "$d/web/q_1.0-1.dsc" | cut -c1-64)\"|sha256 = \"$(sha256sum < "$d/web/q_1.0-1~bpo13+1.dsc" | cut -c1-64)\"|" "$d/versions.toml"
+  # GitHub, as it answers: a ~ in a file's name comes back as a dot, and a name it has is refused
+  mkdir -p "$d/bin" "$d/github"
+  cat > "$d/bin/gh" <<EOF
+#!/bin/bash
+case "\$1 \$2" in
+  "release view") [[ " \$* " != *" --json "* ]] || ls "$d/github" ;;
+  "release upload") n=\$(basename "\$6"); n=\${n//\~/.}; [ ! -e "$d/github/\$n" ] || { echo "\$n is there already" >&2; exit 1; }; cp "\$6" "$d/github/\$n" ;;
+  *) echo "gh \$*" >&2; exit 1 ;;
+esac
+EOF
+  chmod +x "$d/bin/gh"
+  on_github() { PATH="$d/bin:$PATH" VERSIONS_FILE="$d/versions.toml" KERNEL_FILE="$d/kernel.toml" SOURCES_PUBLISH=github SOURCES_FETCH="$d/fetch" tools/publish-sources.sh; }
+  run on_github
+  echo "$output"; [ "$status" -eq 0 ]
+  cmp "$d/web/q_1.0-1~bpo13+1.dsc" "$d/github/q_1.0-1.bpo13+1.dsc"
+  grep -qx "$P/q_1.0-1~bpo13+1.debian.tar.xz" "$d/github/q_1.0-1.bpo13+1.debian.tar.xz"
+  grep -qx "$P/q_1.0.orig.tar.gz" "$d/github/q_1.0.orig.tar.gz"
+  n=$(wc -l < "$d/fetched")
+  run on_github
+  echo "$output"; [ "$status" -eq 0 ]
+  [[ $output != *published* ]]
+  [ "$(wc -l < "$d/fetched")" = "$n" ]
+}
+
 @test "publish-sources.sh publishes no source that is not its pinned sha256 (audit 18 Dec)" {
   # a source with another sha256 than its pin
   sources_fixture
