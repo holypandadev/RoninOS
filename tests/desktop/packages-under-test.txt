@@ -1,6 +1,8 @@
 danksearch
 dgop
 dms
+gnome-keyring
+gnome-keyring-pkcs11
 hyprland
 hyprland-backgrounds
 hyprland-plugin-borders-plus-plus
@@ -8,6 +10,7 @@ hyprland-plugin-csgo-vulkan-fix
 hyprland-plugin-hyprbars
 hyprland-plugin-hyprfocus
 libdux-qt-runtime0
+libpam-gnome-keyring
 libqt6svg6
 qt6-svg-plugins
 roninhub
@@ -15,3 +18,5 @@ roninos-branding
 roninos-desktop
 roninos-session
 roninos-snap
+roninos-snapshots
+xdg-desktop-portal-hyprland

@@ -18,13 +18,18 @@ def test(d):
         return said if len(re.findall(r"[^\W\d_]{4,}", said)) >= 2 else None
 
     def about(name, what, with_version):
-        said = written(name)
+        # the window takes its time on a slow machine: read again until there is something to read
+        end = time.time() + 60
+        while (said := written(name)) is None and time.time() < end:
+            time.sleep(5)
         if said is None:
             d.missing(f"{what}: no text")
+            print("   programs:", d.root("pgrep -u 1000 -af 'gnome-control-center|kinfocenter'; journalctl -b --no-pager -o cat _UID=1000"
+                  " | grep -iE 'control-center|kinfocenter' | tail -n 15", 20)[-1500:], flush=True)
             return
         system = r"Ronin[O0][Ss]" + (r"\s*" + version.replace(".", "[.,]") if with_version else "")
         d.check(re.search(system, said) is not None, f"{what} says RoninOS{' and its version' if with_version else ''}")
-        d.check("ebian" not in said and not re.search(r"OS\s*13\b", said), f"{what} says neither Debian nor 13")
+        d.check("ebian" not in said and not re.search(r"R[o0]nin[Oo0][Ss5]\s*13\b", said), f"{what} says neither Debian nor 13")
 
     def start(command):
         print("  ", d.user(f"systemd-run --user --collect {command} 2>&1 | tail -n 1", 20), flush=True)

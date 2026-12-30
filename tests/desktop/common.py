@@ -218,6 +218,7 @@ class Desktop:
     # --- packages
     def show_packages(self):
         """Every package under test as this system has it: version, sha256, and whether its files are that package's."""
+        self.mount_guest()      # a test may end at a login screen, just after a restart
         lines = [line.split() for line in self.text("sh /mnt/guest/packages.sh", 120).splitlines() if line.startswith("PACKAGE ")]
         for line in lines:
             print(*line, flush=True)
@@ -439,8 +440,9 @@ class Desktop:
         before = self.look("by-hand-before")
         said = self.root("bash /mnt/guest/session.sh look-by-hand", 40)
         print("   by hand:", said, flush=True)
-        self.check(said.count("rc=0") == 2, "by hand, to GNOME's look and back, it ends well")
-        self.same_look("by hand, there and back", before, self.look("by-hand-after"))
+        # a program that did not run changes nothing: the same look would then say nothing
+        if self.check(said.count("rc=0") == 2, "by hand, to GNOME's look and back, it ends well"):
+            self.same_look("by hand, there and back", before, self.look("by-hand-after"))
 
     def gdm_writes_nothing(self):
         self.login_screen("gdm3")

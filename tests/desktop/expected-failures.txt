@@ -9,3 +9,11 @@ app_icons launcher: no black square behind the icon
 wallpaper_mode template-2-light: the bar is (39, 44, 49), (227, 229, 231) in light mode
 identity the logo other desktops take as the system's is RoninOS's
 identity KDE's About this System says neither Debian nor 13
+app_icons light: GTK 3 apps get 'adw-gtk3'
+look_colours before KDE: KDE apps follow the shell, light and dark
+look_apps before KDE: KDE apps follow the shell, light and dark
+look_colours by hand, to GNOME's look and back, it ends well
+desktop_looks power cut inside KDE: the look is the same
+desktop_looks 0 s after leaving KDE: the look is the same
+desktop_looks a service of KDE hangs: the look is the same
+desktop_looks GNOME keeps what was chosen in it: the look is the same

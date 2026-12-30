@@ -7,7 +7,7 @@ on:
     branches: [lab/desktop-checks]
 env:
   ISO_RUN: "51942278516"      # built the published packages and their ISO
-  PACKAGES_RUN: ""            # its artifact iso-debs has the packages under test; empty, only the controls run
+  PACKAGES_RUN: "52736902798"     # its artifact iso-debs has the packages under test; empty, only the controls run
 permissions:
   contents: read
 defaults:
