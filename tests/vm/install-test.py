@@ -91,6 +91,16 @@ def check(ok, what):
     return ok
 
 
+def kernels_ok(images, own, brought):
+    """Whether these are the kernels an install may leave: this ISO's own, and at most one more: RoninOS's one before
+    it, and only when the published driver brought it ("brought")."""
+    if re.fullmatch(r"vmlinuz-[0-9.]+-roninos", f"vmlinuz-{own}") is None or f"vmlinuz-{own}" not in images:
+        return False
+    number = lambda k: [int(n) for n in k.removesuffix("-roninos").split(".")]
+    more = [i.removeprefix("vmlinuz-") for i in images if i != f"vmlinuz-{own}"]
+    return not more or (more == [brought] and re.fullmatch(r"[0-9]+(\.[0-9]+)*-roninos", brought) is not None and number(brought) < number(own))
+
+
 def no_failed_services(what):
     """Checks that no systemd unit failed, naming each one that did in the check and the log."""
     names = sh.run("systemctl --failed --no-legend --plain | awk '{print $1}'").split()
@@ -564,6 +574,7 @@ if MODE != "whole":
     check(bool(first) and re.search(rf"Boot{first.group(1)}\* RoninOS\s+HD\(\d+,GPT,.*\\EFI\\RoninOS\\shimx64\.efi", entries) is not None,
           "the firmware starts RoninOS first (its boot entry)")
 
+OWN = sh.run("uname -r").strip()     # the kernel of the ISO under test: the live system runs it
 # What is on the disk now (mounted read-only from the live system).
 sh.run("mkdir -p /mnt/t; mount -o ro,subvol=@ LABEL=RoninOS /mnt/t; mount -o ro,subvol=@home LABEL=RoninOS /mnt/t/home")
 check("btrfs" in sh.run("findmnt -no FSTYPE /mnt/t"), "the system is on btrfs (subvolumes @ and @home)")
@@ -626,7 +637,7 @@ if NVIDIA:
         check(sh.run("chroot /mnt/t dpkg-query -W -f='${Version}' nvidia-kernel-dkms 2>/dev/null").startswith("580."),
               "the kernel module is the 580 branch's")
     check(sh.run("test -e /mnt/t/var/lib/roninos/nvidia-pending && echo yes || echo no").strip() == "no", "nothing left pending")
-    check(sh.run("chroot /mnt/t sh -c 'lsinitramfs /boot/initrd.img-*' 2>/dev/null | grep -c '^etc/modprobe.d/roninos-nvidia.conf$' || true").strip() == "1",
+    check(sh.run("chroot /mnt/t sh -c 'lsinitramfs /boot/initrd.img-" + OWN + "' 2>/dev/null | grep -c '^etc/modprobe.d/roninos-nvidia.conf$' || true").strip() == "1",
           "the initramfs is the one made with the driver (its settings are in it)")
 # the installed system makes the boot entry again on this PC if the firmware loses it (audit 20 Dec)
 check(re.fullmatch(r"\S+ first", sh.run("cat /mnt/t/var/lib/roninos/boot-entry-seen 2>&1").strip()) is not None,
@@ -666,8 +677,17 @@ check(PASSWORD_PART not in sh.run(f"grep -r {PASSWORD_PART} /mnt/t/etc /mnt/t/va
 kernels = sh.run("ls /mnt/t/lib/modules")
 log("kernels installed: " + kernels.replace("\n", " "))
 images = sh.run("cd /mnt/t/boot && ls vmlinuz-*").split()
-check(len(images) == 1 and re.fullmatch(r"vmlinuz-[0-9.]+-roninos", images[0]) is not None,
-      "the installed system has RoninOS's own kernel and no other")
+# One more is right in one case: with a new kernel under test the published driver is still the one for the kernel
+# before it, and its modules' package asks for that kernel (the daily check of 30 Dec, with 7.3.11).
+brought = ""
+if NVDEBS and NVIDIA == "internet":
+    # with this system's shell and apt: the installed one is mounted read-only here, with no /dev and no room for
+    # apt's temporary files, and both answered with an error instead (30 Dec)
+    brought = sh.run("for k in $(ls /mnt/t/lib/modules); do [ $k != " + OWN + " ] || continue; "
+                     "chroot /mnt/t dpkg-query -W -f='${Status} ${Depends}' roninos-nvidia-modules-$k 2>/dev/null | grep -q \"^install ok installed .*linux-image-$k\" && "
+                     "apt-mark -o Dir=/mnt/t showauto linux-image-$k 2>/dev/null | grep -qx linux-image-$k && echo $k; done").strip()
+    log("the kernel the published driver brought: " + (brought or "none"))
+check(kernels_ok(images, OWN, brought), "the installed system has RoninOS's own kernel and no other")
 # Nor the headers of another, which make a folder there too. One exception, from the internet: the
 # roninos-nvidia published until RoninOS had its own kernel asks for Debian's headers, and the install
 # takes that one. It ends by itself once the published package no longer asks for them (PR 86's round).
@@ -681,7 +701,7 @@ else:
     check(not others, "nor the headers of any other kernel")
 mods = sh.run("find /mnt/t/lib/modules/*-roninos/updates/dkms -name '*.ko*' | sort")
 log("DKMS modules: " + mods.replace("\n", " "))
-check("v4l2loopback.ko" in mods, "DKMS built the drivers for RoninOS's kernel")
+check(re.search(rf"/{re.escape(OWN)}/\S*v4l2loopback\.ko", mods) is not None, "DKMS built the drivers for RoninOS's kernel")
 grubcfg = sh.run("cat /mnt/t/boot/grub/grub.cfg")
 # the boot menu GRUB itself wrote: its recovery entries are "safe graphics" ones that start to a login,
 # never Debian's root shell, which refuses with root locked (audit 18 Dec: only the settings were tested)
@@ -773,6 +793,7 @@ sh.run("timeout 300 sh -c 'until systemctl is-active -q sysinit.target; do sleep
 check(sh.run("od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}'") in ("0", ""),
       "Secure Boot is off")
 check("boot=live" not in sh.run("cat /proc/cmdline"), "it is the installed system, not the live one")
+check(sh.run("uname -r").strip() == OWN, "it starts with this version's kernel")
 current = sh.run("efibootmgr | sed -n 's/^BootCurrent: //p'")
 check(bool(current) and re.search(rf"^Boot{current}\*? +RoninOS\b", sh.run("efibootmgr"), re.M) is not None,
       "it started from the RoninOS boot entry the install made")

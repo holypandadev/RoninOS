@@ -216,6 +216,25 @@ pins() { python3 -I -c "import tomllib; [print(f['dest'], f['url'], f['sha256'])
   grep -qxE "$re" <<<"$now"
 }
 
+@test "an install may keep the kernel before this one only when the published driver brought it" {
+  { echo 'import re'; sed -n '/^def kernels_ok/,/^$/p' tests/vm/install-test.py; cat <<'P'; } > "$W/k.py"
+o, b, d = "7.3.11.1-roninos", "7.3.10.3-roninos", "7.3.4+deb13-amd64"
+v = lambda *k: ["vmlinuz-" + i for i in k]
+for images, own, brought, want in [
+    (v(o), o, "", True), (v(b, o), o, b, True),
+    (v(b, o), o, "", False),                     # nothing asked for it
+    (v(d, o), o, "", False), (v(d, o), o, d, False), (v(d), d, "", False),    # Debian's
+    (v(b), o, b, False),                         # this version's is missing
+    (v(b, d, o), o, b, False),
+    (v("7.3.12.1-roninos", o), o, "7.3.12.1-roninos", False),                 # a newer one would start instead
+    (v("7.3.9.4-roninos", "7.3.10.3-roninos"), "7.3.10.3-roninos", "7.3.9.4-roninos", True),   # as numbers, not text
+]:
+    assert kernels_ok(images, own, brought) is want, (images, own, brought)
+P
+  command -v python3 >/dev/null || { apt-get update -qq; apt-get install -y -qq python3-minimal >/dev/null; }
+  python3 "$W/k.py"
+}
+
 @test "the kernel's build starts from any of the three copies of Debian's image (review of 22 Dec)" {
   grep -q 'base=$("$root/tools/pull-base")' tools/kernel/build.sh
   ! grep -q 'cat "$root/tools/base-image"' tools/kernel/build.sh || false
