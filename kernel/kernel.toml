@@ -3,12 +3,12 @@
 # against the keys in keys/ (kernel.org's release signers; CachyOS's, as their PKGBUILD lists them). The
 # signatures themselves are in signatures/: linux-<version>.tar.sign (of [linux] and [base]) and <tag>.tar.gz.asc.
 [linux]
-version = "7.3.10"
-url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"
-sha256 = "42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1"
+version = "7.3.11"
+url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz"
+sha256 = "8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e"
 # the release's own date (its last commit), as the build's timestamp: the same file every build;
 # written as date -R writes it, which date -d and the kernel's build read (git's own form they do not)
-date = "Sat, 19 Dec 2026 13:51:56 +0100"
+date = "Wed, 23 Dec 2026 09:45:48 +0000"
 
 [cachyos]
 tag = "cachyos-7.3.10-1"
@@ -30,6 +30,6 @@ path = "usr/lib/modules/7.3.4+deb13-amd64/config"
 
 [package]
 # raised for a new build of the same kernel version (a config or patch change)
-revision = 3
+revision = 1
 # the compiler and tools, as Debian had them on this date (snapshot.debian.org)
 snapshot = "20261221T000000Z"
