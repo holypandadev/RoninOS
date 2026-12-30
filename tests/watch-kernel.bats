@@ -212,6 +212,28 @@ tag_of() {
 tree() { # <version>
   git ls-files -z kernel tools/kernel tools/base-image packages/linux-roninos tools/watch versions.toml | xargs -0 cp --parents -t "$W"
   cp tools/watch/kernel.py "$W/tools/watch/"
+  # with 7.3.10-3 in it, whatever kernel RoninOS has by now: these tests move from there
+  python3 -I - "$W" <<'PY'
+import re, sys
+org = '"https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz"'
+pins = {("linux", "version"): '"7.3.10"', ("linux", "url"): org, ("cachyos", "tag"): '"cachyos-7.3.10-1"',
+        ("base", "version"): '"7.3.10"', ("base", "url"): org, ("config", "path"): '"usr/lib/modules/7.3.4+deb13-amd64/config"',
+        ("config", "url"): '"http://deb.debian.org/debian/pool/main/l/linux/linux-base-7.3.4%2bdeb13-amd64_7.3.4-1%7ebpo13%2b1_amd64.deb"',
+        ("package", "revision"): "3"}
+path, section, out = sys.argv[1] + "/kernel/kernel.toml", "", []
+for line in open(path):
+    if m := re.match(r"\[(\w+)\]", line):
+        section = m[1]
+    elif (m := re.match(r"(\w+) = ", line)) and (section, m[1]) in pins:
+        line = f"{m[1]} = {pins.pop((section, m[1]))}\n"
+    out.append(line)
+assert not pins, pins
+open(path, "w").writelines(out)
+control = sys.argv[1] + "/packages/linux-roninos/debian/control"
+said, n = re.subn(r"7\.\d+\.[\d.]+-roninos \(= [\d.-]+\)", "7.3.10.3-roninos (= 7.3.10-3)", open(control).read())
+assert n == 2, n
+open(control, "w").write(said)
+PY
   mkdir -p "$W/web" "$W/gpg"; chmod 700 "$W/gpg"
   gpg -q --homedir "$W/gpg" --batch --passphrase '' --quick-gen-key 'test <t@t>' ed25519 sign never 2>/dev/null
   rm "$W"/kernel/keys/*.asc
