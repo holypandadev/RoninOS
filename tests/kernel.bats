@@ -80,8 +80,9 @@ clone() {
 published() { # <kernel>...
   export GNUPGHOME="$W/g"; r="$W/repo"; rm -rf "$r" "$W/p"; mkdir -p "$r"
   [ -d "$GNUPGHOME" ] || { mkdir -m 700 "$GNUPGHOME"; gpg --batch --quiet --passphrase '' --quick-gen-key "test <t@t>" ed25519 sign never; gpg --export > "$W/key.pgp"; }
+  # (dated the same each time: the same packages published again are the same files, whatever second it is)
   deb() { mkdir -p "$W/p/$1/DEBIAN"; printf 'Package: %s\nVersion: 1\nArchitecture: amd64\nMaintainer: t <t@t>\n%sDescription: t\n' "$1" "${2:+Depends: $2
-}" > "$W/p/$1/DEBIAN/control"; dpkg-deb -b -Zxz "$W/p/$1" "$r/${1}_1_amd64.deb" >/dev/null; }
+}" > "$W/p/$1/DEBIAN/control"; SOURCE_DATE_EPOCH=1 dpkg-deb -b -Zxz "$W/p/$1" "$r/${1}_1_amd64.deb" >/dev/null; }
   for v; do deb "linux-headers-$v"; done
   deb linux-headers-roninos "linux-headers-$1 (= 1)"
   (cd "$r" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release && gpg --batch --yes --clearsign -o InRelease Release)
