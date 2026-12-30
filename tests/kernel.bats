@@ -112,6 +112,15 @@ pins() { python3 -I -c "import tomllib; [print(f['dest'], f['url'], f['sha256'])
   run tools/kernel/previous.sh check; [ "$status" -eq 0 ]
   # nothing published (a first batch): nothing to pin, no failure
   run env REPO_URL="file://$W/none" tools/kernel/previous.sh; echo "$output"; [ "$status" -eq 0 ]; cmp versions.toml "$W/once"
+  # InRelease away while the batch is signed again: what Release.gpg signs says the same, and nothing is let through
+  published 7.3.9.1-roninos; gpg --batch --yes -abs -o "$r/Release.gpg" "$r/Release"; rm "$r/InRelease"
+  sed -i '/fetched\/linux-headers-previous\.deb/d' versions.toml; cp versions.toml "$W/none-pinned"
+  run tools/kernel/previous.sh check; echo "$output"; [ "$status" -eq 1 ]; [[ $output == *"run tools/kernel/previous.sh"* ]]
+  run tools/kernel/previous.sh; [ "$status" -eq 0 ]; [ "$(pins | grep ^fetched/linux-headers-previous.deb)" = "$want" ]
+  cp "$W/none-pinned" versions.toml; sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/Release"
+  run tools/kernel/previous.sh; [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]; cmp versions.toml "$W/none-pinned"
+  rm "$r/Release.gpg"; run tools/kernel/previous.sh; [ "$status" -eq 1 ]; [[ $output == *"has no signature"* ]]
+  cp "$W/once" versions.toml
   # an index the key did not sign pins nothing
   published 7.3.8.1-roninos; sed -i 's/^Date: .*/Date: Thu, 01 Jan 2026 00:00:00 UTC/' "$r/InRelease"
   run tools/kernel/previous.sh; [ "$status" -eq 1 ]; [[ $output == *"does not verify"* ]]; cmp versions.toml "$W/once"

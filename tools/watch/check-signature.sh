@@ -5,7 +5,9 @@
 #   tools/watch/check-signature.sh <owner/repo>     (gh needs GH_TOKEN)
 set -euo pipefail
 repo=${1:?owner/repo}
-until=$(curl -fsSL "https://github.com/$repo/releases/latest/download/InRelease" | sed -n 's/^Valid-Until: //p')
+# (Release when InRelease is not there, as apt does: the signing changes it last, tools/publish-apt.sh)
+at=https://github.com/$repo/releases/latest/download
+until=$({ curl -fsSL "$at/InRelease" || curl -fsSL "$at/Release"; } | sed -n 's/^Valid-Until: //p')
 [ -n "$until" ] || { echo "check-signature: the published index has no Valid-Until" >&2; exit 1; }
 left=$(( ($(date -u -d "$until" +%s) - $(date -u +%s)) / 86400 ))
 echo "the published packages' signature is valid until $until ($left days)"

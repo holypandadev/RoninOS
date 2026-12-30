@@ -543,6 +543,17 @@ mkrelease() { # <seconds from now the signature is valid until>
   [ ! -e "$b/gh-calls" ] || ! grep -q 'issue create' "$b/gh-calls"
 }
 
+@test "the daily check reads the date from Release while InRelease is away, and still fails when GitHub does not answer" {
+  # the weekly signing changes InRelease last, and one cut there leaves it for the next try: PCs read Release then
+  fake_gh_issues ""; mkrelease $((25 * 86400))
+  printf '#!/bin/sh\ncase "$*" in */InRelease) exit 22 ;; */Release) cat "%s/InRelease" ;; esac\n' "$b" > "$b/curl"
+  run env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  echo "$output"; [ "$status" -eq 0 ]; [[ $output == *"valid until"* ]]
+  printf '#!/bin/sh\nexit 22\n' > "$b/curl"
+  run env PATH="$b:$PATH" tools/watch/check-signature.sh o/r
+  [ "$status" -ne 0 ]
+}
+
 @test "the daily check runs the signature check" {
   grep -q 'tools/watch/check-signature.sh' .github/workflows/watch.yml
 }
